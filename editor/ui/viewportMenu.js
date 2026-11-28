@@ -2,15 +2,21 @@ import { clientToLocalPoint } from '../../src/core/viewportCoords.js';
 import { dom, setStatus } from '../dom.js';
 import { viewport, sceneStore, lighting, sculpt, edit, rig, paint } from '../store.js';
 import { resetCamera, syncShadowResolutionUI } from '../viewport.js';
-import { setNeutralLightingMode, applyEnvironmentPreset } from '../sceneActions.js';
-import { syncRangeVisual } from './rangeControls.js';
+import {
+  setNeutralLightingMode,
+  applyEnvironmentPreset,
+  isStageSunActive,
+  setStageSunEnabled,
+  setGlobalShadowsEnabled,
+} from '../sceneActions.js';
 import { closeAllPopovers } from './popovers.js';
 
 const LONG_PRESS_MS = 450;
 
 export function syncViewportContextMenu() {
   const neutralOn = Boolean(lighting.neutralMode);
-  const shadowsOn = !neutralOn && Boolean(lighting.dirLight?.castShadow);
+  const sunOn = !neutralOn && isStageSunActive();
+  const shadowsOn = Boolean(lighting.shadowsEnabled);
   const envOn = !neutralOn && Boolean(viewport.scene?.environment);
   const floorOn = Boolean(sceneStore.floor?.visible);
   const gridOn = Boolean(sceneStore.grid?.visible);
@@ -23,6 +29,7 @@ export function syncViewportContextMenu() {
   };
 
   syncToggleBtn(dom.btnCtxNeutral, dom.ctxNeutralBadge, neutralOn, 'Activo', 'Off');
+  syncToggleBtn(dom.btnCtxSun, dom.ctxSunBadge, sunOn);
   syncToggleBtn(dom.btnCtxShadows, dom.ctxShadowsBadge, shadowsOn);
   syncToggleBtn(dom.btnCtxEnv, dom.ctxEnvBadge, envOn);
   syncToggleBtn(dom.btnCtxFloor, dom.ctxFloorBadge, floorOn);
@@ -218,32 +225,31 @@ export function bindViewportContextMenu() {
 
   dom.btnCtxNeutral?.addEventListener('click', () => {
     setNeutralLightingMode(!lighting.neutralMode);
+    if (dom.dirEnabled) dom.dirEnabled.checked = !lighting.neutralMode && isStageSunActive();
     syncViewportContextMenu();
   });
 
+  dom.btnCtxSun?.addEventListener('click', () => {
+    const nextSun = !(!lighting.neutralMode && isStageSunActive());
+    const active = setStageSunEnabled(nextSun);
+    syncViewportContextMenu();
+    setStatus(active ? 'Sol activado.' : 'Sol desactivado (modo noche listo para tus luces).');
+  });
+
   dom.btnCtxShadows?.addEventListener('click', () => {
-    if (!lighting.dirLight) return;
-    if (lighting.neutralMode) {
-      setNeutralLightingMode(false, { silent: true });
-      lighting.dirLight.castShadow = true;
-    } else {
-      lighting.dirLight.castShadow = !lighting.dirLight.castShadow;
+    const nextShadows = !Boolean(lighting.shadowsEnabled);
+    setGlobalShadowsEnabled(nextShadows);
+    if (dom.dirEnabled) dom.dirEnabled.checked = !lighting.neutralMode && isStageSunActive();
+    if (dom.dirShadows) dom.dirShadows.checked = Boolean(lighting.shadowsEnabled && lighting.dirLight?.castShadow);
+    if (dom.pointShadows) dom.pointShadows.checked = Boolean(lighting.shadowsEnabled && lighting.pointLight?.castShadow);
+    if (sceneStore.selected?.isLight) {
+      const selCast = Boolean(lighting.shadowsEnabled && sceneStore.selected.castShadow);
+      if (dom.selLightShadows) dom.selLightShadows.checked = selCast;
+      if (dom.selLightShadowSoft) dom.selLightShadowSoft.disabled = !selCast;
     }
-    if (lighting.dirLight.castShadow) {
-      lighting.dirLight.visible = true;
-      if (!(lighting.dirLight.intensity > 0)) {
-        lighting.dirLight.intensity = 1.2;
-        if (dom.dirIntensity) {
-          dom.dirIntensity.value = '1.2';
-          syncRangeVisual(dom.dirIntensity);
-        }
-        if (dom.dirIntensityVal) dom.dirIntensityVal.textContent = '1.2';
-      }
-    }
-    if (dom.dirShadows) dom.dirShadows.checked = Boolean(lighting.dirLight.castShadow);
     syncShadowResolutionUI();
     syncViewportContextMenu();
-    setStatus(lighting.dirLight.castShadow ? 'Sombras activadas.' : 'Sombras desactivadas.');
+    setStatus(nextShadows ? 'Sombras activadas.' : 'Sombras desactivadas.');
   });
 
   dom.btnCtxEnv?.addEventListener('click', () => {

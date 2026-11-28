@@ -43,12 +43,19 @@ import {
   reparentObject,
   ungroupFolder,
   setNeutralLightingMode,
+  isLightEnabled,
+  setLightVisibility,
+  isStageSunActive,
+  setGlobalShadowsEnabled,
+  hasAnyActiveShadowCaster,
+  assignExclusiveShadowCaster,
 } from '../sceneActions.js';
 import { recordAutoKeyframeIfNeeded, bindAutoKeyframeControl } from '../animationController.js';
 import { closeAllPopovers, syncViewCameraQuickBtn } from './popovers.js';
 import { renderObjectList } from './outliner.js';
 import { syncGizmoXyzPanel } from './gizmoPanel.js';
 import { syncAllRanges, syncRangeVisual } from './rangeControls.js';
+import { syncViewportContextMenu } from './viewportMenu.js';
 
 const forEachMat = (fn) => sceneStore.selected?.collectMaterials?.().forEach(fn);
 
@@ -224,6 +231,9 @@ function syncMaterialPbrMapsUI(mat) {
 
 function syncLightInspectorControls(light, { respectFocus = false } = {}) {
   if (!light || !dom.lightObjGroup) return;
+  if (dom.selLightEnabled && (!respectFocus || document.activeElement !== dom.selLightEnabled)) {
+    dom.selLightEnabled.checked = isLightEnabled(light);
+  }
   if (dom.selLightColor && light.color && (!respectFocus || document.activeElement !== dom.selLightColor)) {
     dom.selLightColor.value = light.color.getStyle();
   }
@@ -239,7 +249,7 @@ function syncLightInspectorControls(light, { respectFocus = false } = {}) {
   const isDir = Boolean(light.isDirectionalLight);
   if (dom.selLightPointFields) dom.selLightPointFields.hidden = !(isPoint || isSpot);
   if (dom.selLightSpotFields) dom.selLightSpotFields.hidden = !isSpot;
-  if (dom.selLightDirFields) dom.selLightDirFields.hidden = !isDir;
+  if (dom.selLightDirFields) dom.selLightDirFields.hidden = !(isDir || isSpot || isPoint);
   if (isPoint || isSpot) {
     const dist = light.distance ?? 0;
     const decay = light.decay ?? 2;
@@ -276,9 +286,10 @@ function syncLightInspectorControls(light, { respectFocus = false } = {}) {
     }
     if (dom.selLightPenumbraVal) dom.selLightPenumbraVal.textContent = pen.toFixed(2);
   }
-  if (isDir) {
+  if (isDir || isSpot || isPoint) {
+    const casts = Boolean(lighting.shadowsEnabled && light.castShadow);
     if (dom.selLightShadows && (!respectFocus || document.activeElement !== dom.selLightShadows)) {
-      dom.selLightShadows.checked = Boolean(light.castShadow);
+      dom.selLightShadows.checked = casts;
     }
     const soft = light.shadow?.radius ?? 1.25;
     if (dom.selLightShadowSoft) {
@@ -286,7 +297,7 @@ function syncLightInspectorControls(light, { respectFocus = false } = {}) {
         dom.selLightShadowSoft.value = String(soft);
         syncRangeVisual(dom.selLightShadowSoft);
       }
-      dom.selLightShadowSoft.disabled = !light.castShadow;
+      dom.selLightShadowSoft.disabled = !casts;
     }
     if (dom.selLightShadowSoftVal) dom.selLightShadowSoftVal.textContent = soft.toFixed(2);
   }
@@ -297,7 +308,7 @@ export function syncAnimatedInspectorValues() {
   if (!o) return;
 
   if (dom.objVisible && document.activeElement !== dom.objVisible) {
-    dom.objVisible.checked = o.visible !== false;
+    dom.objVisible.checked = o.isLight ? isLightEnabled(o) : o.visible !== false;
   }
   syncParentSelectorUI(o);
   if (dom.objCastShadow && document.activeElement !== dom.objCastShadow) {
@@ -549,7 +560,7 @@ export function syncSelectedUI() {
     switchObjectSubtab(_activeObjSub);
   }
 
-  if (dom.objVisible) dom.objVisible.checked = o.visible !== false;
+  if (dom.objVisible) dom.objVisible.checked = isLight ? isLightEnabled(o) : o.visible !== false;
 
   if (isFolder) {
     if (dom.folderSelectGroup) {
@@ -755,7 +766,25 @@ export function bindObjectInspector() {
   dom.objVisible?.addEventListener('change', (e) => {
     const o = sceneStore.selected;
     if (!o) return;
-    o.visible = e.target.checked;
+    if (o.isLight) {
+      const wasEnabled = isLightEnabled(o);
+      const next = Boolean(e.target.checked);
+      setLightVisibility(o, next);
+      if (next && !wasEnabled && lighting.shadowsEnabled && !hasAnyActiveShadowCaster()) {
+        assignExclusiveShadowCaster(o);
+      }
+      const casts = Boolean(lighting.shadowsEnabled && o.castShadow);
+      if (dom.selLightEnabled) dom.selLightEnabled.checked = isLightEnabled(o);
+      if (dom.dirEnabled) dom.dirEnabled.checked = !lighting.neutralMode && isStageSunActive();
+      if (dom.selLightShadows) dom.selLightShadows.checked = casts;
+      if (dom.selLightShadowSoft) dom.selLightShadowSoft.disabled = !casts;
+      if (dom.dirShadows) dom.dirShadows.checked = Boolean(lighting.shadowsEnabled && lighting.dirLight?.castShadow);
+      if (dom.pointShadows) dom.pointShadows.checked = Boolean(lighting.shadowsEnabled && lighting.pointLight?.castShadow);
+      syncShadowResolutionUI();
+      syncViewportContextMenu();
+    } else {
+      o.visible = e.target.checked;
+    }
     renderObjectList();
     recordAutoKeyframeIfNeeded([o], { properties: ['visible'] });
   });
@@ -793,6 +822,28 @@ export function bindObjectInspector() {
 
   // Luz seleccionada
   const getSelected = () => sceneStore.selected;
+  dom.selLightEnabled?.addEventListener('change', (e) => {
+    const l = sceneStore.selected;
+    if (!l || !l.isLight) return;
+    const wasEnabled = isLightEnabled(l);
+    const next = Boolean(e.target.checked);
+    setLightVisibility(l, next);
+    if (next && !wasEnabled && lighting.shadowsEnabled && !hasAnyActiveShadowCaster()) {
+      assignExclusiveShadowCaster(l);
+    }
+    const casts = Boolean(lighting.shadowsEnabled && l.castShadow);
+    if (dom.objVisible) dom.objVisible.checked = isLightEnabled(l);
+    if (dom.dirEnabled) dom.dirEnabled.checked = !lighting.neutralMode && isStageSunActive();
+    if (dom.selLightShadows) dom.selLightShadows.checked = casts;
+    if (dom.selLightShadowSoft) dom.selLightShadowSoft.disabled = !casts;
+    if (dom.dirShadows) dom.dirShadows.checked = Boolean(lighting.shadowsEnabled && lighting.dirLight?.castShadow);
+    if (dom.pointShadows) dom.pointShadows.checked = Boolean(lighting.shadowsEnabled && lighting.pointLight?.castShadow);
+    syncShadowResolutionUI();
+    syncViewportContextMenu();
+    renderObjectList();
+    recordAutoKeyframeIfNeeded([l], { properties: ['visible'] });
+  });
+
   dom.selLightColor?.addEventListener('input', (e) => {
     const l = sceneStore.selected;
     if (!l || !l.isLight || !l.color) return;
@@ -805,12 +856,29 @@ export function bindObjectInspector() {
   dom.selLightIntensity?.addEventListener('input', (e) => {
     const l = sceneStore.selected;
     if (!l || !l.isLight) return;
+    const wasActive = !lighting.neutralMode && isLightEnabled(l) && Number(l.intensity || 0) > 0;
     const v = Number(e.target.value);
     l.intensity = v;
     if (v > 0) {
       if (lighting.neutralMode) setNeutralLightingMode(false, { silent: true });
-      l.visible = true;
+      setLightVisibility(l, true);
+      if (!wasActive && lighting.shadowsEnabled && !hasAnyActiveShadowCaster()) {
+        assignExclusiveShadowCaster(l);
+      }
+      if (dom.objVisible) dom.objVisible.checked = true;
+      if (dom.selLightEnabled) dom.selLightEnabled.checked = true;
+      if (dom.dirEnabled) dom.dirEnabled.checked = !lighting.neutralMode && isStageSunActive();
+      syncViewportContextMenu();
+      renderObjectList();
+    } else {
+      syncViewportContextMenu();
     }
+    const casts = Boolean(lighting.shadowsEnabled && l.castShadow);
+    if (dom.selLightShadows) dom.selLightShadows.checked = casts;
+    if (dom.selLightShadowSoft) dom.selLightShadowSoft.disabled = !casts;
+    if (dom.dirShadows) dom.dirShadows.checked = Boolean(lighting.shadowsEnabled && lighting.dirLight?.castShadow);
+    if (dom.pointShadows) dom.pointShadows.checked = Boolean(lighting.shadowsEnabled && lighting.pointLight?.castShadow);
+    syncShadowResolutionUI();
     if (dom.selLightIntensityVal) dom.selLightIntensityVal.textContent = v.toFixed(1);
     if (l === lighting.dirLight && dom.dirIntensity) {
       dom.dirIntensity.value = String(v);
@@ -863,22 +931,30 @@ export function bindObjectInspector() {
 
   dom.selLightShadows?.addEventListener('change', (e) => {
     const l = sceneStore.selected;
-    if (!l || !l.isDirectionalLight) return;
-    l.castShadow = e.target.checked;
-    if (l.castShadow) {
-      if (lighting.neutralMode) setNeutralLightingMode(false, { silent: true });
-      l.visible = true;
+    if (!l || !(l.isDirectionalLight || l.isSpotLight || l.isPointLight)) return;
+    const on = Boolean(e.target.checked);
+    if (on) {
+      assignExclusiveShadowCaster(l);
+      setGlobalShadowsEnabled(true);
+    } else {
+      l.castShadow = false;
     }
-    if (dom.selLightShadowSoft) dom.selLightShadowSoft.disabled = !l.castShadow;
-    if (l === lighting.dirLight && dom.dirShadows) {
-      dom.dirShadows.checked = l.castShadow;
+    const casts = Boolean(lighting.shadowsEnabled && l.castShadow);
+    if (dom.selLightShadowSoft) dom.selLightShadowSoft.disabled = !casts;
+    if (dom.dirEnabled) dom.dirEnabled.checked = !lighting.neutralMode && isStageSunActive();
+    if (dom.dirShadows) {
+      dom.dirShadows.checked = Boolean(lighting.shadowsEnabled && lighting.dirLight?.castShadow);
       syncShadowResolutionUI();
     }
+    if (dom.pointShadows) {
+      dom.pointShadows.checked = Boolean(lighting.shadowsEnabled && lighting.pointLight?.castShadow);
+    }
+    syncViewportContextMenu();
     recordAutoKeyframeIfNeeded([l], { properties: ['castShadow'] });
   });
   dom.selLightShadowSoft?.addEventListener('input', (e) => {
     const l = sceneStore.selected;
-    if (!l || !l.isDirectionalLight || !l.shadow) return;
+    if (!l || !(l.isDirectionalLight || l.isSpotLight || l.isPointLight) || !l.shadow) return;
     const v = Number(e.target.value);
     l.shadow.radius = v;
     if (dom.selLightShadowSoftVal) dom.selLightShadowSoftVal.textContent = v.toFixed(2);

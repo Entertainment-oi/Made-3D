@@ -123,7 +123,13 @@ fn fs_main(in: VsOut, @builtin(front_facing) frontFacing: bool) -> @location(0) 
       att = att * clamp(1.0 - pr2 * pr2, 0.0, 1.0);
     }
     let ndl = max(dot(n, ldir), 0.0);
-    let band = m3dToonBand(ndl * clamp(att, 0.0, 1.0), steps, smoothness);
+    var sh: f32 = 1.0;
+#ifdef USE_SHADOW
+    if (8 + i == shadowLight) {
+      sh = mix(1.0, m3dPointShadowAt(in.vWorldPos, ndl, uGlobals.pointPos[i].xyz), shadowStrength);
+    }
+#endif
+    let band = m3dToonBand(ndl * clamp(att, 0.0, 1.0) * sh, steps, smoothness);
     maxBand = max(maxBand, band);
     directLight = directLight + uGlobals.pointColor[i].xyz * band * clamp(att, 0.0, 1.5);
     if (shininess > 0.5 && ndl > 0.0) {
@@ -132,7 +138,7 @@ fn fs_main(in: VsOut, @builtin(front_facing) frontFacing: bool) -> @location(0) 
       let h = select(n, hv * inverseSqrt(hl), hl > 1e-8);
       let nh = max(dot(n, h), 0.0);
       let sp = smoothstep(0.45, 0.52, pow(nh, shininess));
-      specLight = specLight + uGlobals.pointColor[i].xyz * sp * specular * clamp(att, 0.0, 1.5);
+      specLight = specLight + uGlobals.pointColor[i].xyz * sp * specular * clamp(att, 0.0, 1.5) * sh;
     }
   }
 
@@ -154,7 +160,13 @@ fn fs_main(in: VsOut, @builtin(front_facing) frontFacing: bool) -> @location(0) 
     }
     att = att * spotFactor;
     let ndl = max(dot(n, ldir), 0.0);
-    let band = m3dToonBand(ndl * clamp(att, 0.0, 1.0), steps, smoothness);
+    var sh: f32 = 1.0;
+#ifdef USE_SHADOW
+    if (4 + i == shadowLight) {
+      sh = mix(1.0, m3dShadowAt(in.vWorldPos, ndl), shadowStrength);
+    }
+#endif
+    let band = m3dToonBand(ndl * clamp(att, 0.0, 1.0) * sh, steps, smoothness);
     maxBand = max(maxBand, band);
     directLight = directLight + uGlobals.spotColor[i].xyz * band * clamp(att, 0.0, 1.5);
     if (shininess > 0.5 && ndl > 0.0) {
@@ -163,7 +175,7 @@ fn fs_main(in: VsOut, @builtin(front_facing) frontFacing: bool) -> @location(0) 
       let h = select(n, hv * inverseSqrt(hl), hl > 1e-8);
       let nh = max(dot(n, h), 0.0);
       let sp = smoothstep(0.45, 0.52, pow(nh, shininess));
-      specLight = specLight + uGlobals.spotColor[i].xyz * sp * specular * clamp(att, 0.0, 1.5);
+      specLight = specLight + uGlobals.spotColor[i].xyz * sp * specular * clamp(att, 0.0, 1.5) * sh;
     }
   }
 
@@ -582,6 +594,11 @@ fn fs_main(in: VsOut, @builtin(front_facing) frontFacing: bool) -> @location(0) 
       att = att * clamp(1.0 - pr2 * pr2, 0.0, 1.0);
     }
     let ndl = max(dot(n, ldir), 0.0);
+#ifdef USE_SHADOW
+    if (8 + i == shadowLight) {
+      att = att * mix(1.0, m3dPointShadowAt(in.vWorldPos, ndl, uGlobals.pointPos[i].xyz), shadowStrength);
+    }
+#endif
     diffLight = diffLight + uGlobals.pointColor[i].xyz * ndl * att;
     if (shininess > 0.5 && ndl > 0.0) {
       let hv = ldir + viewDir;
@@ -609,6 +626,11 @@ fn fs_main(in: VsOut, @builtin(front_facing) frontFacing: bool) -> @location(0) 
     }
     att = att * spotFactor;
     let ndl = max(dot(n, ldir), 0.0);
+#ifdef USE_SHADOW
+    if (4 + i == shadowLight) {
+      att = att * mix(1.0, m3dShadowAt(in.vWorldPos, ndl), shadowStrength);
+    }
+#endif
     diffLight = diffLight + uGlobals.spotColor[i].xyz * ndl * att;
     if (shininess > 0.5 && ndl > 0.0) {
       let hv = ldir + viewDir;

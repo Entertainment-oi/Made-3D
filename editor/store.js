@@ -61,6 +61,7 @@ export const lighting = {
   fogFar: 38,
   orbitLight: false,
   neutralMode: true,
+  shadowsEnabled: false,
   lastEnvPreset: 'studio',
 };
 

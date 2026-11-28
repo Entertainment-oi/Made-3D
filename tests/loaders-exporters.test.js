@@ -12,6 +12,10 @@ import {
   Vec3,
   Frustum,
   Mat4,
+  AmbientLight,
+  DirectionalLight,
+  PointLight,
+  SpotLight,
 } from '../made3d.module.js';
 import { Bone, Skeleton, SkinnedMesh } from '../src/modules/rigging.js';
 import { ChunkedInstances } from '../src/modules/helpers.js';
@@ -675,6 +679,87 @@ test('MadeTexture: selección de formatos objetivo y detección segura de backen
   ktx2.dispose();
 });
 
+test('GLTFExporter y GLTFLoader exportan e importan Sol y luces individuales mediante KHR_lights_punctual', async () => {
+  const ambient = new AmbientLight(0xffffff, 0.5);
+  const sun = new DirectionalLight(0xffe0b2, 1.8);
+  sun.name = 'SolPrincipal';
+  sun.position.set(4, 8, 6);
+  sun.target.set(0, 0, 0);
 
+  const spot = new SpotLight(0x88ccff, 12, 18, Math.PI / 5, 0.4, 2);
+  spot.name = 'FocoIndividual';
+  spot.position.set(-2, 3, 1);
+  spot.quaternion.set(0, 0, 0, 1); // rotación identidad debe preservarse al reimportar
 
+  const point = new PointLight(0xff6644, 9, 14, 2);
+  point.name = 'Bombilla';
+  point.position.set(1, 2, -3);
 
+  assert.equal(ambient.exportable, false);
+  assert.equal(sun.exportable, true);
+  assert.equal(spot.exportable, true);
+  assert.equal(point.exportable, true);
+
+  const exporter = new GLTFExporter();
+  const loader = new GLTFLoader();
+
+  // 1. Exportar el Sol individualmente (GLTF JSON + GLB binario)
+  const sunJson = await exporter.parse(sun, { binary: false });
+  assert.ok(sunJson.extensionsUsed.includes('KHR_lights_punctual'));
+  assert.equal(sunJson.scenes[0].nodes.length, 1);
+  assert.equal(sunJson.extensions.KHR_lights_punctual.lights.length, 1);
+  assert.equal(sunJson.extensions.KHR_lights_punctual.lights[0].type, 'directional');
+  assert.equal(sunJson.extensions.KHR_lights_punctual.lights[0].intensity, 1.8);
+
+  const sunGlb = await exporter.parse(sun, { binary: true });
+  assert.ok(sunGlb instanceof ArrayBuffer && sunGlb.byteLength > 80);
+
+  const importedSunRes = await loader.parse(sunGlb);
+  const importedLights = [];
+  importedSunRes.scene.traverse((n) => {
+    if (n && n.isLight) importedLights.push(n);
+  });
+  assert.equal(importedLights.length, 1);
+  const outSun = importedLights[0];
+  assert.equal(outSun.isDirectionalLight, true);
+  assert.equal(outSun.name, 'SolPrincipal');
+  assert.ok(Math.abs(outSun.intensity - 1.8) < 1e-4);
+  assert.ok(Math.abs(outSun.position.x - 4) < 1e-4);
+  assert.ok(Math.abs(outSun.position.y - 8) < 1e-4);
+  assert.ok(Math.abs(outSun.position.z - 6) < 1e-4);
+  assert.ok(Math.abs(outSun.target.x) < 1e-3);
+  assert.ok(Math.abs(outSun.target.y) < 1e-3);
+  assert.ok(Math.abs(outSun.target.z) < 1e-3);
+
+  // 2. Luz de escenario no exportable/oculta solo se exporta con forceExportRoots + onlyVisible: false
+  const stageSun = new DirectionalLight(0xfff3df, 1.2);
+  stageSun.name = 'SolEscenario';
+  stageSun.exportable = false;
+  stageSun.visible = false;
+  const skipped = await exporter.parse(stageSun, { binary: false });
+  assert.equal(skipped.scenes[0].nodes.length, 0);
+
+  const forced = await exporter.parse(stageSun, { binary: false, onlyVisible: false, forceExportRoots: true });
+  assert.equal(forced.scenes[0].nodes.length, 1);
+  assert.equal(forced.extensions.KHR_lights_punctual.lights[0].type, 'directional');
+
+  // 3. SpotLight (incluyendo rotación identidad) y PointLight en escena conjunta
+  const scene = new Scene();
+  scene.add(ambient, sun, spot, point);
+  const sceneGlb = await exporter.parse(scene, { binary: true });
+  const reloaded = await loader.parse(sceneGlb);
+  const outLights = [];
+  reloaded.scene.traverse((n) => {
+    if (n && n.isLight) outLights.push(n);
+  });
+  assert.equal(outLights.length, 3); // ambient omitida por ser no exportable
+  const outSpot = outLights.find((l) => l.isSpotLight);
+  const outPoint = outLights.find((l) => l.isPointLight);
+  assert.ok(outSpot && outPoint);
+  assert.ok(Math.abs(outSpot.distance - 18) < 1e-4);
+  assert.ok(Math.abs(outSpot.angle - Math.PI / 5) < 1e-4);
+  assert.ok(Math.abs(outSpot.penumbra - 0.4) < 1e-4);
+  assert.ok(Math.abs(outSpot.quaternion.x) < 1e-4 && Math.abs(outSpot.quaternion.w - 1) < 1e-4);
+  assert.ok(Math.abs(outPoint.distance - 14) < 1e-4);
+  assert.ok(Math.abs(outPoint.position.z - (-3)) < 1e-4);
+});

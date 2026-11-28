@@ -104,15 +104,28 @@ function isExportableNode(obj, onlyVisible) {
   return true;
 }
 
-function isNodeChainExportable(node, rootSet, onlyVisible) {
+function isNodeChainExportable(node, rootSet, onlyVisible, forceExportRoots = false) {
   let cur = node;
   while (cur) {
     if (rootSet.has(cur) && cur.isScene) return true;
-    if (!isExportableNode(cur, onlyVisible)) return false;
+    const isForcedRoot = forceExportRoots && rootSet.has(cur) && (!onlyVisible || cur.visible);
+    if (!isForcedRoot && !isExportableNode(cur, onlyVisible)) return false;
     if (rootSet.has(cur)) return true;
     cur = cur.parent;
   }
   return false;
+}
+
+function quatFromNegZToDir(dx, dy, dz) {
+  const len = Math.hypot(dx, dy, dz);
+  if (!(len > 1e-6)) return null;
+  const tx = dx / len, ty = dy / len, tz = dz / len;
+  // Rotación desde (0, 0, -1) hacia (tx, ty, tz)
+  const dot = -tz;
+  if (dot > 0.999999) return new Quat(0, 0, 0, 1);
+  if (dot < -0.999999) return new Quat(0, 1, 0, 0);
+  // cross((0,0,-1), (tx,ty,tz)) = (ty, -tx, 0)
+  return new Quat(ty, -tx, 0, 1 + dot).normalize();
 }
 
 function approxRoughness(shininess) {
@@ -163,6 +176,7 @@ export class GLTFExporter {
   async parse(input, opts = {}) {
     const binary = opts.binary !== undefined ? !!opts.binary : true;
     const onlyVisible = opts.onlyVisible !== undefined ? !!opts.onlyVisible : true;
+    const forceExportRoots = Boolean(opts.forceExportRoots);
     const includeRigging = opts.includeRigging !== undefined ? !!opts.includeRigging : true;
     const includeTextures = opts.includeTextures !== undefined ? !!opts.includeTextures : true;
     const includeVertexColors = opts.includeVertexColors !== undefined ? !!opts.includeVertexColors : true;
@@ -272,6 +286,41 @@ export class GLTFExporter {
     const samplerCache = new Map();
     const meshCache = new Map();
     const nodeMap = new Map();
+    const punctualLights = [];
+
+    const exportPunctualLight = (light) => {
+      if (!light || light.isAmbientLight) return null;
+      let type = null;
+      if (light.isDirectionalLight) type = 'directional';
+      else if (light.isPointLight) type = 'point';
+      else if (light.isSpotLight) type = 'spot';
+      if (!type) return null;
+
+      const c = light.color || { r: 1, g: 1, b: 1 };
+      const lightDef = {
+        type,
+        color: [s2l(c.r), s2l(c.g), s2l(c.b)],
+        intensity: Number.isFinite(light.intensity) ? Math.max(0, Number(light.intensity)) : 1,
+      };
+      if (light.name) lightDef.name = light.name;
+      if ((type === 'point' || type === 'spot') && Number(light.distance) > 0) {
+        lightDef.range = Number(light.distance);
+      }
+      if (type === 'spot') {
+        const outer = Math.max(0.001, Math.min(Math.PI * 0.5, Number(light.angle ?? Math.PI / 6)));
+        const pen = Math.max(0, Math.min(1, Number(light.penumbra ?? 0.3)));
+        const inner = Math.max(0, Math.min(outer, outer * (1 - pen)));
+        lightDef.spot = {
+          innerConeAngle: inner,
+          outerConeAngle: outer,
+        };
+      }
+
+      const idx = punctualLights.length;
+      punctualLights.push(lightDef);
+      extensionsUsed.add('KHR_lights_punctual');
+      return idx;
+    };
 
     const exportSampler = (tex) => {
       const wrapS = WRAP[tex.wrapS] || 10497;
@@ -721,7 +770,8 @@ export class GLTFExporter {
     const skinnedPending = [];
 
     const visitNode = async (obj) => {
-      if (!isExportableNode(obj, onlyVisible)) return null;
+      const forcedRoot = forceExportRoots && rootSet.has(obj) && (!onlyVisible || obj.visible);
+      if (!forcedRoot && !isExportableNode(obj, onlyVisible)) return null;
       if (!includeRigging && obj.isBone && !rootSet.has(obj)) return null;
 
       const node = {};
@@ -742,6 +792,45 @@ export class GLTFExporter {
       }
       if (q && (q.x !== 0 || q.y !== 0 || q.z !== 0 || q.w !== 1)) node.rotation = [q.x, q.y, q.z, q.w];
       if (s && (s.x !== 1 || s.y !== 1 || s.z !== 1)) node.scale = [s.x, s.y, s.z];
+
+      if (obj.isLight && !obj.isAmbientLight) {
+        const lightIdx = exportPunctualLight(obj);
+        if (lightIdx !== null) {
+          node.extensions = { ...(node.extensions || {}), KHR_lights_punctual: { light: lightIdx } };
+          if (obj.isDirectionalLight && obj.target) {
+            const mw = obj.matrixWorld?.elements;
+            const wx = mw ? mw[12] : (p?.x || 0);
+            const wy = mw ? mw[13] : (p?.y || 0);
+            const wz = mw ? mw[14] : (p?.z || 0);
+            const dx = obj.target.x - wx;
+            const dy = obj.target.y - wy;
+            const dz = obj.target.z - wz;
+            const dist = Math.hypot(dx, dy, dz);
+            const worldDirQuat = quatFromNegZToDir(dx, dy, dz);
+            if (worldDirQuat) {
+              let localQuat = worldDirQuat;
+              if (obj.parent && !rootSet.has(obj) && obj.parent.getWorldQuaternion) {
+                const parentQuat = obj.parent.getWorldQuaternion(new Quat());
+                parentQuat.invert();
+                localQuat = parentQuat.multiply(worldDirQuat).normalize();
+              }
+              if (
+                Math.abs(localQuat.x) > 1e-6 ||
+                Math.abs(localQuat.y) > 1e-6 ||
+                Math.abs(localQuat.z) > 1e-6 ||
+                Math.abs(localQuat.w - 1) > 1e-6
+              ) {
+                node.rotation = [localQuat.x, localQuat.y, localQuat.z, localQuat.w];
+              } else {
+                delete node.rotation;
+              }
+            }
+            if (dist > 1e-6 && Math.abs(dist - 1) > 1e-4) {
+              node.extras = { ...(node.extras || {}), made3dTargetDistance: dist };
+            }
+          }
+        }
+      }
 
       const nodeIdx = json.nodes.length;
       json.nodes.push(node);
@@ -772,7 +861,7 @@ export class GLTFExporter {
           obj.isSkinnedMesh &&
           obj.skeleton &&
           obj.skeleton.bones?.length &&
-          obj.skeleton.bones.every((b) => isNodeChainExportable(b, rootSet, onlyVisible))
+          obj.skeleton.bones.every((b) => isNodeChainExportable(b, rootSet, onlyVisible, forceExportRoots))
         );
         const maxJoint = hasSkinBones ? obj.skeleton.bones.length - 1 : -1;
         const meshIdx = await exportGeometryMesh(
@@ -917,6 +1006,13 @@ export class GLTFExporter {
           json.animations.push({ name: clip.name || 'Animation', samplers, channels });
         }
       }
+    }
+
+    if (punctualLights.length) {
+      json.extensions = {
+        ...(json.extensions || {}),
+        KHR_lights_punctual: { lights: punctualLights },
+      };
     }
 
     // Limpiar arreglos vacíos según especificación glTF 2.0

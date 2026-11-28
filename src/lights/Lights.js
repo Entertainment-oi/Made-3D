@@ -6,22 +6,29 @@ export class Light extends Object3D {
   constructor(color = 0xffffff, intensity = 1) {
     super();
     this.isLight = true;
-    this.exportable = false;
+    this.exportable = true;
     this.color = new Color(color);
     this.intensity = intensity;
-    this.castShadow = false;    // proyecta sombras (solo las direccionales)
-    this.shadow = null;          // ver DirectionalLight
+    this.castShadow = false;    // proyecta sombras (direccional, focal o puntual)
+    this.shadow = null;          // ver subclases con soporte de sombra
   }
   copy(source, recursive = true) {
     super.copy(source, recursive);
     if (source.color) this.color.copy(source.color);
     this.intensity = source.intensity ?? 1;
+    this.castShadow = Boolean(source.castShadow);
+    if (source.shadow) {
+      this.shadow = {
+        ...source.shadow,
+        camera: source.shadow.camera ? { ...source.shadow.camera } : null,
+      };
+    }
     return this;
   }
 }
 
 export class AmbientLight extends Light {
-  constructor(color, intensity) { super(color, intensity); this.isAmbientLight = true; this.type = 'ambient'; }
+  constructor(color, intensity) { super(color, intensity); this.isAmbientLight = true; this.type = 'ambient'; this.exportable = false; }
 }
 
 export const SHADOW_RESOLUTIONS = [256, 512, 1024, 2048, 4096];
@@ -48,12 +55,6 @@ export class DirectionalLight extends Light {
   copy(source, recursive = true) {
     super.copy(source, recursive);
     if (source.target) this.target.copy(source.target);
-    if (source.shadow) {
-      this.shadow = {
-        ...source.shadow,
-        camera: source.shadow.camera ? { ...source.shadow.camera } : null,
-      };
-    }
     return this;
   }
 }
@@ -75,6 +76,15 @@ export class PointLight extends Light {
     this.distance = distance;   // 0 = sin alcance máximo
     this.decay = decay;
     this.position.set(0, 1, 0);
+    this.shadow = {
+      mapSize: 1024,
+      autoQuality: true,
+      bias: 0.002,
+      radius: 1.25,
+      strength: 1,
+      near: 0.18,
+      far: 35,
+    };
   }
   copy(source, recursive = true) {
     super.copy(source, recursive);
@@ -98,6 +108,15 @@ export class SpotLight extends Light {
     this.decay = decay;
     this.position.set(0, 0, 0);
     this.rotation.set(-Math.PI / 2, 0, 0);
+    this.shadow = {
+      mapSize: 1024,
+      autoQuality: true,
+      bias: 0.002,
+      radius: 1.25,
+      strength: 1,
+      near: 0.15,
+      far: 35,
+    };
   }
   copy(source, recursive = true) {
     super.copy(source, recursive);

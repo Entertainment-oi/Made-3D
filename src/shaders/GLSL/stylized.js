@@ -8,17 +8,20 @@ uniform mat4 uShadowMatrix;
 uniform float uShadowBias;
 uniform float uShadowRadius;
 uniform float uShadowStrength;
+uniform float uShadowNear;
+uniform float uShadowFar;
 uniform int uShadowLight;
 float m3dShadowAt(vec3 wp, float ndl) {
   vec4 sc = uShadowMatrix * vec4(wp, 1.0);
+  if (sc.w <= 1e-5) return 1.0;
   vec3 p = sc.xyz / sc.w;
   p = p * 0.5 + 0.5;
-  if (p.z > 1.0 || p.x < 0.0 || p.x > 1.0 || p.y < 0.0 || p.y > 1.0) return 1.0;
+  if (p.z > 1.0 || p.z < 0.0 || p.x < 0.0 || p.x > 1.0 || p.y < 0.0 || p.y > 1.0) return 1.0;
   vec2 texel = 1.0 / max(vec2(textureSize(uShadowMap, 0)), vec2(1.0));
   float texScale = clamp(1024.0 * texel.x, 0.35, 3.0);
   float r = max(0.0, uShadowRadius);
   float bias = uShadowBias * (0.45 + (1.0 - ndl) * 3.55) * texScale * (1.0 + r * 0.35);
-  float refZ = p.z - bias;
+  float refZ = clamp(p.z - bias, 0.0, 1.0);
   if (r <= 0.001) {
     return texture(uShadowMap, vec3(p.xy, refZ));
   }
@@ -33,6 +36,65 @@ float m3dShadowAt(vec3 wp, float ndl) {
   sum += texture(uShadowMap, vec3(p.xy + vec2(-stepUv.x,  stepUv.y), refZ)) * 1.0;
   sum += texture(uShadowMap, vec3(p.xy + vec2(      0.0,  stepUv.y), refZ)) * 2.0;
   sum += texture(uShadowMap, vec3(p.xy + vec2( stepUv.x,  stepUv.y), refZ)) * 1.0;
+  return sum / 16.0;
+}
+
+float m3dPointShadowAt(vec3 wp, float ndl, vec3 lightPos) {
+  vec3 v = wp - lightPos;
+  vec3 av = abs(v);
+  float major = max(av.x, max(av.y, av.z));
+  float nearP = max(0.05, uShadowNear);
+  float farP = max(nearP + 0.1, uShadowFar);
+  if (major <= nearP || major >= farP) return 1.0;
+
+  float face = 0.0;
+  float ndcX = 0.0;
+  float ndcY = 0.0;
+  if (av.x >= av.y && av.x >= av.z) {
+    if (v.x >= 0.0) { face = 0.0; ndcX = v.z / major; ndcY = v.y / major; }
+    else            { face = 1.0; ndcX = -v.z / major; ndcY = v.y / major; }
+  } else if (av.y >= av.x && av.y >= av.z) {
+    if (v.y >= 0.0) { face = 2.0; ndcX = v.x / major; ndcY = v.z / major; }
+    else            { face = 3.0; ndcX = v.x / major; ndcY = -v.z / major; }
+  } else {
+    if (v.z >= 0.0) { face = 4.0; ndcX = -v.x / major; ndcY = v.y / major; }
+    else            { face = 5.0; ndcX = v.x / major; ndcY = v.y / major; }
+  }
+
+  float col = mod(face, 3.0);
+  float row = floor(face / 3.0);
+  vec2 texSize = max(vec2(textureSize(uShadowMap, 0)), vec2(1.0));
+  vec2 texel = 1.0 / texSize;
+  float x0 = floor(col * texSize.x / 3.0);
+  float x1 = floor((col + 1.0) * texSize.x / 3.0);
+  float y0 = floor(row * texSize.y / 2.0);
+  float y1 = floor((row + 1.0) * texSize.y / 2.0);
+  vec2 tileScale = vec2(max(1.0, x1 - x0), max(1.0, y1 - y0)) * texel;
+  vec2 tileOrig = vec2(x0, y0) * texel;
+  vec2 tileUv = vec2(ndcX * 0.5 + 0.5, ndcY * 0.5 + 0.5);
+  vec2 uvMin = tileOrig + 0.5 * texel;
+  vec2 uvMax = vec2(x1, y1) * texel - 0.5 * texel;
+  vec2 uv = clamp(tileOrig + clamp(tileUv, 0.0, 1.0) * tileScale, uvMin, uvMax);
+
+  float depth = farP / (farP - nearP) - (farP * nearP) / ((farP - nearP) * major);
+  float texScale = clamp(1024.0 * texel.x, 0.35, 3.0);
+  float r = max(0.0, uShadowRadius);
+  float bias = uShadowBias * (0.45 + (1.0 - ndl) * 3.55) * texScale * (1.0 + r * 0.35);
+  float refZ = clamp(depth - bias, 0.0, 1.0);
+  if (r <= 0.001) {
+    return texture(uShadowMap, vec3(uv, refZ));
+  }
+  vec2 stepUv = texel * r;
+  float sum = 0.0;
+  sum += texture(uShadowMap, vec3(clamp(uv + vec2(-stepUv.x, -stepUv.y), uvMin, uvMax), refZ)) * 1.0;
+  sum += texture(uShadowMap, vec3(clamp(uv + vec2(      0.0, -stepUv.y), uvMin, uvMax), refZ)) * 2.0;
+  sum += texture(uShadowMap, vec3(clamp(uv + vec2( stepUv.x, -stepUv.y), uvMin, uvMax), refZ)) * 1.0;
+  sum += texture(uShadowMap, vec3(clamp(uv + vec2(-stepUv.x,       0.0), uvMin, uvMax), refZ)) * 2.0;
+  sum += texture(uShadowMap, vec3(uv,                                                  refZ)) * 4.0;
+  sum += texture(uShadowMap, vec3(clamp(uv + vec2( stepUv.x,       0.0), uvMin, uvMax), refZ)) * 2.0;
+  sum += texture(uShadowMap, vec3(clamp(uv + vec2(-stepUv.x,  stepUv.y), uvMin, uvMax), refZ)) * 1.0;
+  sum += texture(uShadowMap, vec3(clamp(uv + vec2(      0.0,  stepUv.y), uvMin, uvMax), refZ)) * 2.0;
+  sum += texture(uShadowMap, vec3(clamp(uv + vec2( stepUv.x,  stepUv.y), uvMin, uvMax), refZ)) * 1.0;
   return sum / 16.0;
 }
 #endif`;
@@ -183,7 +245,11 @@ void main() {
       att *= clamp(1.0 - pr2 * pr2, 0.0, 1.0);
     }
     float ndl = max(dot(n, ldir), 0.0);
-    float band = m3dToonBand(ndl * clamp(att, 0.0, 1.0), uSteps, uSmoothness);
+    float sh = 1.0;
+    #ifdef USE_SHADOW
+    if (8 + i == uShadowLight) sh = mix(1.0, m3dPointShadowAt(vWorldPos, ndl, uPointPos[i]), uShadowStrength);
+    #endif
+    float band = m3dToonBand(ndl * clamp(att, 0.0, 1.0) * sh, uSteps, uSmoothness);
     maxBand = max(maxBand, band);
     directLight += uPointColor[i] * band * clamp(att, 0.0, 1.5);
     if (uShininess > 0.5 && ndl > 0.0) {
@@ -192,7 +258,7 @@ void main() {
       vec3 h = hl > 1e-8 ? hv * inversesqrt(hl) : n;
       float nh = max(dot(n, h), 0.0);
       float sp = smoothstep(0.45, 0.52, pow(nh, uShininess));
-      specLight += uPointColor[i] * sp * uSpecular * clamp(att, 0.0, 1.5);
+      specLight += uPointColor[i] * sp * uSpecular * clamp(att, 0.0, 1.5) * sh;
     }
   }
 
@@ -212,7 +278,11 @@ void main() {
     }
     att *= spotFactor;
     float ndl = max(dot(n, ldir), 0.0);
-    float band = m3dToonBand(ndl * clamp(att, 0.0, 1.0), uSteps, uSmoothness);
+    float sh = 1.0;
+    #ifdef USE_SHADOW
+    if (4 + i == uShadowLight) sh = mix(1.0, m3dShadowAt(vWorldPos, ndl), uShadowStrength);
+    #endif
+    float band = m3dToonBand(ndl * clamp(att, 0.0, 1.0) * sh, uSteps, uSmoothness);
     maxBand = max(maxBand, band);
     directLight += uSpotColor[i] * band * clamp(att, 0.0, 1.5);
     if (uShininess > 0.5 && ndl > 0.0) {
@@ -221,7 +291,7 @@ void main() {
       vec3 h = hl > 1e-8 ? hv * inversesqrt(hl) : n;
       float nh = max(dot(n, h), 0.0);
       float sp = smoothstep(0.45, 0.52, pow(nh, uShininess));
-      specLight += uSpotColor[i] * sp * uSpecular * clamp(att, 0.0, 1.5);
+      specLight += uSpotColor[i] * sp * uSpecular * clamp(att, 0.0, 1.5) * sh;
     }
   }
 
@@ -691,6 +761,9 @@ void main() {
       att *= clamp(1.0 - pr2 * pr2, 0.0, 1.0);
     }
     float ndl = max(dot(n, ldir), 0.0);
+    #ifdef USE_SHADOW
+    if (8 + i == uShadowLight) att *= mix(1.0, m3dPointShadowAt(vWorldPos, ndl, uPointPos[i]), uShadowStrength);
+    #endif
     diffLight += uPointColor[i] * ndl * att;
     if (uShininess > 0.5 && ndl > 0.0) {
       vec3 hv = ldir + viewDir;
@@ -716,6 +789,9 @@ void main() {
     }
     att *= spotFactor;
     float ndl = max(dot(n, ldir), 0.0);
+    #ifdef USE_SHADOW
+    if (4 + i == uShadowLight) att *= mix(1.0, m3dShadowAt(vWorldPos, ndl), uShadowStrength);
+    #endif
     diffLight += uSpotColor[i] * ndl * att;
     if (uShininess > 0.5 && ndl > 0.0) {
       vec3 hv = ldir + viewDir;

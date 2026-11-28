@@ -324,6 +324,7 @@ export const dom = {
   matDissolveEdge: el('mat-dissolve-edge'),
 
   lightObjGroup: el('light-obj-group'),
+  selLightEnabled: el('sel-light-enabled'),
   selLightColor: el('sel-light-color'),
   selLightIntensity: el('sel-light-intensity'),
   selLightIntensityVal: el('sel-light-intensity-val'),
@@ -349,6 +350,7 @@ export const dom = {
   btnEnvClear: el('btn-env-clear'),
   envFileInput: el('env-file-input'),
 
+  dirEnabled: el('dir-enabled'),
   dirIntensity: el('dir-intensity'),
   dirIntensityVal: el('dir-intensity-val'),
   dirColor: el('dir-color'),
@@ -361,6 +363,7 @@ export const dom = {
   pointIntensity: el('point-intensity'),
   pointIntensityVal: el('point-intensity-val'),
   pointColor: el('point-color'),
+  pointShadows: el('point-shadows'),
   ambIntensity: el('amb-intensity'),
   ambIntensityVal: el('amb-intensity-val'),
   neutralLighting: el('neutral-lighting'),
@@ -489,6 +492,8 @@ export const dom = {
   viewportContextMenu: el('viewport-context-menu'),
   btnCtxNeutral: el('btn-ctx-neutral'),
   ctxNeutralBadge: el('ctx-neutral-badge'),
+  btnCtxSun: el('btn-ctx-sun'),
+  ctxSunBadge: el('ctx-sun-badge'),
   btnCtxShadows: el('btn-ctx-shadows'),
   ctxShadowsBadge: el('ctx-shadows-badge'),
   btnCtxEnv: el('btn-ctx-env'),

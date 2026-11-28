@@ -9,7 +9,15 @@ const MAX_POINT = 4;
 const MAX_SPOT = 4;
 
 const _lv = new Mat4(), _lview = new Mat4(), _lproj = new Mat4(), _lvp = new Mat4();
-const _eye = new Vec3(), _up = new Vec3(0, 1, 0);
+const _eye = new Vec3(), _up = new Vec3(0, 1, 0), _target = new Vec3(), _upTmp = new Vec3();
+const _POINT_SHADOW_FACES = [
+  { dir: [1, 0, 0], up: [0, 1, 0] },   // +X (col 0, row 0)
+  { dir: [-1, 0, 0], up: [0, 1, 0] },  // -X (col 1, row 0)
+  { dir: [0, 1, 0], up: [0, 0, 1] },   // +Y (col 2, row 0)
+  { dir: [0, -1, 0], up: [0, 0, -1] }, // -Y (col 0, row 1)
+  { dir: [0, 0, 1], up: [0, 1, 0] },   // +Z (col 1, row 1)
+  { dir: [0, 0, -1], up: [0, 1, 0] },  // -Z (col 2, row 1)
+];
 const cmpOpaque = (a, b) => a.order - b.order || a.material.id - b.material.id || a.depth - b.depth;
 const cmpTransparent = (a, b) => a.order - b.order || b.depth - a.depth;
 const s2l = (v) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
@@ -115,6 +123,8 @@ export class Renderer {
       uShadowRadius: 1.25,
       uShadowStrength: 1,
       uShadowLight: -1,
+      uShadowNear: 0.15,
+      uShadowFar: 35,
       uEnvMap: null,
       uEnvIntensity: 1,
       uEnvHasMap: 0,
@@ -123,6 +133,8 @@ export class Renderer {
       uEnvSH: new Float32Array(27),
     };
     this._envShVec4 = new Float32Array(36);
+    this._pointShadowVPs = Array.from({ length: 6 }, () => new Mat4());
+    this._shadowRange = { near: 0.15, far: 35 };
     this._dummyBlackTex = new Texture({
       mipmaps: [{ data: new Uint8Array([0, 0, 0, 255]), width: 1, height: 1 }],
       width: 1,
@@ -146,6 +158,7 @@ export class Renderer {
     this._lastRenderToCanvasRenderedViewport = false;
     this._lockedCaptureSize = null;
     this.neutralLighting = Boolean(opts.neutralLighting);
+    this.shadowsEnabled = opts.shadowsEnabled !== undefined ? Boolean(opts.shadowsEnabled) : true;
     this.backend = null;
 
     if (!opts._deferBackend) {
@@ -489,6 +502,7 @@ export class Renderer {
     info.shadowMapSize = 0;
     if (this._shadowLightIndex >= 0 && this._shadowLight) {
       let sm = null;
+      const isPointShadow = this._shadowLight.type === 'point' || this._shadowLight.isPointLight;
       const prevShadow = this._lastShadowInfo;
       if (
         opts.reuseShadowMap &&
@@ -496,32 +510,60 @@ export class Renderer {
         prevShadow.scene === scene &&
         prevShadow.light === this._shadowLight &&
         prevShadow.frame === this._frame - 1 &&
+        Boolean(prevShadow.isPoint) === Boolean(isPointShadow) &&
         typeof this.backend.reuseShadowMap === 'function'
       ) {
-        sm = this.backend.reuseShadowMap(this._shadowLight, prevShadow.lightVP);
+        this._shadowRange.near = prevShadow.near;
+        this._shadowRange.far = prevShadow.far;
+        sm = this.backend.reuseShadowMap(
+          this._shadowLight,
+          isPointShadow ? prevShadow.lightVPs : prevShadow.lightVP
+        );
       } else {
         const lightVP = this._lightMatrix(this._shadowLight);
         sm = this.backend.renderShadowMap(this._shadowLight, this._casters, lightVP);
         if (sm) {
           if (!this._lastShadowInfo) {
-            this._lastShadowInfo = { scene, light: this._shadowLight, frame: this._frame, lightVP: new Mat4() };
+            this._lastShadowInfo = {
+              scene,
+              light: this._shadowLight,
+              frame: this._frame,
+              isPoint: false,
+              near: 0.15,
+              far: 35,
+              lightVP: new Mat4(),
+              lightVPs: Array.from({ length: 6 }, () => new Mat4()),
+            };
           }
           this._lastShadowInfo.scene = scene;
           this._lastShadowInfo.light = this._shadowLight;
           this._lastShadowInfo.frame = this._frame;
-          this._lastShadowInfo.lightVP.copy(sm.matrix);
+          this._lastShadowInfo.isPoint = Boolean(isPointShadow);
+          this._lastShadowInfo.near = this._shadowRange.near;
+          this._lastShadowInfo.far = this._shadowRange.far;
+          if (Array.isArray(sm.matrix)) {
+            for (let f = 0; f < 6; f++) this._lastShadowInfo.lightVPs[f].copy(sm.matrix[f]);
+          } else {
+            this._lastShadowInfo.lightVP.copy(sm.matrix);
+          }
         } else {
           this._lastShadowInfo = null;
         }
       }
       if (sm) {
+        const shCfg = this._shadowLight.shadow || {};
+        const isPersp = this._shadowLightIndex >= 4;
+        const rawBias = shCfg.bias ?? 0.002;
         this._shadowOn = true;
         info.shadowMapSize = sm.size || 0;
         g.uShadowMap = sm.texture;
-        g.uShadowMatrix.copy(sm.matrix);
-        g.uShadowBias = this._shadowLight.shadow.bias;
-        g.uShadowRadius = this._shadowLight.shadow.radius ?? 1.25;
-        g.uShadowStrength = this._shadowLight.shadow.strength;
+        if (Array.isArray(sm.matrix)) g.uShadowMatrix.identity();
+        else g.uShadowMatrix.copy(sm.matrix);
+        g.uShadowBias = isPersp ? rawBias * 0.22 : rawBias;
+        g.uShadowRadius = shCfg.radius ?? 1.25;
+        g.uShadowStrength = shCfg.strength ?? 1;
+        g.uShadowNear = this._shadowRange.near;
+        g.uShadowFar = this._shadowRange.far;
         g.uShadowLight = this._shadowLightIndex;
       }
     } else {
@@ -679,7 +721,7 @@ export class Renderer {
       g.uDirColor[o] = r * k;
       g.uDirColor[o + 1] = gg * k;
       g.uDirColor[o + 2] = b * k;
-      if (l.castShadow && this._shadowLightIndex < 0) {
+      if (this.shadowsEnabled && l.castShadow && k > 0 && this._shadowLightIndex < 0) {
         this._shadowLightIndex = this._nDir;
         this._shadowLight = l;
       }
@@ -694,6 +736,10 @@ export class Renderer {
       g.uPointColor[o + 2] = b * k;
       g.uPointDist[this._nPoint] = l.distance || 0;
       g.uPointDecay[this._nPoint] = l.decay === undefined ? 2 : l.decay;
+      if (this.shadowsEnabled && l.castShadow && k > 0 && this._shadowLightIndex < 0) {
+        this._shadowLightIndex = 8 + this._nPoint;
+        this._shadowLight = l;
+      }
       this._nPoint++;
     } else if (l.type === 'spot' && this._nSpot < MAX_SPOT) {
       const e = l.matrixWorld.elements, o = this._nSpot * 3;
@@ -717,6 +763,10 @@ export class Renderer {
       g.uSpotDecay[this._nSpot] = l.decay === undefined ? 2 : l.decay;
       g.uSpotCosOuter[this._nSpot] = cosOuter;
       g.uSpotCosInner[this._nSpot] = Math.max(cosOuter + 1e-4, cosInner);
+      if (this.shadowsEnabled && l.castShadow && k > 0 && this._shadowLightIndex < 0) {
+        this._shadowLightIndex = 4 + this._nSpot;
+        this._shadowLight = l;
+      }
       this._nSpot++;
     }
   }
@@ -726,11 +776,9 @@ export class Renderer {
     return this.backend ? this.backend.getShadowMapSize(light) : 0;
   }
 
-  _lightMatrix(light) {
-    const e = light.matrixWorld.elements;
-    const ex = e[12], ey = e[13], ez = e[14];
-    const t = light.target;
-    _lv.lookAt(_eye.set(ex, ey, ez), t, _up);
+  _buildLightView(ex, ey, ez, tx, ty, tz, upVec) {
+    _target.set(tx, ty, tz);
+    _lv.lookAt(_eye.set(ex, ey, ez), _target, upVec);
     const ve = _lv.elements, we = _lview.elements;
     we[0] = ve[0]; we[1] = ve[4]; we[2] = ve[8]; we[3] = 0;
     we[4] = ve[1]; we[5] = ve[5]; we[6] = ve[9]; we[7] = 0;
@@ -739,11 +787,68 @@ export class Renderer {
     we[13] = -(ve[4] * ex + ve[5] * ey + ve[6] * ez);
     we[14] = -(ve[8] * ex + ve[9] * ey + ve[10] * ez);
     we[15] = 1;
+  }
+
+  _pointShadowMatrices(light) {
+    const e = light.matrixWorld.elements;
+    const ex = e[12], ey = e[13], ez = e[14];
+    const sh = light.shadow || {};
+    const far = Math.max(2, light.distance > 0 ? light.distance : (sh.far ?? 35));
+    const near = Math.max(0.08, Math.min(far * 0.25, sh.near ?? Math.max(0.15, Math.min(0.35, far * 0.015))));
+    this._shadowRange.near = near;
+    this._shadowRange.far = far;
+    _lproj.perspective(Math.PI * 0.5, 1, near, far);
+    for (let f = 0; f < 6; f++) {
+      const face = _POINT_SHADOW_FACES[f];
+      _upTmp.set(face.up[0], face.up[1], face.up[2]);
+      this._buildLightView(ex, ey, ez, ex + face.dir[0], ey + face.dir[1], ez + face.dir[2], _upTmp);
+      this._pointShadowVPs[f].multiplyMatrices(_lproj, _lview);
+    }
+    return this._pointShadowVPs;
+  }
+
+  _lightMatrix(light) {
+    if (light.type === 'point' || light.isPointLight) {
+      return this._pointShadowMatrices(light);
+    }
+    const e = light.matrixWorld.elements;
+    const ex = e[12], ey = e[13], ez = e[14];
+    const sh = light.shadow || {};
+    if (light.type === 'spot' || light.isSpotLight) {
+      let dx = -e[8], dy = -e[9], dz = -e[10];
+      const dlen = Math.hypot(dx, dy, dz) || 1;
+      dx /= dlen; dy /= dlen; dz /= dlen;
+      let ux = e[4], uy = e[5], uz = e[6];
+      const ulen = Math.hypot(ux, uy, uz);
+      if (ulen > 1e-4) {
+        ux /= ulen; uy /= ulen; uz /= ulen;
+      } else {
+        ux = 0; uy = 1; uz = 0;
+      }
+      if (Math.abs(dx * ux + dy * uy + dz * uz) > 0.985) {
+        if (Math.abs(dy) > 0.9) { ux = 0; uy = 0; uz = 1; }
+        else { ux = 0; uy = 1; uz = 0; }
+      }
+      _upTmp.set(ux, uy, uz);
+      this._buildLightView(ex, ey, ez, ex + dx, ey + dy, ez + dz, _upTmp);
+      const angle = Math.max(0.01, Math.min(Math.PI * 0.495, Number(light.angle ?? Math.PI / 6)));
+      const fov = Math.min(Math.PI * 0.98, Math.max(0.04, angle * 2));
+      const far = Math.max(2, light.distance > 0 ? light.distance : (sh.far ?? 35));
+      const near = Math.max(0.08, Math.min(far * 0.25, sh.near ?? Math.max(0.15, Math.min(0.35, far * 0.015))));
+      this._shadowRange.near = near;
+      this._shadowRange.far = far;
+      _lproj.perspective(fov, 1, near, far);
+      return _lvp.multiplyMatrices(_lproj, _lview);
+    }
+    const t = light.target;
+    this._buildLightView(ex, ey, ez, t.x, t.y, t.z, _up);
     const d = Math.hypot(t.x - ex, t.y - ey, t.z - ez) || 1;
-    const c = light.shadow.camera;
+    const c = sh.camera;
     const half = c ? (c.right - c.left) / 2 : Math.max(2, d);
     const near = c ? c.near : Math.max(0.1, d * 0.05);
     const far = c ? c.far : d * 3 + 10;
+    this._shadowRange.near = near;
+    this._shadowRange.far = far;
     _lproj.orthographic(c ? c.left : -half, c ? c.right : half, c ? c.top : half, c ? c.bottom : -half, near, far);
     return _lvp.multiplyMatrices(_lproj, _lview);
   }

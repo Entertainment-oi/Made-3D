@@ -12,6 +12,7 @@ import { Bone } from '../objects/Bone.js';
 import { Skeleton } from '../objects/Skeleton.js';
 import { SkinnedMesh } from '../objects/SkinnedMesh.js';
 import { BufferAttribute } from '../geometry/BufferAttribute.js';
+import { DirectionalLight, PointLight, SpotLight } from '../lights/Lights.js';
 import {
   AnimationClip,
   VectorKeyframeTrack,
@@ -27,6 +28,7 @@ const WRAP = { 33071: 'clamp', 33648: 'mirror', 10497: 'repeat' };
 const SUPPORTED = [
   'KHR_materials_emissive_strength',
   'KHR_materials_unlit',
+  'KHR_lights_punctual',
   'EXT_texture_webp',
   'KHR_texture_transform',
   'KHR_texture_basisu',
@@ -521,10 +523,36 @@ class GLTFParser {
   // ---------- nodos, esqueletos y animaciones ----------
   makeNodes() {
     const nodesDef = this.json.nodes || [], joints = new Set(), used = new Set();
+    const punctualLights = this.json.extensions?.KHR_lights_punctual?.lights || [];
     for (const sk of this.json.skins || []) for (const n of sk.joints) joints.add(n);
     const nodes = nodesDef.map((d, i) => {
-      const obj = joints.has(i) ? new Bone() : new Object3D();
-      const orig = d.name || 'node' + i;
+      const lightExt = d.extensions && d.extensions.KHR_lights_punctual;
+      const lightDef = lightExt && lightExt.light !== undefined ? punctualLights[lightExt.light] : null;
+      let obj;
+      if (joints.has(i)) {
+        obj = new Bone();
+      } else if (lightDef) {
+        const col = Array.isArray(lightDef.color) ? lightDef.color : [1, 1, 1];
+        const intensity = lightDef.intensity ?? 1;
+        if (lightDef.type === 'directional') {
+          obj = new DirectionalLight(0xffffff, intensity);
+          obj.position.set(0, 0, 0);
+          obj.target.set(0, 0, -1);
+        } else if (lightDef.type === 'spot') {
+          const outer = lightDef.spot?.outerConeAngle ?? Math.PI / 4;
+          const inner = lightDef.spot?.innerConeAngle ?? 0;
+          const penumbra = outer > 1e-5 ? Math.max(0, Math.min(1, 1 - inner / outer)) : 0;
+          obj = new SpotLight(0xffffff, intensity, lightDef.range ?? 0, outer, penumbra, 2);
+          obj.quaternion.set(0, 0, 0, 1);
+        } else {
+          obj = new PointLight(0xffffff, intensity, lightDef.range ?? 0, 2);
+          obj.position.set(0, 0, 0);
+        }
+        obj.color.set(srgb(col[0] ?? 1), srgb(col[1] ?? 1), srgb(col[2] ?? 1));
+      } else {
+        obj = new Object3D();
+      }
+      const orig = d.name || lightDef?.name || 'node' + i;
       let name = orig.replace(/[./]/g, '_');          // el mixer parte los nombres de pista por '.' y '/'
       if (used.has(name)) name += '_' + i;            // nombres únicos: las animaciones se enlazan por nombre
       used.add(name); obj.name = name; obj.userData.gltfName = orig;
@@ -711,6 +739,20 @@ class GLTFParser {
     }
     const scene = scenes[j.scene ?? 0] || new Object3D();
     scene.updateMatrixWorld();
+    for (let i = 0; i < nodes.length; i++) {
+      const obj = nodes[i];
+      if (!obj || !obj.isDirectionalLight) continue;
+      const e = obj.matrixWorld.elements;
+      const fx = -e[8], fy = -e[9], fz = -e[10];
+      const len = Math.hypot(fx, fy, fz) || 1;
+      const rawDist = j.nodes?.[i]?.extras?.made3dTargetDistance;
+      const dist = Number(rawDist) > 0 ? Number(rawDist) : 1;
+      obj.target.set(
+        e[12] + (fx / len) * dist,
+        e[13] + (fy / len) * dist,
+        e[14] + (fz / len) * dist
+      );
+    }
     return { scene, scenes, asset: j.asset, json: j, animations: await this.animations(nodes), skeletons, nodes, bounds: computeExactBounds(scene) };
   }
 }

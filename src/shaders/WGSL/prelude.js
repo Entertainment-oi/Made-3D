@@ -337,8 +337,11 @@ fn m3dApplyFog(col: vec3<f32>, wp: vec3<f32>) -> vec3<f32> {
 
 fn m3dShadowAt(wp: vec3<f32>, ndl: f32) -> f32 {
   let sc = uGlobals.shadowMatrix * vec4<f32>(wp, 1.0);
-  let p = sc.xyz / sc.w;
-  let uv = vec2<f32>(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
+  let validW = sc.w > 1e-5;
+  let invW = select(1.0, 1.0 / sc.w, validW);
+  let p = sc.xyz * invW;
+  let uvRaw = vec2<f32>(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
+  let uv = clamp(uvRaw, vec2<f32>(0.0), vec2<f32>(1.0));
   let z = p.z;
   let texSize = max(1.0, uGlobals.shadowParams.w);
   let texel = vec2<f32>(1.0 / texSize, 1.0 / texSize);
@@ -346,7 +349,7 @@ fn m3dShadowAt(wp: vec3<f32>, ndl: f32) -> f32 {
   let r = max(0.0, uGlobals.shadowParams.y);
   let bias = uGlobals.shadowParams.x * (0.45 + (1.0 - ndl) * 3.55) * texScale * (1.0 + r * 0.35);
   let refZ = clamp(z - bias, 0.0, 1.0);
-  let inBounds = (z >= 0.0 && z <= 1.0 && uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0);
+  let inBounds = validW && (z >= 0.0 && z <= 1.0 && uvRaw.x >= 0.0 && uvRaw.x <= 1.0 && uvRaw.y >= 0.0 && uvRaw.y <= 1.0);
   if (r <= 0.001) {
     let single = textureSampleCompareLevel(uShadowMap, uShadowSampler, uv, refZ);
     return select(1.0, single, inBounds);
@@ -364,6 +367,68 @@ fn m3dShadowAt(wp: vec3<f32>, ndl: f32) -> f32 {
   sum += textureSampleCompareLevel(uShadowMap, uShadowSampler, uv + vec2<f32>(      0.0,  stepUv.y), refZ) * 2.0;
   sum += textureSampleCompareLevel(uShadowMap, uShadowSampler, uv + vec2<f32>( stepUv.x,  stepUv.y), refZ) * 1.0;
   return select(1.0, sum / 16.0, inBounds);
+}
+
+fn m3dPointShadowAt(wp: vec3<f32>, ndl: f32, lightPos: vec3<f32>) -> f32 {
+  let v = wp - lightPos;
+  let av = abs(v);
+  let major = max(av.x, max(av.y, av.z));
+  let nearP = max(0.05, uGlobals.spotMeta.y);
+  let farP = max(nearP + 0.1, uGlobals.spotMeta.z);
+  let inRange = major > nearP && major < farP;
+  let safeMajor = max(major, 1e-4);
+
+  var face: f32 = 0.0;
+  var ndcX: f32 = 0.0;
+  var ndcY: f32 = 0.0;
+  if (av.x >= av.y && av.x >= av.z) {
+    if (v.x >= 0.0) { face = 0.0; ndcX = v.z / safeMajor; ndcY = v.y / safeMajor; }
+    else            { face = 1.0; ndcX = -v.z / safeMajor; ndcY = v.y / safeMajor; }
+  } else if (av.y >= av.x && av.y >= av.z) {
+    if (v.y >= 0.0) { face = 2.0; ndcX = v.x / safeMajor; ndcY = v.z / safeMajor; }
+    else            { face = 3.0; ndcX = v.x / safeMajor; ndcY = -v.z / safeMajor; }
+  } else {
+    if (v.z >= 0.0) { face = 4.0; ndcX = -v.x / safeMajor; ndcY = v.y / safeMajor; }
+    else            { face = 5.0; ndcX = v.x / safeMajor; ndcY = v.y / safeMajor; }
+  }
+
+  let row = floor(face / 3.0);
+  let col = face - row * 3.0;
+  let texSize = max(1.0, uGlobals.shadowParams.w);
+  let texel = vec2<f32>(1.0 / texSize, 1.0 / texSize);
+  let x0 = floor(col * texSize / 3.0);
+  let x1 = floor((col + 1.0) * texSize / 3.0);
+  let y0 = floor(row * texSize / 2.0);
+  let y1 = floor((row + 1.0) * texSize / 2.0);
+  let tileScale = vec2<f32>(max(1.0, x1 - x0), max(1.0, y1 - y0)) * texel;
+  let tileOrig = vec2<f32>(x0, y0) * texel;
+  let tileUv = vec2<f32>(ndcX * 0.5 + 0.5, 0.5 - ndcY * 0.5);
+  let uvMin = tileOrig + 0.5 * texel;
+  let uvMax = vec2<f32>(x1, y1) * texel - 0.5 * texel;
+  let uv = clamp(tileOrig + clamp(tileUv, vec2<f32>(0.0), vec2<f32>(1.0)) * tileScale, uvMin, uvMax);
+
+  let depth = farP / (farP - nearP) - (farP * nearP) / ((farP - nearP) * safeMajor);
+  let texScale = clamp(1024.0 * texel.x, 0.35, 3.0);
+  let r = max(0.0, uGlobals.shadowParams.y);
+  let bias = uGlobals.shadowParams.x * (0.45 + (1.0 - ndl) * 3.55) * texScale * (1.0 + r * 0.35);
+  let refZ = clamp(depth - bias, 0.0, 1.0);
+  if (r <= 0.001) {
+    let single = textureSampleCompareLevel(uShadowMap, uShadowSampler, uv, refZ);
+    return select(1.0, single, inRange);
+  }
+
+  let stepUv = texel * r;
+  var sum: f32 = 0.0;
+  sum += textureSampleCompareLevel(uShadowMap, uShadowSampler, clamp(uv + vec2<f32>(-stepUv.x, -stepUv.y), uvMin, uvMax), refZ) * 1.0;
+  sum += textureSampleCompareLevel(uShadowMap, uShadowSampler, clamp(uv + vec2<f32>(      0.0, -stepUv.y), uvMin, uvMax), refZ) * 2.0;
+  sum += textureSampleCompareLevel(uShadowMap, uShadowSampler, clamp(uv + vec2<f32>( stepUv.x, -stepUv.y), uvMin, uvMax), refZ) * 1.0;
+  sum += textureSampleCompareLevel(uShadowMap, uShadowSampler, clamp(uv + vec2<f32>(-stepUv.x,       0.0), uvMin, uvMax), refZ) * 2.0;
+  sum += textureSampleCompareLevel(uShadowMap, uShadowSampler, uv,                                                        refZ) * 4.0;
+  sum += textureSampleCompareLevel(uShadowMap, uShadowSampler, clamp(uv + vec2<f32>( stepUv.x,       0.0), uvMin, uvMax), refZ) * 2.0;
+  sum += textureSampleCompareLevel(uShadowMap, uShadowSampler, clamp(uv + vec2<f32>(-stepUv.x,  stepUv.y), uvMin, uvMax), refZ) * 1.0;
+  sum += textureSampleCompareLevel(uShadowMap, uShadowSampler, clamp(uv + vec2<f32>(      0.0,  stepUv.y), uvMin, uvMax), refZ) * 2.0;
+  sum += textureSampleCompareLevel(uShadowMap, uShadowSampler, clamp(uv + vec2<f32>( stepUv.x,  stepUv.y), uvMin, uvMax), refZ) * 1.0;
+  return select(1.0, sum / 16.0, inRange);
 }
 
 fn m3dSampleEnv(dir: vec3<f32>, mip: f32) -> vec3<f32> {

@@ -106,15 +106,155 @@ export const proceduralTexture = getTexturePreset('checker');
 
 const _savedLightVisibility = new WeakMap();
 
+export function isLightEnabled(light) {
+  if (!light) return false;
+  if (lighting.neutralMode) {
+    if (_savedLightVisibility.has(light)) return Boolean(_savedLightVisibility.get(light));
+    if (light.userData?.enabled !== undefined) return Boolean(light.userData.enabled);
+    return light.visible !== false;
+  }
+  if (light.userData?.enabled === false) return false;
+  return light.visible !== false;
+}
+
+export function setLightVisibility(light, visible) {
+  if (!light) return;
+  const next = Boolean(visible);
+  if (!light.userData) light.userData = {};
+  light.userData.enabled = next;
+  if (lighting.neutralMode) {
+    _savedLightVisibility.set(light, next);
+    light.visible = false;
+  } else {
+    _savedLightVisibility.delete(light);
+    light.visible = next;
+  }
+}
+
+export function isStageSunActive() {
+  const dir = lighting.dirLight;
+  return Boolean(dir && isLightEnabled(dir) && Number(dir.intensity || 0) > 0);
+}
+
+export function setStageSunEnabled(enabled, { defaultIntensity = 1.2 } = {}) {
+  const dir = lighting.dirLight;
+  if (!dir) return false;
+  const next = Boolean(enabled);
+  const wasActive = !lighting.neutralMode && isStageSunActive();
+  if (next) {
+    if (lighting.neutralMode) {
+      setNeutralLightingMode(false, { silent: true });
+    }
+    setLightVisibility(dir, true);
+    if (!(dir.intensity > 0)) {
+      dir.intensity = defaultIntensity;
+      if (dom.dirIntensity) {
+        dom.dirIntensity.value = String(defaultIntensity);
+        syncRangeVisual(dom.dirIntensity);
+      }
+      if (dom.dirIntensityVal) dom.dirIntensityVal.textContent = defaultIntensity.toFixed(1);
+    }
+    if (!wasActive) {
+      if (lighting.shadowsEnabled && !hasAnyActiveShadowCaster()) {
+        assignExclusiveShadowCaster(dir);
+      } else if (!lighting.shadowsEnabled) {
+        dir.castShadow = false;
+      }
+    }
+  } else {
+    setLightVisibility(dir, false);
+  }
+  if (dom.dirEnabled) dom.dirEnabled.checked = !lighting.neutralMode && isStageSunActive();
+  if (dom.dirShadows) dom.dirShadows.checked = Boolean(lighting.shadowsEnabled && dir.castShadow);
+  syncShadowResolutionUI();
+  if (sceneStore.selected === dir) syncSelectedUI();
+  return isStageSunActive();
+}
+
+export function setGlobalShadowsEnabled(enabled) {
+  const next = Boolean(enabled);
+  lighting.shadowsEnabled = next;
+  if (viewport.renderer) {
+    viewport.renderer.shadowsEnabled = next;
+  }
+  if (next && !hasAnyActiveShadowCaster()) {
+    const target = pickShadowFallbackLight();
+    if (target) {
+      assignExclusiveShadowCaster(target);
+    }
+  }
+  return Boolean(lighting.shadowsEnabled);
+}
+
+export function hasAnyActiveShadowCaster() {
+  if (!viewport.scene || lighting.neutralMode || !lighting.shadowsEnabled) return false;
+  let found = false;
+  viewport.scene.traverse((node) => {
+    if (found || !node || !node.isLight || node.isAmbientLight) return;
+    if (isLightEnabled(node) && Number(node.intensity || 0) > 0 && node.castShadow) {
+      found = true;
+    }
+  });
+  return found;
+}
+
+export function clearAllSceneShadows() {
+  if (!viewport.scene) return;
+  viewport.scene.traverse((node) => {
+    if (node && node.isLight && !node.isAmbientLight) {
+      node.castShadow = false;
+    }
+  });
+}
+
+export function assignExclusiveShadowCaster(targetLight) {
+  if (!targetLight || !targetLight.isLight || targetLight.isAmbientLight) return false;
+  clearAllSceneShadows();
+  targetLight.castShadow = true;
+  return true;
+}
+
+export function pickShadowFallbackLight() {
+  if (!viewport.scene || lighting.neutralMode) return null;
+  const sel = sceneStore.selected;
+  if (
+    sel &&
+    sel.isLight &&
+    !sel.isAmbientLight &&
+    isLightEnabled(sel) &&
+    Number(sel.intensity || 0) > 0
+  ) {
+    return sel;
+  }
+  const activeUserLights = [];
+  viewport.scene.traverse((node) => {
+    if (!node || !node.isLight || node.isAmbientLight) return;
+    if (!isLightEnabled(node) || !(Number(node.intensity || 0) > 0)) return;
+    if (node !== lighting.dirLight && node !== lighting.pointLight) {
+      activeUserLights.push(node);
+    }
+  });
+  if (activeUserLights.length) {
+    return (
+      activeUserLights.find((l) => l.isSpotLight || l.isPointLight) ||
+      activeUserLights[0]
+    );
+  }
+  if (lighting.pointLight && isLightEnabled(lighting.pointLight) && Number(lighting.pointLight.intensity || 0) > 0) {
+    return lighting.pointLight;
+  }
+  if (lighting.dirLight && isLightEnabled(lighting.dirLight) && Number(lighting.dirLight.intensity || 0) > 0) {
+    return lighting.dirLight;
+  }
+  return null;
+}
+
 export function hasAnyActiveSceneLight() {
   if (!viewport.scene) return false;
   let found = false;
   viewport.scene.traverse((node) => {
     if (found || !node || !node.isLight) return;
-    const intendedVisible = _savedLightVisibility.has(node)
-      ? _savedLightVisibility.get(node)
-      : node.visible !== false;
-    if (intendedVisible && Number(node.intensity || 0) > 0) {
+    if (isLightEnabled(node) && Number(node.intensity || 0) > 0) {
       found = true;
     }
   });
@@ -133,13 +273,20 @@ export function setNeutralLightingMode(enabled, { silent = false } = {}) {
       if (!node || !node.isLight) return;
       if (next) {
         if (!_savedLightVisibility.has(node)) {
-          _savedLightVisibility.set(node, node.visible !== false);
+          const prev = node.userData?.enabled !== undefined
+            ? Boolean(node.userData.enabled)
+            : node.visible !== false;
+          _savedLightVisibility.set(node, prev);
         }
         node.visible = false;
       } else {
-        const prevVis = _savedLightVisibility.has(node) ? _savedLightVisibility.get(node) : true;
+        const prevVis = _savedLightVisibility.has(node)
+          ? _savedLightVisibility.get(node)
+          : (node.userData?.enabled !== undefined ? Boolean(node.userData.enabled) : node.visible !== false);
         _savedLightVisibility.delete(node);
-        node.visible = prevVis;
+        node.visible = Boolean(prevVis);
+        if (!node.userData) node.userData = {};
+        node.userData.enabled = node.visible;
       }
     });
   }
@@ -168,12 +315,20 @@ export function clearUserObjects({ dispose = false, keepSceneLights = false } = 
     viewport.gizmo.setMultiSelectMode?.(false);
     viewport.gizmo.detach();
   }
+  if (!keepSceneLights) {
+    if (lighting.dirLight) _savedLightVisibility.delete(lighting.dirLight);
+    if (lighting.pointLight) _savedLightVisibility.delete(lighting.pointLight);
+    if (lighting.ambientLight) _savedLightVisibility.delete(lighting.ambientLight);
+  }
   const kept = [];
   for (const obj of sceneStore.userObjects) {
     if (keepSceneLights && obj.isLight) {
       kept.push(obj);
       continue;
     }
+    obj.traverse?.((n) => {
+      if (n?.isLight) _savedLightVisibility.delete(n);
+    });
     obj.removeFromParent();
     if (dispose && !obj.isLight) viewport.renderer?.disposeObject(obj);
   }
@@ -285,8 +440,11 @@ export function addSceneLight(kind = 'point', opts = {}) {
   if (lighting.neutralMode) {
     setNeutralLightingMode(false, { silent: true });
   }
+  if (lighting.shadowsEnabled && !hasAnyActiveShadowCaster()) {
+    assignExclusiveShadowCaster(light);
+  }
   registerUserObject(light, light.name, opts.recordHistory !== false);
-  selectObject(light);
+  if (opts.select !== false) selectObject(light);
   setStatus(`${light.name} añadida. Toca "Objeto → Luz" para editar color, alcance e intensidad.`);
   return light;
 }
@@ -961,6 +1119,7 @@ export function initDefaultScene() {
   if (lighting.ambientLight) {
     lighting.ambientLight.color?.set?.(0xffffff);
     lighting.ambientLight.intensity = 0;
+    setLightVisibility(lighting.ambientLight, true);
     if (dom.ambIntensity) dom.ambIntensity.value = '0';
     if (dom.ambIntensityVal) dom.ambIntensityVal.textContent = '0.00';
   }
@@ -969,6 +1128,8 @@ export function initDefaultScene() {
     lighting.dirLight.intensity = 0;
     lighting.dirLight.castShadow = false;
     lighting.dirLight.position.set(7, 10, 6);
+    setLightVisibility(lighting.dirLight, false);
+    if (dom.dirEnabled) dom.dirEnabled.checked = false;
     if (dom.dirIntensity) dom.dirIntensity.value = '0';
     if (dom.dirIntensityVal) dom.dirIntensityVal.textContent = '0.0';
     if (dom.dirColor) dom.dirColor.value = '#fff3df';
@@ -978,13 +1139,17 @@ export function initDefaultScene() {
   if (lighting.pointLight) {
     lighting.pointLight.color?.set?.(0xffffff);
     lighting.pointLight.intensity = 0;
+    lighting.pointLight.castShadow = false;
     lighting.pointLight.position.set(-4.5, 3.2, -3.5);
+    setLightVisibility(lighting.pointLight, false);
     if (dom.pointIntensity) dom.pointIntensity.value = '0';
     if (dom.pointIntensityVal) dom.pointIntensityVal.textContent = '0.0';
     if (dom.pointColor) dom.pointColor.value = '#ffffff';
+    if (dom.pointShadows) dom.pointShadows.checked = false;
   }
   lighting.orbitLight = false;
   if (dom.dirOrbit) dom.dirOrbit.checked = false;
+  setGlobalShadowsEnabled(false);
 
   applyEnvironmentPreset('none', { intensity: 0.65, preserveNeutral: true });
   setNeutralLightingMode(true, { silent: true });

@@ -141,6 +141,8 @@ export class GL2Backend {
   renderShadowMap(light, casters, lightVP) {
     const gl = this.gl, r = this.renderer, res = this.res;
     const sm = res.getShadowMap(light);
+    const faces = Array.isArray(lightVP) ? lightVP : [lightVP];
+    const isPointAtlas = faces.length === 6;
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, sm.fbo);
     gl.viewport(0, 0, sm.size, sm.size);
@@ -150,49 +152,64 @@ export class GL2Backend {
     if (this._st.side !== 'front') { gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK); this._st.side = 'front'; }
     gl.clear(gl.DEPTH_BUFFER_BIT);
 
-    let p = null;
-    for (let ci = 0; ci < casters.length; ci++) {
-      const mesh = casters[ci];
-      const inst = !!mesh.isInstancedMesh;
-      const skin = r._isGpuSkin(mesh);
-      const morph = r._hasMorph(mesh);
-      if (skin) mesh.skeleton.updateOnce(r._frame);
-      else if (mesh.isSkinnedMesh && mesh.autoUpdateSkin) {
-        if (mesh.skeleton) mesh.skeleton.update();
-        mesh.updateSkinnedVertices();
+    for (let fi = 0; fi < faces.length; fi++) {
+      const vp = faces[fi];
+      if (isPointAtlas) {
+        const col = fi % 3;
+        const row = (fi / 3) | 0;
+        const x0 = Math.floor((col * sm.size) / 3);
+        const x1 = Math.floor(((col + 1) * sm.size) / 3);
+        const y0 = Math.floor((row * sm.size) / 2);
+        const y1 = Math.floor(((row + 1) * sm.size) / 2);
+        gl.viewport(x0, y0, Math.max(1, x1 - x0), Math.max(1, y1 - y0));
       }
-      const want = this._getShadowProgram(inst, skin, morph);
-      if (want !== p) {
-        p = want;
-        gl.useProgram(p.program);
-        gl.uniformMatrix4fv(p.uLightMatrix, false, lightVP.elements);
-      }
-      const gg = res.getGeometry(mesh.geometry);
-      if (morph) res.setMorphUniforms(p, mesh);
-      if (skin) res.setSkinUniforms(p, mesh);
-      else if (p.uModel !== null) gl.uniformMatrix4fv(p.uModel, false, mesh.matrixWorld.elements);
 
-      if (inst) {
-        const attr = mesh.instanceMatrix, a = attr.array, total = Math.min(mesh.count, (a.length / 16) | 0);
-        if (total > 0) {
-          const ig = res.ensureInstanced(mesh, gg, attr);
-          if (ig.version !== attr.version || ig.attr !== attr || !ig.full) {
-            gl.bindBuffer(gl.ARRAY_BUFFER, ig.buf);
-            if (a.byteLength > ig.byteLength) {
-              gl.bufferData(gl.ARRAY_BUFFER, a.byteLength, gl.DYNAMIC_DRAW);
-              ig.byteLength = a.byteLength;
-            }
-            gl.bufferSubData(gl.ARRAY_BUFFER, 0, a, 0, total * 16);
-            ig.attr = attr; ig.version = attr.version; ig.full = true;
+      let p = null;
+      for (let ci = 0; ci < casters.length; ci++) {
+        const mesh = casters[ci];
+        const inst = !!mesh.isInstancedMesh;
+        const skin = r._isGpuSkin(mesh);
+        const morph = r._hasMorph(mesh);
+        if (fi === 0) {
+          if (skin) mesh.skeleton.updateOnce(r._frame);
+          else if (mesh.isSkinnedMesh && mesh.autoUpdateSkin) {
+            if (mesh.skeleton) mesh.skeleton.update();
+            mesh.updateSkinnedVertices();
           }
-          res.bindVAO(ig.vao);
-          if (gg.indexed) gl.drawElementsInstanced(gl.TRIANGLES, gg.count, gg.indexType, 0, total);
-          else gl.drawArraysInstanced(gl.TRIANGLES, 0, gg.count, total);
         }
-      } else {
-        res.bindVAO(gg.vao);
-        if (gg.indexed) gl.drawElements(gl.TRIANGLES, gg.count, gg.indexType, 0);
-        else gl.drawArrays(gl.TRIANGLES, 0, gg.count);
+        const want = this._getShadowProgram(inst, skin, morph);
+        if (want !== p) {
+          p = want;
+          gl.useProgram(p.program);
+          gl.uniformMatrix4fv(p.uLightMatrix, false, vp.elements);
+        }
+        const gg = res.getGeometry(mesh.geometry);
+        if (morph) res.setMorphUniforms(p, mesh);
+        if (skin) res.setSkinUniforms(p, mesh);
+        else if (p.uModel !== null) gl.uniformMatrix4fv(p.uModel, false, mesh.matrixWorld.elements);
+
+        if (inst) {
+          const attr = mesh.instanceMatrix, a = attr.array, total = Math.min(mesh.count, (a.length / 16) | 0);
+          if (total > 0) {
+            const ig = res.ensureInstanced(mesh, gg, attr);
+            if (fi === 0 && (ig.version !== attr.version || ig.attr !== attr || !ig.full)) {
+              gl.bindBuffer(gl.ARRAY_BUFFER, ig.buf);
+              if (a.byteLength > ig.byteLength) {
+                gl.bufferData(gl.ARRAY_BUFFER, a.byteLength, gl.DYNAMIC_DRAW);
+                ig.byteLength = a.byteLength;
+              }
+              gl.bufferSubData(gl.ARRAY_BUFFER, 0, a, 0, total * 16);
+              ig.attr = attr; ig.version = attr.version; ig.full = true;
+            }
+            res.bindVAO(ig.vao);
+            if (gg.indexed) gl.drawElementsInstanced(gl.TRIANGLES, gg.count, gg.indexType, 0, total);
+            else gl.drawArraysInstanced(gl.TRIANGLES, 0, gg.count, total);
+          }
+        } else {
+          res.bindVAO(gg.vao);
+          if (gg.indexed) gl.drawElements(gl.TRIANGLES, gg.count, gg.indexType, 0);
+          else gl.drawArrays(gl.TRIANGLES, 0, gg.count);
+        }
       }
     }
     gl.colorMask(true, true, true, true);

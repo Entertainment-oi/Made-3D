@@ -51,6 +51,10 @@ export class GPUBackend {
     this._scratch = new Float32Array(16 * 256);
     this._projRemap = new Float32Array(16);
     this._shadowRemap = new Float32Array(16);
+    this._shadowFaceRemaps = Array.from({ length: 6 }, () => new Float32Array(16));
+    this._isPointShadow = false;
+    this._pointShadowUniformBufs = null;
+    this._pointShadowGroup0s = null;
 
     // Dummy shadow texture for Group 0 when shadows are inactive
     this._dummyShadowTex = this.device.createTexture({
@@ -465,10 +469,42 @@ export class GPUBackend {
     return { buf: ig.culledBuf, count: n };
   }
 
+  _ensurePointShadowResources() {
+    if (this._pointShadowUniformBufs && this._pointShadowGroup0s) return;
+    this._pointShadowUniformBufs = [];
+    this._pointShadowGroup0s = [];
+    for (let f = 0; f < 6; f++) {
+      const buf = this.device.createBuffer({
+        size: GLOBAL_UNIFORM_BYTES,
+        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+      });
+      const bg = this.device.createBindGroup({
+        layout: this.pipes.group0Layout,
+        entries: [
+          { binding: 0, resource: { buffer: buf } },
+          { binding: 1, resource: this._dummyShadowView },
+          { binding: 2, resource: this._dummyShadowSamp },
+          { binding: 3, resource: this._dummyEnvView },
+          { binding: 4, resource: this._dummyEnvSamp },
+        ],
+      });
+      this._pointShadowUniformBufs.push(buf);
+      this._pointShadowGroup0s.push(bg);
+    }
+  }
+
   renderShadowMap(light, casters, lightVP) {
     const r = this.renderer, res = this.res, device = this.device;
     const sm = res.getShadowMap(light);
-    this._remapProjZeroToOne(lightVP.elements, this._shadowRemap);
+    if (Array.isArray(lightVP) && lightVP.length === 6) {
+      this._isPointShadow = true;
+      for (let f = 0; f < 6; f++) {
+        this._remapProjZeroToOne(lightVP[f].elements, this._shadowFaceRemaps[f]);
+      }
+    } else {
+      this._isPointShadow = false;
+      this._remapProjZeroToOne(lightVP.elements, this._shadowRemap);
+    }
 
     this._shadowDraws.length = 0;
     for (let ci = 0; ci < casters.length; ci++) {
@@ -510,7 +546,15 @@ export class GPUBackend {
 
   reuseShadowMap(light, lightVP) {
     const sm = this.res.getShadowMap(light);
-    this._remapProjZeroToOne(lightVP.elements, this._shadowRemap);
+    if (Array.isArray(lightVP) && lightVP.length === 6) {
+      this._isPointShadow = true;
+      for (let f = 0; f < 6; f++) {
+        this._remapProjZeroToOne(lightVP[f].elements, this._shadowFaceRemaps[f]);
+      }
+    } else {
+      this._isPointShadow = false;
+      this._remapProjZeroToOne(lightVP.elements, this._shadowRemap);
+    }
     this._shadowDraws.length = 0;
     this._activeShadow = sm;
     this._skipShadowPass = true;
@@ -635,7 +679,9 @@ export class GPUBackend {
     buf.set(r._envShVec4, 136);
 
     buf[172] = g.uSpotCount ?? 0;
-    buf[173] = 0; buf[174] = 0; buf[175] = 0;
+    buf[173] = g.uShadowNear ?? 0.15;
+    buf[174] = g.uShadowFar ?? 35;
+    buf[175] = 0;
     for (let i = 0; i < 4; i++) {
       const s = i * 3;
       const pOff = 176 + i * 4;
@@ -669,23 +715,29 @@ export class GPUBackend {
     }
 
     this._uploadGlobals();
+    if (this._activeShadow && !this._skipShadowPass && this._isPointShadow) {
+      this._ensurePointShadowResources();
+      for (let f = 0; f < 6; f++) {
+        this._globalCpu.set(this._shadowFaceRemaps[f], 32);
+        device.queue.writeBuffer(this._pointShadowUniformBufs[f], 0, this._globalCpu);
+      }
+    }
     res.flushArenas();
 
     const enc = device.createCommandEncoder({ label: 'M3D_Frame' });
 
-    // Pase de sombras (si está activo y no se reutilizó del mismo cuadro)
-    if (this._activeShadow && !this._skipShadowPass) {
-      const sm = this._activeShadow;
+    const issueShadowPass = (sm, bg0, loadOp, vpX, vpY, vpW, vpH) => {
       const sPass = enc.beginRenderPass({
         colorAttachments: [],
         depthStencilAttachment: {
           view: sm.view,
           depthClearValue: 1.0,
-          depthLoadOp: 'clear',
+          depthLoadOp: loadOp,
           depthStoreOp: 'store',
         },
       });
-      sPass.setBindGroup(0, this.group0BindGroup);
+      sPass.setViewport(vpX, vpY, vpW, vpH, 0, 1);
+      sPass.setBindGroup(0, bg0);
       for (let i = 0; i < shadowPrepared.length; i++) {
         const sd = shadowPrepared[i];
         const defs = {};
@@ -717,6 +769,24 @@ export class GPUBackend {
         this._bindVertexAndDraw(sPass, pipeEntry.slotNames, sd.gg, sd.mesh.geometry, 'triangles', sd.instBuf, sd.instCount, false);
       }
       sPass.end();
+    };
+
+    // Pase de sombras (si está activo y no se reutilizó del mismo cuadro)
+    if (this._activeShadow && !this._skipShadowPass) {
+      const sm = this._activeShadow;
+      if (this._isPointShadow) {
+        for (let f = 0; f < 6; f++) {
+          const col = f % 3;
+          const row = (f / 3) | 0;
+          const x0 = Math.floor((col * sm.size) / 3);
+          const x1 = Math.floor(((col + 1) * sm.size) / 3);
+          const y0 = Math.floor((row * sm.size) / 2);
+          const y1 = Math.floor(((row + 1) * sm.size) / 2);
+          issueShadowPass(sm, this._pointShadowGroup0s[f], f === 0 ? 'clear' : 'load', x0, y0, Math.max(1, x1 - x0), Math.max(1, y1 - y0));
+        }
+      } else {
+        issueShadowPass(sm, this.group0BindGroup, 'clear', 0, 0, sm.size, sm.size);
+      }
     }
 
     // Group 0 con el shadow map y el mapa de entorno activos para el pase principal
@@ -970,6 +1040,11 @@ export class GPUBackend {
     this._recTexInfo = null;
     this._recRgbaBuf = null;
     this.globalUniformBuf.destroy();
+    if (this._pointShadowUniformBufs) {
+      for (const b of this._pointShadowUniformBufs) { try { b.destroy(); } catch (_) {} }
+      this._pointShadowUniformBufs = null;
+      this._pointShadowGroup0s = null;
+    }
     this._dummyShadowTex.destroy();
     if (this._dummyEnvTex) this._dummyEnvTex.destroy();
     this._group0Cache.clear();

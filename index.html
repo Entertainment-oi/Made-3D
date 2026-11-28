@@ -198,13 +198,17 @@
               <span id="ctx-neutral-badge" class="vp-ctx-badge">Off</span>
             </button>
             <div class="vp-ctx-divider"></div>
-            <button type="button" id="btn-ctx-shadows" class="vp-ctx-btn" role="menuitemcheckbox" aria-checked="true">
-              <span class="vp-ctx-label">Sombras</span>
-              <span id="ctx-shadows-badge" class="vp-ctx-badge">On</span>
+            <button type="button" id="btn-ctx-sun" class="vp-ctx-btn" role="menuitemcheckbox" aria-checked="false">
+              <span class="vp-ctx-label">Sol</span>
+              <span id="ctx-sun-badge" class="vp-ctx-badge">Off</span>
             </button>
-            <button type="button" id="btn-ctx-env" class="vp-ctx-btn" role="menuitemcheckbox" aria-checked="true">
+            <button type="button" id="btn-ctx-shadows" class="vp-ctx-btn" role="menuitemcheckbox" aria-checked="false">
+              <span class="vp-ctx-label">Sombras</span>
+              <span id="ctx-shadows-badge" class="vp-ctx-badge">Off</span>
+            </button>
+            <button type="button" id="btn-ctx-env" class="vp-ctx-btn" role="menuitemcheckbox" aria-checked="false">
               <span class="vp-ctx-label">Reflejos HDRI</span>
-              <span id="ctx-env-badge" class="vp-ctx-badge">On</span>
+              <span id="ctx-env-badge" class="vp-ctx-badge">Off</span>
             </button>
             <button type="button" id="btn-ctx-floor" class="vp-ctx-btn" role="menuitemcheckbox" aria-checked="true">
               <span class="vp-ctx-label">Piso</span>
@@ -1521,6 +1525,7 @@
 
                 <!-- Subpanel Luz (para PointLight / SpotLight / DirectionalLight seleccionada) -->
                 <div id="light-obj-group" class="obj-subpanel" data-obj-panel="light" hidden>
+                  <label class="check-row"><input type="checkbox" id="sel-light-enabled" checked /> Activar luz</label>
                   <div class="field-row"><label class="field-label" for="sel-light-color">Color</label><input type="color" id="sel-light-color" class="input-color" value="#ffffff" /></div>
                   <div class="field-row"><label class="field-label" for="sel-light-intensity">Intensidad <span id="sel-light-intensity-val" class="val-num">1.0</span></label><input type="range" id="sel-light-intensity" min="0" max="30" step="0.1" value="1" /></div>
                   <div id="sel-light-point-fields" hidden>
@@ -1631,6 +1636,7 @@
                 <div class="flyout-divider"></div>
                 <div class="field-row"><label class="field-label" for="amb-intensity">Luz Ambiental <span id="amb-intensity-val" class="val-num">0.00</span></label><input type="range" id="amb-intensity" min="0" max="2" step="0.05" value="0" /></div>
                 <div class="flyout-divider"></div>
+                <label class="check-row"><input type="checkbox" id="dir-enabled" /> Activar Sol</label>
                 <div class="field-row"><label class="field-label" for="dir-intensity">Sol <span id="dir-intensity-val" class="val-num">0.0</span></label><input type="range" id="dir-intensity" min="0" max="4" step="0.05" value="0" /></div>
                 <div class="field-row"><label class="field-label" for="dir-color">Color del Sol</label><input type="color" id="dir-color" class="input-color" value="#fff3df" /></div>
                 <label class="check-row"><input type="checkbox" id="dir-shadows" /> Sombras del Sol</label>
@@ -1640,6 +1646,7 @@
                 <div class="flyout-divider"></div>
                 <div class="field-row"><label class="field-label" for="point-intensity">Luz Puntual <span id="point-intensity-val" class="val-num">0.0</span></label><input type="range" id="point-intensity" min="0" max="25" step="0.5" value="0" /></div>
                 <div class="field-row"><label class="field-label" for="point-color">Color Puntual</label><input type="color" id="point-color" class="input-color" value="#ffffff" /></div>
+                <label class="check-row"><input type="checkbox" id="point-shadows" /> Sombras Luz Puntual</label>
               </div>
 
               <div class="set-subpanel" data-set-panel="escenario" hidden>

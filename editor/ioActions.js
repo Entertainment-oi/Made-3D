@@ -10,11 +10,11 @@ import {
   loadAnimation,
 } from '../made3d.module.js';
 import { dom, setStatus, downloadBlob } from './dom.js';
-import { viewport, sceneStore } from './store.js';
+import { viewport, sceneStore, lighting } from './store.js';
 import { history } from './history.js';
 import { selectObject, focusOnObject } from './viewport.js';
 import { syncSelectedUI } from './inspectorUI.js';
-import { registerUserObject, addPrimitive, playAnimationClip } from './sceneActions.js';
+import { registerUserObject, addPrimitive, playAnimationClip, setNeutralLightingMode } from './sceneActions.js';
 import {
   getAllSceneClips,
   getClipOwner,
@@ -27,12 +27,12 @@ export function buildExportTarget() {
   const scope = dom.exportScope?.value;
   if (scope === 'selected') {
     if (!sceneStore.selected) {
-      setStatus('Selecciona un objeto para exportarlo.', true);
+      setStatus('Selecciona un objeto o luz para exportarlo.', true);
       return null;
     }
     return { target: sceneStore.selected, baseName: (sceneStore.selected.name || 'modelo').replace(/\s+/g, '_') };
   }
-  const exportables = viewport.scene.getExportables({ recursive: false });
+  const exportables = viewport.scene.getExportables({ recursive: false, onlyVisible: false });
   if (!sceneStore.userObjects.length || !exportables.length) {
     setStatus('No hay objetos exportables en la escena.', true);
     return null;
@@ -58,14 +58,20 @@ function collectExportableAnimations(target) {
 }
 
 function inspectExportCapabilities(target) {
+  let hasMeshes = false;
+  let hasLights = false;
   let hasRigging = false;
   let hasTextures = false;
   if (target && typeof target.traverse === 'function') {
     target.traverse((node) => {
+      if (node.isLight && !node.isAmbientLight) {
+        hasLights = true;
+      }
       if (node.isSkinnedMesh || node.isBone || node.skeleton) {
         hasRigging = true;
       }
       if (node.isMesh) {
+        hasMeshes = true;
         const mat = node.material;
         const hasMaps = Boolean(
           mat &&
@@ -83,7 +89,7 @@ function inspectExportCapabilities(target) {
     });
   }
   const clips = collectExportableAnimations(target);
-  return { hasRigging, hasTextures, clips };
+  return { hasMeshes, hasLights, hasRigging, hasTextures, clips };
 }
 
 function promptExportOptions(kind) {
@@ -105,6 +111,19 @@ function promptExportOptions(kind) {
   if (sceneStore.selected && !objects.includes(sceneStore.selected)) {
     objects.push(sceneStore.selected);
   }
+  const supportsLights = kind === 'glb' || kind === 'gltf';
+  if (supportsLights) {
+    if (lighting.dirLight && !objects.includes(lighting.dirLight)) {
+      objects.push(lighting.dirLight);
+    }
+    if (lighting.pointLight && !objects.includes(lighting.pointLight)) {
+      objects.push(lighting.pointLight);
+    }
+  }
+  const hasExportableScene = Boolean(
+    sceneStore.userObjects.length &&
+    viewport.scene.getExportables({ recursive: false, onlyVisible: false }).length
+  );
   const supportsRigging = kind === 'glb' || kind === 'gltf' || kind === 'obj';
   const supportsAnimations = kind === 'glb' || kind === 'gltf';
 
@@ -119,7 +138,10 @@ function promptExportOptions(kind) {
     objects.forEach((obj, idx) => {
       const opt = document.createElement('option');
       opt.value = String(idx);
-      opt.textContent = obj.name || `Objeto ${idx + 1}`;
+      const isStageLight = obj === lighting.dirLight || obj === lighting.pointLight;
+      const isUserObj = baseObjects.includes(obj);
+      const baseLabel = obj.name || `Objeto ${idx + 1}`;
+      opt.textContent = isStageLight && !isUserObj ? `${baseLabel} (Escenario)` : baseLabel;
       if (obj === sceneStore.selected) defaultIdx = idx;
       dom.exportOptTarget.appendChild(opt);
     });
@@ -129,7 +151,10 @@ function promptExportOptions(kind) {
   }
 
   if (dom.exportOptScope) {
-    const initScope = dom.exportScope?.value === 'selected' && sceneStore.selected ? 'selected' : 'scene';
+    const initScope =
+      !hasExportableScene || (dom.exportScope?.value === 'selected' && sceneStore.selected)
+        ? 'selected'
+        : 'scene';
     dom.exportOptScope.value = initScope;
   }
 
@@ -188,10 +213,11 @@ function promptExportOptions(kind) {
       dom.exportOptTargetRow.hidden = scope !== 'selected';
     }
     const { target } = resolveCurrentTarget();
-    const { hasRigging, hasTextures, clips } = inspectExportCapabilities(target);
+    const { hasMeshes, hasLights, hasRigging, hasTextures, clips } = inspectExportCapabilities(target);
+    const lightOnly = hasLights && !hasMeshes;
 
     if (dom.rowExportOptRigging) {
-      dom.rowExportOptRigging.hidden = !supportsRigging;
+      dom.rowExportOptRigging.hidden = !supportsRigging || lightOnly;
       const labelSpan = dom.rowExportOptRigging.querySelector('span');
       if (labelSpan) {
         labelSpan.textContent = hasRigging
@@ -210,17 +236,20 @@ function promptExportOptions(kind) {
       dom.rowExportOptTextures.hidden = false;
       const labelSpan = dom.rowExportOptTextures.querySelector('span');
       if (labelSpan) {
-        labelSpan.textContent =
-          kind === 'mtl'
-            ? 'Texturas y materiales (.mtl)'
-            : hasTextures
-            ? 'Texturas, pintura y UVs'
-            : 'Texturas, pintura y UVs (color base)';
+        labelSpan.textContent = lightOnly
+          ? supportsLights
+            ? 'Luz puntual/direccional (KHR_lights_punctual)'
+            : 'Las luces solo se exportan en .glb o .gltf'
+          : kind === 'mtl'
+          ? 'Texturas y materiales (.mtl)'
+          : hasTextures
+          ? 'Texturas, pintura y UVs'
+          : 'Texturas, pintura y UVs (color base)';
       }
     }
     if (dom.exportOptTextures) {
-      dom.exportOptTextures.checked = true;
-      dom.exportOptTextures.disabled = kind === 'mtl';
+      dom.exportOptTextures.checked = lightOnly ? supportsLights : true;
+      dom.exportOptTextures.disabled = kind === 'mtl' || lightOnly;
     }
 
     if (dom.rowExportOptAnimations) {
@@ -315,8 +344,11 @@ function promptExportOptions(kind) {
 }
 
 export async function exportSceneFormat(kind) {
-  const exportables = viewport.scene.getExportables({ recursive: false });
-  if (!sceneStore.userObjects.length || !exportables.length) {
+  const exportables = viewport.scene.getExportables({ recursive: false, onlyVisible: false });
+  const hasUserExportables = Boolean(sceneStore.userObjects.length && exportables.length);
+  const supportsLights = kind === 'glb' || kind === 'gltf';
+  const hasStageLight = Boolean(lighting.dirLight || lighting.pointLight);
+  if (!hasUserExportables && !(supportsLights && hasStageLight)) {
     setStatus('No hay objetos exportables en la escena.', true);
     return;
   }
@@ -328,6 +360,16 @@ export async function exportSceneFormat(kind) {
   }
 
   const { target, baseName, includeRigging, includeTextures, animations } = options;
+  if (target === viewport.scene && !hasUserExportables) {
+    setStatus('No hay objetos en la escena; elige "Solo un objeto específico" para exportar el Sol.', true);
+    return;
+  }
+
+  const caps = inspectExportCapabilities(target);
+  if ((kind === 'obj' || kind === 'mtl') && !caps.hasMeshes) {
+    setStatus('Las luces y el Sol solo se pueden exportar en .glb o .gltf (OBJ/MTL solo guarda mallas 3D).', true);
+    return;
+  }
 
   history._hooks.ensureRigWeightPaintRestored?.();
   try {
@@ -336,11 +378,13 @@ export async function exportSceneFormat(kind) {
         setStatus(`Generando archivo .${kind}...`);
         const { GLTFExporter } = await loadGLTFExporter();
         const exporter = new GLTFExporter();
+        const isSingleLightTarget = Boolean(target && target !== viewport.scene && target.isLight);
         const parseOpts = {
           binary: kind === 'glb',
           animations,
           includeRigging,
           includeTextures,
+          ...(isSingleLightTarget ? { onlyVisible: false, forceExportRoots: true } : {}),
         };
         if (kind === 'glb') {
           const buffer = await exporter.parse(target, parseOpts);
@@ -559,12 +603,18 @@ export async function handleModelFiles(fileList) {
     if (!root) throw new Error('El archivo no contiene geometría.');
 
     autoScaleObject(root, { targetSize: 2.8, centerXZ: true, alignBottom: true });
+    let importedHasLights = false;
     root.traverse((node) => {
       if (node.isMesh) {
         node.castShadow = true;
         node.receiveShadow = true;
+      } else if (node.isLight && !node.isAmbientLight) {
+        importedHasLights = true;
       }
     });
+    if (importedHasLights && lighting.neutralMode) {
+      setNeutralLightingMode(false, { silent: true });
+    }
 
     const beforeSceneMeta = history.captureSceneMeta();
     const { cmd } = registerUserObject(root, mainModel.name, true);

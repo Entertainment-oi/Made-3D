@@ -75,7 +75,7 @@ export function resizeRenderer() {
 
 export function syncShadowResolutionUI() {
   if (!lighting.dirLight || !viewport.renderer || !dom.dirShadowRes) return;
-  const enabled = Boolean(lighting.dirLight.castShadow);
+  const enabled = Boolean(lighting.shadowsEnabled && lighting.dirLight.castShadow);
   const eff = enabled ? viewport.renderer.getShadowMapSize(lighting.dirLight) : 0;
   if (dom.dirShadowResVal) {
     dom.dirShadowResVal.textContent = enabled ? `${eff} px` : 'Off';
@@ -350,6 +350,7 @@ export async function initEngine(backendPref = 'auto') {
       quality: 'auto',
       antialias: true,
       neutralLighting: Boolean(lighting.neutralMode),
+      shadowsEnabled: Boolean(lighting.shadowsEnabled),
     });
     renderer.onContextLost = () => {
       showFallback('Se perdió el contexto gráfico. Puedes reintentar o recargar la página.');
@@ -422,6 +423,7 @@ export async function initEngine(backendPref = 'auto') {
   sceneStore.floor = floor;
 
   const ambient = new AmbientLight(0xffffff, 0);
+  ambient.exportable = false;
   ambient.visible = !lighting.neutralMode;
   scene.add(ambient);
   lighting.ambientLight = ambient;
@@ -438,17 +440,20 @@ export async function initEngine(backendPref = 'auto') {
   dir.pickable = false;
   dir.exportable = false;
   dir.showOverlay = false;
-  dir.visible = !lighting.neutralMode;
+  dir.userData.enabled = false;
+  dir.visible = false;
   scene.add(dir);
   lighting.dirLight = dir;
 
   const point = new PointLight(0xffffff, 0, 12, 2);
   point.name = 'Luz puntual 1';
   point.position.set(-4.5, 3.2, -3.5);
+  point.castShadow = false;
   point.pickable = false;
   point.exportable = false;
   point.showOverlay = false;
-  point.visible = !lighting.neutralMode;
+  point.userData.enabled = false;
+  point.visible = false;
   scene.add(point);
   lighting.pointLight = point;
 
@@ -486,6 +491,7 @@ export async function switchRenderBackend(backendPref = 'auto') {
     colorSpace,
     antialias: true,
     neutralLighting: Boolean(lighting.neutralMode),
+    shadowsEnabled: Boolean(lighting.shadowsEnabled),
   });
   nextRenderer.clearColor = clearColor;
   nextRenderer.onContextLost = () => {

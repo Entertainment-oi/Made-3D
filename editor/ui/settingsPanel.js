@@ -4,7 +4,18 @@ import { dom, setStatus } from '../dom.js';
 import { viewport, sceneStore, lighting, cameraView } from '../store.js';
 import { resizeRenderer, syncShadowResolutionUI, switchRenderBackend } from '../viewport.js';
 import { exitCameraView } from '../cameraView.js';
-import { applyEnvironmentPreset, loadEnvironmentFile, setNeutralLightingMode } from '../sceneActions.js';
+import {
+  applyEnvironmentPreset,
+  loadEnvironmentFile,
+  setNeutralLightingMode,
+  isLightEnabled,
+  setLightVisibility,
+  isStageSunActive,
+  setStageSunEnabled,
+  setGlobalShadowsEnabled,
+  hasAnyActiveShadowCaster,
+  assignExclusiveShadowCaster,
+} from '../sceneActions.js';
 import { closeAllPopovers } from './popovers.js';
 import {
   drawTimelineCanvas,
@@ -25,6 +36,9 @@ function exitNeutralModeIfNeeded() {
 export function syncAnimatedSettingsLights() {
   const dir = lighting.dirLight;
   if (dir) {
+    if (dom.dirEnabled && document.activeElement !== dom.dirEnabled) {
+      dom.dirEnabled.checked = !lighting.neutralMode && isStageSunActive();
+    }
     if (dom.dirIntensity) {
       if (document.activeElement !== dom.dirIntensity) {
         dom.dirIntensity.value = String(dir.intensity ?? 1);
@@ -36,7 +50,7 @@ export function syncAnimatedSettingsLights() {
       dom.dirColor.value = dir.color.getStyle();
     }
     if (dom.dirShadows && document.activeElement !== dom.dirShadows) {
-      dom.dirShadows.checked = Boolean(dir.castShadow);
+      dom.dirShadows.checked = Boolean(lighting.shadowsEnabled && dir.castShadow);
       syncShadowResolutionUI();
     }
     if (dom.dirShadowSoft && dir.shadow) {
@@ -59,6 +73,9 @@ export function syncAnimatedSettingsLights() {
     }
     if (dom.pointColor && pt.color && document.activeElement !== dom.pointColor) {
       dom.pointColor.value = pt.color.getStyle();
+    }
+    if (dom.pointShadows && document.activeElement !== dom.pointShadows) {
+      dom.pointShadows.checked = Boolean(lighting.shadowsEnabled && pt.castShadow);
     }
   }
 }
@@ -133,15 +150,32 @@ export function bindSettingsPanel() {
   const getDirLight = () => lighting.dirLight;
   const getPointLight = () => lighting.pointLight;
 
+  dom.dirEnabled?.addEventListener('change', (e) => {
+    const active = setStageSunEnabled(e.target.checked);
+    syncViewportContextMenu();
+    setStatus(active ? 'Sol activado.' : 'Sol desactivado (modo noche listo para tus luces).');
+  });
+
   dom.dirIntensity?.addEventListener('input', (e) => {
     const v = Number(e.target.value);
     dom.dirIntensityVal.textContent = v.toFixed(1);
     if (lighting.dirLight) {
+      const wasSunActive = !lighting.neutralMode && isStageSunActive();
       lighting.dirLight.intensity = v;
       if (v > 0) {
         exitNeutralModeIfNeeded();
-        lighting.dirLight.visible = true;
+        setLightVisibility(lighting.dirLight, true);
+        if (!wasSunActive) {
+          if (lighting.shadowsEnabled && !hasAnyActiveShadowCaster()) {
+            assignExclusiveShadowCaster(lighting.dirLight);
+          } else if (!lighting.shadowsEnabled) {
+            lighting.dirLight.castShadow = false;
+          }
+        }
       }
+      if (dom.dirEnabled) dom.dirEnabled.checked = !lighting.neutralMode && isStageSunActive();
+      if (dom.dirShadows) dom.dirShadows.checked = Boolean(lighting.shadowsEnabled && lighting.dirLight.castShadow);
+      syncShadowResolutionUI();
       if (sceneStore.selected === lighting.dirLight) syncAnimatedInspectorValues();
       syncViewportContextMenu();
     }
@@ -159,22 +193,17 @@ export function bindSettingsPanel() {
   dom.dirShadows?.addEventListener('change', (e) => {
     if (!lighting.dirLight) return;
     const on = Boolean(e.target.checked);
-    lighting.dirLight.castShadow = on;
     if (on) {
-      exitNeutralModeIfNeeded();
-      lighting.dirLight.visible = true;
-      if (!(lighting.dirLight.intensity > 0)) {
-        lighting.dirLight.intensity = 1.2;
-        if (dom.dirIntensity) {
-          dom.dirIntensity.value = '1.2';
-          syncRangeVisual(dom.dirIntensity);
-        }
-        if (dom.dirIntensityVal) dom.dirIntensityVal.textContent = '1.2';
-      }
+      assignExclusiveShadowCaster(lighting.dirLight);
+      setGlobalShadowsEnabled(true);
+    } else {
+      lighting.dirLight.castShadow = false;
     }
+    if (dom.dirEnabled) dom.dirEnabled.checked = !lighting.neutralMode && isStageSunActive();
+    if (dom.pointShadows) dom.pointShadows.checked = Boolean(lighting.shadowsEnabled && lighting.pointLight?.castShadow);
     syncShadowResolutionUI();
     syncViewportContextMenu();
-    if (sceneStore.selected === lighting.dirLight) syncAnimatedInspectorValues();
+    if (sceneStore.selected?.isLight) syncAnimatedInspectorValues();
     recordAutoKeyframeIfNeeded([lighting.dirLight], { properties: ['castShadow'] });
   });
   dom.dirShadowRes?.addEventListener('change', (e) => {
@@ -204,16 +233,7 @@ export function bindSettingsPanel() {
     const on = Boolean(e.target.checked);
     lighting.orbitLight = on;
     if (on && lighting.dirLight) {
-      exitNeutralModeIfNeeded();
-      lighting.dirLight.visible = true;
-      if (!(lighting.dirLight.intensity > 0)) {
-        lighting.dirLight.intensity = 1.2;
-        if (dom.dirIntensity) {
-          dom.dirIntensity.value = '1.2';
-          syncRangeVisual(dom.dirIntensity);
-        }
-        if (dom.dirIntensityVal) dom.dirIntensityVal.textContent = '1.2';
-      }
+      setStageSunEnabled(true);
       syncViewportContextMenu();
     }
   });
@@ -222,11 +242,20 @@ export function bindSettingsPanel() {
     const v = Number(e.target.value);
     dom.pointIntensityVal.textContent = v.toFixed(1);
     if (lighting.pointLight) {
+      const wasPtActive = !lighting.neutralMode && isLightEnabled(lighting.pointLight) && Number(lighting.pointLight.intensity || 0) > 0;
       lighting.pointLight.intensity = v;
       if (v > 0) {
         exitNeutralModeIfNeeded();
-        lighting.pointLight.visible = true;
+        setLightVisibility(lighting.pointLight, true);
+        if (!wasPtActive) {
+          if (lighting.shadowsEnabled && !hasAnyActiveShadowCaster()) {
+            assignExclusiveShadowCaster(lighting.pointLight);
+          } else if (!lighting.shadowsEnabled) {
+            lighting.pointLight.castShadow = false;
+          }
+        }
       }
+      if (dom.pointShadows) dom.pointShadows.checked = Boolean(lighting.shadowsEnabled && lighting.pointLight.castShadow);
       if (sceneStore.selected === lighting.pointLight) syncAnimatedInspectorValues();
       syncViewportContextMenu();
     }
@@ -240,6 +269,23 @@ export function bindSettingsPanel() {
     }
   });
   bindAutoKeyframeControl(dom.pointColor, getPointLight, 'color');
+
+  dom.pointShadows?.addEventListener('change', (e) => {
+    if (!lighting.pointLight) return;
+    const on = Boolean(e.target.checked);
+    if (on) {
+      assignExclusiveShadowCaster(lighting.pointLight);
+      setGlobalShadowsEnabled(true);
+    } else {
+      lighting.pointLight.castShadow = false;
+    }
+    if (dom.dirShadows) dom.dirShadows.checked = Boolean(lighting.shadowsEnabled && lighting.dirLight?.castShadow);
+    syncShadowResolutionUI();
+    syncViewportContextMenu();
+    if (sceneStore.selected?.isLight) syncAnimatedInspectorValues();
+    recordAutoKeyframeIfNeeded([lighting.pointLight], { properties: ['castShadow'] });
+  });
+
   dom.ambIntensity?.addEventListener('input', (e) => {
     const v = Number(e.target.value);
     dom.ambIntensityVal.textContent = v.toFixed(2);
@@ -247,13 +293,14 @@ export function bindSettingsPanel() {
       lighting.ambientLight.intensity = v;
       if (v > 0) {
         exitNeutralModeIfNeeded();
-        lighting.ambientLight.visible = true;
+        setLightVisibility(lighting.ambientLight, true);
       }
       syncViewportContextMenu();
     }
   });
   dom.neutralLighting?.addEventListener('change', (e) => {
     setNeutralLightingMode(e.target.checked);
+    if (dom.dirEnabled) dom.dirEnabled.checked = !lighting.neutralMode && isStageSunActive();
     syncViewportContextMenu();
   });
 

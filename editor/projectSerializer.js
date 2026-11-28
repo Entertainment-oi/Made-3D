@@ -782,7 +782,9 @@ export function serializeStudioScene({
         ? 'pointLight'
         : 'group',
       name: node.name || '',
-      visible: node.visible !== false,
+      visible: node.isLight && node.userData?.enabled !== undefined
+        ? Boolean(node.userData.enabled)
+        : node.visible !== false,
       castShadow: Boolean(node.castShadow),
       receiveShadow: node.receiveShadow !== false,
       pickable: node.pickable !== false,
@@ -825,6 +827,12 @@ export function serializeStudioScene({
       out.intensity = node.intensity ?? 8;
       out.distance = node.distance ?? 10;
       out.decay = node.decay ?? 2;
+      out.shadow = {
+        mapSize: node.shadow?.mapSize ?? 1024,
+        bias: node.shadow?.bias ?? 0.002,
+        radius: node.shadow?.radius ?? 1.25,
+        autoQuality: node.shadow?.autoQuality !== false,
+      };
     } else if (out.kind === 'spotLight') {
       out.color = node.color ? node.color.getHex() : 0xfff1d6;
       out.intensity = node.intensity ?? 14;
@@ -832,6 +840,12 @@ export function serializeStudioScene({
       out.angle = node.angle ?? Math.PI / 6;
       out.penumbra = node.penumbra ?? 0.3;
       out.decay = node.decay ?? 2;
+      out.shadow = {
+        mapSize: node.shadow?.mapSize ?? 1024,
+        bias: node.shadow?.bias ?? 0.002,
+        radius: node.shadow?.radius ?? 1.25,
+        autoQuality: node.shadow?.autoQuality !== false,
+      };
     } else if (out.kind === 'mesh' || out.kind === 'skinnedMesh') {
       out.geometry = serializeGeometry(node.geometry, { binaryTypedArrays });
       out.material = serializeMaterialPool(materials, matMap, textures, texMap, node.material);
@@ -954,10 +968,14 @@ export function serializeStudioScene({
       gridVisible: sceneStore.grid ? sceneStore.grid.visible !== false : true,
       floorVisible: sceneStore.floor ? sceneStore.floor.visible !== false : true,
       neutralMode: Boolean(lighting.neutralMode),
+      shadowsEnabled: Boolean(lighting.shadowsEnabled),
       orbitLight: Boolean(lighting.orbitLight),
       ambientIntensity: lighting.ambientLight?.intensity ?? 0,
       dirLight: lighting.dirLight
         ? {
+            visible: lighting.dirLight.userData?.enabled !== undefined
+              ? Boolean(lighting.dirLight.userData.enabled)
+              : lighting.dirLight.visible !== false,
             intensity: lighting.dirLight.intensity ?? 0,
             color: lighting.dirLight.color ? lighting.dirLight.color.getHex() : 0xfff3df,
             castShadow: Boolean(lighting.dirLight.castShadow),
@@ -973,8 +991,15 @@ export function serializeStudioScene({
         : null,
       pointLight: lighting.pointLight
         ? {
+            visible: lighting.pointLight.userData?.enabled !== undefined
+              ? Boolean(lighting.pointLight.userData.enabled)
+              : lighting.pointLight.visible !== false,
             intensity: lighting.pointLight.intensity ?? 0,
             color: lighting.pointLight.color ? lighting.pointLight.color.getHex() : 0xffffff,
+            castShadow: Boolean(lighting.pointLight.castShadow),
+            mapSize: lighting.pointLight.shadow?.mapSize ?? 1024,
+            autoQuality: lighting.pointLight.shadow?.autoQuality !== false,
+            radius: lighting.pointLight.shadow?.radius ?? 1.25,
             position: [
               lighting.pointLight.position.x,
               lighting.pointLight.position.y,
@@ -1097,6 +1122,12 @@ export async function restoreProjectSceneData(sceneData, {
       }
     } else if (nd.kind === 'pointLight') {
       obj = new PointLight(nd.color ?? 0xffe4b5, nd.intensity ?? 8, nd.distance ?? 10, nd.decay ?? 2);
+      if (nd.shadow && obj.shadow) {
+        obj.shadow.mapSize = nd.shadow.mapSize ?? 1024;
+        obj.shadow.bias = nd.shadow.bias ?? 0.002;
+        obj.shadow.radius = nd.shadow.radius ?? 1.25;
+        obj.shadow.autoQuality = nd.shadow.autoQuality !== false;
+      }
     } else if (nd.kind === 'spotLight') {
       obj = new SpotLight(
         nd.color ?? 0xfff1d6,
@@ -1106,16 +1137,26 @@ export async function restoreProjectSceneData(sceneData, {
         nd.penumbra ?? 0.3,
         nd.decay ?? 2
       );
+      if (nd.shadow && obj.shadow) {
+        obj.shadow.mapSize = nd.shadow.mapSize ?? 1024;
+        obj.shadow.bias = nd.shadow.bias ?? 0.002;
+        obj.shadow.radius = nd.shadow.radius ?? 1.25;
+        obj.shadow.autoQuality = nd.shadow.autoQuality !== false;
+      }
     } else {
       obj = new Object3D();
     }
 
     obj.name = nd.name || '';
     obj.visible = nd.visible !== false;
+    if (obj.isLight) {
+      if (!obj.userData) obj.userData = {};
+      obj.userData.enabled = obj.visible;
+    }
     obj.castShadow = Boolean(nd.castShadow);
     obj.receiveShadow = nd.receiveShadow !== false;
     obj.pickable = nd.pickable !== false;
-    obj.exportable = nd.exportable !== false;
+    obj.exportable = obj.isLight && !obj.isAmbientLight ? true : nd.exportable !== false;
     obj.outline = nd.outline !== false;
     obj.isFolder = Boolean(nd.isFolder);
     obj.isGroup = Boolean(nd.isGroup);
@@ -1225,12 +1266,20 @@ export async function restoreProjectSceneData(sceneData, {
   if (lighting.ambientLight) {
     const ambInt = st.ambientIntensity !== undefined ? st.ambientIntensity : 0;
     lighting.ambientLight.intensity = ambInt;
+    if (!lighting.ambientLight.userData) lighting.ambientLight.userData = {};
+    lighting.ambientLight.userData.enabled = true;
+    lighting.ambientLight.visible = true;
     if (dom?.ambIntensity) dom.ambIntensity.value = String(ambInt);
     if (dom?.ambIntensityVal) dom.ambIntensityVal.textContent = Number(ambInt).toFixed(2);
   }
+  const nextNeutral = st.neutralMode !== undefined ? Boolean(st.neutralMode) : true;
   if (lighting.dirLight) {
     const dCfg = st.dirLight || {};
     lighting.dirLight.intensity = dCfg.intensity ?? 0;
+    const dirVis = dCfg.visible !== undefined ? Boolean(dCfg.visible) : Number(lighting.dirLight.intensity || 0) > 0;
+    if (!lighting.dirLight.userData) lighting.dirLight.userData = {};
+    lighting.dirLight.userData.enabled = dirVis;
+    lighting.dirLight.visible = dirVis;
     lighting.dirLight.color.set(dCfg.color ?? 0xfff3df);
     lighting.dirLight.castShadow = Boolean(dCfg.castShadow);
     lighting.dirLight.shadow.mapSize = dCfg.mapSize ?? 1024;
@@ -1238,6 +1287,9 @@ export async function restoreProjectSceneData(sceneData, {
     lighting.dirLight.shadow.radius = dCfg.radius ?? 1.25;
     if (dCfg.position) {
       lighting.dirLight.position.set(dCfg.position[0], dCfg.position[1], dCfg.position[2]);
+    }
+    if (dom?.dirEnabled) {
+      dom.dirEnabled.checked = Boolean(!nextNeutral && dirVis && Number(lighting.dirLight.intensity || 0) > 0);
     }
     if (dom?.dirIntensity) dom.dirIntensity.value = String(lighting.dirLight.intensity);
     if (dom?.dirIntensityVal) dom.dirIntensityVal.textContent = Number(lighting.dirLight.intensity).toFixed(1);
@@ -1250,17 +1302,53 @@ export async function restoreProjectSceneData(sceneData, {
   if (lighting.pointLight) {
     const pCfg = st.pointLight || {};
     lighting.pointLight.intensity = pCfg.intensity ?? 0;
+    const ptVis = pCfg.visible !== undefined ? Boolean(pCfg.visible) : Number(lighting.pointLight.intensity || 0) > 0;
+    if (!lighting.pointLight.userData) lighting.pointLight.userData = {};
+    lighting.pointLight.userData.enabled = ptVis;
+    lighting.pointLight.visible = ptVis;
     lighting.pointLight.color.set(pCfg.color ?? 0xffffff);
+    lighting.pointLight.castShadow = Boolean(pCfg.castShadow);
+    if (lighting.pointLight.shadow) {
+      lighting.pointLight.shadow.mapSize = pCfg.mapSize ?? 1024;
+      lighting.pointLight.shadow.autoQuality = pCfg.autoQuality !== false;
+      lighting.pointLight.shadow.radius = pCfg.radius ?? 1.25;
+    }
     if (pCfg.position) {
       lighting.pointLight.position.set(pCfg.position[0], pCfg.position[1], pCfg.position[2]);
     }
     if (dom?.pointIntensity) dom.pointIntensity.value = String(lighting.pointLight.intensity);
     if (dom?.pointIntensityVal) dom.pointIntensityVal.textContent = Number(lighting.pointLight.intensity).toFixed(1);
     if (dom?.pointColor) dom.pointColor.value = lighting.pointLight.color.getStyle();
+    if (dom?.pointShadows) dom.pointShadows.checked = lighting.pointLight.castShadow;
   }
   lighting.orbitLight = Boolean(st.orbitLight);
   if (dom?.dirOrbit) dom.dirOrbit.checked = lighting.orbitLight;
-  setNeutralLightingMode?.(st.neutralMode !== undefined ? Boolean(st.neutralMode) : true, { silent: true });
+  let hasRestoredShadowCaster = Boolean(
+    lighting.dirLight?.castShadow || lighting.pointLight?.castShadow
+  );
+  if (!hasRestoredShadowCaster && Array.isArray(sceneStore.userObjects)) {
+    for (const uo of sceneStore.userObjects) {
+      uo?.traverse?.((n) => {
+        if (n?.isLight && n.castShadow) hasRestoredShadowCaster = true;
+      });
+      if (hasRestoredShadowCaster) break;
+    }
+  }
+  const nextShadows = st.shadowsEnabled !== undefined
+    ? Boolean(st.shadowsEnabled)
+    : hasRestoredShadowCaster;
+  lighting.shadowsEnabled = nextShadows;
+  if (viewport.renderer) {
+    viewport.renderer.shadowsEnabled = nextShadows;
+  }
+  if (dom?.dirShadows && lighting.dirLight) {
+    dom.dirShadows.checked = Boolean(nextShadows && lighting.dirLight.castShadow);
+    syncShadowResolutionUI?.();
+  }
+  if (dom?.pointShadows && lighting.pointLight) {
+    dom.pointShadows.checked = Boolean(nextShadows && lighting.pointLight.castShadow);
+  }
+  setNeutralLightingMode?.(nextNeutral, { silent: true });
 
   // Restaurar animaciones
   if (timeline) {
@@ -1386,9 +1474,11 @@ export function createBlankProjectSceneData(template = 'empty') {
       gridVisible: true,
       floorVisible: true,
       neutralMode: true,
+      shadowsEnabled: false,
       orbitLight: false,
       ambientIntensity: 0,
       dirLight: {
+        visible: false,
         intensity: 0,
         color: 0xfff3df,
         castShadow: false,
@@ -1398,8 +1488,13 @@ export function createBlankProjectSceneData(template = 'empty') {
         position: [7, 10, 6],
       },
       pointLight: {
+        visible: false,
         intensity: 0,
         color: 0xffffff,
+        castShadow: false,
+        mapSize: 1024,
+        autoQuality: true,
+        radius: 1.25,
         position: [-4.5, 3.2, -3.5],
       },
     },
@@ -1713,6 +1808,7 @@ export async function buildProjectFromModelFiles(fileList) {
     orbitLight: false,
     ambientIntensity: 0,
     dirLight: {
+      visible: false,
       intensity: 0,
       color: 0xfff3df,
       castShadow: false,
@@ -1722,8 +1818,13 @@ export async function buildProjectFromModelFiles(fileList) {
       position: [7, 10, 6],
     },
     pointLight: {
+      visible: false,
       intensity: 0,
       color: 0xffffff,
+      castShadow: false,
+      mapSize: 1024,
+      autoQuality: true,
+      radius: 1.25,
       position: [-4.5, 3.2, -3.5],
     },
   };

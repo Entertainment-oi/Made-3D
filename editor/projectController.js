@@ -28,6 +28,7 @@ import {
   syncSelectedUI,
   renderObjectList,
   closeAllPopovers,
+  syncViewportContextMenu,
 } from './inspectorUI.js';
 import { syncAnimationUI } from './animationController.js';
 import {
@@ -254,6 +255,7 @@ export async function initStudioProject() {
     }
   }
 
+  syncViewportContextMenu();
   bindProjectUI();
 }
 

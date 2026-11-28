@@ -515,9 +515,12 @@ void main() {
   vec3 envFill = vec3(0.0);
   if (uEnvHasMap > 0.5 && uEnvIntensity > 0.0 && uEnvMapIntensity > 0.0) {
     float ndvC = max(dot(n, viewDir), 0.0);
-    float fresC = pow(1.0 - ndvC, 4.0) * 0.25 + 0.04;
+    float roughC = clamp(1.0 - sqrt(clamp(uShininess / 128.0, 0.0, 1.0)), 0.08, 0.78);
+    float fresC = pow(1.0 - ndvC, 4.0) * (0.45 * (1.0 - roughC * 0.6)) + 0.05;
     vec3 reflC = reflect(-viewDir, n);
-    envFill = (base.rgb * m3dEvalSH(n) * 0.35 + m3dSampleEnv(reflC, max(uEnvMaxMip * 0.35, 0.0)) * fresC * uSpecular) * ao * uEnvIntensity * uEnvMapIntensity;
+    vec3 irrC = m3dEvalSH(n);
+    vec3 prefC = m3dSampleEnv(reflC, roughC * max(uEnvMaxMip, 0.0));
+    envFill = (base.rgb * irrC * 0.85 + prefC * fresC * uSpecular) * ao * uEnvIntensity * uEnvMapIntensity;
   }
 
   outc = base.rgb * diffLight + specLight + envFill + emissiveTerm;

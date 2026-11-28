@@ -349,6 +349,7 @@ export async function initEngine(backendPref = 'auto') {
       backend: backendPref,
       quality: 'auto',
       antialias: true,
+      neutralLighting: Boolean(lighting.neutralMode),
     });
     renderer.onContextLost = () => {
       showFallback('Se perdió el contexto gráfico. Puedes reintentar o recargar la página.');
@@ -420,15 +421,16 @@ export async function initEngine(backendPref = 'auto') {
   scene.add(floor);
   sceneStore.floor = floor;
 
-  const ambient = new AmbientLight(0xb8c7e0, 0.35);
+  const ambient = new AmbientLight(0xffffff, 0);
+  ambient.visible = !lighting.neutralMode;
   scene.add(ambient);
   lighting.ambientLight = ambient;
 
-  const dir = new DirectionalLight(0xfff3df, 1.2);
+  const dir = new DirectionalLight(0xfff3df, 0);
   dir.name = 'Sol 1';
   dir.position.set(7, 10, 6);
   dir.target.set(0, 0, 0);
-  dir.castShadow = true;
+  dir.castShadow = false;
   dir.shadow.mapSize = 1024;
   dir.shadow.bias = 0.002;
   dir.shadow.radius = 1.25;
@@ -436,15 +438,17 @@ export async function initEngine(backendPref = 'auto') {
   dir.pickable = false;
   dir.exportable = false;
   dir.showOverlay = false;
+  dir.visible = !lighting.neutralMode;
   scene.add(dir);
   lighting.dirLight = dir;
 
-  const point = new PointLight(0x5ea3ff, 6, 12, 2);
+  const point = new PointLight(0xffffff, 0, 12, 2);
   point.name = 'Luz puntual 1';
   point.position.set(-4.5, 3.2, -3.5);
   point.pickable = false;
   point.exportable = false;
   point.showOverlay = false;
+  point.visible = !lighting.neutralMode;
   scene.add(point);
   lighting.pointLight = point;
 
@@ -481,6 +485,7 @@ export async function switchRenderBackend(backendPref = 'auto') {
     quality,
     colorSpace,
     antialias: true,
+    neutralLighting: Boolean(lighting.neutralMode),
   });
   nextRenderer.clearColor = clearColor;
   nextRenderer.onContextLost = () => {

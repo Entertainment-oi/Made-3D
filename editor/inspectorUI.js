@@ -20,7 +20,7 @@ import {
   bindObjectInspector,
 } from './ui/objectInspector.js';
 import { bindSettingsPanel, syncAnimatedSettingsLights } from './ui/settingsPanel.js';
-import { bindViewportContextMenu } from './ui/viewportMenu.js';
+import { bindViewportContextMenu, syncViewportContextMenu } from './ui/viewportMenu.js';
 import { bindShortcutsAndModes } from './ui/shortcuts.js';
 import { bindRangeControls } from './ui/rangeControls.js';
 import { bindRigControls } from './rigController.js';
@@ -39,6 +39,7 @@ export {
   syncSelectedUI,
   syncAnimatedInspectorValues,
   syncAnimatedSettingsLights,
+  syncViewportContextMenu,
 };
 
 export function bindUI() {

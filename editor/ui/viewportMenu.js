@@ -3,6 +3,7 @@ import { dom, setStatus } from '../dom.js';
 import { viewport, sceneStore, lighting, sculpt, edit, rig, paint } from '../store.js';
 import { resetCamera, syncShadowResolutionUI } from '../viewport.js';
 import { setNeutralLightingMode, applyEnvironmentPreset } from '../sceneActions.js';
+import { syncRangeVisual } from './rangeControls.js';
 import { closeAllPopovers } from './popovers.js';
 
 const LONG_PRESS_MS = 450;
@@ -227,6 +228,17 @@ export function bindViewportContextMenu() {
       lighting.dirLight.castShadow = true;
     } else {
       lighting.dirLight.castShadow = !lighting.dirLight.castShadow;
+    }
+    if (lighting.dirLight.castShadow) {
+      lighting.dirLight.visible = true;
+      if (!(lighting.dirLight.intensity > 0)) {
+        lighting.dirLight.intensity = 1.2;
+        if (dom.dirIntensity) {
+          dom.dirIntensity.value = '1.2';
+          syncRangeVisual(dom.dirIntensity);
+        }
+        if (dom.dirIntensityVal) dom.dirIntensityVal.textContent = '1.2';
+      }
     }
     if (dom.dirShadows) dom.dirShadows.checked = Boolean(lighting.dirLight.castShadow);
     syncShadowResolutionUI();

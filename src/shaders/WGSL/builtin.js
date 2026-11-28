@@ -453,13 +453,14 @@ fn fs_main(in: VsOut, @builtin(front_facing) frontFacing: bool) -> @location(0) 
   }
 
   let reflC = reflect(-viewDir, n);
-  let prefC = m3dSampleEnv(reflC, max(envMaxMip * 0.35, 0.0));
+  let roughC = clamp(1.0 - sqrt(clamp(shininessPx / 128.0, 0.0, 1.0)), 0.08, 0.78);
+  let prefC = m3dSampleEnv(reflC, roughC * max(envMaxMip, 0.0));
   let irrC = m3dEvalSH(n);
   var envFill = vec3<f32>(0.0);
   if (envHas > 0.5 && envInt > 0.0 && matEnvInt > 0.0) {
     let ndvC = max(dot(n, viewDir), 0.0);
-    let fresC = pow(1.0 - ndvC, 4.0) * 0.25 + 0.04;
-    envFill = (base.rgb * irrC * 0.35 + prefC * fresC * specStr) * ao * envInt * matEnvInt;
+    let fresC = pow(1.0 - ndvC, 4.0) * (0.45 * (1.0 - roughC * 0.6)) + 0.05;
+    envFill = (base.rgb * irrC * 0.85 + prefC * fresC * specStr) * ao * envInt * matEnvInt;
   }
 
   outc = base.rgb * diffLight + specLight + envFill + emissiveTerm;

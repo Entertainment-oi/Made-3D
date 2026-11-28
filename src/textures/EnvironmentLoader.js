@@ -351,7 +351,7 @@ function normVec(v) {
 
 /**
  * Genera un entorno HDRI procedural equirectangular listo para PBR/IBL.
- * Presets disponibles: 'studio', 'sunset', 'outdoor', 'warehouse'.
+ * Presets disponibles: 'studio', 'sunset', 'overcast', 'night', 'outdoor', 'warehouse'.
  */
 export function createProceduralEnvironment(preset = 'studio', width = 256, height = 128) {
   const mode = String(preset || 'studio').toLowerCase();
@@ -363,6 +363,7 @@ export function createProceduralEnvironment(preset = 'studio', width = 256, heig
 
   const sunSunset = normVec([0.82, 0.16, -0.55]);
   const sunOutdoor = normVec([0.55, 0.72, 0.42]);
+  const skyOvercast = normVec([0.2, 0.92, 0.3]);
 
   // Bases para paneles rectangulares de estudio
   const stUp1 = normVec([-0.42, 0.62, -0.66]);
@@ -370,6 +371,15 @@ export function createProceduralEnvironment(preset = 'studio', width = 256, heig
   const stCenter2 = normVec([-0.82, 0.35, 0.45]);
   const stRight2 = normVec([0.48, 0, 0.88]);
   const stUp2 = normVec([0.15, 0.94, -0.08]);
+
+  // Bases para paneles neón de noche
+  const nCyanCenter = normVec([0.74, 0.24, 0.63]);
+  const nCyanRight = normVec([-0.65, 0, 0.76]);
+  const nCyanUp = normVec([-0.18, 0.97, -0.15]);
+  const nPinkCenter = normVec([-0.78, 0.28, -0.56]);
+  const nPinkRight = normVec([0.58, 0, -0.81]);
+  const nPinkUp = normVec([0.22, 0.96, 0.16]);
+  const nVioletGlow = normVec([0.0, 0.78, -0.62]);
 
   for (let y = 0; y < height; y++) {
     const v = (y + 0.5) / height;
@@ -404,6 +414,48 @@ export function createProceduralEnvironment(preset = 'studio', width = 256, heig
         r += s[0] + halo[0];
         g += s[1] + halo[1];
         b += s[2] + halo[2];
+      } else if (mode === 'overcast') {
+        const up = clamp01(dy);
+        const down = clamp01(-dy);
+        const horiz = Math.exp(-Math.abs(dy) * 3.4);
+        const cloudRipple =
+          1.0 +
+          0.1 * Math.sin(dx * 3.2 + dz * 2.4) +
+          0.07 * Math.cos(dz * 4.6 - dx * 2.1);
+        // Cielo nublado difuso y suave sin focos duros
+        r = (0.48 * up + 0.66 * horiz + 0.20 * (1 - down)) * cloudRipple;
+        g = (0.54 * up + 0.71 * horiz + 0.21 * (1 - down)) * cloudRipple;
+        b = (0.64 * up + 0.78 * horiz + 0.24 * (1 - down)) * cloudRipple;
+        if (dy < 0) {
+          r = 0.24 - down * 0.12;
+          g = 0.25 - down * 0.12;
+          b = 0.28 - down * 0.12;
+        }
+        const broad = addSoftLight(dir, skyOvercast, 0.88, [0.52, 0.56, 0.62]);
+        r += broad[0];
+        g += broad[1];
+        b += broad[2];
+      } else if (mode === 'night') {
+        const up = clamp01(dy);
+        const down = clamp01(-dy);
+        const horiz = Math.exp(-Math.abs(dy) * 5.2);
+        // Cielo nocturno profundo + neón cian y magenta para alto contraste
+        r = 0.018 * up + 0.065 * horiz + 0.018 * (1 - down);
+        g = 0.024 * up + 0.045 * horiz + 0.020 * (1 - down);
+        b = 0.070 * up + 0.135 * horiz + 0.038 * (1 - down);
+        if (dy < 0) {
+          r *= 0.85;
+          g *= 0.85;
+          b *= 0.95;
+        }
+        const cyanBox = addRectBox(dir, nCyanCenter, nCyanRight, nCyanUp, 0.24, 0.34, [0.25, 4.6, 6.0]);
+        const cyanGlow = addSoftLight(dir, nCyanCenter, 0.45, [0.14, 1.15, 1.65]);
+        const pinkBox = addRectBox(dir, nPinkCenter, nPinkRight, nPinkUp, 0.34, 0.16, [5.8, 0.35, 3.6]);
+        const pinkGlow = addSoftLight(dir, nPinkCenter, 0.45, [1.45, 0.18, 1.05]);
+        const violet = addSoftLight(dir, nVioletGlow, 0.52, [0.95, 0.32, 2.2]);
+        r += cyanBox[0] + cyanGlow[0] + pinkBox[0] + pinkGlow[0] + violet[0];
+        g += cyanBox[1] + cyanGlow[1] + pinkBox[1] + pinkGlow[1] + violet[1];
+        b += cyanBox[2] + cyanGlow[2] + pinkBox[2] + pinkGlow[2] + violet[2];
       } else if (mode === 'outdoor') {
         const up = clamp01(dy);
         const down = clamp01(-dy);

@@ -53,6 +53,7 @@ import {
   ObjectKeyframeTrack,
 } from '../src/modules/animation.js';
 import { createProceduralEnvironment } from '../src/modules/environment.js';
+import { syncAllRanges } from './ui/rangeControls.js';
 
 const PROJECT_FORMAT_VERSION = 1;
 
@@ -918,7 +919,7 @@ export function serializeStudioScene({
   const activeCam = viewport.camera || viewport.perspCam;
   const isOrtho = Boolean(activeCam && viewport.orthoCam && activeCam === viewport.orthoCam);
   const envTex = viewport.scene?.environment;
-  const envPreset = viewport.scene?.environmentPreset || 'studio';
+  const envPreset = viewport.scene?.environmentPreset || 'none';
   const envCustomDataUrl =
     envPreset === 'custom' && envTex ? textureImageToDataUrl(envTex) : null;
 
@@ -954,10 +955,10 @@ export function serializeStudioScene({
       floorVisible: sceneStore.floor ? sceneStore.floor.visible !== false : true,
       neutralMode: Boolean(lighting.neutralMode),
       orbitLight: Boolean(lighting.orbitLight),
-      ambientIntensity: lighting.ambientLight?.intensity ?? 0.35,
+      ambientIntensity: lighting.ambientLight?.intensity ?? 0,
       dirLight: lighting.dirLight
         ? {
-            intensity: lighting.dirLight.intensity ?? 1.2,
+            intensity: lighting.dirLight.intensity ?? 0,
             color: lighting.dirLight.color ? lighting.dirLight.color.getHex() : 0xfff3df,
             castShadow: Boolean(lighting.dirLight.castShadow),
             mapSize: lighting.dirLight.shadow?.mapSize ?? 1024,
@@ -972,8 +973,8 @@ export function serializeStudioScene({
         : null,
       pointLight: lighting.pointLight
         ? {
-            intensity: lighting.pointLight.intensity ?? 6,
-            color: lighting.pointLight.color ? lighting.pointLight.color.getHex() : 0x5ea3ff,
+            intensity: lighting.pointLight.intensity ?? 0,
+            color: lighting.pointLight.color ? lighting.pointLight.color.getHex() : 0xffffff,
             position: [
               lighting.pointLight.position.x,
               lighting.pointLight.position.y,
@@ -1184,9 +1185,19 @@ export async function restoreProjectSceneData(sceneData, {
       viewport.scene.environment = tex;
       viewport.scene.environmentPreset = 'custom';
       viewport.scene.environmentIntensity = env.intensity ?? 1.0;
+      if (dom?.envPreset) {
+        const customOpt = dom.envPreset.querySelector('option[value="custom"]');
+        if (customOpt) {
+          customOpt.hidden = false;
+          customOpt.textContent = 'Archivo personalizado';
+        }
+        dom.envPreset.value = 'custom';
+      }
+      if (dom?.envIntensity) dom.envIntensity.value = String(viewport.scene.environmentIntensity);
+      if (dom?.envIntensityVal) dom.envIntensityVal.textContent = viewport.scene.environmentIntensity.toFixed(2);
     }
   } else {
-    applyEnvironmentPreset?.(env.preset || 'studio', { intensity: env.intensity ?? 0.65 });
+    applyEnvironmentPreset?.(env.preset || 'none', { intensity: env.intensity ?? 0.65, preserveNeutral: true });
   }
 
   // Escenario y Luces
@@ -1211,20 +1222,22 @@ export async function restoreProjectSceneData(sceneData, {
     sceneStore.floor.visible = st.floorVisible !== false;
     if (dom?.floorVisible) dom.floorVisible.checked = sceneStore.floor.visible;
   }
-  if (lighting.ambientLight && st.ambientIntensity !== undefined) {
-    lighting.ambientLight.intensity = st.ambientIntensity;
-    if (dom?.ambIntensity) dom.ambIntensity.value = String(st.ambientIntensity);
-    if (dom?.ambIntensityVal) dom.ambIntensityVal.textContent = Number(st.ambientIntensity).toFixed(2);
+  if (lighting.ambientLight) {
+    const ambInt = st.ambientIntensity !== undefined ? st.ambientIntensity : 0;
+    lighting.ambientLight.intensity = ambInt;
+    if (dom?.ambIntensity) dom.ambIntensity.value = String(ambInt);
+    if (dom?.ambIntensityVal) dom.ambIntensityVal.textContent = Number(ambInt).toFixed(2);
   }
-  if (lighting.dirLight && st.dirLight) {
-    lighting.dirLight.intensity = st.dirLight.intensity ?? 1.2;
-    lighting.dirLight.color.set(st.dirLight.color ?? 0xfff3df);
-    lighting.dirLight.castShadow = st.dirLight.castShadow !== false;
-    lighting.dirLight.shadow.mapSize = st.dirLight.mapSize ?? 1024;
-    lighting.dirLight.shadow.autoQuality = Boolean(st.dirLight.autoQuality);
-    lighting.dirLight.shadow.radius = st.dirLight.radius ?? 1.25;
-    if (st.dirLight.position) {
-      lighting.dirLight.position.set(st.dirLight.position[0], st.dirLight.position[1], st.dirLight.position[2]);
+  if (lighting.dirLight) {
+    const dCfg = st.dirLight || {};
+    lighting.dirLight.intensity = dCfg.intensity ?? 0;
+    lighting.dirLight.color.set(dCfg.color ?? 0xfff3df);
+    lighting.dirLight.castShadow = Boolean(dCfg.castShadow);
+    lighting.dirLight.shadow.mapSize = dCfg.mapSize ?? 1024;
+    lighting.dirLight.shadow.autoQuality = dCfg.autoQuality !== false;
+    lighting.dirLight.shadow.radius = dCfg.radius ?? 1.25;
+    if (dCfg.position) {
+      lighting.dirLight.position.set(dCfg.position[0], dCfg.position[1], dCfg.position[2]);
     }
     if (dom?.dirIntensity) dom.dirIntensity.value = String(lighting.dirLight.intensity);
     if (dom?.dirIntensityVal) dom.dirIntensityVal.textContent = Number(lighting.dirLight.intensity).toFixed(1);
@@ -1234,11 +1247,12 @@ export async function restoreProjectSceneData(sceneData, {
     if (dom?.dirShadowSoftVal) dom.dirShadowSoftVal.textContent = Number(lighting.dirLight.shadow.radius).toFixed(2);
     syncShadowResolutionUI?.();
   }
-  if (lighting.pointLight && st.pointLight) {
-    lighting.pointLight.intensity = st.pointLight.intensity ?? 6;
-    lighting.pointLight.color.set(st.pointLight.color ?? 0x5ea3ff);
-    if (st.pointLight.position) {
-      lighting.pointLight.position.set(st.pointLight.position[0], st.pointLight.position[1], st.pointLight.position[2]);
+  if (lighting.pointLight) {
+    const pCfg = st.pointLight || {};
+    lighting.pointLight.intensity = pCfg.intensity ?? 0;
+    lighting.pointLight.color.set(pCfg.color ?? 0xffffff);
+    if (pCfg.position) {
+      lighting.pointLight.position.set(pCfg.position[0], pCfg.position[1], pCfg.position[2]);
     }
     if (dom?.pointIntensity) dom.pointIntensity.value = String(lighting.pointLight.intensity);
     if (dom?.pointIntensityVal) dom.pointIntensityVal.textContent = Number(lighting.pointLight.intensity).toFixed(1);
@@ -1246,7 +1260,7 @@ export async function restoreProjectSceneData(sceneData, {
   }
   lighting.orbitLight = Boolean(st.orbitLight);
   if (dom?.dirOrbit) dom.dirOrbit.checked = lighting.orbitLight;
-  setNeutralLightingMode?.(Boolean(st.neutralMode), { silent: true });
+  setNeutralLightingMode?.(st.neutralMode !== undefined ? Boolean(st.neutralMode) : true, { silent: true });
 
   // Restaurar animaciones
   if (timeline) {
@@ -1346,6 +1360,7 @@ export async function restoreProjectSceneData(sceneData, {
   syncSelectedUI?.();
   syncAnimationUI?.();
   renderObjectList?.();
+  syncAllRanges();
   return true;
 }
 
@@ -1363,28 +1378,28 @@ export function createBlankProjectSceneData(template = 'empty') {
       target: [0, 0, 0],
       activeSceneCameraUid: null,
     },
-    environment: { preset: 'studio', intensity: 0.65, customDataUrl: null },
+    environment: { preset: 'none', intensity: 0.65, customDataUrl: null },
     stage: {
       bgColor: '#121110',
       fogEnabled: true,
       fogFar: 38,
       gridVisible: true,
       floorVisible: true,
-      neutralMode: false,
+      neutralMode: true,
       orbitLight: false,
-      ambientIntensity: 0.35,
+      ambientIntensity: 0,
       dirLight: {
-        intensity: 1.2,
+        intensity: 0,
         color: 0xfff3df,
-        castShadow: true,
+        castShadow: false,
         mapSize: 1024,
         autoQuality: true,
         radius: 1.25,
         position: [7, 10, 6],
       },
       pointLight: {
-        intensity: 6,
-        color: 0x5ea3ff,
+        intensity: 0,
+        color: 0xffffff,
         position: [-4.5, 3.2, -3.5],
       },
     },
@@ -1473,26 +1488,26 @@ export async function renderThumbnailFromSceneData(sceneData, { width = 640, hei
       scene.fog = new Fog(bg, 8, sceneData.stage?.fogFar ?? 38);
     }
 
-    const envPreset = sceneData.environment?.preset || 'studio';
+    const envPreset = sceneData.environment?.preset || 'none';
     if (envPreset !== 'none' && envPreset !== 'custom') {
       scene.environment = createProceduralEnvironment(envPreset, 64, 32);
       scene.environmentIntensity = sceneData.environment?.intensity ?? 0.65;
     }
 
-    const ambient = new AmbientLight(0xb8c7e0, sceneData.stage?.ambientIntensity ?? 0.35);
+    const ambient = new AmbientLight(0xffffff, sceneData.stage?.ambientIntensity ?? 0);
     scene.add(ambient);
 
     const dirCfg = sceneData.stage?.dirLight || {};
-    const dir = new DirectionalLight(dirCfg.color ?? 0xfff3df, dirCfg.intensity ?? 1.2);
+    const dir = new DirectionalLight(dirCfg.color ?? 0xfff3df, dirCfg.intensity ?? 0);
     const dp = dirCfg.position || [7, 10, 6];
     dir.position.set(dp[0], dp[1], dp[2]);
     dir.target.set(0, 0, 0);
-    dir.castShadow = dirCfg.castShadow !== false;
+    dir.castShadow = Boolean(dirCfg.castShadow);
     dir.shadow.mapSize = 512;
     scene.add(dir);
 
     const ptCfg = sceneData.stage?.pointLight || {};
-    const pt = new PointLight(ptCfg.color ?? 0x5ea3ff, ptCfg.intensity ?? 6, 12, 2);
+    const pt = new PointLight(ptCfg.color ?? 0xffffff, ptCfg.intensity ?? 0, 12, 2);
     const pp = ptCfg.position || [-4.5, 3.2, -3.5];
     pt.position.set(pp[0], pp[1], pp[2]);
     scene.add(pt);
@@ -1530,7 +1545,7 @@ export async function renderThumbnailFromSceneData(sceneData, { width = 640, hei
       fogColorHex: bg,
       fogEnabled: sceneData.stage?.fogEnabled !== false,
       fogFar: sceneData.stage?.fogFar ?? 38,
-      neutralMode: false,
+      neutralMode: sceneData.stage?.neutralMode !== undefined ? Boolean(sceneData.stage.neutralMode) : true,
       orbitLight: false,
     };
 
@@ -1544,6 +1559,8 @@ export async function renderThumbnailFromSceneData(sceneData, { width = 640, hei
         if (p && p !== 'none') {
           scene.environment = createProceduralEnvironment(p, 64, 32);
           scene.environmentIntensity = opts?.intensity ?? 0.65;
+        } else {
+          scene.environment = null;
         }
       },
       setNeutralLightingMode: (on) => { renderer.neutralLighting = Boolean(on); },
@@ -1665,9 +1682,9 @@ export async function buildProjectFromModelFiles(fileList) {
       fogColorHex: '#121110',
       fogEnabled: true,
       fogFar: 38,
-      neutralMode: false,
+      neutralMode: true,
       orbitLight: false,
-      ambientLight: { intensity: 0.35 },
+      ambientLight: { intensity: 0 },
       dirLight: null,
       pointLight: null,
     },
@@ -1685,28 +1702,28 @@ export async function buildProjectFromModelFiles(fileList) {
     target: [0, 1.1, 0],
     activeSceneCameraUid: null,
   };
-  sceneData.environment = { preset: 'studio', intensity: 0.65, customDataUrl: null };
+  sceneData.environment = { preset: 'none', intensity: 0.65, customDataUrl: null };
   sceneData.stage = {
     bgColor: '#121110',
     fogEnabled: true,
     fogFar: 38,
     gridVisible: true,
     floorVisible: true,
-    neutralMode: false,
+    neutralMode: true,
     orbitLight: false,
-    ambientIntensity: 0.35,
+    ambientIntensity: 0,
     dirLight: {
-      intensity: 1.2,
+      intensity: 0,
       color: 0xfff3df,
-      castShadow: true,
+      castShadow: false,
       mapSize: 1024,
       autoQuality: true,
       radius: 1.25,
       position: [7, 10, 6],
     },
     pointLight: {
-      intensity: 6,
-      color: 0x5ea3ff,
+      intensity: 0,
+      color: 0xffffff,
       position: [-4.5, 3.2, -3.5],
     },
   };

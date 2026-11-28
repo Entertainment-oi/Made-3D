@@ -58,7 +58,9 @@ import {
   selectObject,
   resetCamera,
   setGizmoMode,
+  syncShadowResolutionUI,
 } from './viewport.js';
+import { syncRangeVisual, syncAllRanges } from './ui/rangeControls.js';
 import {
   exitCameraView,
   stopCameraVideo,
@@ -104,6 +106,21 @@ export const proceduralTexture = getTexturePreset('checker');
 
 const _savedLightVisibility = new WeakMap();
 
+export function hasAnyActiveSceneLight() {
+  if (!viewport.scene) return false;
+  let found = false;
+  viewport.scene.traverse((node) => {
+    if (found || !node || !node.isLight) return;
+    const intendedVisible = _savedLightVisibility.has(node)
+      ? _savedLightVisibility.get(node)
+      : node.visible !== false;
+    if (intendedVisible && Number(node.intensity || 0) > 0) {
+      found = true;
+    }
+  });
+  return found;
+}
+
 export function setNeutralLightingMode(enabled, { silent = false } = {}) {
   const next = Boolean(enabled);
   lighting.neutralMode = next;
@@ -131,11 +148,13 @@ export function setNeutralLightingMode(enabled, { silent = false } = {}) {
     dom.neutralLighting.checked = next;
   }
   if (!silent) {
-    setStatus(
-      next
-        ? 'Luces desactivadas: vista neutra sin reflejos ni sombras.'
-        : 'Luces de la escena activadas.'
-    );
+    if (next) {
+      setStatus('Luces desactivadas: vista neutra sin reflejos ni sombras.');
+    } else if (!hasAnyActiveSceneLight() && !viewport.scene?.environment) {
+      setStatus('Modo neutro desactivado. Sube una luz o elige un HDRI para iluminar la escena.');
+    } else {
+      setStatus('Luces de la escena activadas.');
+    }
   }
   return next;
 }
@@ -175,7 +194,6 @@ export function clearUserObjects({ dispose = false, keepSceneLights = false } = 
   if (edit.active) setEditMode(false);
   if (sculpt.active) setSculptMode(false);
   if (rig.active) history._hooks.setRigMode?.(false);
-  setNeutralLightingMode(false, { silent: true });
   rig.rigger.activeTipBone = null;
   rig.rigger.selectedBone = null;
   rig.rigger.hover = null;
@@ -862,7 +880,7 @@ export function addTestRig(opts = {}) {
   return skinned;
 }
 
-export function applyEnvironmentPreset(preset = 'studio', opts = {}) {
+export function applyEnvironmentPreset(preset = 'none', opts = {}) {
   const scene = viewport.scene;
   if (!scene) return null;
   const prev = scene.environment;
@@ -870,6 +888,9 @@ export function applyEnvironmentPreset(preset = 'studio', opts = {}) {
     scene.environment = null;
     scene.environmentPreset = 'none';
     if (opts.intensity !== undefined) scene.environmentIntensity = opts.intensity;
+    if (!opts.preserveNeutral && !lighting.neutralMode && !hasAnyActiveSceneLight()) {
+      setNeutralLightingMode(true, { silent: true });
+    }
   } else {
     lighting.lastEnvPreset = preset;
     const tex = createProceduralEnvironment(preset, 128, 64);
@@ -877,6 +898,9 @@ export function applyEnvironmentPreset(preset = 'studio', opts = {}) {
     scene.environmentPreset = preset;
     scene.environmentIntensity =
       opts.intensity ?? (scene.environmentIntensity > 0 ? scene.environmentIntensity : 0.65);
+    if (!opts.preserveNeutral && lighting.neutralMode) {
+      setNeutralLightingMode(false, { silent: true });
+    }
   }
   if (prev && prev !== scene.environment && typeof prev.dispose === 'function') {
     prev.dispose();
@@ -886,7 +910,10 @@ export function applyEnvironmentPreset(preset = 'studio', opts = {}) {
     if (customOpt) customOpt.hidden = scene.environmentPreset !== 'custom';
     dom.envPreset.value = scene.environmentPreset || 'none';
   }
-  if (dom.envIntensity) dom.envIntensity.value = String(scene.environmentIntensity);
+  if (dom.envIntensity) {
+    dom.envIntensity.value = String(scene.environmentIntensity ?? 0.65);
+    syncRangeVisual(dom.envIntensity);
+  }
   if (dom.envIntensityVal) dom.envIntensityVal.textContent = (scene.environmentIntensity ?? 0.65).toFixed(2);
   return scene.environment;
 }
@@ -901,6 +928,9 @@ export async function loadEnvironmentFile(file) {
   if (!(viewport.scene.environmentIntensity > 0)) {
     viewport.scene.environmentIntensity = 1.0;
   }
+  if (lighting.neutralMode) {
+    setNeutralLightingMode(false, { silent: true });
+  }
   if (prev && prev !== tex && typeof prev.dispose === 'function') {
     prev.dispose();
   }
@@ -912,7 +942,10 @@ export async function loadEnvironmentFile(file) {
     }
     dom.envPreset.value = 'custom';
   }
-  if (dom.envIntensity) dom.envIntensity.value = String(viewport.scene.environmentIntensity);
+  if (dom.envIntensity) {
+    dom.envIntensity.value = String(viewport.scene.environmentIntensity);
+    syncRangeVisual(dom.envIntensity);
+  }
   if (dom.envIntensityVal) dom.envIntensityVal.textContent = viewport.scene.environmentIntensity.toFixed(2);
   setStatus(`Entorno HDRI/IBL cargado: ${file.name}`);
   return tex;
@@ -925,7 +958,37 @@ export function initDefaultScene() {
   sceneStore.folderCounter = 0;
   setStatus('');
 
-  applyEnvironmentPreset('studio', { intensity: 0.65 });
+  if (lighting.ambientLight) {
+    lighting.ambientLight.color?.set?.(0xffffff);
+    lighting.ambientLight.intensity = 0;
+    if (dom.ambIntensity) dom.ambIntensity.value = '0';
+    if (dom.ambIntensityVal) dom.ambIntensityVal.textContent = '0.00';
+  }
+  if (lighting.dirLight) {
+    lighting.dirLight.color?.set?.(0xfff3df);
+    lighting.dirLight.intensity = 0;
+    lighting.dirLight.castShadow = false;
+    lighting.dirLight.position.set(7, 10, 6);
+    if (dom.dirIntensity) dom.dirIntensity.value = '0';
+    if (dom.dirIntensityVal) dom.dirIntensityVal.textContent = '0.0';
+    if (dom.dirColor) dom.dirColor.value = '#fff3df';
+    if (dom.dirShadows) dom.dirShadows.checked = false;
+    syncShadowResolutionUI();
+  }
+  if (lighting.pointLight) {
+    lighting.pointLight.color?.set?.(0xffffff);
+    lighting.pointLight.intensity = 0;
+    lighting.pointLight.position.set(-4.5, 3.2, -3.5);
+    if (dom.pointIntensity) dom.pointIntensity.value = '0';
+    if (dom.pointIntensityVal) dom.pointIntensityVal.textContent = '0.0';
+    if (dom.pointColor) dom.pointColor.value = '#ffffff';
+  }
+  lighting.orbitLight = false;
+  if (dom.dirOrbit) dom.dirOrbit.checked = false;
+
+  applyEnvironmentPreset('none', { intensity: 0.65, preserveNeutral: true });
+  setNeutralLightingMode(true, { silent: true });
+  syncAllRanges();
 
   selectObject(null);
   resetCamera();

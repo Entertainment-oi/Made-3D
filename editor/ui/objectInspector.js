@@ -42,6 +42,7 @@ import {
   playAnimationClip,
   reparentObject,
   ungroupFolder,
+  setNeutralLightingMode,
 } from '../sceneActions.js';
 import { recordAutoKeyframeIfNeeded, bindAutoKeyframeControl } from '../animationController.js';
 import { closeAllPopovers, syncViewCameraQuickBtn } from './popovers.js';
@@ -806,6 +807,10 @@ export function bindObjectInspector() {
     if (!l || !l.isLight) return;
     const v = Number(e.target.value);
     l.intensity = v;
+    if (v > 0) {
+      if (lighting.neutralMode) setNeutralLightingMode(false, { silent: true });
+      l.visible = true;
+    }
     if (dom.selLightIntensityVal) dom.selLightIntensityVal.textContent = v.toFixed(1);
     if (l === lighting.dirLight && dom.dirIntensity) {
       dom.dirIntensity.value = String(v);
@@ -860,6 +865,10 @@ export function bindObjectInspector() {
     const l = sceneStore.selected;
     if (!l || !l.isDirectionalLight) return;
     l.castShadow = e.target.checked;
+    if (l.castShadow) {
+      if (lighting.neutralMode) setNeutralLightingMode(false, { silent: true });
+      l.visible = true;
+    }
     if (dom.selLightShadowSoft) dom.selLightShadowSoft.disabled = !l.castShadow;
     if (l === lighting.dirLight && dom.dirShadows) {
       dom.dirShadows.checked = l.castShadow;

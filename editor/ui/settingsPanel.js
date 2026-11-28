@@ -14,6 +14,13 @@ import {
 } from '../animationController.js';
 import { syncAnimatedInspectorValues } from './objectInspector.js';
 import { syncRangeVisual } from './rangeControls.js';
+import { syncViewportContextMenu } from './viewportMenu.js';
+
+function exitNeutralModeIfNeeded() {
+  if (lighting.neutralMode) {
+    setNeutralLightingMode(false, { silent: true });
+  }
+}
 
 export function syncAnimatedSettingsLights() {
   const dir = lighting.dirLight;
@@ -92,23 +99,33 @@ export function bindSettingsPanel() {
     const val = e.target.value;
     if (val === 'custom') return;
     applyEnvironmentPreset(val);
+    syncViewportContextMenu();
     setStatus(val === 'none' ? 'HDRI/IBL desactivado.' : `Entorno IBL: ${e.target.selectedOptions?.[0]?.textContent || val}`);
   });
   dom.envIntensity?.addEventListener('input', (e) => {
     const v = Number(e.target.value);
     if (dom.envIntensityVal) dom.envIntensityVal.textContent = v.toFixed(2);
     if (viewport.scene) viewport.scene.environmentIntensity = v;
+    if (v > 0 && viewport.scene?.environment) {
+      exitNeutralModeIfNeeded();
+      syncViewportContextMenu();
+    }
   });
   dom.btnEnvUpload?.addEventListener('click', () => dom.envFileInput?.click());
   dom.envFileInput?.addEventListener('change', async (e) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    try { await loadEnvironmentFile(file); }
-    catch (err) { setStatus(`Error cargando HDRI: ${err.message}`, true); }
+    try {
+      await loadEnvironmentFile(file);
+      syncViewportContextMenu();
+    } catch (err) {
+      setStatus(`Error cargando HDRI: ${err.message}`, true);
+    }
   });
   dom.btnEnvClear?.addEventListener('click', () => {
     applyEnvironmentPreset('none');
+    syncViewportContextMenu();
     setStatus('HDRI/IBL quitado.');
   });
 
@@ -121,7 +138,12 @@ export function bindSettingsPanel() {
     dom.dirIntensityVal.textContent = v.toFixed(1);
     if (lighting.dirLight) {
       lighting.dirLight.intensity = v;
+      if (v > 0) {
+        exitNeutralModeIfNeeded();
+        lighting.dirLight.visible = true;
+      }
       if (sceneStore.selected === lighting.dirLight) syncAnimatedInspectorValues();
+      syncViewportContextMenu();
     }
   });
   bindAutoKeyframeControl(dom.dirIntensity, getDirLight, 'intensity');
@@ -136,8 +158,22 @@ export function bindSettingsPanel() {
 
   dom.dirShadows?.addEventListener('change', (e) => {
     if (!lighting.dirLight) return;
-    lighting.dirLight.castShadow = e.target.checked;
+    const on = Boolean(e.target.checked);
+    lighting.dirLight.castShadow = on;
+    if (on) {
+      exitNeutralModeIfNeeded();
+      lighting.dirLight.visible = true;
+      if (!(lighting.dirLight.intensity > 0)) {
+        lighting.dirLight.intensity = 1.2;
+        if (dom.dirIntensity) {
+          dom.dirIntensity.value = '1.2';
+          syncRangeVisual(dom.dirIntensity);
+        }
+        if (dom.dirIntensityVal) dom.dirIntensityVal.textContent = '1.2';
+      }
+    }
     syncShadowResolutionUI();
+    syncViewportContextMenu();
     if (sceneStore.selected === lighting.dirLight) syncAnimatedInspectorValues();
     recordAutoKeyframeIfNeeded([lighting.dirLight], { properties: ['castShadow'] });
   });
@@ -164,14 +200,35 @@ export function bindSettingsPanel() {
   });
   bindAutoKeyframeControl(dom.dirShadowSoft, getDirLight, 'shadow.radius');
 
-  dom.dirOrbit?.addEventListener('change', (e) => { lighting.orbitLight = e.target.checked; });
+  dom.dirOrbit?.addEventListener('change', (e) => {
+    const on = Boolean(e.target.checked);
+    lighting.orbitLight = on;
+    if (on && lighting.dirLight) {
+      exitNeutralModeIfNeeded();
+      lighting.dirLight.visible = true;
+      if (!(lighting.dirLight.intensity > 0)) {
+        lighting.dirLight.intensity = 1.2;
+        if (dom.dirIntensity) {
+          dom.dirIntensity.value = '1.2';
+          syncRangeVisual(dom.dirIntensity);
+        }
+        if (dom.dirIntensityVal) dom.dirIntensityVal.textContent = '1.2';
+      }
+      syncViewportContextMenu();
+    }
+  });
 
   dom.pointIntensity?.addEventListener('input', (e) => {
     const v = Number(e.target.value);
     dom.pointIntensityVal.textContent = v.toFixed(1);
     if (lighting.pointLight) {
       lighting.pointLight.intensity = v;
+      if (v > 0) {
+        exitNeutralModeIfNeeded();
+        lighting.pointLight.visible = true;
+      }
       if (sceneStore.selected === lighting.pointLight) syncAnimatedInspectorValues();
+      syncViewportContextMenu();
     }
   });
   bindAutoKeyframeControl(dom.pointIntensity, getPointLight, 'intensity');
@@ -186,10 +243,18 @@ export function bindSettingsPanel() {
   dom.ambIntensity?.addEventListener('input', (e) => {
     const v = Number(e.target.value);
     dom.ambIntensityVal.textContent = v.toFixed(2);
-    if (lighting.ambientLight) lighting.ambientLight.intensity = v;
+    if (lighting.ambientLight) {
+      lighting.ambientLight.intensity = v;
+      if (v > 0) {
+        exitNeutralModeIfNeeded();
+        lighting.ambientLight.visible = true;
+      }
+      syncViewportContextMenu();
+    }
   });
   dom.neutralLighting?.addEventListener('change', (e) => {
     setNeutralLightingMode(e.target.checked);
+    syncViewportContextMenu();
   });
 
   // Escenario

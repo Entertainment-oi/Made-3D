@@ -7,7 +7,8 @@ import {
 } from '../src/modules/environment.js';
 
 test('createProceduralEnvironment genera pirámide de mipmaps y SH L2 válidos para todos los presets', () => {
-  const presets = ['studio', 'sunset', 'outdoor', 'warehouse'];
+  const presets = ['studio', 'sunset', 'overcast', 'night', 'outdoor', 'warehouse'];
+  const shByPreset = {};
   for (const preset of presets) {
     const tex = createProceduralEnvironment(preset, 64, 32);
     assert.equal(tex.isTexture, true);
@@ -26,7 +27,16 @@ test('createProceduralEnvironment genera pirámide de mipmaps y SH L2 válidos p
     assert.ok(ibl.gain >= 1.0);
     assert.equal(ibl.maxMip, tex.mipmaps.length - 1);
     assert.ok(ibl.sh[0] > 0 && ibl.sh[1] > 0 && ibl.sh[2] > 0);
+    shByPreset[preset] = ibl.sh;
   }
+
+  // Cada preset del menú HDRI debe producir una firma cromática/direccional distinta
+  assert.ok(shByPreset.sunset[0] > shByPreset.sunset[2], 'sunset debe tener dominante cálido (R > B)');
+  assert.ok(shByPreset.night[2] > shByPreset.night[1], 'night debe tener acento frío/neón en azul');
+  const diffOvercastStudio = Math.abs(shByPreset.overcast[0] - shByPreset.studio[0]) +
+    Math.abs(shByPreset.overcast[4] - shByPreset.studio[4]) +
+    Math.abs(shByPreset.overcast[12] - shByPreset.studio[12]);
+  assert.ok(diffOvercastStudio > 0.05, 'overcast debe diferenciarse de studio');
 });
 
 test('computeIrradianceSH normaliza correctamente un entorno blanco uniforme', () => {
@@ -94,4 +104,15 @@ test('parseRGBE decodifica archivos Radiance .hdr sin RLE y con RLE moderno', ()
   assert.equal(texRle.height, 2);
   assert.ok(texRle.userData.ibl.sh[0] > texRle.userData.ibl.sh[1]);
   assert.ok(texRle.userData.ibl.sh[1] > texRle.userData.ibl.sh[2]);
+});
+
+test('createBlankProjectSceneData inicia en modo neutro sin luces ocultas ni sombras ni HDRI activo', async () => {
+  const { createBlankProjectSceneData } = await import('../editor/projectSerializer.js');
+  const sceneData = createBlankProjectSceneData('empty');
+  assert.equal(sceneData.environment.preset, 'none');
+  assert.equal(sceneData.stage.neutralMode, true);
+  assert.equal(sceneData.stage.ambientIntensity, 0);
+  assert.equal(sceneData.stage.dirLight.intensity, 0);
+  assert.equal(sceneData.stage.dirLight.castShadow, false);
+  assert.equal(sceneData.stage.pointLight.intensity, 0);
 });

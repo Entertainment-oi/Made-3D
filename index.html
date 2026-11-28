@@ -1610,12 +1610,12 @@
                 <div class="field-row">
                   <label class="field-label" for="env-preset">Mapa HDRI / IBL</label>
                   <select id="env-preset" class="input-select">
-                    <option value="studio" selected>Estudio limpio (Procedural)</option>
+                    <option value="studio">Estudio limpio (Procedural)</option>
                     <option value="sunset">Atardecer cálido (Procedural)</option>
                     <option value="overcast">Cielo difuso (Procedural)</option>
                     <option value="night">Noche neón (Procedural)</option>
                     <option value="custom" hidden>Archivo personalizado</option>
-                    <option value="none">Desactivado</option>
+                    <option value="none" selected>Desactivado</option>
                   </select>
                 </div>
                 <div class="field-row"><label class="field-label" for="env-intensity">Intensidad IBL <span id="env-intensity-val" class="val-num">0.65</span></label><input type="range" id="env-intensity" min="0" max="2.5" step="0.05" value="0.65" /></div>
@@ -1627,19 +1627,19 @@
               </div>
 
               <div class="set-subpanel" data-set-panel="luces" hidden>
-                <label class="check-row"><input type="checkbox" id="neutral-lighting" /> Modo neutro (sin luces, reflejos ni sombras)</label>
+                <label class="check-row"><input type="checkbox" id="neutral-lighting" checked /> Modo neutro (sin luces, reflejos ni sombras)</label>
                 <div class="flyout-divider"></div>
-                <div class="field-row"><label class="field-label" for="amb-intensity">Luz Ambiental <span id="amb-intensity-val" class="val-num">0.35</span></label><input type="range" id="amb-intensity" min="0" max="2" step="0.05" value="0.35" /></div>
+                <div class="field-row"><label class="field-label" for="amb-intensity">Luz Ambiental <span id="amb-intensity-val" class="val-num">0.00</span></label><input type="range" id="amb-intensity" min="0" max="2" step="0.05" value="0" /></div>
                 <div class="flyout-divider"></div>
-                <div class="field-row"><label class="field-label" for="dir-intensity">Sol <span id="dir-intensity-val" class="val-num">1.2</span></label><input type="range" id="dir-intensity" min="0" max="4" step="0.05" value="1.2" /></div>
+                <div class="field-row"><label class="field-label" for="dir-intensity">Sol <span id="dir-intensity-val" class="val-num">0.0</span></label><input type="range" id="dir-intensity" min="0" max="4" step="0.05" value="0" /></div>
                 <div class="field-row"><label class="field-label" for="dir-color">Color del Sol</label><input type="color" id="dir-color" class="input-color" value="#fff3df" /></div>
-                <label class="check-row"><input type="checkbox" id="dir-shadows" checked /> Sombras del Sol</label>
-                <div class="field-row"><label class="field-label" for="dir-shadow-res">Resolución sombra <span id="dir-shadow-res-val" class="val-num">1024 px</span></label><select id="dir-shadow-res" class="input-select"></select></div>
+                <label class="check-row"><input type="checkbox" id="dir-shadows" /> Sombras del Sol</label>
+                <div class="field-row"><label class="field-label" for="dir-shadow-res">Resolución sombra <span id="dir-shadow-res-val" class="val-num">Off</span></label><select id="dir-shadow-res" class="input-select"></select></div>
                 <div class="field-row"><label class="field-label" for="dir-shadow-soft">Suavizado PCF <span id="dir-shadow-soft-val" class="val-num">1.25</span></label><input type="range" id="dir-shadow-soft" min="0" max="4" step="0.25" value="1.25" /></div>
                 <label class="check-row"><input type="checkbox" id="dir-orbit" /> Orbitar sol automáticamente</label>
                 <div class="flyout-divider"></div>
-                <div class="field-row"><label class="field-label" for="point-intensity">Luz Puntual <span id="point-intensity-val" class="val-num">6.0</span></label><input type="range" id="point-intensity" min="0" max="25" step="0.5" value="6" /></div>
-                <div class="field-row"><label class="field-label" for="point-color">Color Puntual</label><input type="color" id="point-color" class="input-color" value="#5ea3ff" /></div>
+                <div class="field-row"><label class="field-label" for="point-intensity">Luz Puntual <span id="point-intensity-val" class="val-num">0.0</span></label><input type="range" id="point-intensity" min="0" max="25" step="0.5" value="0" /></div>
+                <div class="field-row"><label class="field-label" for="point-color">Color Puntual</label><input type="color" id="point-color" class="input-color" value="#ffffff" /></div>
               </div>
 
               <div class="set-subpanel" data-set-panel="escenario" hidden>

@@ -1,0 +1,316 @@
+import { dom, setStatus } from './dom.js';
+import {
+  viewport,
+  sceneStore,
+  lighting,
+  cameraView,
+  timeline,
+  sculpt,
+  edit,
+  paint,
+  getCameraMeta,
+  setCameraMeta,
+  markUserNode,
+} from './store.js';
+import { history } from './history.js';
+import {
+  selectObject,
+  syncShadowResolutionUI,
+} from './viewport.js';
+import { enterCameraView } from './cameraView.js';
+import {
+  clearUserObjects,
+  applyEnvironmentPreset,
+  setNeutralLightingMode,
+  initDefaultScene,
+} from './sceneActions.js';
+import {
+  syncSelectedUI,
+  renderObjectList,
+  closeAllPopovers,
+} from './inspectorUI.js';
+import { syncAnimationUI } from './animationController.js';
+import {
+  getProject,
+  saveProject,
+  createProject,
+  getActiveProjectId,
+  setActiveProjectId,
+  generateProjectId,
+} from './projectStorage.js';
+import {
+  captureViewportThumbnailAsync,
+  prewarmSceneTextureCache,
+  serializeStudioScene,
+  restoreProjectSceneData,
+} from './projectSerializer.js';
+
+export const projectState = {
+  currentProject: null,
+  dirty: false,
+  cameraDirty: false,
+  saving: false,
+  saveTimer: 0,
+  idleHandle: 0,
+};
+
+function syncProjectHeaderUI() {
+  const saveBtn = document.getElementById('btn-quick-save-project');
+  if (saveBtn && projectState.currentProject) {
+    const projectName = projectState.currentProject.name || 'Proyecto';
+    saveBtn.title = `Guardar proyecto (${projectName})`;
+    saveBtn.setAttribute('aria-label', `Guardar proyecto: ${projectName}`);
+  }
+}
+
+function isUserActivelyInteracting() {
+  return Boolean(
+    viewport.gizmo?.drag ||
+      sculpt.sculptor?.isStroking ||
+      paint.painter?.isStroking ||
+      edit.editor?.drag
+  );
+}
+
+function scheduleBackgroundAutoSave(delayMs = 4500) {
+  if (projectState.saveTimer) clearTimeout(projectState.saveTimer);
+  if (projectState.idleHandle && typeof cancelIdleCallback === 'function') {
+    cancelIdleCallback(projectState.idleHandle);
+    projectState.idleHandle = 0;
+  }
+  projectState.saveTimer = setTimeout(() => {
+    projectState.saveTimer = 0;
+    if (isUserActivelyInteracting() || projectState.saving) {
+      scheduleBackgroundAutoSave(3000);
+      return;
+    }
+    const runSave = () => {
+      projectState.idleHandle = 0;
+      if (isUserActivelyInteracting()) {
+        scheduleBackgroundAutoSave(3000);
+        return;
+      }
+      if (projectState.dirty || projectState.cameraDirty) {
+        void saveCurrentProject({ silent: true });
+      }
+    };
+    if (typeof requestIdleCallback === 'function') {
+      projectState.idleHandle = requestIdleCallback(runSave, { timeout: 1500 });
+    } else {
+      runSave();
+    }
+  }, delayMs);
+}
+
+export function markProjectDirty() {
+  projectState.dirty = true;
+  scheduleBackgroundAutoSave(4500);
+}
+
+export async function saveCurrentProject({ silent = false, asNew = false, customName = '' } = {}) {
+  if (!viewport.scene || !viewport.renderer) return null;
+  if (projectState.saving) return projectState.currentProject;
+  projectState.saving = true;
+
+  try {
+    if (projectState.saveTimer) {
+      clearTimeout(projectState.saveTimer);
+      projectState.saveTimer = 0;
+    }
+    if (projectState.idleHandle && typeof cancelIdleCallback === 'function') {
+      cancelIdleCallback(projectState.idleHandle);
+      projectState.idleHandle = 0;
+    }
+
+    await prewarmSceneTextureCache({ sceneStore, timeline, viewport });
+    const thumbnail =
+      (await captureViewportThumbnailAsync(viewport, sceneStore, cameraView)) ||
+      projectState.currentProject?.thumbnail ||
+      null;
+
+    const sceneData = serializeStudioScene({
+      viewport,
+      sceneStore,
+      lighting,
+      cameraView,
+      timeline,
+      getCameraMeta,
+      binaryTypedArrays: true,
+    });
+    const objectCount = (sceneStore.userObjects || []).length;
+    const clipCount = (timeline ? timeline.getAllClips(sceneStore.animations) : sceneStore.animations || []).length;
+
+    let saved;
+    if (asNew || !projectState.currentProject) {
+      const baseName = customName || (asNew && projectState.currentProject ? `${projectState.currentProject.name} (copia)` : '');
+      saved = await createProject({
+        id: generateProjectId(),
+        name: baseName,
+        thumbnail,
+        sceneData,
+        objectCount,
+        clipCount,
+      });
+    } else {
+      saved = await saveProject({
+        ...projectState.currentProject,
+        name: customName || projectState.currentProject.name,
+        updatedAt: Date.now(),
+        thumbnail,
+        objectCount,
+        clipCount,
+        sceneData,
+      });
+    }
+
+    projectState.currentProject = saved;
+    projectState.dirty = false;
+    projectState.cameraDirty = false;
+    setActiveProjectId(saved.id);
+    syncProjectHeaderUI();
+    if (!silent) {
+      setStatus(`Proyecto guardado: "${saved.name}"`);
+    }
+    return saved;
+  } catch (err) {
+    if (!silent) {
+      setStatus(`No se pudo guardar el proyecto: ${err?.message || err}`, true);
+    }
+    return null;
+  } finally {
+    projectState.saving = false;
+  }
+}
+
+export async function initStudioProject() {
+  let targetId = '';
+  let isNewFlag = false;
+  try {
+    const params = new URLSearchParams(window.location.search);
+    targetId = params.get('project') || '';
+    isNewFlag = params.get('new') === '1';
+  } catch (_) {
+    /* ignore */
+  }
+
+  let loaded = null;
+  if (!isNewFlag) {
+    const lookupId = targetId || getActiveProjectId();
+    if (lookupId) {
+      loaded = await getProject(lookupId).catch(() => null);
+    }
+  }
+
+  if (loaded) {
+    projectState.currentProject = loaded;
+    setActiveProjectId(loaded.id);
+    if (loaded.sceneData) {
+      await restoreProjectSceneData(loaded.sceneData, {
+        viewport,
+        sceneStore,
+        lighting,
+        cameraView,
+        timeline,
+        dom,
+        clearUserObjects,
+        setCameraMeta,
+        markUserNode,
+        applyEnvironmentPreset,
+        setNeutralLightingMode,
+        syncSelectedUI,
+        syncShadowResolutionUI,
+        syncAnimationUI,
+        renderObjectList,
+        selectObject,
+        enterCameraView,
+        history,
+      });
+    } else {
+      initDefaultScene();
+    }
+    syncProjectHeaderUI();
+    if (targetId) {
+      try {
+        const cleanUrl = `${window.location.pathname}?project=${encodeURIComponent(loaded.id)}`;
+        window.history.replaceState(null, '', cleanUrl);
+      } catch (_) {
+        /* ignore */
+      }
+    }
+    if (!loaded.thumbnail) {
+      requestAnimationFrame(() => {
+        void saveCurrentProject({ silent: true });
+      });
+    }
+  } else {
+    initDefaultScene();
+    const created = await saveCurrentProject({ silent: true, asNew: true });
+    if (created) {
+      try {
+        window.history.replaceState(null, '', `${window.location.pathname}?project=${encodeURIComponent(created.id)}`);
+      } catch (_) {
+        /* ignore */
+      }
+    }
+  }
+
+  bindProjectUI();
+}
+
+let _bound = false;
+function bindProjectUI() {
+  if (_bound) return;
+  _bound = true;
+
+  // Auto-guardado solo tras cambios reales en el historial, en momentos inactivos
+  history.on('change', () => markProjectDirty());
+
+  // Al mover la cámara solo marcamos cameraDirty (sin re-serializar geometrías/texturas cada vez)
+  if (viewport.controls && typeof viewport.controls.addEventListener === 'function') {
+    viewport.controls.addEventListener('end', () => {
+      projectState.cameraDirty = true;
+    });
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden' && (projectState.dirty || projectState.cameraDirty)) {
+      void saveCurrentProject({ silent: true });
+    }
+  });
+  window.addEventListener('pagehide', () => {
+    if (projectState.dirty || projectState.cameraDirty) {
+      void saveCurrentProject({ silent: true });
+    }
+  });
+
+  const goToProjects = async (e) => {
+    e?.preventDefault?.();
+    closeAllPopovers();
+    setStatus('Guardando vista del proyecto...');
+    await saveCurrentProject({ silent: true });
+    window.location.href = './projects.html';
+  };
+
+  const btnNavProjects = document.getElementById('btn-nav-projects');
+  const btnOpenProjects = document.getElementById('btn-open-projects');
+  const btnSaveProject = document.getElementById('btn-save-project');
+  const btnSaveProjectAs = document.getElementById('btn-save-project-as');
+  const btnQuickSave = document.getElementById('btn-quick-save-project');
+
+  btnNavProjects?.addEventListener('click', goToProjects);
+  btnOpenProjects?.addEventListener('click', goToProjects);
+
+  btnQuickSave?.addEventListener('click', async () => {
+    await saveCurrentProject({ silent: false });
+  });
+
+  btnSaveProject?.addEventListener('click', async () => {
+    closeAllPopovers();
+    await saveCurrentProject({ silent: false });
+  });
+
+  btnSaveProjectAs?.addEventListener('click', async () => {
+    closeAllPopovers();
+    await saveCurrentProject({ silent: false, asNew: true });
+  });
+}

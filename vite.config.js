@@ -11,6 +11,14 @@ export default defineConfig(() => {
         '@': path.resolve(__dirname, '.'),
       },
     },
+    build: {
+      rollupOptions: {
+        input: {
+          main: path.resolve(__dirname, 'index.html'),
+          projects: path.resolve(__dirname, 'projects.html'),
+        },
+      },
+    },
     server: {
       host: '0.0.0.0',
       port: 3000,

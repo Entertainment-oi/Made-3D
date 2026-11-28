@@ -23,6 +23,21 @@
       <!-- Barra superior limpia -->
       <header class="topbar">
         <div class="topbar-left">
+          <a
+            href="./projects.html"
+            id="btn-nav-projects"
+            class="top-menu-btn projects-nav-btn"
+            title="Abrir menú de proyectos"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+              <rect x="3" y="3" width="7" height="7" rx="1.5" />
+              <rect x="14" y="3" width="7" height="7" rx="1.5" />
+              <rect x="3" y="14" width="7" height="7" rx="1.5" />
+              <rect x="14" y="14" width="7" height="7" rx="1.5" />
+            </svg>
+            <span class="projects-nav-label">Proyectos</span>
+          </a>
+
           <button
             type="button"
             id="btn-nav-scene"
@@ -65,6 +80,20 @@
         </div>
 
         <div class="topbar-right">
+          <button
+            type="button"
+            id="btn-quick-save-project"
+            class="top-icon-btn studio-project-btn"
+            title="Guardar proyecto y capturar icono actual"
+            aria-label="Guardar proyecto"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+              <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" />
+              <polyline points="17 21 17 13 7 13 7 21" />
+              <polyline points="7 3 7 8 15 8" />
+            </svg>
+          </button>
+
           <button
             type="button"
             id="btn-nav-settings"
@@ -916,7 +945,7 @@
                     </div>
                     <div class="flyout-slider-row">
                       <span class="flyout-label">Duración (s)</span>
-                      <input type="number" id="anim-set-duration" class="num-mini" min="0.2" step="0.1" value="3.0" />
+                      <input type="number" id="anim-set-duration" class="num-mini" min="0.2" step="any" value="3.0" />
                     </div>
                     <div class="field-row">
                       <label class="field-label" for="anim-set-loop">Modo de bucle</label>
@@ -1147,6 +1176,19 @@
                     <button type="button" id="btn-export-mtl" class="action-btn">.mtl</button>
                   </div>
                 </div>
+                <div class="flyout-divider"></div>
+                <button type="button" id="btn-save-project" class="menu-item-btn">
+                  <span>Guardar proyecto</span>
+                  <small>Icono actual</small>
+                </button>
+                <button type="button" id="btn-save-project-as" class="menu-item-btn">
+                  <span>Guardar como nuevo</span>
+                  <small>Copia</small>
+                </button>
+                <button type="button" id="btn-open-projects" class="menu-item-btn">
+                  <span>Gestor de proyectos...</span>
+                  <small>Abrir / Exportar</small>
+                </button>
               </div>
             </div>
 

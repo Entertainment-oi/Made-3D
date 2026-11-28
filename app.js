@@ -49,8 +49,8 @@ import {
   ensureRigWeightPaintRestored,
 } from './editor/rigController.js';
 import {
-  initDefaultScene,
-} from './editor/sceneActions.js';
+  initStudioProject,
+} from './editor/projectController.js';
 import {
   bindUI,
   syncSelectedUI,
@@ -257,6 +257,6 @@ if (await initEngine()) {
   }
   bindUI();
   bindAnimationUI();
-  initDefaultScene();
+  await initStudioProject();
   scheduler.start();
 }

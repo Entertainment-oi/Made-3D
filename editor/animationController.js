@@ -11,7 +11,7 @@ import { history } from './history.js';
 import { syncRangeVisual } from './ui/rangeControls.js';
 
 const MIN_PX_PER_SEC = 4;
-const MAX_PX_PER_SEC = 480;
+const MAX_PX_PER_SEC = 1600;
 const LONG_PRESS_MS = 460;
 const LONG_PRESS_MOVE_PX = 6;
 const INTERP_LABELS = {
@@ -793,12 +793,38 @@ function formatTickNumber(val) {
   return String(rounded);
 }
 
-function chooseTickStep(pxPerSec) {
-  const candidates = [0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600];
-  for (const step of candidates) {
-    if (step * pxPerSec >= 46) return step;
+function formatDurationNumber(dur) {
+  const rounded = Math.round((Number(dur) || 0) * 100) / 100;
+  const oneDec = Math.round(rounded * 10) / 10;
+  if (Math.abs(rounded - oneDec) < 0.005) return oneDec.toFixed(1);
+  return rounded.toFixed(2);
+}
+
+function getTimelineGridSteps(pxPerSec) {
+  const candidates = [0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600];
+  let step = 600;
+  for (const c of candidates) {
+    if (c * pxPerSec >= 46) {
+      step = c;
+      break;
+    }
   }
-  return 600;
+  let subStep;
+  if (step === 0.05) subStep = 0.01;
+  else if (step === 0.1) subStep = 0.02;
+  else if (step === 0.2) subStep = 0.05;
+  else if (step === 0.5) subStep = 0.1;
+  else if (step === 1) subStep = 0.2;
+  else if (step === 2) subStep = 0.5;
+  else if (step === 5) subStep = 1;
+  else if (step === 10) subStep = 2;
+  else if (step === 15) subStep = 5;
+  else if (step === 30) subStep = 5;
+  else if (step === 60) subStep = 15;
+  else if (step === 120) subStep = 30;
+  else if (step === 300) subStep = 60;
+  else subStep = 120;
+  return { step, subStep };
 }
 
 function timeToX(t) {
@@ -881,8 +907,8 @@ export function drawTimelineCanvas() {
   ctx.stroke();
 
   // Ticks y números de tiempo adaptativos
-  const step = chooseTickStep(pxPerSec);
-  const subStep = step >= 0.25 ? step * 0.25 : step * 0.5;
+  const { step, subStep } = getTimelineGridSteps(pxPerSec);
+  const subRatio = Math.max(1, Math.round(step / subStep));
   const tMin = Math.max(0, xToTime(0) - step);
   const tMax = Math.max(dur + step, xToTime(w) + step);
 
@@ -890,11 +916,13 @@ export function drawTimelineCanvas() {
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'center';
 
-  const startSub = Math.floor(tMin / subStep) * subStep;
-  for (let t = Math.max(0, startSub); t <= tMax; t += subStep) {
+  const startIdx = Math.max(0, Math.floor(tMin / subStep));
+  for (let idx = startIdx; ; idx++) {
+    const t = Math.round(idx * subStep * 10000) / 10000;
+    if (t > tMax) break;
     const x = timeToX(t);
     if (x < -30 || x > w + 30) continue;
-    const isMajor = Math.abs(Math.round(t / step) * step - t) < 1e-4;
+    const isMajor = idx % subRatio === 0;
     if (isMajor) {
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.07)';
       ctx.beginPath();
@@ -975,7 +1003,7 @@ export function drawTimelineCanvas() {
     ctx.lineTo(xDur, h);
     ctx.stroke();
 
-    const tagText = `${dur.toFixed(1)}s`;
+    const tagText = `${formatDurationNumber(dur)}s`;
     ctx.font = '700 10px "JetBrains Mono", monospace';
     const tagW = Math.max(36, ctx.measureText(tagText).width + 12);
     const pillX = Math.max(2, Math.min(w - tagW - 2, xDur - tagW * 0.5));
@@ -988,7 +1016,7 @@ export function drawTimelineCanvas() {
     ctx.textBaseline = 'middle';
     ctx.fillText(tagText, pillX + tagW * 0.5, 11.5);
   } else if (xDur > w + 24) {
-    const cueText = `→ ${dur.toFixed(1)}s`;
+    const cueText = `→ ${formatDurationNumber(dur)}s`;
     ctx.font = '700 10px "JetBrains Mono", monospace';
     const cueW = Math.max(46, ctx.measureText(cueText).width + 10);
     ctx.fillStyle = 'rgba(250, 204, 21, 0.9)';
@@ -1082,7 +1110,7 @@ export function syncAnimationHeader() {
     dom.animSetSpeedVal.textContent = `${timeline.speed.toFixed(2)}×`;
   }
   if (dom.animSetDuration && document.activeElement !== dom.animSetDuration) {
-    dom.animSetDuration.value = dur.toFixed(1);
+    dom.animSetDuration.value = formatDurationNumber(dur);
   }
   if (dom.animSetLoop) dom.animSetLoop.value = timeline.loopMode;
   if (dom.animSetAutokey) dom.animSetAutokey.checked = timeline.autoKeyframe;
@@ -1162,7 +1190,7 @@ export function renderAnimationManagerList() {
       nameSpan.textContent = clip.name || 'Animación';
 
       const kfCount = getClipKeyframeTimes(clip).length;
-      const dur = clip.duration > 0 ? clip.duration.toFixed(1) : '3.0';
+      const dur = clip.duration > 0 ? formatDurationNumber(clip.duration) : '3.0';
       const metaSpan = document.createElement('span');
       metaSpan.className = 'anim-mgr-item-meta';
       metaSpan.textContent = `${owner?.name || 'Escena'} · ${dur}s · ${kfCount} kf`;
@@ -1667,7 +1695,13 @@ export function bindAnimationUI() {
 
       if (tlDrag.mode === 'duration') {
         const rawDur = tlDrag.startDur + dx / animState.pxPerSec;
-        const snapped = Math.max(0.2, Math.round(rawDur * 20) / 20);
+        let snapped;
+        if (timeline.snap) {
+          const { subStep } = getTimelineGridSteps(animState.pxPerSec);
+          snapped = Math.max(0.2, Math.round(Math.round(rawDur / subStep) * subStep * 1000) / 1000);
+        } else {
+          snapped = Math.max(0.2, Math.round(rawDur * 100) / 100);
+        }
         if (timeline.currentClip) {
           timeline.currentClip.duration = snapped;
         } else {

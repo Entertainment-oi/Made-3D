@@ -1181,25 +1181,36 @@ test('AnimationTimeline y AnimationClip aíslan keyframes por hueso y por objeto
   });
   assert.equal(rec.length, 1);
   assert.equal(rec[0].target, torso);
+  assert.equal(rec[0].owner, rig, 'El clip automático del hueso debe quedar en la raíz del rig');
+  assert.equal(tl.allClips.length, 1);
+  assert.equal(tl.getObjectClips(rig).length, 1);
+  assert.equal(tl.getObjectClips(torso).length, 0);
   assert.deepEqual(tl.getKeyframeTimesForSelection(torso), [1.0]);
   assert.equal(tl.hasKeyframeAtSelection(torso, 1.0, ['quaternion']), true);
 
-  // Seleccionar hueso hijo (Cabeza), hueso padre (Cadera) o cubo: ninguno debe heredar o mostrar el keyframe de Torso
+  // Seleccionar otro hueso del mismo rig comparte el clip del rig, pero sus keyframes siguen aislados (vacíos si no tiene pistas propias)
   tl.syncForSelection(cabeza);
-  assert.equal(tl.currentClip, null, 'Hueso hijo sin pistas propias no debe heredar el clip del hueso padre');
+  const rigClip = tl.getActiveClipForObject(rig);
+  assert.equal(tl.currentClip, rigClip, 'Hueso del mismo rig comparte la animación del rig');
   assert.deepEqual(tl.getKeyframeTimesForSelection(cabeza), []);
   assert.equal(tl.hasKeyframeAtSelection(cabeza, 1.0), false);
 
   tl.syncForSelection(cadera);
-  assert.equal(tl.currentClip, null);
+  assert.equal(tl.currentClip, rigClip);
   assert.deepEqual(tl.getKeyframeTimesForSelection(cadera), []);
 
+  // Objeto externo (box) sigue completamente aislado sin heredar la animación del rig
   tl.syncForSelection(box);
   assert.equal(tl.currentClip, null);
   assert.deepEqual(tl.getKeyframeTimesForSelection(box), []);
 
-  // Keyframe independiente en Cabeza a t = 0.5s
-  tl.insertKeyframe(cabeza, 0.5, { properties: ['quaternion'] });
+  // Keyframe en Cabeza a t = 0.5s debe reutilizar el MISMO clip del rig sin crear un clip independiente por hueso
+  const cabezaRes = tl.insertKeyframe(cabeza, 0.5, { properties: ['quaternion'] });
+  assert.equal(cabezaRes.ok, true);
+  assert.equal(cabezaRes.createdNewClip, false);
+  assert.equal(cabezaRes.clip, rigClip);
+  assert.equal(tl.allClips.length, 1, 'Editar otro hueso no debe crear otra animación independiente');
+  assert.equal(tl.getObjectClips(cabeza).length, 0);
   assert.deepEqual(tl.getKeyframeTimesForSelection(cabeza), [0.5]);
   assert.deepEqual(tl.getKeyframeTimesForSelection(torso), [1.0], 'Agregar keyframe en Cabeza no altera los de Torso');
 
@@ -1209,6 +1220,24 @@ test('AnimationTimeline y AnimationClip aíslan keyframes por hueso y por objeto
   torso.updateMatrixWorld();
   tl.setCurrentTime(1.0, [rig, box], scene);
   assert.ok(Math.abs(torso.rotation.z - 0.6) < 0.05);
+
+  // Crear manualmente una segunda animación desde un hueso la registra en la raíz del rig y la usan todos los huesos
+  const manualSecond = tl.createClip(cabeza, 'Caminar', { duration: 2.0, select: true });
+  assert.equal(tl.getClipOwner(manualSecond), rig);
+  assert.equal(tl.getObjectClips(rig).length, 2);
+  tl.syncForSelection(torso);
+  assert.equal(tl.currentClip, manualSecond);
+  const torsoSecondRes = tl.insertKeyframe(torso, 0.25, { properties: ['quaternion'] });
+  assert.equal(torsoSecondRes.clip, manualSecond);
+  assert.deepEqual(tl.getKeyframeTimesForSelection(torso), [0.25]);
+  assert.deepEqual(tl.getKeyframeTimesForSelection(cabeza), []);
+
+  // Volver manualmente a la primera animación recupera las pistas de ambos huesos en ese clip
+  tl.selectClip(rigClip, { roots: [rig, box], fallbackRoot: scene });
+  tl.syncForSelection(torso);
+  assert.equal(tl.currentClip, rigClip);
+  assert.deepEqual(tl.getKeyframeTimesForSelection(torso), [0, 1.0]);
+  assert.deepEqual(tl.getKeyframeTimesForSelection(cabeza), [0.5]);
 
   // 2. Clip multi-pista compartido (estilo GLB importado en raíz): cada hueso ve/edita únicamente sus propias pistas
   const glbClip = new AnimationClip('Walk', 2.0);
@@ -1227,9 +1256,14 @@ test('AnimationTimeline y AnimationClip aíslan keyframes por hueso y por objeto
   assert.deepEqual(glbTl.getKeyframeTimesForSelection(cabeza), [0, 1.5]);
   assert.equal(glbTl.hasKeyframeAtSelection(cabeza, 1.0), false);
 
+  // Hueso sin pistas aún comparte el clip del rig pero sin mostrar keyframes ajenos, y al editarlo usa el mismo clip
   glbTl.syncForSelection(cadera);
-  assert.equal(glbTl.currentClip, null, 'Hueso sin pistas en clip compartido no debe mostrar keyframes ajenos');
+  assert.equal(glbTl.currentClip, glbClip);
   assert.deepEqual(glbTl.getKeyframeTimesForSelection(cadera), []);
+  const caderaRes = glbTl.insertKeyframe(cadera, 0.25, { properties: ['quaternion'] });
+  assert.equal(caderaRes.clip, glbClip);
+  assert.equal(glbTl.allClips.length, 1);
+  assert.deepEqual(glbTl.getKeyframeTimesForSelection(cadera), [0.25]);
 
   // Borrar keyframe de Cabeza en t=1.5s dentro del clip compartido no toca Torso en t=1.0s ni t=0s
   const rmRes = glbTl.removeKeyframe(cabeza, 1.5, { roots: [rig], fallbackRoot: scene });
@@ -1242,6 +1276,36 @@ test('AnimationTimeline y AnimationClip aíslan keyframes por hueso y por objeto
   glbClip.commitMoveKeyframe(snapBeforeMove, 1.0, 0.75, { target: torso, owner: rig });
   assert.deepEqual(glbTl.getKeyframeTimesForSelection(torso), [0, 0.75]);
   assert.deepEqual(glbTl.getKeyframeTimesForSelection(cabeza), [0]);
+
+  // 3. Jerarquía multi-parte estilo GLB (Grupo -> Armature -> Huesos + SkinnedMesh hermano): todos resuelven al Grupo raíz
+  const { Bone, Skeleton, SkinnedMesh } = await loadRigging();
+  const charGroup = new Object3D();
+  charGroup.name = 'PersonajeGLB';
+  const armature = new Object3D();
+  armature.name = 'Armature';
+  const hips = new Bone();
+  hips.name = 'Hips';
+  const armL = new Bone();
+  armL.name = 'Arm';
+  const armR = new Bone();
+  armR.name = 'Arm'; // Mismo nombre para comprobar que no colisionan en el mismo clip
+  hips.add(armL, armR);
+  armature.add(hips);
+  const bodySkinned = new SkinnedMesh(new BoxGeometry(1, 1, 1), new StandardMaterial());
+  bodySkinned.name = 'BodyMesh';
+  bodySkinned.bind(new Skeleton([hips, armL, armR]));
+  charGroup.add(armature, bodySkinned);
+  scene.add(charGroup);
+
+  const grpTl = new AnimationTimeline();
+  const armLRes = grpTl.insertKeyframe(armL, 0.5, { properties: ['quaternion'] });
+  const armRRes = grpTl.insertKeyframe(armR, 1.0, { properties: ['quaternion'] });
+  assert.equal(armLRes.owner, charGroup);
+  assert.equal(armRRes.owner, charGroup);
+  assert.equal(armRRes.clip, armLRes.clip);
+  assert.equal(grpTl.allClips.length, 1);
+  assert.deepEqual(grpTl.getKeyframeTimesForSelection(armL), [0.5]);
+  assert.deepEqual(grpTl.getKeyframeTimesForSelection(armR), [1.0]);
 });
 
 test('Helpers de Object3D, HistoryManager y OrbitControls encapsulan matemáticas de escena fuera de la capa web', () => {

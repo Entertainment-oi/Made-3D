@@ -9,6 +9,17 @@ function isDescendantOrSelf(node, ancestor) {
   return false;
 }
 
+function subtreeHasBoneOrSkinned(node) {
+  if (!node) return false;
+  if (node.isBone || node.isSkinnedMesh) return true;
+  if (Array.isArray(node.children)) {
+    for (let i = 0; i < node.children.length; i++) {
+      if (subtreeHasBoneOrSkinned(node.children[i])) return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Línea de tiempo de animación por objeto/hueso y clips de escena sin dependencias del DOM.
  * Gestiona clips por objeto, aislamiento por hueso/nodo seleccionado, reproducción,
@@ -59,6 +70,77 @@ export class AnimationTimeline {
     return clip ? this.clipOwners.get(clip) || null : null;
   }
 
+  /**
+   * Resuelve el dueño efectivo de animación para un nodo.
+   * Todos los huesos y partes de un mismo modelo con rigging comparten la raíz del rig
+   * para usar una sola animación unificada, en lugar de crear un clip independiente por hueso.
+   */
+  resolveClipOwner(obj = null) {
+    if (!obj) return null;
+
+    const findRigAncestor = (startNode, targetBone = null) => {
+      let root = startNode;
+      let cur = startNode;
+      while (cur && cur.parent && !cur.parent.isScene && !cur.parent.isFolder) {
+        const p = cur.parent;
+        if (targetBone) {
+          const pClip = this.getActiveClipForObject(p);
+          if (pClip && pClip.hasTracksForTarget(targetBone, p)) {
+            root = p;
+            cur = p;
+            continue;
+          }
+        }
+        if (!cur.isMesh && !cur.isLight && !cur.isCamera) {
+          root = p;
+          cur = p;
+          continue;
+        }
+        if (!p.isMesh && !p.isLight && !p.isCamera) {
+          const pHasClips = this._getClipListRef(p).length > 0;
+          const hasRigSibling =
+            Array.isArray(p.children) &&
+            p.children.some((ch) => ch !== cur && subtreeHasBoneOrSkinned(ch));
+          if (pHasClips || hasRigSibling) {
+            root = p;
+            cur = p;
+            continue;
+          }
+        }
+        break;
+      }
+      return root;
+    };
+
+    if (obj.isBone) {
+      let topBone = obj;
+      while (topBone.parent && topBone.parent.isBone) {
+        topBone = topBone.parent;
+      }
+      const parent = topBone.parent;
+      if (!parent || parent.isScene || parent.isFolder) {
+        return topBone;
+      }
+      return findRigAncestor(parent, obj);
+    }
+
+    if (obj.isSkinnedMesh && obj.parent && !obj.parent.isScene && !obj.parent.isFolder) {
+      const firstBone = obj.skeleton?.bones?.find(Boolean) || null;
+      if (firstBone && isDescendantOrSelf(firstBone, obj.parent) && !isDescendantOrSelf(firstBone, obj)) {
+        return findRigAncestor(obj, firstBone);
+      }
+    }
+
+    if (!obj.isMesh && !obj.isLight && !obj.isCamera && !obj.isFolder && !obj.isScene) {
+      const firstBone = Array.isArray(obj.children) ? obj.children.find((ch) => ch && ch.isBone) : null;
+      if (firstBone && obj.parent && !obj.parent.isScene && !obj.parent.isFolder) {
+        return findRigAncestor(obj, firstBone);
+      }
+    }
+
+    return obj;
+  }
+
   getActiveClipForObject(obj) {
     if (!obj) return null;
     const active = this.activeClipByObject.get(obj);
@@ -89,10 +171,9 @@ export class AnimationTimeline {
 
   /**
    * Resuelve el clip efectivo y el objetivo de filtrado para un nodo u objeto seleccionado.
-   * Si el objeto seleccionado tiene sus propios clips, usa su clip activo.
-   * Si un ancestro (p. ej. un rig GLB) posee un clip que contiene pistas dirigidas específicamente
-   * al nodo seleccionado, permite editar esas pistas aisladas a ese nodo; en cualquier otro caso
-   * devuelve `clip: null` para no mostrar ni editar keyframes de otros huesos/objetos.
+   * Si el objeto pertenece a un modelo con rigging, comparte el clip activo de la raíz del rig
+   * manteniendo `filterTarget: selected` para que cada hueso muestre y edite únicamente sus propios keyframes.
+   * Si un ancestro no-rig posee un clip con pistas dirigidas al nodo seleccionado, también lo resuelve aislado.
    */
   resolveClipContext(selected = null) {
     if (!selected) {
@@ -104,12 +185,30 @@ export class AnimationTimeline {
       };
     }
 
-    if (this.currentClip && this.getClipOwner(this.currentClip) === selected && this.allClips.includes(this.currentClip)) {
+    const rigOwner = this.resolveClipOwner(selected);
+
+    if (
+      this.currentClip &&
+      this.allClips.includes(this.currentClip) &&
+      (this.getClipOwner(this.currentClip) === selected ||
+        (rigOwner && rigOwner !== selected && this.getClipOwner(this.currentClip) === rigOwner))
+    ) {
       return {
         clip: this.currentClip,
-        owner: selected,
+        owner: this.getClipOwner(this.currentClip),
         filterTarget: selected,
       };
+    }
+
+    if (rigOwner && rigOwner !== selected) {
+      const rigActive = this.getActiveClipForObject(rigOwner);
+      if (rigActive) {
+        return {
+          clip: rigActive,
+          owner: rigOwner,
+          filterTarget: selected,
+        };
+      }
     }
 
     const ownActive = this.getActiveClipForObject(selected);
@@ -155,7 +254,7 @@ export class AnimationTimeline {
   }
 
   createClip(obj, name = '', { duration = this.defaultDuration || 3.0, select = true } = {}) {
-    const owner = obj || null;
+    const owner = obj ? this.resolveClipOwner(obj) : null;
     const list = owner ? this._getClipListRef(owner) : [];
     const nextIndex = (owner ? list.length : this.allClips.length) + 1;
     const clipName = String(name || '').trim() || `Animación ${nextIndex}`;

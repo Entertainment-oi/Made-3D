@@ -154,7 +154,8 @@ export function restoreClipState(clip, snap) {
 }
 
 export function createClipForObject(obj, name = '', { duration = timeline.defaultDuration || 3.0, select = true } = {}) {
-  const owner = obj || sceneStore.selected || null;
+  const rawTarget = obj || sceneStore.selected || null;
+  const owner = rawTarget ? timeline.resolveClipOwner(rawTarget) : null;
   const clip = timeline.createClip(owner, name, { duration, select });
   syncSceneClipListToStore();
   syncAnimationUI();
@@ -345,7 +346,7 @@ export function insertKeyframeAt(
       history.push({
         type: 'animClip',
         clip: res.clip,
-        owner: res.target,
+        owner: res.owner || res.target,
         before: res.beforeClip,
         after: res.afterClip,
         label: `Keyframe ${propLabel} en ${res.time.toFixed(2)}s`,
@@ -441,7 +442,7 @@ function pushRecordedKeyframeHistory(res, propLabel) {
     history.push({
       type: 'animClip',
       clip: res.clip,
-      owner: res.target,
+      owner: res.owner || res.target,
       before: res.beforeClip,
       after: res.afterClip,
       label: `Keyframe ${propLabel} en ${res.time.toFixed(2)}s`,
@@ -1148,16 +1149,21 @@ export function renderAnimationManagerList() {
   const listEl = dom.animManagerList;
   if (!listEl) return;
   const selected = sceneStore.selected;
+  const effectiveOwner = selected ? timeline.resolveClipOwner(selected) : null;
 
   if (dom.animMgrOwner) {
-    dom.animMgrOwner.textContent = selected ? `Objeto: ${selected.name || `#${selected.id}`}` : 'Sin objeto seleccionado';
+    if (selected && effectiveOwner && effectiveOwner !== selected) {
+      dom.animMgrOwner.textContent = `Rig: ${effectiveOwner.name || `#${effectiveOwner.id}`} (${selected.name || 'Hueso'})`;
+    } else {
+      dom.animMgrOwner.textContent = selected ? `Objeto: ${selected.name || `#${selected.id}`}` : 'Sin objeto seleccionado';
+    }
   }
   if (dom.btnAnimCreate) {
     dom.btnAnimCreate.disabled = !selected && !sceneStore.userObjects.length;
   }
 
   listEl.innerHTML = '';
-  const selectedClips = selected ? getObjectClips(selected) : [];
+  const selectedClips = effectiveOwner ? getObjectClips(effectiveOwner) : [];
   const otherClips = getAllSceneClips().filter((c) => !selectedClips.includes(c));
 
   if (!selectedClips.length && !otherClips.length) {
@@ -1197,7 +1203,7 @@ export function renderAnimationManagerList() {
 
       main.append(nameSpan, metaSpan);
       main.addEventListener('click', () => {
-        if (owner && owner !== sceneStore.selected) {
+        if (owner) {
           timeline.activeClipByObject.set(owner, clip);
         }
         selectClip(clip);
@@ -1232,8 +1238,8 @@ export function renderAnimationManagerList() {
     }
   };
 
-  if (selected && selectedClips.length) {
-    appendSection(`Animaciones de ${selected.name || 'selección'}`, selectedClips);
+  if (effectiveOwner && selectedClips.length) {
+    appendSection(`Animaciones de ${effectiveOwner.name || 'selección'}`, selectedClips);
   }
   if (otherClips.length) {
     appendSection(selected ? 'Otras animaciones en escena' : 'Animaciones en escena', otherClips);
@@ -1396,7 +1402,8 @@ export function bindAnimationUI() {
   dom.btnAnimMgrClose?.addEventListener('click', () => closeTimelineSubpopovers());
 
   dom.btnAnimCreate?.addEventListener('click', () => {
-    const owner = sceneStore.selected || sceneStore.userObjects[0];
+    const rawTarget = sceneStore.selected || sceneStore.userObjects[0];
+    const owner = rawTarget ? timeline.resolveClipOwner(rawTarget) : null;
     if (!owner) {
       setStatus('Agrega o selecciona un objeto primero.', true);
       return;

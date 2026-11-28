@@ -477,7 +477,7 @@ export function reparentObject(
     createdNewClip = !clip;
     if (createdNewClip) {
       beforeState = timeline.captureStateSnapshot();
-      clip = timeline.createClip(child, '', {
+      clip = timeline.createClip(timeline.resolveClipOwner(child), '', {
         duration: Math.max(timeline.defaultDuration || 3.0, Math.ceil(t + 0.5)),
         select: true,
       });

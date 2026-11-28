@@ -1029,9 +1029,10 @@ export class AnimationClip {
     if (!obj) return null;
     const baseName = `${obj.name || `Obj_${obj.id}`}.${property}`;
     return (
-      this.tracks.find(
-        (tr) => (tr.target === obj && tr.property === property) || tr.name === baseName
-      ) || null
+      this.tracks.find((tr) => {
+        if (tr.target) return tr.target === obj && tr.property === property;
+        return tr.name === baseName;
+      }) || null
     );
   }
 

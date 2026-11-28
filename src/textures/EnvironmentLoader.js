@@ -372,14 +372,8 @@ export function createProceduralEnvironment(preset = 'studio', width = 256, heig
   const stRight2 = normVec([0.48, 0, 0.88]);
   const stUp2 = normVec([0.15, 0.94, -0.08]);
 
-  // Bases para paneles neón de noche
-  const nCyanCenter = normVec([0.74, 0.24, 0.63]);
-  const nCyanRight = normVec([-0.65, 0, 0.76]);
-  const nCyanUp = normVec([-0.18, 0.97, -0.15]);
-  const nPinkCenter = normVec([-0.78, 0.28, -0.56]);
-  const nPinkRight = normVec([0.58, 0, -0.81]);
-  const nPinkUp = normVec([0.22, 0.96, 0.16]);
-  const nVioletGlow = normVec([0.0, 0.78, -0.62]);
+  // Base lunar discreta para noche natural (sin neón)
+  const moonDir = normVec([0.42, 0.66, -0.62]);
 
   for (let y = 0; y < height; y++) {
     const v = (y + 0.5) / height;
@@ -438,24 +432,22 @@ export function createProceduralEnvironment(preset = 'studio', width = 256, heig
       } else if (mode === 'night') {
         const up = clamp01(dy);
         const down = clamp01(-dy);
-        const horiz = Math.exp(-Math.abs(dy) * 5.2);
-        // Cielo nocturno profundo + neón cian y magenta para alto contraste
-        r = 0.018 * up + 0.065 * horiz + 0.018 * (1 - down);
-        g = 0.024 * up + 0.045 * horiz + 0.020 * (1 - down);
-        b = 0.070 * up + 0.135 * horiz + 0.038 * (1 - down);
+        const horiz = Math.exp(-Math.abs(dy) * 5.0);
+        // Noche natural oscura (sin neón) para que las luces de la escena destaquen
+        r = 0.0020 * (1 - down) + 0.0020 * up + 0.011 * horiz;
+        g = 0.0036 * (1 - down) + 0.0038 * up + 0.017 * horiz;
+        b = 0.0110 * (1 - down) + 0.0120 * up + 0.036 * horiz;
         if (dy < 0) {
-          r *= 0.85;
-          g *= 0.85;
-          b *= 0.95;
+          const groundFade = 1 - down * 0.72;
+          r *= 0.35 * groundFade;
+          g *= 0.35 * groundFade;
+          b *= 0.42 * groundFade;
         }
-        const cyanBox = addRectBox(dir, nCyanCenter, nCyanRight, nCyanUp, 0.24, 0.34, [0.25, 4.6, 6.0]);
-        const cyanGlow = addSoftLight(dir, nCyanCenter, 0.45, [0.14, 1.15, 1.65]);
-        const pinkBox = addRectBox(dir, nPinkCenter, nPinkRight, nPinkUp, 0.34, 0.16, [5.8, 0.35, 3.6]);
-        const pinkGlow = addSoftLight(dir, nPinkCenter, 0.45, [1.45, 0.18, 1.05]);
-        const violet = addSoftLight(dir, nVioletGlow, 0.52, [0.95, 0.32, 2.2]);
-        r += cyanBox[0] + cyanGlow[0] + pinkBox[0] + pinkGlow[0] + violet[0];
-        g += cyanBox[1] + cyanGlow[1] + pinkBox[1] + pinkGlow[1] + violet[1];
-        b += cyanBox[2] + cyanGlow[2] + pinkBox[2] + pinkGlow[2] + violet[2];
+        const moonCore = addSoftLight(dir, moonDir, 0.045, [0.52, 0.60, 0.80]);
+        const moonHalo = addSoftLight(dir, moonDir, 0.28, [0.024, 0.034, 0.068]);
+        r += moonCore[0] + moonHalo[0];
+        g += moonCore[1] + moonHalo[1];
+        b += moonCore[2] + moonHalo[2];
       } else if (mode === 'outdoor') {
         const up = clamp01(dy);
         const down = clamp01(-dy);
@@ -562,6 +554,69 @@ export function createEnvironmentFromImage(img, name = 'image') {
 }
 
 /**
+ * Reconstruye un mapa IBL completo desde píxeles lineales cuantizados a 8-bit y su ganancia HDR original.
+ * Acepta tanto un objeto { data, width, height } como una imagen/canvas decodificada en DOM.
+ */
+export function createEnvironmentFromLinearImage(source, gain = 1.0, name = 'custom') {
+  const safeGain = Number.isFinite(Number(gain)) && Number(gain) > 0 ? Number(gain) : 1.0;
+
+  if (source && source.data && source.width > 0 && source.height > 0) {
+    const width = source.width | 0;
+    const height = source.height | 0;
+    const src = source.data;
+    const rgbaFloat = new Float32Array(width * height * 4);
+    for (let i = 0; i < width * height; i++) {
+      const o = i * 4;
+      rgbaFloat[o + 0] = (src[o + 0] / 255) * safeGain;
+      rgbaFloat[o + 1] = (src[o + 1] / 255) * safeGain;
+      rgbaFloat[o + 2] = (src[o + 2] / 255) * safeGain;
+      rgbaFloat[o + 3] = 1;
+    }
+    return finalizeEnvTexture(rgbaFloat, width, height, name);
+  }
+
+  const wRaw = source?.naturalWidth || source?.videoWidth || source?.width || 256;
+  const hRaw = source?.naturalHeight || source?.videoHeight || source?.height || 128;
+  const width = Math.min(1024, Math.max(1, wRaw));
+  const height = Math.min(512, Math.max(1, hRaw));
+
+  if (typeof document !== 'undefined' && source) {
+    const cv = document.createElement('canvas');
+    cv.width = width;
+    cv.height = height;
+    const ctx = cv.getContext('2d');
+    if (ctx) {
+      ctx.drawImage(source, 0, 0, width, height);
+      const imgData = ctx.getImageData(0, 0, width, height).data;
+      const rgbaFloat = new Float32Array(width * height * 4);
+      for (let i = 0; i < width * height; i++) {
+        const o = i * 4;
+        rgbaFloat[o + 0] = (imgData[o + 0] / 255) * safeGain;
+        rgbaFloat[o + 1] = (imgData[o + 1] / 255) * safeGain;
+        rgbaFloat[o + 2] = (imgData[o + 2] / 255) * safeGain;
+        rgbaFloat[o + 3] = 1;
+      }
+      return finalizeEnvTexture(rgbaFloat, width, height, name);
+    }
+  }
+
+  const fallback = new Texture(source || null, {
+    width,
+    height,
+    colorSpace: 'linear',
+    flipY: false,
+    wrapS: 'repeat',
+    wrapT: 'clamp',
+    minFilter: 'linear-mipmap',
+    magFilter: 'linear',
+  });
+  const sh = new Float32Array(36);
+  sh[0] = 0.45 * safeGain; sh[1] = 0.45 * safeGain; sh[2] = 0.48 * safeGain;
+  fallback.userData.ibl = { sh, gain: safeGain, maxMip: 6, preset: name, width, height };
+  return fallback;
+}
+
+/**
  * Carga un archivo de entorno HDRI (.hdr) o equirectangular LDR (.png/.jpg/.jpeg/.webp).
  */
 export async function loadEnvironmentFromFile(file) {
@@ -571,7 +626,12 @@ export async function loadEnvironmentFromFile(file) {
   const head = new Uint8Array(ab, 0, Math.min(10, ab.byteLength));
   const isHdrHeader = head[0] === 0x23 && head[1] === 0x3f; // "#?"
   if (lower.endsWith('.hdr') || isHdrHeader) {
-    return parseRGBE(ab);
+    const tex = parseRGBE(ab);
+    if (file.name) {
+      tex.name = file.name;
+      tex.userData.customName = file.name;
+    }
+    return tex;
   }
 
   if (typeof Blob === 'undefined' || typeof Image === 'undefined') {
@@ -586,7 +646,12 @@ export async function loadEnvironmentFromFile(file) {
       im.onerror = () => reject(new Error('No se pudo decodificar la imagen de entorno.'));
       im.src = url;
     });
-    return createEnvironmentFromImage(img, file.name || 'image');
+    const tex = createEnvironmentFromImage(img, file.name || 'image');
+    if (file.name) {
+      tex.name = file.name;
+      tex.userData.customName = file.name;
+    }
+    return tex;
   } finally {
     URL.revokeObjectURL(url);
   }

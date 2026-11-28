@@ -2,7 +2,7 @@ import { Program, setUniform } from './GL2Program.js';
 import { LOC, GL2Resources } from './GL2Resources.js';
 import { GL2Outline } from './GL2Outline.js';
 import { buildSource } from '../../shaders/GLSL/prelude.js';
-import { SHADOW_VERT, SHADOW_FRAG } from '../../shaders/GLSL/builtin.js';
+import { SHADOW_VERT, SHADOW_FRAG, SKY_VERT, SKY_FRAG } from '../../shaders/GLSL/builtin.js';
 
 const MAX_LIGHTS = 128;
 const s2l = (v) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
@@ -25,6 +25,8 @@ export class GL2Backend {
     this.outline = new GL2Outline();
     this._programs = new Map();
     this._shadowProgs = new Map();
+    this._skyProgs = new Map();
+    this._skyVao = null;
     this._nm = new Float32Array(9);
     this._scratch = new Float32Array(16 * 256);
 
@@ -52,6 +54,8 @@ export class GL2Backend {
     const gl = this.gl;
     this._programs = new Map();
     this._shadowProgs = new Map();
+    this._skyProgs = new Map();
+    this._skyVao = gl.createVertexArray();
     this.res.reset();
     this._aniso = gl.getExtension('EXT_texture_filter_anisotropic');
     this.renderer._epoch++;
@@ -245,6 +249,54 @@ export class GL2Backend {
     }
     if (!this._st.depthWrite) { gl.depthMask(true); this._st.depthWrite = true; }
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  }
+
+  _getSkyProgram(srgb) {
+    const key = srgb ? 'sky|S' : 'sky|L';
+    let p = this._skyProgs.get(key);
+    if (p) return p;
+    p = new Program(
+      this.gl,
+      buildSource('vertex', SKY_VERT, {}, false, srgb),
+      buildSource('fragment', SKY_FRAG, {}, false, srgb)
+    );
+    this._skyProgs.set(key, p);
+    this.renderer.info.memory.programs++;
+    this._cur = null;
+    return p;
+  }
+
+  drawSky() {
+    const gl = this.gl, r = this.renderer, res = this.res;
+    const srgb = r._colorSpace === 'srgb' && !r._rt;
+    const p = this._getSkyProgram(srgb);
+    if (this._cur !== p) {
+      gl.useProgram(p.program);
+      this._cur = p;
+    }
+    if (this._st.blend !== 'none') { gl.disable(gl.BLEND); this._st.blend = 'none'; }
+    if (this._st.depthTest !== false) { gl.disable(gl.DEPTH_TEST); this._st.depthTest = false; }
+    if (this._st.depthWrite !== false) { gl.depthMask(false); this._st.depthWrite = false; }
+    if (this._st.side !== 'double') { gl.disable(gl.CULL_FACE); this._st.side = 'double'; }
+
+    const skyEnv = r._skyEnv || null;
+    const ibl = skyEnv?.userData?.ibl || null;
+    const skyGain = Math.max(ibl && typeof ibl.gain === 'number' ? ibl.gain : 1.0, 1.0);
+    const skyPreset = String(r._skyPreset || '').toLowerCase();
+    const skyNight = skyPreset === 'night' ? 1 : 0;
+
+    this._upload(p, {
+      uView: r._globals.uView,
+      uProjection: r._globals.uProjection,
+      uEnvMap: skyEnv || r._dummyBlackTex,
+      uSkyHasEnv: skyEnv ? 1 : 0,
+      uSkyGain: skyGain,
+      uSkyNight: skyNight,
+    });
+
+    res.bindVAO(this._skyVao);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    r.info.calls++;
   }
 
   endMainPass() {
@@ -540,6 +592,9 @@ export class GL2Backend {
     this._programs.clear();
     for (const p of this._shadowProgs.values()) gl.deleteProgram(p.program);
     this._shadowProgs.clear();
+    for (const p of this._skyProgs.values()) gl.deleteProgram(p.program);
+    this._skyProgs.clear();
+    if (this._skyVao) { gl.deleteVertexArray(this._skyVao); this._skyVao = null; }
     this.res.disposeAll();
     const ext = gl.getExtension('WEBGL_lose_context');
     if (ext) ext.loseContext();

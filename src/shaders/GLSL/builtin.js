@@ -620,3 +620,67 @@ void main() {
 
 export const SHADOW_FRAG = `
 void main() { }`;
+
+export const SKY_VERT = `
+out vec2 vNdc;
+void main() {
+  vec2 pos = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0);
+  vNdc = pos;
+  gl_Position = vec4(pos, 0.9999, 1.0);
+}`;
+
+export const SKY_FRAG = `
+in vec2 vNdc;
+uniform mat4 uView;
+uniform mat4 uProjection;
+uniform sampler2D uEnvMap;
+uniform float uSkyHasEnv;
+uniform float uSkyGain;
+uniform float uSkyNight;
+
+void main() {
+  float isOrtho = step(0.5, uProjection[3][3]);
+  float px = uProjection[0][0];
+  float py = uProjection[1][1];
+  float safePx = px >= 0.0 ? max(px, 1e-4) : min(px, -1e-4);
+  float safePy = py >= 0.0 ? max(py, 1e-4) : min(py, -1e-4);
+  vec3 perspRay = vec3(vNdc.x / safePx, vNdc.y / safePy, -1.0);
+  vec3 orthoRay = vec3(vNdc.x * 0.16, vNdc.y * 0.16, -1.0);
+  vec3 viewDir = normalize(mix(perspRay, orthoRay, isOrtho));
+  vec3 dir = normalize(vec3(
+    dot(uView[0].xyz, viewDir),
+    dot(uView[1].xyz, viewDir),
+    dot(uView[2].xyz, viewDir)
+  ));
+
+  vec3 col;
+  if (uSkyHasEnv > 0.5) {
+    float u = atan(dir.z, dir.x) * 0.15915494309 + 0.5;
+    float v = acos(clamp(dir.y, -1.0, 1.0)) * 0.31830988618;
+    vec3 raw = textureLod(uEnvMap, vec2(u, v), 0.0).rgb * max(uSkyGain, 1.0);
+    col = raw / (vec3(1.0) + raw * 0.32);
+    if (uSkyNight > 0.5 && dir.y > 0.03) {
+      vec3 cell = floor(dir * 260.0);
+      float h = fract(sin(dot(cell, vec3(127.1, 311.7, 74.7))) * 43758.5453);
+      float star = smoothstep(0.9965, 0.9997, h) * smoothstep(0.03, 0.25, dir.y);
+      col += vec3(0.24, 0.28, 0.38) * star;
+    }
+  } else {
+    float dy = dir.y;
+    float up = clamp(dy, 0.0, 1.0);
+    float down = clamp(-dy, 0.0, 1.0);
+    float horizMix = pow(1.0 - up, 2.2);
+    vec3 zenith = vec3(0.055, 0.165, 0.42);
+    vec3 horizon = vec3(0.30, 0.46, 0.68);
+    vec3 skyCol = mix(zenith, horizon, horizMix);
+    vec3 sunDir = normalize(vec3(0.48, 0.54, 0.46));
+    float sd = max(dot(dir, sunDir), 0.0);
+    skyCol += vec3(0.18, 0.16, 0.12) * pow(sd, 10.0) + vec3(0.45, 0.42, 0.34) * pow(sd, 220.0);
+    vec3 groundCol = mix(vec3(0.052, 0.068, 0.095), vec3(0.022, 0.028, 0.042), pow(down, 0.6));
+    float skyFactor = smoothstep(-0.18, 0.0, dy);
+    col = mix(groundCol, skyCol, skyFactor);
+  }
+
+  fragColor = vec4(m3dOutput(col), 1.0);
+}`;
+

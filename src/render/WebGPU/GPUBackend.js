@@ -5,7 +5,7 @@ import {
 } from './GPUDevice.js';
 import { GPUResources } from './GPUResources.js';
 import { GPUOutline } from './GPUOutline.js';
-import { BASIC_WGSL, STANDARD_WGSL, SHADOW_WGSL } from '../../shaders/WGSL/builtin.js';
+import { BASIC_WGSL, STANDARD_WGSL, SHADOW_WGSL, SKY_WGSL } from '../../shaders/WGSL/builtin.js';
 import {
   TOON_WGSL,
   HOLOGRAM_WGSL,
@@ -98,7 +98,7 @@ export class GPUBackend {
     this._shadowDraws = [];
     this._activeShadow = null;
     this._skipShadowPass = false;
-    this._clearRGB = [0.05, 0.05, 0.07];
+    this._clearRGB = [0, 0, 0];
     this._activeRt = null;
     this.currentSwapView = null;
     this.supportsOffscreenCapture = typeof document !== 'undefined';
@@ -672,16 +672,25 @@ export class GPUBackend {
       buf[d4 + 0] = g.uPointColor[s]; buf[d4 + 1] = g.uPointColor[s + 1]; buf[d4 + 2] = g.uPointColor[s + 2]; buf[d4 + 3] = g.uPointDecay[i];
     }
 
+    const skyHasEnv = Boolean(r._skyOn && r._skyEnv);
+    const skyIbl = skyHasEnv ? (r._skyEnv.userData?.ibl || null) : null;
+    const skyGain = skyHasEnv
+      ? Math.max(skyIbl && typeof skyIbl.gain === 'number' ? skyIbl.gain : 1.0, 1.0)
+      : (g.uEnvGain ?? 1);
+    const skyMode = !r._skyOn
+      ? 0
+      : (!skyHasEnv ? 1 : (String(r._skyPreset || '').toLowerCase() === 'night' ? 3 : 2));
+
     buf[132] = g.uEnvIntensity ?? 0;
     buf[133] = g.uEnvHasMap ?? 0;
     buf[134] = g.uEnvMaxMip ?? 0;
-    buf[135] = g.uEnvGain ?? 1;
+    buf[135] = skyGain;
     buf.set(r._envShVec4, 136);
 
     buf[172] = g.uSpotCount ?? 0;
     buf[173] = g.uShadowNear ?? 0.15;
     buf[174] = g.uShadowFar ?? 35;
-    buf[175] = 0;
+    buf[175] = skyMode;
     for (let i = 0; i < 4; i++) {
       const s = i * 3;
       const pOff = 176 + i * 4;
@@ -794,8 +803,11 @@ export class GPUBackend {
     const sSamp = this._activeShadow ? this._activeShadow.sampler : this._dummyShadowSamp;
     let eView = this._dummyEnvView;
     let eSamp = this._dummyEnvSamp;
-    if (r._globals.uEnvHasMap > 0.5 && r._globals.uEnvMap) {
-      const envRes = res.getTextureResource(r._globals.uEnvMap);
+    const envTexForG0 = (r._globals.uEnvHasMap > 0.5 && r._globals.uEnvMap)
+      ? r._globals.uEnvMap
+      : (r._skyOn && r._skyEnv ? r._skyEnv : null);
+    if (envTexForG0) {
+      const envRes = res.getTextureResource(envTexForG0);
       eView = envRes.view || this._dummyEnvView;
       eSamp = envRes.sampler || this._dummyEnvSamp;
     }
@@ -863,13 +875,24 @@ export class GPUBackend {
 
     const srgb = r._colorSpace === 'srgb' && !rt && !isSrgbFormat;
     const inputSrgb = r._colorSpace === 'srgb' && !rt;
+    if (r._skyOn) {
+      const skyEntry = this.pipes.getSkyPipeline({
+        wgslTemplate: SKY_WGSL,
+        srgb,
+        colorFormat,
+        depthFormat,
+      });
+      pass.setPipeline(skyEntry.pipeline);
+      pass.draw(3, 1, 0, 0);
+      r.info.calls++;
+    }
     let lastPipe = null;
 
     const issueDraw = (d, side, mode, topology, blendMode) => {
       const m = d.material;
       const ai = d.gg.attrInfo;
       const cullMode = side === 'double' ? 'none' : (side === 'back' ? 'front' : 'back');
-      const cacheKey = `${m.programKey}|${d.instanced ? 1 : 0}|${srgb ? 1 : 0}|${inputSrgb ? 1 : 0}|${d.defs.USE_FOG ? 1 : 0}|${d.defs.USE_SHADOW ? 1 : 0}|${d.skin ? 1 : 0}|${d.morph ? 1 : 0}|${d.texMask}|${ai.hasNormal ? 1 : 0}|${ai.hasUv ? 1 : 0}|${ai.colorSize}|${ai.hasUv1 ? 1 : 0}|${topology}|${cullMode}|${blendMode}|${m.depthTest ? 1 : 0}|${m.depthWrite ? 1 : 0}|${colorFormat}|${depthFormat || 'none'}`;
+      const cacheKey = `${m.programKey}|${d.instanced ? 1 : 0}|${srgb ? 1 : 0}|${inputSrgb ? 1 : 0}|${d.defs.USE_FOG ? 1 : 0}|${d.defs.USE_SHADOW ? 1 : 0}|${d.defs.USE_NEUTRAL ? 1 : 0}|${d.skin ? 1 : 0}|${d.morph ? 1 : 0}|${d.texMask}|${ai.hasNormal ? 1 : 0}|${ai.hasUv ? 1 : 0}|${ai.colorSize}|${ai.hasUv1 ? 1 : 0}|${topology}|${cullMode}|${blendMode}|${m.depthTest ? 1 : 0}|${m.depthWrite ? 1 : 0}|${colorFormat}|${depthFormat || 'none'}`;
       const { template, custom } = this._resolveWgslTemplate(m);
       const pipeDefs = inputSrgb && !srgb ? { ...d.defs, INPUT_SRGB: 1 } : d.defs;
 

@@ -518,6 +518,9 @@ export class VideoRecorder extends EventEmitter {
     this.viewportCamera = opts.viewportCamera || null;
     this._lastViewportCamera = this.viewportCamera;
     this.maxSize = opts.maxSize || 4096;
+    this.neutralLighting = opts.neutralLighting;
+    this.onBeforeCapture = typeof opts.onBeforeCapture === 'function' ? opts.onBeforeCapture : null;
+    this.onAfterCapture = typeof opts.onAfterCapture === 'function' ? opts.onAfterCapture : null;
 
     if (renderer && typeof renderer.clampRenderSize === 'function') {
       const clamped = renderer.clampRenderSize(width || 1920, height || 1080, {
@@ -752,6 +755,9 @@ export class VideoRecorder extends EventEmitter {
           viewportCamera: this.viewportCamera,
           maxSize: this.maxSize,
           opaque: true,
+          ...(this.neutralLighting !== undefined ? { neutralLighting: this.neutralLighting } : {}),
+          ...(this.onBeforeCapture ? { onBeforeCapture: this.onBeforeCapture } : {}),
+          ...(this.onAfterCapture ? { onAfterCapture: this.onAfterCapture } : {}),
           onFrameReady: (srcCanvas) => {
             encodedFirst = this._encodeCanvasFrame(srcCanvas, 0, true);
           },
@@ -795,6 +801,9 @@ export class VideoRecorder extends EventEmitter {
       viewportCamera: this.viewportCamera,
       maxSize: this.maxSize,
       opaque: true,
+      ...(this.neutralLighting !== undefined ? { neutralLighting: this.neutralLighting } : {}),
+      ...(this.onBeforeCapture ? { onBeforeCapture: this.onBeforeCapture } : {}),
+      ...(this.onAfterCapture ? { onAfterCapture: this.onAfterCapture } : {}),
     });
     if (!ok) {
       if (typeof this.renderer.endRecordingSession === 'function') {
@@ -900,6 +909,9 @@ export class VideoRecorder extends EventEmitter {
         deferViewportRender: Boolean(opts.deferViewportRender),
         time: opts.time,
         opaque: true,
+        ...(this.neutralLighting !== undefined ? { neutralLighting: this.neutralLighting } : {}),
+        ...(this.onBeforeCapture ? { onBeforeCapture: this.onBeforeCapture } : {}),
+        ...(this.onAfterCapture ? { onAfterCapture: this.onAfterCapture } : {}),
         onFrameReady: (srcCanvas) => {
           encoded = this._encodeCanvasFrame(srcCanvas, tsUs, isKey);
         },
@@ -943,6 +955,9 @@ export class VideoRecorder extends EventEmitter {
       deferViewportRender: Boolean(opts.deferViewportRender),
       time: opts.time,
       opaque: true,
+      ...(this.neutralLighting !== undefined ? { neutralLighting: this.neutralLighting } : {}),
+      ...(this.onBeforeCapture ? { onBeforeCapture: this.onBeforeCapture } : {}),
+      ...(this.onAfterCapture ? { onAfterCapture: this.onAfterCapture } : {}),
     });
     if (!ok) {
       this.didRenderViewport = false;
@@ -1051,6 +1066,9 @@ export class VideoRecorder extends EventEmitter {
       pixelReadback: useGpuReadback,
       time: opts.time,
       opaque: true,
+      ...(this.neutralLighting !== undefined ? { neutralLighting: this.neutralLighting } : {}),
+      ...(this.onBeforeCapture ? { onBeforeCapture: this.onBeforeCapture } : {}),
+      ...(this.onAfterCapture ? { onAfterCapture: this.onAfterCapture } : {}),
       onFrameReady: useGpuReadback
         ? undefined
         : (srcCanvas) => {

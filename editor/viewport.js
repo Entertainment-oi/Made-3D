@@ -368,6 +368,7 @@ export async function initEngine(backendPref = 'auto') {
 
   const scene = new Scene();
   scene.background = new Color(lighting.fogColorHex);
+  scene.backgroundMode = lighting.bgMode || 'sky';
   scene.fog = new Fog(lighting.fogColorHex, 10, lighting.fogFar);
   viewport.scene = scene;
 
@@ -402,7 +403,7 @@ export async function initEngine(backendPref = 'auto') {
   const picker = new Picker(viewport.renderer.domElement);
   viewport.picker = picker;
 
-  const grid = new GridHelper(28, 28, 0x575049, 0x2a2621, { opacity: 0.7 });
+  const grid = new GridHelper(28, 28, 0x4b515c, 0x22262e, { opacity: 0.7 });
   grid.position.y = 0.002;
   grid.pickable = false;
   grid.exportable = false;
@@ -410,7 +411,7 @@ export async function initEngine(backendPref = 'auto') {
   sceneStore.grid = grid;
 
   const floorGeo = new PlaneGeometry(40, 40);
-  const floorMat = new StandardMaterial({ color: 0x1c1a17, shininess: 8 });
+  const floorMat = new StandardMaterial({ color: 0x16181d, shininess: 8 });
   const floor = new Mesh(floorGeo, floorMat);
   floor.name = 'Piso';
   floor.rotation.x = -Math.PI / 2;
@@ -477,7 +478,7 @@ export async function switchRenderBackend(backendPref = 'auto') {
   nextCanvas.tabIndex = oldCanvas.tabIndex;
 
   const quality = oldRenderer ? oldRenderer.quality : 'auto';
-  const clearColor = oldRenderer ? oldRenderer.clearColor.slice() : [0.05, 0.05, 0.07];
+  const clearColor = oldRenderer ? oldRenderer.clearColor.slice() : [0, 0, 0];
   const colorSpace = oldRenderer ? oldRenderer.colorSpace : 'srgb';
 
   const { w: nextW, h: nextH } = getWrapSize();

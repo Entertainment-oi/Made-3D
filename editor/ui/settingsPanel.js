@@ -314,6 +314,13 @@ export function bindSettingsPanel() {
     dom.fogFarVal.textContent = String(lighting.fogFar);
     applyFog();
   });
+  dom.bgMode?.addEventListener('change', (e) => {
+    const mode = e.target.value === 'solid' ? 'solid' : 'sky';
+    lighting.bgMode = mode;
+    if (viewport.scene) viewport.scene.backgroundMode = mode;
+    if (dom.bgColorRow) dom.bgColorRow.hidden = mode === 'sky';
+    applyFog();
+  });
   dom.bgColor?.addEventListener('input', (e) => {
     lighting.fogColorHex = e.target.value;
     viewport.scene.background = new Color(lighting.fogColorHex);

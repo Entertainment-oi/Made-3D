@@ -1,0 +1,259 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  Scene,
+  Mesh,
+  BoxGeometry,
+  StandardMaterial,
+  PointLight,
+  PerspectiveCamera,
+} from '../made3d.module.js';
+import { GPUBackend } from '../src/render/WebGPU/GPUBackend.js';
+import { createProceduralEnvironment } from '../src/modules/environment.js';
+import { serializeStudioScene } from '../editor/projectSerializer.js';
+import { dom } from '../editor/dom.js';
+import { viewport, sceneStore, lighting } from '../editor/store.js';
+import { isLightEnabled, setNeutralLightingMode } from '../editor/sceneActions.js';
+import { renderObjectList } from '../editor/ui/outliner.js';
+
+test('GPUBackend diferencia cacheKey de pipeline cuando cambia USE_NEUTRAL', () => {
+  const captured = [];
+  const makePass = () => ({
+    setViewport() {},
+    setBindGroup() {},
+    setPipeline() {},
+    draw() {},
+    drawIndexed() {},
+    setVertexBuffer() {},
+    setIndexBuffer() {},
+    end() {},
+  });
+
+  const fakeCtx = Object.create(GPUBackend.prototype);
+  fakeCtx.renderer = {
+    neutralLighting: false,
+    _colorSpace: 'srgb',
+    _fogOn: false,
+    _shadowOn: false,
+    _skyOn: false,
+    _globals: { uEnvHasMap: 0, uEnvMap: null },
+    _clearColor: { r: 0, g: 0, b: 0 },
+    _clearAlpha: 1,
+    _frame: 1,
+    _isGpuSkin: () => false,
+    _hasMorph: () => false,
+    info: { calls: 0, triangles: 0, lines: 0, points: 0 },
+    domElement: { width: 64, height: 64 },
+  };
+  fakeCtx.device = {
+    createCommandEncoder: () => ({
+      beginRenderPass: () => makePass(),
+      finish: () => ({}),
+    }),
+    queue: { submit() {} },
+  };
+  fakeCtx.presentationFormat = 'bgra8unorm';
+  fakeCtx.context = {
+    getCurrentTexture: () => ({ width: 64, height: 64, createView: () => ({}) }),
+  };
+  fakeCtx.pipes = {
+    getRenderPipeline(opts) {
+      captured.push({ cacheKey: opts.cacheKey, useNeutral: Boolean(opts.defines?.USE_NEUTRAL) });
+      return { pipeline: {}, slotNames: ['position'] };
+    },
+  };
+  fakeCtx.res = {
+    getMainDepthView: () => ({}),
+    getGeometry: () => ({
+      attrInfo: { hasNormal: true, hasUv: false, colorSize: 0, hasUv1: false },
+      index: null,
+      count: 3,
+      stride: 12,
+    }),
+    objArena: { alloc: () => ({ slabIdx: 0, buffer: {}, dynamicOffset: 0 }), flush() {} },
+    matArena: { alloc: () => ({ dynamicOffset: 0 }), flush() {} },
+    beginFrame() {},
+    flushArenas() {},
+    writeMaterialUniforms() {},
+    getGroup1BindGroup: () => ({}),
+    getGroup2BindGroup: () => ({}),
+  };
+  fakeCtx._writeObjectUniforms = () => {};
+  fakeCtx._getTexMask = () => 0;
+  fakeCtx._uploadGlobals = () => {};
+  fakeCtx._createGroup0 = () => ({});
+  fakeCtx._resolveWgslTemplate = () => ({ template: '', custom: false });
+  fakeCtx._mapTopology = () => 'triangle-list';
+  fakeCtx._bindVertexAndDraw = () => {};
+  fakeCtx._pendingDraws = [];
+  fakeCtx._shadowDraws = [];
+  fakeCtx._clearRGB = [0, 0, 0];
+
+  const mat = new StandardMaterial({ color: 0xffffff });
+  const mesh = new Mesh(new BoxGeometry(1, 1, 1), mat);
+
+  // Frame 1: neutralLighting = false
+  fakeCtx.beginMainPass([0, 0, 0], null);
+  fakeCtx.drawItem({ mesh, material: mat });
+  fakeCtx.endMainPass();
+
+  // Frame 2: neutralLighting = true
+  fakeCtx.renderer.neutralLighting = true;
+  fakeCtx.beginMainPass([0, 0, 0], null);
+  fakeCtx.drawItem({ mesh, material: mat });
+  fakeCtx.endMainPass();
+
+  assert.equal(captured.length, 2);
+  assert.equal(captured[0].useNeutral, false);
+  assert.equal(captured[1].useNeutral, true);
+  assert.notEqual(captured[0].cacheKey, captured[1].cacheKey);
+});
+
+test('serializeStudioScene conserva metadatos IBL (iblGain, isLinear, customName) para HDRI personalizado', () => {
+  const prevScene = viewport.scene;
+  const prevUserObjects = sceneStore.userObjects;
+  const prevCam = viewport.camera;
+  const prevPersp = viewport.perspCam;
+
+  const scene = new Scene();
+  const customEnv = createProceduralEnvironment('sunset', 32, 16);
+  customEnv.name = 'mi_cielo.hdr';
+  customEnv.userData.customName = 'mi_cielo.hdr';
+  scene.environment = customEnv;
+  scene.environmentPreset = 'custom';
+  scene.environmentIntensity = 0.85;
+
+  const cam = new PerspectiveCamera(50, 1, 0.1, 100);
+  viewport.scene = scene;
+  viewport.camera = cam;
+  viewport.perspCam = cam;
+  sceneStore.userObjects = [];
+
+  try {
+    const serialized = serializeStudioScene({ viewport, sceneStore, lighting });
+    assert.equal(serialized.environment.preset, 'custom');
+    assert.equal(serialized.environment.intensity, 0.85);
+    assert.equal(serialized.environment.iblGain, customEnv.userData.ibl.gain);
+    assert.equal(serialized.environment.isLinear, true);
+    assert.equal(serialized.environment.customName, 'mi_cielo.hdr');
+  } finally {
+    viewport.scene = prevScene;
+    sceneStore.userObjects = prevUserObjects;
+    viewport.camera = prevCam;
+    viewport.perspCam = prevPersp;
+  }
+});
+
+test('outliner respeta isLightEnabled/setLightVisibility para luces en modo neutro', () => {
+  const prevDoc = globalThis.document;
+  const prevScene = viewport.scene;
+  const prevUserObjects = sceneStore.userObjects;
+  const prevObjectList = dom.objectList;
+  const prevNeutral = lighting.neutralMode;
+  const prevSelected = sceneStore.selected;
+
+  const makeMockEl = (tag) => {
+    const el = {
+      tagName: String(tag).toUpperCase(),
+      className: '',
+      children: [],
+      style: { setProperty() {} },
+      listeners: new Map(),
+      _innerHTML: '',
+      _textContent: '',
+      draggable: false,
+      type: '',
+      title: '',
+      append(...nodes) {
+        for (const n of nodes) el.children.push(n);
+      },
+      appendChild(n) {
+        el.children.push(n);
+        return n;
+      },
+      addEventListener(type, fn) {
+        const list = el.listeners.get(type) || [];
+        list.push(fn);
+        el.listeners.set(type, list);
+      },
+      set innerHTML(v) {
+        el._innerHTML = String(v);
+        if (v === '') el.children.length = 0;
+      },
+      get innerHTML() {
+        return el._innerHTML;
+      },
+      set textContent(v) {
+        el._textContent = String(v);
+      },
+      get textContent() {
+        return el._textContent;
+      },
+    };
+    return el;
+  };
+
+  globalThis.document = {
+    createElement: (tag) => makeMockEl(tag),
+  };
+
+  const scene = new Scene();
+  const pt = new PointLight(0xffaa55, 8, 12, 2);
+  pt.name = 'LuzPrueba';
+  pt.userData.enabled = true;
+  scene.add(pt);
+
+  viewport.scene = scene;
+  sceneStore.userObjects = [pt];
+  sceneStore.selected = null;
+  dom.objectList = makeMockEl('ul');
+
+  try {
+    setNeutralLightingMode(true, { silent: true });
+    assert.equal(pt.visible, false, 'En modo neutro light.visible es false');
+    assert.equal(isLightEnabled(pt), true, 'isLightEnabled conserva el estado lógico true');
+
+    renderObjectList();
+    assert.equal(dom.objectList.children.length, 1);
+    const row1 = dom.objectList.children[0];
+    assert.equal(row1.className.includes('is-hidden-obj'), false, 'No debe mostrarse oculta si isLightEnabled es true');
+
+    // Buscar el botón de ojo en meta (spacer, dragHandle, mainBtn, meta)
+    const meta1 = row1.children[3];
+    const eyeBtn1 = meta1.children[0];
+    assert.equal(eyeBtn1.title, 'Ocultar');
+
+    // Clic para desactivar la luz incluso en modo neutro
+    const clickHandlers1 = eyeBtn1.listeners.get('click') || [];
+    for (const fn of clickHandlers1) fn({ stopPropagation() {} });
+
+    assert.equal(isLightEnabled(pt), false);
+    assert.equal(pt.userData.enabled, false);
+    assert.equal(pt.visible, false);
+
+    const row2 = dom.objectList.children[0];
+    assert.equal(row2.className.includes('is-hidden-obj'), true);
+    const eyeBtn2 = row2.children[3].children[0];
+    assert.equal(eyeBtn2.title, 'Mostrar');
+
+    // Clic de nuevo para reactivar la luz (lógicamente true aunque neutralMode siga activo)
+    const clickHandlers2 = eyeBtn2.listeners.get('click') || [];
+    for (const fn of clickHandlers2) fn({ stopPropagation() {} });
+
+    assert.equal(isLightEnabled(pt), true);
+    assert.equal(pt.userData.enabled, true);
+    assert.equal(pt.visible, false);
+
+    // Al salir de modo neutro, la luz debe quedar visible automáticamente
+    setNeutralLightingMode(false, { silent: true });
+    assert.equal(pt.visible, true);
+  } finally {
+    setNeutralLightingMode(prevNeutral, { silent: true });
+    viewport.scene = prevScene;
+    sceneStore.userObjects = prevUserObjects;
+    sceneStore.selected = prevSelected;
+    dom.objectList = prevObjectList;
+    if (prevDoc === undefined) delete globalThis.document;
+    else globalThis.document = prevDoc;
+  }
+});

@@ -1616,9 +1616,10 @@
                   <label class="field-label" for="env-preset">Mapa HDRI / IBL</label>
                   <select id="env-preset" class="input-select">
                     <option value="studio">Estudio limpio (Procedural)</option>
+                    <option value="outdoor">Cielo despejado (Procedural)</option>
                     <option value="sunset">Atardecer cálido (Procedural)</option>
                     <option value="overcast">Cielo difuso (Procedural)</option>
-                    <option value="night">Noche neón (Procedural)</option>
+                    <option value="night">Noche (Procedural)</option>
                     <option value="custom" hidden>Archivo personalizado</option>
                     <option value="none" selected>Desactivado</option>
                   </select>
@@ -1650,7 +1651,14 @@
               </div>
 
               <div class="set-subpanel" data-set-panel="escenario" hidden>
-                <div class="field-row"><label class="field-label" for="bg-color">Color de fondo</label><input type="color" id="bg-color" class="input-color" value="#121110" /></div>
+                <div class="field-row">
+                  <label class="field-label" for="bg-mode">Fondo del escenario</label>
+                  <select id="bg-mode" class="input-select">
+                    <option value="sky" selected>Cielo</option>
+                    <option value="solid">Color sólido</option>
+                  </select>
+                </div>
+                <div id="bg-color-row" class="field-row" hidden><label class="field-label" for="bg-color">Color de fondo</label><input type="color" id="bg-color" class="input-color" value="#000000" /></div>
                 <label class="check-row"><input type="checkbox" id="fog-enabled" checked /> Niebla atmosférica (Fog)</label>
                 <div class="field-row"><label class="field-label" for="fog-far">Distancia niebla <span id="fog-far-val" class="val-num">38</span></label><input type="range" id="fog-far" min="14" max="80" step="1" value="38" /></div>
                 <label class="check-row"><input type="checkbox" id="grid-visible" checked /> Mostrar rejilla</label>

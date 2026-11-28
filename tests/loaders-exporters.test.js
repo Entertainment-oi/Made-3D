@@ -763,3 +763,26 @@ test('GLTFExporter y GLTFLoader exportan e importan Sol y luces individuales med
   assert.ok(Math.abs(outPoint.distance - 14) < 1e-4);
   assert.ok(Math.abs(outPoint.position.z - (-3)) < 1e-4);
 });
+
+test('Object3D.getPrimaryMaterial, GLTFExporter y OBJExporter manejan arreglos de materiales correctamente', async () => {
+  const m0 = new StandardMaterial({ name: 'OroArray', color: 0xffcc22, roughness: 0.3, metalness: 0.9 });
+  const m1 = new StandardMaterial({ name: 'Secundario', color: 0x2244ff });
+  const mesh = new Mesh(new BoxGeometry(1, 1, 1), [m0, m1]);
+  mesh.name = 'MallaMultiMat';
+
+  assert.equal(mesh.getPrimaryMaterial(), m0);
+
+  const emptyArrMesh = new Mesh(new BoxGeometry(1, 1, 1), [null, m1]);
+  assert.equal(emptyArrMesh.getPrimaryMaterial(), m1);
+
+  const gltf = await new GLTFExporter().parse(mesh, { binary: false });
+  assert.equal(gltf.materials.length, 1);
+  assert.equal(gltf.materials[0].name, 'OroArray');
+  assert.ok(gltf.materials[0].pbrMetallicRoughness.baseColorFactor[0] > 0.9);
+  assert.ok(gltf.materials[0].pbrMetallicRoughness.baseColorFactor[2] < 0.1);
+
+  const { obj, mtl } = new OBJExporter().parseWithMaterials(mesh, { mtlFilename: 'arr.mtl' });
+  assert.ok(obj.includes('usemtl OroArray'));
+  assert.ok(mtl.includes('newmtl OroArray'));
+  assert.ok(mtl.includes('Kd 1.0000'));
+});

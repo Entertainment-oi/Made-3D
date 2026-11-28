@@ -251,11 +251,15 @@ export class Object3D extends EventEmitter {
   }
   getPrimaryMaterial() {
     if (this.isHelper()) return null;
-    if (this.material) return this.material;
+    if (this.material) {
+      const m = Array.isArray(this.material) ? (this.material.find(Boolean) || null) : this.material;
+      if (m) return m;
+    }
     for (let i = 0; i < this.children.length; i++) {
       const c = this.children[i];
       if (c.isHelper && c.isHelper()) continue;
-      const m = c.getPrimaryMaterial ? c.getPrimaryMaterial() : c.material;
+      const raw = c.getPrimaryMaterial ? c.getPrimaryMaterial() : c.material;
+      const m = Array.isArray(raw) ? (raw.find(Boolean) || null) : raw;
       if (m) return m;
     }
     return null;

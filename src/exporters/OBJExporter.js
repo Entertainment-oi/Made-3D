@@ -88,7 +88,8 @@ export class OBJExporter {
     let objCounter = 0;
     let matCounter = 0;
 
-    const getMaterialName = (mat) => {
+    const getMaterialName = (rawMat) => {
+      const mat = Array.isArray(rawMat) ? (rawMat.find(Boolean) || null) : rawMat;
       if (!mat) return null;
       if (matNames.has(mat)) return matNames.get(mat);
       const base = sanitizeName(mat.name, `mat_${++matCounter}`);

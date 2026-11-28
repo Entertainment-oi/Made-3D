@@ -370,6 +370,8 @@ export const dom = {
   fogEnabled: el('fog-enabled'),
   fogFar: el('fog-far'),
   fogFarVal: el('fog-far-val'),
+  bgMode: el('bg-mode'),
+  bgColorRow: el('bg-color-row'),
   bgColor: el('bg-color'),
   gridVisible: el('grid-visible'),
   floorVisible: el('floor-visible'),

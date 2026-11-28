@@ -434,3 +434,336 @@ test('Sol y Sombras son totalmente independientes incluso sin luces o al apagar 
     sceneStore.userObjects = prevUserObjects;
   }
 });
+
+test('Desactivar HDRI con applyEnvironmentPreset("none") no reactiva el modo neutro y mantiene oscuridad sin luces', async () => {
+  const { viewport, lighting, sceneStore } = await import('../editor/store.js');
+  const {
+    applyEnvironmentPreset,
+    setNeutralLightingMode,
+    setLightVisibility,
+    hasAnyActiveSceneLight,
+  } = await import('../editor/sceneActions.js');
+
+  const prevScene = viewport.scene;
+  const prevRenderer = viewport.renderer;
+  const prevDir = lighting.dirLight;
+  const prevPt = lighting.pointLight;
+  const prevAmb = lighting.ambientLight;
+  const prevNeutral = lighting.neutralMode;
+  const prevLastEnv = lighting.lastEnvPreset;
+  const prevUserObjects = sceneStore.userObjects.slice();
+
+  try {
+    const scene = new Scene();
+    const renderer = createHeadlessRenderer();
+    const dir = new DirectionalLight(0xfff3df, 0);
+    setLightVisibility(dir, false);
+    const pt = new PointLight(0xffffff, 0, 12, 2);
+    setLightVisibility(pt, false);
+    const amb = new AmbientLight(0xffffff, 0);
+    scene.add(amb, dir, pt);
+
+    viewport.scene = scene;
+    viewport.renderer = renderer;
+    lighting.ambientLight = amb;
+    lighting.dirLight = dir;
+    lighting.pointLight = pt;
+    sceneStore.userObjects = [];
+    setNeutralLightingMode(false, { silent: true });
+
+    // Quitamos HDRI sin luces activas: neutralMode y renderer.neutralLighting deben seguir en false
+    applyEnvironmentPreset('none');
+    assert.equal(hasAnyActiveSceneLight(), false);
+    assert.equal(scene.environment, null);
+    assert.equal(scene.environmentPreset, 'none');
+    assert.equal(lighting.neutralMode, false, 'Desactivar HDRI no debe reactivar modo neutro');
+    assert.equal(renderer.neutralLighting, false, 'El renderer debe quedar con neutralLighting=false para mostrar oscuridad');
+  } finally {
+    viewport.scene = prevScene;
+    viewport.renderer = prevRenderer;
+    lighting.ambientLight = prevAmb;
+    lighting.dirLight = prevDir;
+    lighting.pointLight = prevPt;
+    lighting.neutralMode = prevNeutral;
+    lighting.lastEnvPreset = prevLastEnv;
+    sceneStore.userObjects = prevUserObjects;
+  }
+});
+
+test('renderToCanvas con neutralLighting=false y captureSceneLightingOverrides evalúa iluminación real sin alterar el visor', async () => {
+  const { viewport, lighting } = await import('../editor/store.js');
+  const {
+    setNeutralLightingMode,
+    setLightVisibility,
+    captureSceneLightingOverrides,
+  } = await import('../editor/sceneActions.js');
+
+  const prevScene = viewport.scene;
+  const prevRenderer = viewport.renderer;
+  const prevDir = lighting.dirLight;
+  const prevPt = lighting.pointLight;
+  const prevAmb = lighting.ambientLight;
+  const prevNeutral = lighting.neutralMode;
+
+  try {
+    const passes = [];
+    const r = new Renderer({ _deferBackend: true, canvas: { width: 640, height: 360 } });
+    r.neutralLighting = true;
+    r.backend = {
+      type: 'headless',
+      isContextLost: () => false,
+      getCapabilities: () => ({ maxTextureSize: 4096, maxRenderbufferSize: 4096, maxViewportWidth: 4096, maxViewportHeight: 4096 }),
+      getShadowMapSize: () => 1024,
+      beginMainPass: () => {
+        passes.push({
+          neutralLighting: r.neutralLighting,
+          ambient: Array.from(r._globals.uAmbient),
+          dirCount: r._globals.uDirCount,
+          pointCount: r._globals.uPointCount,
+          spotCount: r._globals.uSpotCount,
+          envHasMap: r._globals.uEnvHasMap,
+        });
+      },
+      drawItem: () => {},
+      endMainPass: () => {},
+      copyCanvasTo2D: () => {},
+    };
+
+    const scene = new Scene();
+    const amb = new AmbientLight(0xffffff, 0);
+    const spot = new SpotLight(0x66aaff, 14, 18, Math.PI / 6, 0.3, 2);
+    spot.userData.enabled = true;
+    spot.visible = true;
+    scene.add(amb, spot);
+
+    viewport.scene = scene;
+    viewport.renderer = r;
+    lighting.ambientLight = amb;
+    lighting.dirLight = null;
+    lighting.pointLight = null;
+
+    // El visor tiene modo neutro activo (oculta las luces de escena para vista previa)
+    setNeutralLightingMode(true, { silent: true });
+    assert.equal(r.neutralLighting, true);
+    assert.equal(spot.visible, false);
+
+    const renderCam = new PerspectiveCamera(50, 16 / 9, 0.1, 100);
+    const vpCam = new PerspectiveCamera(50, 16 / 9, 0.1, 100);
+
+    // 1. Con una luz habilitada en la escena, la captura de cámara sí la incluye y el visor sigue en neutro
+    const outCanvas = {};
+    r.renderToCanvas(scene, renderCam, 320, 180, {
+      targetCanvas: outCanvas,
+      neutralLighting: false,
+      onBeforeCapture: captureSceneLightingOverrides,
+      viewportCamera: vpCam,
+    });
+
+    assert.equal(passes.length, 2);
+    assert.equal(passes[0].neutralLighting, false);
+    assert.equal(passes[0].spotCount, 1, 'La captura de cámara debe ver la luz habilitada aunque el visor esté en modo neutro');
+    assert.deepEqual(passes[0].ambient, [0, 0, 0]);
+    assert.equal(passes[1].neutralLighting, true, 'El visor debe mantener modo neutro tras la captura');
+    assert.equal(passes[1].spotCount, 0);
+    assert.equal(spot.visible, false, 'La visibilidad de luces en el visor neutro debe quedar restaurada');
+    assert.equal(r.neutralLighting, true);
+
+    // 2. Sin luces habilitadas y sin HDRI, la captura de cámara produce oscuridad total (ambient=0, 0 luces, sin env)
+    setLightVisibility(spot, false);
+    passes.length = 0;
+    r.renderToCanvas(scene, renderCam, 320, 180, {
+      targetCanvas: outCanvas,
+      neutralLighting: false,
+      onBeforeCapture: captureSceneLightingOverrides,
+      viewportCamera: vpCam,
+    });
+
+    assert.equal(passes[0].neutralLighting, false);
+    assert.deepEqual(passes[0].ambient, [0, 0, 0]);
+    assert.equal(passes[0].dirCount, 0);
+    assert.equal(passes[0].pointCount, 0);
+    assert.equal(passes[0].spotCount, 0);
+    assert.equal(passes[0].envHasMap, 0);
+    assert.equal(passes[1].neutralLighting, true);
+  } finally {
+    viewport.scene = prevScene;
+    viewport.renderer = prevRenderer;
+    lighting.ambientLight = prevAmb;
+    lighting.dirLight = prevDir;
+    lighting.pointLight = prevPt;
+    lighting.neutralMode = prevNeutral;
+  }
+});
+
+test('Proyectos nuevos y migración de fondo/niebla #121110 usan negro puro #000000 en lugar de marrón', async () => {
+  const { createBlankProjectSceneData } = await import('../editor/projectSerializer.js');
+  const blank = createBlankProjectSceneData('empty');
+  assert.equal(blank.stage.bgColor, '#000000');
+
+  const scene = new Scene();
+  const persp = new PerspectiveCamera(50, 16 / 9, 0.05, 800);
+  const fakeLighting = {
+    fogColorHex: '#121110',
+    fogEnabled: true,
+    fogFar: 38,
+    neutralMode: false,
+    orbitLight: false,
+    ambientLight: new AmbientLight(0xffffff, 0),
+    dirLight: new DirectionalLight(0xfff3df, 0),
+    pointLight: new PointLight(0xffffff, 0, 12, 2),
+  };
+  scene.add(fakeLighting.ambientLight, fakeLighting.dirLight, fakeLighting.pointLight);
+
+  const legacyData = {
+    ...blank,
+    stage: {
+      ...blank.stage,
+      bgColor: '#121110',
+      fogEnabled: true,
+      fogFar: 38,
+      neutralMode: false,
+    },
+  };
+
+  await restoreProjectSceneData(legacyData, {
+    viewport: {
+      scene,
+      perspCam: persp,
+      orthoCam: null,
+      camera: persp,
+      controls: { camera: persp, target: { set() {} }, syncFromCamera() {} },
+    },
+    sceneStore: {
+      userObjects: [],
+      spinObjects: new Set(),
+      objectCounter: 0,
+      folderCounter: 0,
+      cameraCounter: 0,
+      lightCounter: 0,
+      grid: { visible: true },
+      floor: { visible: true },
+      animations: [],
+    },
+    lighting: fakeLighting,
+    cameraView: {},
+    timeline: null,
+  });
+
+  assert.equal(fakeLighting.fogColorHex, '#000000');
+  assert.equal(scene.background.getHexString(), '000000');
+  assert.equal(scene.fog.color.getHexString(), '000000');
+  assert.equal(scene.backgroundMode, 'sky');
+});
+
+test('Scene.backgroundMode = "sky" dibuja el cielo, sincroniza niebla al horizonte sin mutar fog.color y respeta modo neutro', async () => {
+  const { Fog } = await import('../src/core/Fog.js');
+  const { Color } = await import('../src/math/Color.js');
+  const { createProceduralEnvironment } = await import('../src/modules/environment.js');
+
+  const r = createHeadlessRenderer();
+  r.neutralLighting = true;
+  r.shadowsEnabled = false;
+
+  let skyCalls = 0;
+  let lastSkyPreset = null;
+  let lastSkyEnv = null;
+  r.backend = {
+    ...r.backend,
+    beginMainPass: () => {},
+    drawSky: () => {
+      skyCalls++;
+      lastSkyPreset = r._skyPreset;
+      lastSkyEnv = r._skyEnv;
+    },
+    drawItem: () => {},
+    endMainPass: () => {},
+  };
+
+  const scene = new Scene();
+  assert.equal(scene.backgroundMode, 'solid');
+  scene.background = new Color('#000000');
+  scene.fog = new Fog('#000000', 8, 38);
+  const cam = new PerspectiveCamera(50, 16 / 9, 0.1, 100);
+
+  // 1. En solid no dibuja cielo y conserva fogColor = 0
+  r.render(scene, cam, { skipAdapt: true });
+  assert.equal(skyCalls, 0);
+  assert.deepEqual(Array.from(r._globals.uFogColor), [0, 0, 0]);
+
+  // 2. En sky sin HDRI dibuja cielo diurno, ajusta uFogColor al horizonte sin mutar scene.fog.color
+  scene.backgroundMode = 'sky';
+  r.render(scene, cam, { skipAdapt: true });
+  assert.equal(skyCalls, 1);
+  assert.equal(lastSkyEnv, null);
+  assert.ok(r._globals.uFogColor[2] > r._globals.uFogColor[0], 'La niebla del cielo diurno debe ser azulada hacia el horizonte');
+  assert.equal(scene.fog.color.getHexString(), '000000');
+
+  // 3. Con HDRI noche y neutralLighting=true: pasa skyEnv al cielo pero mantiene uEnvHasMap=0 para las mallas
+  const nightEnv = createProceduralEnvironment('night', 64, 32);
+  scene.environment = nightEnv;
+  scene.environmentPreset = 'night';
+  r.render(scene, cam, { skipAdapt: true });
+  assert.equal(skyCalls, 2);
+  assert.equal(lastSkyEnv, nightEnv);
+  assert.equal(lastSkyPreset, 'night');
+  assert.equal(r._globals.uEnvHasMap, 0);
+  assert.ok(r._globals.uFogColor[0] < 0.2 && r._globals.uFogColor[2] < 0.35, 'El horizonte nocturno debe permanecer oscuro');
+});
+
+test('restoreProjectSceneData respeta stage.bgMode = "solid" cuando el usuario elige color sólido', async () => {
+  const { createBlankProjectSceneData } = await import('../editor/projectSerializer.js');
+  const blank = createBlankProjectSceneData('empty');
+  const solidData = {
+    ...blank,
+    stage: {
+      ...blank.stage,
+      bgMode: 'solid',
+      bgColor: '#000000',
+    },
+  };
+
+  const scene = new Scene();
+  const persp = new PerspectiveCamera(50, 16 / 9, 0.05, 800);
+  const fakeLighting = {
+    fogColorHex: '#000000',
+    bgMode: 'sky',
+    fogEnabled: true,
+    fogFar: 38,
+    neutralMode: true,
+    orbitLight: false,
+    ambientLight: new AmbientLight(0xffffff, 0),
+    dirLight: new DirectionalLight(0xfff3df, 0),
+    pointLight: new PointLight(0xffffff, 0, 12, 2),
+  };
+  scene.add(fakeLighting.ambientLight, fakeLighting.dirLight, fakeLighting.pointLight);
+
+  await restoreProjectSceneData(solidData, {
+    viewport: {
+      scene,
+      perspCam: persp,
+      orthoCam: null,
+      camera: persp,
+      controls: { camera: persp, target: { set() {} }, syncFromCamera() {} },
+    },
+    sceneStore: {
+      userObjects: [],
+      spinObjects: new Set(),
+      objectCounter: 0,
+      folderCounter: 0,
+      cameraCounter: 0,
+      lightCounter: 0,
+      grid: { visible: true },
+      floor: { visible: true },
+      animations: [],
+    },
+    lighting: fakeLighting,
+    cameraView: {},
+    timeline: null,
+  });
+
+  assert.equal(fakeLighting.bgMode, 'solid');
+  assert.equal(scene.backgroundMode, 'solid');
+});
+
+
+

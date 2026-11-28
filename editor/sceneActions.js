@@ -21,6 +21,8 @@ import {
   DirectionalLight,
   PointLight,
   SpotLight,
+  Fog,
+  Color,
   autoScaleObject,
   loadTextGeometry,
 } from '../made3d.module.js';
@@ -129,6 +131,21 @@ export function setLightVisibility(light, visible) {
     _savedLightVisibility.delete(light);
     light.visible = next;
   }
+}
+
+export function captureSceneLightingOverrides() {
+  if (!viewport.scene) return null;
+  const prevVis = [];
+  viewport.scene.traverse((node) => {
+    if (!node || !node.isLight) return;
+    prevVis.push([node, node.visible]);
+    node.visible = isLightEnabled(node);
+  });
+  return () => {
+    for (let i = 0; i < prevVis.length; i++) {
+      prevVis[i][0].visible = prevVis[i][1];
+    }
+  };
 }
 
 export function isStageSunActive() {
@@ -1046,9 +1063,6 @@ export function applyEnvironmentPreset(preset = 'none', opts = {}) {
     scene.environment = null;
     scene.environmentPreset = 'none';
     if (opts.intensity !== undefined) scene.environmentIntensity = opts.intensity;
-    if (!opts.preserveNeutral && !lighting.neutralMode && !hasAnyActiveSceneLight()) {
-      setNeutralLightingMode(true, { silent: true });
-    }
   } else {
     lighting.lastEnvPreset = preset;
     const tex = createProceduralEnvironment(preset, 128, 64);
@@ -1150,6 +1164,22 @@ export function initDefaultScene() {
   lighting.orbitLight = false;
   if (dom.dirOrbit) dom.dirOrbit.checked = false;
   setGlobalShadowsEnabled(false);
+
+  lighting.fogColorHex = '#000000';
+  lighting.bgMode = 'sky';
+  lighting.fogEnabled = true;
+  lighting.fogFar = 38;
+  if (viewport.scene) {
+    viewport.scene.background = new Color('#000000');
+    viewport.scene.backgroundMode = 'sky';
+    viewport.scene.fog = new Fog('#000000', 8, 38);
+  }
+  if (dom.bgMode) dom.bgMode.value = 'sky';
+  if (dom.bgColorRow) dom.bgColorRow.hidden = true;
+  if (dom.bgColor) dom.bgColor.value = '#000000';
+  if (dom.fogEnabled) dom.fogEnabled.checked = true;
+  if (dom.fogFar) dom.fogFar.value = '38';
+  if (dom.fogFarVal) dom.fogFarVal.textContent = '38';
 
   applyEnvironmentPreset('none', { intensity: 0.65, preserveNeutral: true });
   setNeutralLightingMode(true, { silent: true });

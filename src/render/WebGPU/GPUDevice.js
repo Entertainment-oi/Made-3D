@@ -95,6 +95,11 @@ export class GPUPipelineCache {
       label: 'M3D_OutlineLayout',
       bindGroupLayouts: [this.group0Layout, this.group1Layout, this.outlineGroup2Layout],
     });
+
+    this.skyPipelineLayout = device.createPipelineLayout({
+      label: 'M3D_SkyLayout',
+      bindGroupLayouts: [this.group0Layout],
+    });
   }
 
   getGroup2Layout(texMask) {
@@ -307,6 +312,45 @@ export class GPUPipelineCache {
 
     const pipeline = this.device.createRenderPipeline(pipeDesc);
     entry = { pipeline, slotNames };
+    this._pipelines.set(cacheKey, entry);
+    return entry;
+  }
+
+  getSkyPipeline({ wgslTemplate, srgb, colorFormat, depthFormat }) {
+    const cacheKey = `sky|${srgb ? 1 : 0}|${colorFormat}|${depthFormat || 'none'}`;
+    let entry = this._pipelines.get(cacheKey);
+    if (entry) return entry;
+
+    const wgslCode = buildWgslSource(wgslTemplate, {}, false, srgb, false);
+    const mod = this.getShaderModule(wgslCode);
+    const pipeDesc = {
+      layout: this.skyPipelineLayout,
+      vertex: {
+        module: mod,
+        entryPoint: 'vs_main',
+        buffers: [],
+      },
+      primitive: {
+        topology: 'triangle-list',
+        cullMode: 'none',
+        frontFace: 'ccw',
+      },
+      fragment: {
+        module: mod,
+        entryPoint: 'fs_main',
+        targets: [{ format: colorFormat }],
+      },
+    };
+    if (depthFormat) {
+      pipeDesc.depthStencil = {
+        format: depthFormat,
+        depthWriteEnabled: false,
+        depthCompare: 'always',
+      };
+    }
+
+    const pipeline = this.device.createRenderPipeline(pipeDesc);
+    entry = { pipeline };
     this._pipelines.set(cacheKey, entry);
     return entry;
   }

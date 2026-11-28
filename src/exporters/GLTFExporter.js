@@ -374,7 +374,10 @@ export class GLTFExporter {
       return texIdx;
     };
 
-    const exportMaterial = async (mat) => {
+    const resolveSingleMaterial = (mat) => (Array.isArray(mat) ? (mat.find(Boolean) || null) : mat);
+
+    const exportMaterial = async (rawMat) => {
+      const mat = resolveSingleMaterial(rawMat);
       if (!mat) return undefined;
       if (matCache.has(mat)) return matCache.get(mat);
 
@@ -489,7 +492,8 @@ export class GLTFExporter {
         }
       }
       const sourceGeoId = geo.id;
-      const key = `${sourceGeoId || ''}|${mat ? mat.id : ''}|${drawMode}|${includeSkinAttrs ? maxJointIndex : -2}|${targetNames ? targetNames.join(',') : ''}`;
+      const primaryMat = resolveSingleMaterial(mat);
+      const key = `${sourceGeoId || ''}|${primaryMat ? primaryMat.id : ''}|${drawMode}|${includeSkinAttrs ? maxJointIndex : -2}|${targetNames ? targetNames.join(',') : ''}`;
       if (sourceGeoId && meshCache.has(key)) return meshCache.get(key);
 
       if (useOptimize && drawMode === 'triangles' && morphCount === 0) {

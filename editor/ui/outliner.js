@@ -1,12 +1,23 @@
 import { dom, setStatus } from '../dom.js';
-import { viewport, sceneStore, cameraView, userNodeSet, isDescendantOrSelf } from '../store.js';
+import { viewport, sceneStore, lighting, cameraView, userNodeSet, isDescendantOrSelf } from '../store.js';
 import { history } from '../history.js';
-import { selectObject } from '../viewport.js';
+import { selectObject, syncShadowResolutionUI } from '../viewport.js';
 import { enterCameraView, exitCameraView } from '../cameraView.js';
-import { clearUserObjects, deleteSelected, createFolder, reparentObject } from '../sceneActions.js';
+import {
+  clearUserObjects,
+  deleteSelected,
+  createFolder,
+  reparentObject,
+  isLightEnabled,
+  setLightVisibility,
+  hasAnyActiveShadowCaster,
+  assignExclusiveShadowCaster,
+  isStageSunActive,
+} from '../sceneActions.js';
 import { syncAnimationUI, recordAutoKeyframeIfNeeded } from '../animationController.js';
 import { closeAllPopovers } from './popovers.js';
 import { syncSelectedUI } from './objectInspector.js';
+import { syncViewportContextMenu } from './viewportMenu.js';
 
 function makeEyeSvg(visible) {
   return visible
@@ -238,13 +249,15 @@ export function renderObjectList() {
     const expanded = isNodeExpanded(obj, children);
     const isSel = obj === sceneStore.selected || sceneStore.selectedList.includes(obj);
 
+    const isVisible = obj.isLight ? isLightEnabled(obj) : obj.visible !== false;
+
     const li = document.createElement('li');
     li.className =
       'object-item' +
       (depth > 0 ? ' is-child' : '') +
       (obj.isFolder ? ' is-folder' : '') +
       (isSel ? (isMulti ? ' is-multi' : ' is-selected') : '') +
-      (!obj.visible ? ' is-hidden-obj' : '');
+      (!isVisible ? ' is-hidden-obj' : '');
     li.style.setProperty('--tree-depth', String(Math.min(8, depth)));
     li.draggable = !obj.isBone;
     _rowToNode.set(li, obj);
@@ -372,11 +385,25 @@ export function renderObjectList() {
       const eyeBtn = document.createElement('button');
       eyeBtn.type = 'button';
       eyeBtn.className = 'outliner-icon-btn';
-      eyeBtn.title = obj.visible !== false ? 'Ocultar' : 'Mostrar';
-      eyeBtn.innerHTML = makeEyeSvg(obj.visible !== false);
+      eyeBtn.title = isVisible ? 'Ocultar' : 'Mostrar';
+      eyeBtn.innerHTML = makeEyeSvg(isVisible);
       eyeBtn.addEventListener('click', (e) => {
         e.stopPropagation();
-        obj.visible = obj.visible === false;
+        if (obj.isLight) {
+          const wasEnabled = isLightEnabled(obj);
+          const next = !wasEnabled;
+          setLightVisibility(obj, next);
+          if (next && !wasEnabled && lighting.shadowsEnabled && !hasAnyActiveShadowCaster()) {
+            assignExclusiveShadowCaster(obj);
+          }
+          if (dom.dirEnabled) dom.dirEnabled.checked = !lighting.neutralMode && isStageSunActive();
+          if (dom.dirShadows) dom.dirShadows.checked = Boolean(lighting.shadowsEnabled && lighting.dirLight?.castShadow);
+          if (dom.pointShadows) dom.pointShadows.checked = Boolean(lighting.shadowsEnabled && lighting.pointLight?.castShadow);
+          syncShadowResolutionUI();
+          syncViewportContextMenu();
+        } else {
+          obj.visible = obj.visible === false;
+        }
         renderObjectList();
         if (sceneStore.selected === obj) syncSelectedUI();
         recordAutoKeyframeIfNeeded([obj], { properties: ['visible'] });

@@ -4,6 +4,7 @@ import {
   parseRGBE,
   computeIrradianceSH,
   createProceduralEnvironment,
+  createEnvironmentFromLinearImage,
 } from '../src/modules/environment.js';
 
 test('createProceduralEnvironment genera pirámide de mipmaps y SH L2 válidos para todos los presets', () => {
@@ -32,7 +33,9 @@ test('createProceduralEnvironment genera pirámide de mipmaps y SH L2 válidos p
 
   // Cada preset del menú HDRI debe producir una firma cromática/direccional distinta
   assert.ok(shByPreset.sunset[0] > shByPreset.sunset[2], 'sunset debe tener dominante cálido (R > B)');
-  assert.ok(shByPreset.night[2] > shByPreset.night[1], 'night debe tener acento frío/neón en azul');
+  assert.ok(shByPreset.night[2] > shByPreset.night[1] && shByPreset.night[1] > shByPreset.night[0], 'night debe tener tono azul nocturno natural');
+  assert.ok(shByPreset.night[0] < 0.08 && shByPreset.night[2] < 0.12, 'night debe ser realmente oscuro para que las luces de escena destaquen');
+  assert.ok(shByPreset.night[2] < shByPreset.outdoor[2] * 0.25, 'night debe ser mucho más oscuro que outdoor');
   const diffOvercastStudio = Math.abs(shByPreset.overcast[0] - shByPreset.studio[0]) +
     Math.abs(shByPreset.overcast[4] - shByPreset.studio[4]) +
     Math.abs(shByPreset.overcast[12] - shByPreset.studio[12]);
@@ -106,13 +109,32 @@ test('parseRGBE decodifica archivos Radiance .hdr sin RLE y con RLE moderno', ()
   assert.ok(texRle.userData.ibl.sh[1] > texRle.userData.ibl.sh[2]);
 });
 
-test('createBlankProjectSceneData inicia en modo neutro sin luces ocultas ni sombras ni HDRI activo', async () => {
+test('createBlankProjectSceneData inicia en modo neutro con cielo activo y sin luces ni HDRI', async () => {
   const { createBlankProjectSceneData } = await import('../editor/projectSerializer.js');
   const sceneData = createBlankProjectSceneData('empty');
   assert.equal(sceneData.environment.preset, 'none');
+  assert.equal(sceneData.stage.bgMode, 'sky');
   assert.equal(sceneData.stage.neutralMode, true);
   assert.equal(sceneData.stage.ambientIntensity, 0);
   assert.equal(sceneData.stage.dirLight.intensity, 0);
   assert.equal(sceneData.stage.dirLight.castShadow, false);
   assert.equal(sceneData.stage.pointLight.intensity, 0);
+});
+
+test('createEnvironmentFromLinearImage reconstruye pirámide IBL lineal, flipY=false y SH preservando ganancia HDR', () => {
+  const proc = createProceduralEnvironment('sunset', 32, 16);
+  const mip0 = proc.mipmaps[0];
+  const restored = createEnvironmentFromLinearImage(mip0, proc.userData.ibl.gain, 'custom');
+
+  assert.equal(restored.isTexture, true);
+  assert.equal(restored.colorSpace, 'linear');
+  assert.equal(restored.flipY, false);
+  assert.equal(restored.width, 32);
+  assert.equal(restored.height, 16);
+  assert.equal(restored.mipmaps.length, proc.mipmaps.length);
+  assert.ok(restored.userData.ibl);
+  assert.ok(Math.abs(restored.userData.ibl.gain - proc.userData.ibl.gain) < 0.08);
+  for (let i = 0; i < 3; i++) {
+    assert.ok(Math.abs(restored.userData.ibl.sh[i] - proc.userData.ibl.sh[i]) < 0.05);
+  }
 });

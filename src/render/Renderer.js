@@ -21,6 +21,10 @@ const _POINT_SHADOW_FACES = [
 const cmpOpaque = (a, b) => a.order - b.order || a.material.id - b.material.id || a.depth - b.depth;
 const cmpTransparent = (a, b) => a.order - b.order || b.depth - a.depth;
 const s2l = (v) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
+const l2s = (v) => {
+  const c = v <= 0 ? 0 : v >= 1 ? 1 : v;
+  return c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055;
+};
 
 function detectMobile() {
   if (typeof navigator === 'undefined') return false;
@@ -40,7 +44,7 @@ export class Renderer {
     this.domElement = opts.canvas || document.createElement('canvas');
     this.isMobile = detectMobile();
     this.targetFps = opts.targetFps || 60;
-    this.clearColor = [0.05, 0.05, 0.07];
+    this.clearColor = [0, 0, 0];
     this.contextLost = false;
     this.onContextLost = null;
     this.onContextRestored = null;
@@ -151,6 +155,9 @@ export class Renderer {
     this._nPoint = 0;
     this._nSpot = 0;
     this._fogOn = false;
+    this._skyOn = false;
+    this._skyEnv = null;
+    this._skyPreset = 'none';
     this._shadowOn = false;
     this._shadowLightIndex = -1;
     this._shadowLight = null;
@@ -487,12 +494,26 @@ export class Renderer {
       g.uSpotCount = this._nSpot;
     }
 
+    const skyOn = scene.backgroundMode === 'sky';
+    const skyEnv = skyOn ? (scene.environment || null) : null;
+    const skyPreset = skyEnv?.userData?.ibl?.preset || scene.environmentPreset || 'none';
+    this._skyOn = skyOn;
+    this._skyEnv = skyEnv;
+    this._skyPreset = skyPreset;
+
     const fog = scene.fog;
     this._fogOn = !!fog;
     if (fog) {
-      g.uFogColor[0] = fog.color.r;
-      g.uFogColor[1] = fog.color.g;
-      g.uFogColor[2] = fog.color.b;
+      if (skyOn) {
+        const horiz = this._getSkyHorizonSrgb(skyEnv);
+        g.uFogColor[0] = horiz[0];
+        g.uFogColor[1] = horiz[1];
+        g.uFogColor[2] = horiz[2];
+      } else {
+        g.uFogColor[0] = fog.color.r;
+        g.uFogColor[1] = fog.color.g;
+        g.uFogColor[2] = fog.color.b;
+      }
       g.uFogNear = fog.near || 0;
       g.uFogFar = fog.far || 0;
       g.uFogDensity = fog.density || 0;
@@ -610,6 +631,9 @@ export class Renderer {
     const clearRGB = bg ? [bg.r, bg.g, bg.b] : [c[0], c[1], c[2]];
 
     this.backend.beginMainPass(clearRGB, this._rt);
+    if (this._skyOn && typeof this.backend.drawSky === 'function') {
+      this.backend.drawSky();
+    }
     this._opaque.sort(cmpOpaque);
     this._transparent.sort(cmpTransparent);
     for (let i = 0; i < this._opaque.length; i++) this.backend.drawItem(this._opaque[i]);
@@ -632,6 +656,42 @@ export class Renderer {
     this._casters.length = 0;
     this._afterRender.length = 0;
     this._cam = null;
+  }
+
+  _getSkyHorizonSrgb(envTex) {
+    if (!envTex) return [0.584, 0.708, 0.844];
+    const ud = envTex.userData || (envTex.userData = {});
+    if (Array.isArray(ud._skyHorizonSrgb)) return ud._skyHorizonSrgb;
+    const ibl = ud.ibl || null;
+    const gain = Math.max(ibl && typeof ibl.gain === 'number' ? ibl.gain : 1.0, 1.0);
+    const mip0 = envTex.mipmaps && envTex.mipmaps[0];
+    let rLin = 0.05, gLin = 0.06, bLin = 0.09;
+    if (mip0 && mip0.data && mip0.width > 0 && mip0.height > 0) {
+      const w = mip0.width, h = mip0.height, d = mip0.data;
+      const y = Math.min(h - 1, Math.max(0, Math.floor(h * 0.5)));
+      const step = Math.max(1, Math.floor(w / 32));
+      let sr = 0, sg = 0, sb = 0, n = 0;
+      const isSrgbTex = envTex.colorSpace === 'srgb';
+      for (let x = 0; x < w; x += step) {
+        const o = (y * w + x) * 4;
+        const rr = d[o] / 255, gg = d[o + 1] / 255, bb = d[o + 2] / 255;
+        sr += (isSrgbTex ? s2l(rr) : rr) * gain;
+        sg += (isSrgbTex ? s2l(gg) : gg) * gain;
+        sb += (isSrgbTex ? s2l(bb) : bb) * gain;
+        n++;
+      }
+      if (n > 0) {
+        rLin = sr / n; gLin = sg / n; bLin = sb / n;
+      }
+    } else if (ibl && ibl.sh && ibl.sh.length >= 3) {
+      rLin = Math.max(0, ibl.sh[0]);
+      gLin = Math.max(0, ibl.sh[1]);
+      bLin = Math.max(0, ibl.sh[2]);
+    }
+    const tone = (v) => v / (1 + v * 0.32);
+    const res = [l2s(tone(rLin)), l2s(tone(gLin)), l2s(tone(bLin))];
+    ud._skyHorizonSrgb = res;
+    return res;
   }
 
   _collect(obj) {
@@ -917,6 +977,8 @@ export class Renderer {
     const prevLast = this._last;
     const prevAspect = camera.aspect;
     const prevLeft = camera.left, prevRight = camera.right, prevTop = camera.top, prevBottom = camera.bottom;
+    const hasNeutralOverride = opts.neutralLighting !== undefined;
+    const prevNeutralLighting = this.neutralLighting;
 
     const hideHelpers = opts.hideHelpers !== false;
     const includeGrid = opts.includeGrid === true;
@@ -938,6 +1000,7 @@ export class Renderer {
     if (!out) return null;
 
     let usedOffscreen = false;
+    let restoreCapture = null;
     this._lastRenderToCanvasRenderedViewport = false;
     try {
       this._rt = null;
@@ -946,6 +1009,13 @@ export class Renderer {
       this._style = false;
       this._w = w;
       this._h = h;
+      if (hasNeutralOverride) {
+        this.neutralLighting = Boolean(opts.neutralLighting);
+      }
+      if (typeof opts.onBeforeCapture === 'function') {
+        const res = opts.onBeforeCapture(scene, camera);
+        if (typeof res === 'function') restoreCapture = res;
+      }
 
       if (
         this.backend &&
@@ -987,6 +1057,15 @@ export class Renderer {
       }
       return out;
     } finally {
+      if (typeof opts.onAfterCapture === 'function') {
+        try { opts.onAfterCapture(scene, camera); } catch (_) { /* ignore */ }
+      }
+      if (typeof restoreCapture === 'function') {
+        try { restoreCapture(); } catch (_) { /* ignore */ }
+      }
+      if (hasNeutralOverride) {
+        this.neutralLighting = prevNeutralLighting;
+      }
       if (usedOffscreen && typeof this.backend.endOffscreenCapture === 'function') {
         this.backend.endOffscreenCapture();
       }

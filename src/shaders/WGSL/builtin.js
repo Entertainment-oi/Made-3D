@@ -499,3 +499,70 @@ fn vs_main(vin: VertexInput) -> @builtin(position) vec4<f32> {
   return uGlobals.shadowMatrix * v.modelMatrix * vec4<f32>(v.pos, 1.0);
 }
 `;
+
+export const SKY_WGSL = `
+struct SkyOut {
+  @builtin(position) clipPos: vec4<f32>,
+  @location(0) ndc: vec2<f32>,
+};
+
+@vertex
+fn vs_main(@builtin(vertex_index) vid: u32) -> SkyOut {
+  let x = select(-1.0, 3.0, vid == 1u);
+  let y = select(-1.0, 3.0, vid == 2u);
+  var o: SkyOut;
+  o.clipPos = vec4<f32>(x, y, 0.9999, 1.0);
+  o.ndc = vec2<f32>(x, y);
+  return o;
+}
+
+@fragment
+fn fs_main(fin: SkyOut) -> @location(0) vec4<f32> {
+  let isOrtho = step(0.5, uGlobals.projection[3][3]);
+  let px = uGlobals.projection[0][0];
+  let py = uGlobals.projection[1][1];
+  let safePx = select(min(px, -1e-4), max(px, 1e-4), px >= 0.0);
+  let safePy = select(min(py, -1e-4), max(py, 1e-4), py >= 0.0);
+  let perspRay = vec3<f32>(fin.ndc.x / safePx, fin.ndc.y / safePy, -1.0);
+  let orthoRay = vec3<f32>(fin.ndc.x * 0.16, fin.ndc.y * 0.16, -1.0);
+  let viewDir = normalize(mix(perspRay, orthoRay, isOrtho));
+  let dir = normalize(vec3<f32>(
+    dot(uGlobals.view[0].xyz, viewDir),
+    dot(uGlobals.view[1].xyz, viewDir),
+    dot(uGlobals.view[2].xyz, viewDir)
+  ));
+
+  let skyMode = uGlobals.spotMeta.w;
+  var col: vec3<f32>;
+  if (skyMode > 1.5) {
+    let u = atan2(dir.z, dir.x) * 0.15915494309 + 0.5;
+    let v = acos(clamp(dir.y, -1.0, 1.0)) * 0.31830988618;
+    let gain = max(uGlobals.envParams.w, 1.0);
+    let raw = textureSampleLevel(uEnvMap, uEnvSampler, vec2<f32>(u, v), 0.0).rgb * gain;
+    col = raw / (vec3<f32>(1.0) + raw * 0.32);
+    if (skyMode > 2.5 && dir.y > 0.03) {
+      let cell = floor(dir * 260.0);
+      let h = fract(sin(dot(cell, vec3<f32>(127.1, 311.7, 74.7))) * 43758.5453);
+      let star = smoothstep(0.9965, 0.9997, h) * smoothstep(0.03, 0.25, dir.y);
+      col = col + vec3<f32>(0.24, 0.28, 0.38) * star;
+    }
+  } else {
+    let dy = dir.y;
+    let up = clamp(dy, 0.0, 1.0);
+    let down = clamp(-dy, 0.0, 1.0);
+    let horizMix = pow(1.0 - up, 2.2);
+    let zenith = vec3<f32>(0.055, 0.165, 0.42);
+    let horizon = vec3<f32>(0.30, 0.46, 0.68);
+    var skyCol = mix(zenith, horizon, horizMix);
+    let sunDir = normalize(vec3<f32>(0.48, 0.54, 0.46));
+    let sd = max(dot(dir, sunDir), 0.0);
+    skyCol = skyCol + vec3<f32>(0.18, 0.16, 0.12) * pow(sd, 10.0) + vec3<f32>(0.45, 0.42, 0.34) * pow(sd, 220.0);
+    let groundCol = mix(vec3<f32>(0.052, 0.068, 0.095), vec3<f32>(0.022, 0.028, 0.042), pow(down, 0.6));
+    let skyFactor = smoothstep(-0.18, 0.0, dy);
+    col = mix(groundCol, skyCol, skyFactor);
+  }
+
+  return vec4<f32>(m3dOutput(col), 1.0);
+}
+`;
+

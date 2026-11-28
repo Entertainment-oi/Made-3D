@@ -6,6 +6,7 @@ export class Scene extends Object3D {
     super();
     this.isScene = true;
     this.background = null; // Color o null (usa el color de limpieza del renderer)
+    this.backgroundMode = opts.backgroundMode ?? 'solid'; // 'solid' | 'sky'
     this.fog = null;        // Fog o FogExp2 (o null: sin niebla)
     this.environment = opts.environment ?? null;
     this.environmentIntensity = opts.environmentIntensity ?? 1.0;

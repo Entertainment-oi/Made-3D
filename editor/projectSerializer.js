@@ -52,7 +52,11 @@ import {
   BooleanKeyframeTrack,
   ObjectKeyframeTrack,
 } from '../src/modules/animation.js';
-import { createProceduralEnvironment } from '../src/modules/environment.js';
+import {
+  createProceduralEnvironment,
+  createEnvironmentFromImage,
+  createEnvironmentFromLinearImage,
+} from '../src/modules/environment.js';
 import { syncAllRanges } from './ui/rangeControls.js';
 
 const PROJECT_FORMAT_VERSION = 1;
@@ -936,6 +940,8 @@ export function serializeStudioScene({
   const envPreset = viewport.scene?.environmentPreset || 'none';
   const envCustomDataUrl =
     envPreset === 'custom' && envTex ? textureImageToDataUrl(envTex) : null;
+  const envCustomName =
+    envPreset === 'custom' && envTex ? (envTex.userData?.customName || envTex.name || '') : '';
 
   return {
     version: PROJECT_FORMAT_VERSION,
@@ -960,9 +966,13 @@ export function serializeStudioScene({
       preset: envPreset,
       intensity: viewport.scene?.environmentIntensity ?? 0.65,
       customDataUrl: envCustomDataUrl,
+      iblGain: envPreset === 'custom' ? (envTex?.userData?.ibl?.gain ?? null) : null,
+      isLinear: envPreset === 'custom' ? envTex?.colorSpace === 'linear' : null,
+      customName: envCustomName,
     },
     stage: {
-      bgColor: lighting.fogColorHex || '#121110',
+      bgMode: viewport.scene?.backgroundMode === 'solid' ? 'solid' : (lighting.bgMode === 'solid' ? 'solid' : 'sky'),
+      bgColor: lighting.fogColorHex || '#000000',
       fogEnabled: Boolean(lighting.fogEnabled),
       fogFar: lighting.fogFar ?? 38,
       gridVisible: sceneStore.grid ? sceneStore.grid.visible !== false : true,
@@ -1216,26 +1226,36 @@ export async function restoreProjectSceneData(sceneData, {
   if (env.preset === 'custom' && env.customDataUrl) {
     const img = await loadImageAsync(env.customDataUrl);
     if (img) {
-      const tex = new Texture(img, {
-        width: img.naturalWidth || img.width,
-        height: img.naturalHeight || img.height,
-        colorSpace: 'srgb',
-        flipY: true,
-      });
-      tex.needsUpdate = true;
+      const prevEnv = viewport.scene.environment;
+      const gain = Number(env.iblGain);
+      const tex =
+        Number.isFinite(gain) && gain > 0 && env.isLinear !== false
+          ? createEnvironmentFromLinearImage(img, gain, 'custom')
+          : createEnvironmentFromImage(img, 'custom');
+      if (env.customName) {
+        tex.name = env.customName;
+        tex.userData.customName = env.customName;
+      }
       viewport.scene.environment = tex;
       viewport.scene.environmentPreset = 'custom';
       viewport.scene.environmentIntensity = env.intensity ?? 1.0;
+      if (prevEnv && prevEnv !== tex && typeof prevEnv.dispose === 'function') {
+        prevEnv.dispose();
+      }
       if (dom?.envPreset) {
         const customOpt = dom.envPreset.querySelector('option[value="custom"]');
         if (customOpt) {
           customOpt.hidden = false;
-          customOpt.textContent = 'Archivo personalizado';
+          customOpt.textContent = env.customName
+            ? `Archivo: ${env.customName.slice(0, 22)}`
+            : 'Archivo personalizado';
         }
         dom.envPreset.value = 'custom';
       }
       if (dom?.envIntensity) dom.envIntensity.value = String(viewport.scene.environmentIntensity);
       if (dom?.envIntensityVal) dom.envIntensityVal.textContent = viewport.scene.environmentIntensity.toFixed(2);
+    } else {
+      applyEnvironmentPreset?.('none', { intensity: env.intensity ?? 0.65, preserveNeutral: true });
     }
   } else {
     applyEnvironmentPreset?.(env.preset || 'none', { intensity: env.intensity ?? 0.65, preserveNeutral: true });
@@ -1243,10 +1263,16 @@ export async function restoreProjectSceneData(sceneData, {
 
   // Escenario y Luces
   const st = sceneData.stage || {};
+  const nextBgMode = st.bgMode === 'solid' ? 'solid' : 'sky';
+  lighting.bgMode = nextBgMode;
+  viewport.scene.backgroundMode = nextBgMode;
+  if (dom?.bgMode) dom.bgMode.value = nextBgMode;
+  if (dom?.bgColorRow) dom.bgColorRow.hidden = nextBgMode === 'sky';
   if (st.bgColor) {
-    lighting.fogColorHex = st.bgColor;
-    viewport.scene.background = new Color(st.bgColor);
-    if (dom?.bgColor) dom.bgColor.value = st.bgColor;
+    const normalizedBg = st.bgColor.toLowerCase() === '#121110' ? '#000000' : st.bgColor;
+    lighting.fogColorHex = normalizedBg;
+    viewport.scene.background = new Color(normalizedBg);
+    if (dom?.bgColor) dom.bgColor.value = normalizedBg;
   }
   lighting.fogEnabled = st.fogEnabled !== undefined ? Boolean(st.fogEnabled) : true;
   lighting.fogFar = st.fogFar ?? 38;
@@ -1468,7 +1494,8 @@ export function createBlankProjectSceneData(template = 'empty') {
     },
     environment: { preset: 'none', intensity: 0.65, customDataUrl: null },
     stage: {
-      bgColor: '#121110',
+      bgMode: 'sky',
+      bgColor: '#000000',
       fogEnabled: true,
       fogFar: 38,
       gridVisible: true,
@@ -1555,7 +1582,7 @@ export function createBlankProjectSceneData(template = 'empty') {
       orthoHalfH: 5.5,
     },
     sceneStore: { userObjects, spinObjects, objectCounter: userObjects.length, folderCounter: 0, cameraCounter: 0, lightCounter: 0, grid: { visible: true }, floor: { visible: true }, animations: [] },
-    lighting: { fogColorHex: '#121110', fogEnabled: true, fogFar: 38, neutralMode: false, orbitLight: false, ambientLight: { intensity: 0.35 }, dirLight: null, pointLight: null },
+    lighting: { fogColorHex: '#000000', fogEnabled: true, fogFar: 38, neutralMode: false, orbitLight: false, ambientLight: { intensity: 0.35 }, dirLight: null, pointLight: null },
     cameraView: null,
     timeline: null,
     getCameraMeta: null,
@@ -1577,8 +1604,10 @@ export async function renderThumbnailFromSceneData(sceneData, { width = 640, hei
     renderer = await Renderer.create({ canvas: cv, backend: 'webgl2', quality: 'medium', antialias: true });
 
     const scene = new Scene();
-    const bg = sceneData.stage?.bgColor || '#121110';
+    const rawBg = sceneData.stage?.bgColor || '#000000';
+    const bg = rawBg.toLowerCase() === '#121110' ? '#000000' : rawBg;
     scene.background = new Color(bg);
+    scene.backgroundMode = sceneData.stage?.bgMode === 'solid' ? 'solid' : 'sky';
     if (sceneData.stage?.fogEnabled !== false) {
       scene.fog = new Fog(bg, 8, sceneData.stage?.fogFar ?? 38);
     }
@@ -1638,6 +1667,7 @@ export async function renderThumbnailFromSceneData(sceneData, { width = 640, hei
       dirLight: dir,
       pointLight: pt,
       fogColorHex: bg,
+      bgMode: sceneData.stage?.bgMode === 'solid' ? 'solid' : 'sky',
       fogEnabled: sceneData.stage?.fogEnabled !== false,
       fogFar: sceneData.stage?.fogFar ?? 38,
       neutralMode: sceneData.stage?.neutralMode !== undefined ? Boolean(sceneData.stage.neutralMode) : true,
@@ -1774,7 +1804,7 @@ export async function buildProjectFromModelFiles(fileList) {
     },
     sceneStore: tempStore,
     lighting: {
-      fogColorHex: '#121110',
+      fogColorHex: '#000000',
       fogEnabled: true,
       fogFar: 38,
       neutralMode: true,
@@ -1799,7 +1829,8 @@ export async function buildProjectFromModelFiles(fileList) {
   };
   sceneData.environment = { preset: 'none', intensity: 0.65, customDataUrl: null };
   sceneData.stage = {
-    bgColor: '#121110',
+    bgMode: 'sky',
+    bgColor: '#000000',
     fogEnabled: true,
     fogFar: 38,
     gridVisible: true,
@@ -1868,7 +1899,7 @@ async function exportProjectWithGLTFExporter(projectRecord, { binary = true } = 
   await restoreProjectSceneData(sceneData, {
     viewport: { scene, perspCam: new PerspectiveCamera(50, 16 / 9, 0.05, 800), orthoCam: null, camera: null },
     sceneStore: fakeStore,
-    lighting: { fogColorHex: '#121110' },
+    lighting: { fogColorHex: '#000000' },
     cameraView: {},
     timeline: timelineProxy,
   });

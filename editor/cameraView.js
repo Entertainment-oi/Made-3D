@@ -13,7 +13,7 @@ import {
 } from './store.js';
 import { syncCameraHelperSelection, selectObject } from './viewport.js';
 import { syncSelectedUI, renderObjectList, closeAllPopovers, syncViewCameraQuickBtn } from './inspectorUI.js';
-import { registerUserObject } from './sceneActions.js';
+import { registerUserObject, captureSceneLightingOverrides } from './sceneActions.js';
 import {
   getMaxSceneAnimationDuration,
   beginCameraTimelinePlayback,
@@ -359,6 +359,8 @@ export async function renderCameraSnapshot(cam) {
       mimeType: mime,
       quality: 0.94,
       includeGrid,
+      neutralLighting: false,
+      onBeforeCapture: captureSceneLightingOverrides,
       viewportCamera: cameraView.activeSceneCam ? cameraView.viewCam : viewport.camera,
     });
     if (!blob) throw new Error('No se pudo generar la imagen.');
@@ -587,6 +589,8 @@ export async function startCameraVideo(cam) {
       format,
       mode: requestedMode,
       includeGrid,
+      neutralLighting: false,
+      onBeforeCapture: captureSceneLightingOverrides,
       viewportCamera: cameraView.activeSceneCam ? cameraView.viewCam : viewport.camera,
     });
     await rec.prepare();

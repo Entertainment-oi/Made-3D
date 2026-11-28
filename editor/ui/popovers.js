@@ -11,6 +11,7 @@ import {
   addText3D,
   addSceneLight,
   addTestRig,
+  createFolder,
 } from '../sceneActions.js';
 import { exportSceneFormat, handleModelFiles } from '../ioActions.js';
 import {
@@ -246,24 +247,42 @@ export function bindPopoverNav() {
     e.target.value = '';
   });
 
+  const isExternalFileDrag = (e) => {
+    const dt = e?.dataTransfer;
+    if (!dt) return false;
+    const types = dt.types ? Array.from(dt.types) : [];
+    if (types.includes('application/x-made3d-outliner-node')) return false;
+    if (types.includes('Files')) return true;
+    return Boolean(dt.files && dt.files.length > 0);
+  };
+
   let dragDepth = 0;
   dom.viewportWrap?.addEventListener('dragenter', (e) => {
+    if (!isExternalFileDrag(e)) return;
     e.preventDefault();
     dragDepth++;
     if (dom.dropOverlay) dom.dropOverlay.hidden = false;
   });
-  dom.viewportWrap?.addEventListener('dragover', (e) => e.preventDefault());
-  dom.viewportWrap?.addEventListener('dragleave', () => {
+  dom.viewportWrap?.addEventListener('dragover', (e) => {
+    if (!isExternalFileDrag(e)) return;
+    e.preventDefault();
+  });
+  dom.viewportWrap?.addEventListener('dragleave', (e) => {
+    if (!isExternalFileDrag(e) && dragDepth === 0) return;
     dragDepth = Math.max(0, dragDepth - 1);
     if (dragDepth === 0 && dom.dropOverlay) dom.dropOverlay.hidden = true;
   });
   dom.viewportWrap?.addEventListener('drop', async (e) => {
-    e.preventDefault();
+    const hasFiles = isExternalFileDrag(e);
     dragDepth = 0;
     if (dom.dropOverlay) dom.dropOverlay.hidden = true;
+    if (!hasFiles) return;
+    e.preventDefault();
     const { ZipLoader } = await loadZipLoader();
     const files = await ZipLoader.fromDataTransfer(e.dataTransfer);
-    handleModelFiles(files);
+    if (files && files.length) {
+      handleModelFiles(files);
+    }
   });
 
   // Primitivas y Agregar
@@ -275,6 +294,7 @@ export function bindPopoverNav() {
       else if (kind === 'spotLight') addSceneLight('spot', { recordHistory: true });
       else if (kind === 'pointLight') addSceneLight('point', { recordHistory: true });
       else if (kind === 'rig') addTestRig({ recordHistory: true });
+      else if (kind === 'folder') createFolder({ groupSelected: sceneStore.selectedList.length > 1, recordHistory: true });
       else if (kind === 'camera') addSceneCamera({ recordHistory: true });
       else if (kind === 'clay') addClaySphere({ recordHistory: true, enterSculpt: true });
       else if (kind === 'text') addText3D({ recordHistory: true });

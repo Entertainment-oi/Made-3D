@@ -90,6 +90,9 @@ export class GizmoBase extends Object3D {
     this._tap = null;
     this._rightTap = null;
     this._pointers = new Set();
+    this._pointerTypes = new Map();
+    this._lastMoveEv = null;
+    this._lastUpEv = null;
     this._lastTap = 0;
     this._lastSelectTap = { t: 0, obj: null };
     this.exportable = false;
@@ -108,8 +111,18 @@ export class GizmoBase extends Object3D {
     this._layout();
 
     this._onDown = (e) => { if (!this._disposed) this._down(e); };
-    this._onMove = (e) => { if (!this._disposed) this._move(e); };
-    this._onUp = (e) => { if (!this._disposed) this._up(e); };
+    this._onMove = (e) => {
+      if (this._disposed) return;
+      if (e && e === this._lastMoveEv) return;
+      this._lastMoveEv = e || null;
+      this._move(e);
+    };
+    this._onUp = (e) => {
+      if (this._disposed) return;
+      if (e && e === this._lastUpEv) return;
+      this._lastUpEv = e || null;
+      this._up(e);
+    };
     this._onLeave = () => {
       if (this._disposed) return;
       if (!this.drag && (this.hover || this._hoverBone)) {
@@ -141,9 +154,15 @@ export class GizmoBase extends Object3D {
       this._clearLongPress();
       this.shift = false;
       this._pointers.clear();
+      this._pointerTypes.clear();
+      this._lastMoveEv = null;
+      this._lastUpEv = null;
       this._tap = null;
       this._rightTap = null;
       if (this.drag) this.cancel();
+    };
+    this._onVisibilityChange = () => {
+      if (typeof document !== 'undefined' && document.hidden) this._onBlur();
     };
 
     domElement.addEventListener('pointerdown', this._onDown, { capture: true });
@@ -152,11 +171,17 @@ export class GizmoBase extends Object3D {
     domElement.addEventListener('pointercancel', this._onUp);
     domElement.addEventListener('pointerleave', this._onLeave);
     if (typeof window !== 'undefined') {
+      window.addEventListener('pointermove', this._onMove);
+      window.addEventListener('pointerup', this._onUp);
+      window.addEventListener('pointercancel', this._onUp);
       window.addEventListener('keydown', this._onKey);
       window.addEventListener('keyup', this._onKey);
       window.addEventListener('blur', this._onBlur);
       window.addEventListener('resize', this._onInvalidateRect, { passive: true });
       window.addEventListener('scroll', this._onInvalidateRect, { passive: true });
+    }
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', this._onVisibilityChange);
     }
   }
 
@@ -305,6 +330,7 @@ export class GizmoBase extends Object3D {
 
   setMode(m) {
     if (MODES.includes(m) && m !== this._mode) {
+      if (this.drag) this.cancel();
       this._mode = m;
       this.hover = null;
       this._fire('change');
@@ -389,6 +415,28 @@ export class GizmoBase extends Object3D {
     this._fire('dragging-changed', { value: false });
   }
 
+  cancelPointer(pointerId) {
+    if (pointerId == null) return;
+    this._pointers.delete(pointerId);
+    this._pointerTypes.delete(pointerId);
+    if (this._tap && this._tap.id === pointerId) {
+      this._clearLongPress();
+      this._tap = null;
+    }
+    if (this._rightTap && this._rightTap.id === pointerId) {
+      this._rightTap = null;
+    }
+    if (this.drag && this.drag.id === pointerId) {
+      this.cancel();
+      return;
+    }
+    try {
+      if (this.domElement.hasPointerCapture && this.domElement.hasPointerCapture(pointerId)) {
+        this.domElement.releasePointerCapture(pointerId);
+      }
+    } catch (_) { /* nada */ }
+  }
+
   dispose() {
     if (this._disposed) return;
     this._clearLongPress();
@@ -396,6 +444,9 @@ export class GizmoBase extends Object3D {
     this._disposed = true;
     this.enabled = false;
     this._pointers.clear();
+    this._pointerTypes.clear();
+    this._lastMoveEv = null;
+    this._lastUpEv = null;
     this._tap = null;
     this._rightTap = null;
     const d = this.domElement;
@@ -405,11 +456,17 @@ export class GizmoBase extends Object3D {
     d.removeEventListener('pointercancel', this._onUp);
     d.removeEventListener('pointerleave', this._onLeave);
     if (typeof window !== 'undefined') {
+      window.removeEventListener('pointermove', this._onMove);
+      window.removeEventListener('pointerup', this._onUp);
+      window.removeEventListener('pointercancel', this._onUp);
       window.removeEventListener('keydown', this._onKey);
       window.removeEventListener('keyup', this._onKey);
       window.removeEventListener('blur', this._onBlur);
       window.removeEventListener('resize', this._onInvalidateRect);
       window.removeEventListener('scroll', this._onInvalidateRect);
+    }
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this._onVisibilityChange);
     }
     this.objects.length = 0;
     this.undoStack.length = 0;
@@ -547,19 +604,31 @@ export class GizmoBase extends Object3D {
 
   // ---------- interacción ----------
   _down(e) {
+    if (!this.enabled) return;
     const pid = e.pointerId ?? 1;
+    const pType = e.pointerType || 'mouse';
+    if (pType === 'mouse' && (e.buttons === undefined || (e.buttons & ~1) === 0)) {
+      for (const [id, pt] of this._pointerTypes) {
+        if (id !== pid && pt === 'mouse') {
+          this._pointers.delete(id);
+          this._pointerTypes.delete(id);
+        }
+      }
+    }
     this._pointers.add(pid);
+    this._pointerTypes.set(pid, pType);
     this._clearLongPress();
     if (this._pointers.size > 1) {
       this._tap = null;
       this._rightTap = null;
+      if (this.drag) this.cancel();
       return;
     }
-    if (this.enabled && e.pointerType === 'mouse' && e.button === 2) {
+    if (e.pointerType === 'mouse' && e.button === 2) {
       this._rightTap = { x: e.clientX, y: e.clientY, t: performance.now(), id: pid };
       return;
     }
-    if (this.enabled && (this.boneHelper || this.autoSelect || this.pickRigBones) && (e.pointerType !== 'mouse' || e.button === 0)) {
+    if ((this.boneHelper || this.autoSelect || this.pickRigBones) && (e.pointerType !== 'mouse' || e.button === 0)) {
       this._tap = { x: e.clientX, y: e.clientY, t: performance.now(), id: pid, shift: !!e.shiftKey, longPressed: false };
       if (this.autoSelect && this.picker && this.longPressMs > 0) {
         const snapClientX = e.clientX;
@@ -593,7 +662,6 @@ export class GizmoBase extends Object3D {
       }
     }
     if (
-      !this.enabled ||
       !this._vis ||
       (!this._editPivot && this._mode === 'select') ||
       !this.objects.length ||
@@ -729,12 +797,23 @@ export class GizmoBase extends Object3D {
 
   _up(e) {
     const pid = e.pointerId ?? 1;
+    const tracked =
+      this._pointers.has(pid) ||
+      (this.drag && this.drag.id === pid) ||
+      (this._tap && this._tap.id === pid) ||
+      (this._rightTap && this._rightTap.id === pid);
+    if (!tracked) return;
     this._pointers.delete(pid);
+    this._pointerTypes.delete(pid);
     this._clearLongPress();
+    const isCancel = e.type === 'pointercancel';
+    const onCanvas = !e.target || e.target === this.domElement;
     const rt = this._rightTap;
     if (rt && pid === rt.id) {
       this._rightTap = null;
       if (
+        !isCancel &&
+        onCanvas &&
         !this.drag &&
         this.deselectOnRightClick &&
         this.objects.length &&
@@ -753,7 +832,7 @@ export class GizmoBase extends Object3D {
       const touch = e.pointerType !== 'mouse';
       const tapTol = touch ? 14 : 6;
       const now = performance.now();
-      if (!this.drag && Math.hypot(e.clientX - tp.x, e.clientY - tp.y) <= tapTol && now - tp.t < 900) {
+      if (!isCancel && onCanvas && !this.drag && Math.hypot(e.clientX - tp.x, e.clientY - tp.y) <= tapTol && now - tp.t < 900) {
         const [x, y] = this._xy(e);
         if (this._has3DSkeletonHelper() && this.boneHelper.pick) {
           this._ray(x, y);
@@ -818,9 +897,14 @@ export class GizmoBase extends Object3D {
       if (e.pointerType !== 'mouse') { this.hover = null; this._hoverBone = null; }
       return;
     }
-    if (e.pointerId !== d.id) return;
+    if (pid !== d.id) return;
+    if (isCancel) {
+      this.cancel();
+      if (e.pointerType !== 'mouse') { this.hover = null; this._hoverBone = null; }
+      return;
+    }
     this._end(d);
-    try { this.domElement.releasePointerCapture(e.pointerId); } catch (_) { /* nada */ }
+    try { this.domElement.releasePointerCapture(pid); } catch (_) { /* nada */ }
     if (d.moved) {
       const h = { os: d.st.map((s) => s.o), before: d.before, after: d.st.map((s) => this._local(s.o)) };
       this._fire('dragend', h);

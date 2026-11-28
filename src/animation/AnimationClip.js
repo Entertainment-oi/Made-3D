@@ -16,6 +16,7 @@ const BOOLEAN_PROPS = new Set([
 ]);
 
 const OBJECT_PROPS = new Set([
+  'parent',
   'material.map',
   'material.normalMap',
   'material.roughnessMap',
@@ -149,6 +150,9 @@ function getAllMats(obj) {
 
 export function readObjectPropertyValues(obj, property) {
   if (!obj) return null;
+  if (property === 'parent') {
+    return [obj.parent || null];
+  }
   if (property === 'quaternion') {
     return [obj.quaternion.x, obj.quaternion.y, obj.quaternion.z, obj.quaternion.w];
   }
@@ -206,6 +210,26 @@ export function readObjectPropertyValues(obj, property) {
 
 export function applyAnimatedProperty(obj, property, evaluatedValue) {
   if (!obj) return false;
+  if (property === 'parent') {
+    const nextParent = evaluatedValue && evaluatedValue.isObject3D ? evaluatedValue : null;
+    if (
+      nextParent === obj ||
+      (nextParent && typeof nextParent._isAncestor === 'function' && nextParent._isAncestor(obj))
+    ) {
+      return false;
+    }
+    if (obj.parent !== nextParent) {
+      if (typeof obj.reparent === 'function') {
+        obj.reparent(nextParent, { keepWorld: false });
+      } else {
+        obj.removeFromParent();
+        if (nextParent) nextParent.add(obj);
+        obj.updateWorldMatrix(true, true);
+      }
+      return true;
+    }
+    return false;
+  }
   if (property === 'visible') {
     obj.visible = Boolean(evaluatedValue);
     return true;
@@ -861,6 +885,34 @@ export class NumberArrayKeyframeTrack extends KeyframeTrack {
 }
 
 /**
+ * Evalúa una pista de transformación evitando interpolar entre dos keyframes consecutivos
+ * cuyo padre animado (`parentTrack`) cambia entre ambos tiempos (salto de espacio padre).
+ */
+export function evaluateTrackWithParentGuard(track, time, target, parentTrack = null) {
+  if (
+    parentTrack &&
+    parentTrack.times &&
+    parentTrack.times.length > 0 &&
+    track.interpolation !== 'step' &&
+    track.times &&
+    track.times.length > 1
+  ) {
+    const { i } = track._search(time);
+    if (i < track.times.length - 1) {
+      const t0 = track.times[i];
+      const t1 = track.times[i + 1];
+      const p0 = parentTrack.evaluate(t0);
+      const p1 = parentTrack.evaluate(t1);
+      if (p0 !== p1) {
+        const pNow = parentTrack.evaluate(time);
+        return track.evaluate(pNow === p0 ? t0 : t1, target);
+      }
+    }
+  }
+  return track.evaluate(time, target);
+}
+
+/**
  * Clip de animación: un grupo de pistas con una duración común.
  *
  *   const clip = new AnimationClip('saludo');
@@ -1182,12 +1234,29 @@ export class AnimationClip {
     const localTime = dur > 0 ? Math.max(0, Math.min(dur, time)) : Math.max(0, time);
     const updated = new Set();
 
+    const entries = [];
+    const parentTrackByObj = new Map();
     for (const track of this.tracks) {
       if (!track.times || !track.times.length) continue;
       const resolved = AnimationClip.resolveTrackTarget(track, fallbackRoot);
       if (!resolved || !resolved.object) continue;
-      const { object, property } = resolved;
-      const prop = property === 'weights' ? 'morphTargetInfluences' : property;
+      const prop = resolved.property === 'weights' ? 'morphTargetInfluences' : resolved.property;
+      entries.push({ track, object: resolved.object, prop });
+      if (prop === 'parent') {
+        parentTrackByObj.set(resolved.object, track);
+      }
+    }
+
+    // Pasada 1: aplicar primero cambios de padre (`parent`) para que TRS use el nuevo espacio local.
+    for (const { track, object, prop } of entries) {
+      if (prop !== 'parent') continue;
+      const objVal = track.evaluate(localTime);
+      if (applyAnimatedProperty(object, prop, objVal)) updated.add(object);
+    }
+
+    // Pasada 2: resto de pistas (con protección ante saltos de espacio entre padres distintos en TRS).
+    for (const { track, object, prop } of entries) {
+      if (prop === 'parent') continue;
 
       if (track.isObjectTrack || OBJECT_PROPS.has(prop)) {
         const objVal = track.evaluate(localTime);
@@ -1212,6 +1281,10 @@ export class AnimationClip {
 
       const targetVal = object[prop];
       if (!targetVal) continue;
+      const parentTrack =
+        prop === 'position' || prop === 'quaternion' || prop === 'rotation' || prop === 'scale'
+          ? (parentTrackByObj.get(object) || null)
+          : null;
 
       if (Array.isArray(targetVal) || ArrayBuffer.isView(targetVal)) {
         const arr = track.evaluate(localTime, []);
@@ -1219,14 +1292,17 @@ export class AnimationClip {
           targetVal[i] = arr[i];
         }
       } else if (prop === 'quaternion' && track.valueSize === 4) {
-        track.evaluate(localTime, _evalQuat);
+        evaluateTrackWithParentGuard(track, localTime, _evalQuat, parentTrack);
         targetVal.set(_evalQuat.x, _evalQuat.y, _evalQuat.z, _evalQuat.w);
       } else {
-        track.evaluate(localTime, _evalV3);
+        evaluateTrackWithParentGuard(track, localTime, _evalV3, parentTrack);
         targetVal.set(_evalV3.x, _evalV3.y, _evalV3.z);
       }
-      object.updateMatrixWorld();
       updated.add(object);
+    }
+
+    for (const obj of updated) {
+      obj.updateWorldMatrix(true, true);
     }
     return Array.from(updated);
   }

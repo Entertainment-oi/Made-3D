@@ -17,6 +17,7 @@ import {
   StandardMaterial,
   Texture,
   Mesh,
+  Object3D,
   DirectionalLight,
   PointLight,
   SpotLight,
@@ -41,9 +42,14 @@ import {
   sculpt,
   edit,
   rig,
+  timeline,
   getCameraMeta,
   setCameraMeta,
   isInScene,
+  isDescendantOrSelf,
+  snapshotLocal,
+  restoreLocal,
+  markUserNode,
   findOwningUserRoot,
 } from './store.js';
 import { history } from './history.js';
@@ -68,6 +74,7 @@ import {
 import {
   syncSelectedUI,
   syncAppModeUI,
+  syncGizmoXyzPanel,
   renderObjectList,
 } from './inspectorUI.js';
 import {
@@ -155,6 +162,7 @@ export function clearUserObjects({ dispose = false, keepSceneLights = false } = 
   sceneStore.spinObjects.clear();
   sceneStore.selected = null;
   sceneStore.selectedList = [];
+  sceneStore.folderCounter = 0;
   sceneStore.cameraCounter = 0;
   sceneStore.mixer = null;
   sceneStore.animations = [];
@@ -185,6 +193,7 @@ export function registerUserObject(obj, name, recordHistory = false) {
   const prevSelected = sceneStore.selected;
   sceneStore.objectCounter++;
   obj.name = name || obj.name || `Objeto ${sceneStore.objectCounter}`;
+  markUserNode(obj);
   if (obj.parent !== viewport.scene) {
     viewport.scene.add(obj);
   }
@@ -287,6 +296,7 @@ export function duplicateSelected() {
     const reg = registerUserObject(copy, copy.name, true);
     if (reg?.cmd) reg.cmd.prevSelected = prevSelected;
   } else {
+    markUserNode(copy);
     o.parent.add(copy);
     copy.updateMatrixWorld();
     history.push({
@@ -337,7 +347,14 @@ export function deleteSelected(explicitTarget = null) {
 
     if (!isBone && !mainRec.wasUserObject && mainRec.parent) {
       const owner = findOwningUserRoot(mainRec.parent);
-      if (owner && !owner.hasMeshDescendant()) {
+      if (
+        owner &&
+        !owner.isFolder &&
+        !owner.isMesh &&
+        !owner.isLight &&
+        !owner.isCamera &&
+        !owner.hasMeshDescendant()
+      ) {
         const ownerRec = history.buildRemovalRecord(owner);
         history.applyRemoval(ownerRec);
         removals.push(ownerRec);
@@ -394,6 +411,295 @@ export function deleteSelected(explicitTarget = null) {
       ? `${targets.length} objetos`
       : targets[0].name || (targets[0].isBone ? 'Hueso' : 'Objeto');
   setStatus(`Eliminado: ${label} (Ctrl+Z para deshacer)`);
+}
+
+function syncUserRootMembership(node, parentNode, preferredIndex = -1) {
+  if (!node || !viewport.scene) return;
+  markUserNode(node);
+  if (parentNode === viewport.scene) {
+    if (!sceneStore.userObjects.includes(node)) {
+      const idx =
+        preferredIndex >= 0
+          ? Math.min(preferredIndex, sceneStore.userObjects.length)
+          : sceneStore.userObjects.length;
+      sceneStore.userObjects.splice(idx, 0, node);
+    }
+  } else {
+    sceneStore.userObjects = sceneStore.userObjects.filter((u) => u !== node);
+  }
+}
+
+export function reparentObject(
+  child,
+  newParent = null,
+  { keepWorld = true, index = -1, recordHistory = true } = {}
+) {
+  if (!child || !viewport.scene || child === viewport.scene) return false;
+  const targetParent = newParent || viewport.scene;
+
+  if (targetParent === child || isDescendantOrSelf(targetParent, child)) {
+    setStatus('No puedes meter un objeto dentro de sí mismo ni de uno de sus hijos.', true);
+    return false;
+  }
+  if (child.isBone && !targetParent.isBone && !targetParent.isSkinnedMesh) {
+    setStatus('Un hueso solo puede moverse dentro de su mismo esqueleto.', true);
+    return false;
+  }
+
+  const oldParent = child.parent || viewport.scene;
+  const oldChildIndex = Array.isArray(oldParent?.children) ? oldParent.children.indexOf(child) : -1;
+  if (oldParent === targetParent && (index < 0 || index === oldChildIndex)) {
+    return false;
+  }
+
+  const wasUserObject = sceneStore.userObjects.includes(child);
+  const oldUserIndex = sceneStore.userObjects.indexOf(child);
+  const beforeLocal = snapshotLocal(child);
+
+  const shouldAnimKey =
+    viewport.appMode === 'animacion' &&
+    timeline.autoKeyframe &&
+    !timeline.playing &&
+    oldParent !== targetParent;
+
+  let t = 0;
+  let clip = null;
+  let createdNewClip = false;
+  let beforeState = null;
+  let afterState = null;
+  let beforeClipSnap = null;
+  let afterClipSnap = null;
+
+  if (shouldAnimKey) {
+    t = timeline.snapTime(timeline.currentTime);
+    const ctx = timeline.resolveClipContext(child);
+    clip = ctx.clip;
+    createdNewClip = !clip;
+    if (createdNewClip) {
+      beforeState = timeline.captureStateSnapshot();
+      clip = timeline.createClip(child, '', {
+        duration: Math.max(timeline.defaultDuration || 3.0, Math.ceil(t + 0.5)),
+        select: true,
+      });
+      afterState = timeline.captureStateSnapshot();
+    } else {
+      timeline.currentClip = clip;
+    }
+    beforeClipSnap = clip.captureSnapshot();
+
+    const parentTrack = clip.getTrackByTarget(child, 'parent');
+    const hasPriorParentKey = Boolean(
+      parentTrack && parentTrack.times?.length && parentTrack.times[0] <= t + 1e-4
+    );
+    if (t > 0.001 && !hasPriorParentKey) {
+      const clipOwner = timeline.getClipOwner(clip) || child;
+      const seedProps = ['parent'];
+      for (const tp of ['position', 'quaternion', 'scale']) {
+        if (!clip.hasKeyframeAt(0, { properties: [tp], target: child, owner: clipOwner, eps: 0.035 })) {
+          seedProps.push(tp);
+        }
+      }
+      clip.setObjectKeyframe(child, 0, seedProps, {
+        mergeEps: timeline.keyframeHitEps,
+        autoExpand: true,
+      });
+    }
+  }
+
+  const applyHierarchyState = (parentNode, childIdx, localTransform, userIdx = -1) => {
+    if (typeof child.reparent === 'function') {
+      child.reparent(parentNode, { keepWorld: false, index: childIdx });
+    } else {
+      child.removeFromParent();
+      if (parentNode) parentNode.add(child);
+    }
+    if (localTransform) restoreLocal(child, localTransform);
+    child.updateWorldMatrix(true, true);
+    syncUserRootMembership(child, parentNode, userIdx);
+    SkeletonHelper.invalidateScene(viewport.scene, {
+      gizmo: viewport.gizmo,
+      picker: viewport.picker,
+      mixer: sceneStore.mixer,
+    });
+    sceneStore.mixer?.invalidateCache?.();
+  };
+
+  if (typeof child.reparent === 'function') {
+    child.reparent(targetParent, { keepWorld, index });
+  } else {
+    child.removeFromParent();
+    targetParent.add(child);
+    child.updateWorldMatrix(true, true);
+  }
+  syncUserRootMembership(child, targetParent);
+  SkeletonHelper.invalidateScene(viewport.scene, {
+    gizmo: viewport.gizmo,
+    picker: viewport.picker,
+    mixer: sceneStore.mixer,
+  });
+  sceneStore.mixer?.invalidateCache?.();
+
+  const afterLocal = snapshotLocal(child);
+  const afterChildIndex = targetParent.children.indexOf(child);
+
+  if (shouldAnimKey && clip) {
+    clip.setObjectKeyframe(child, t, ['parent', 'position', 'quaternion', 'scale'], {
+      mergeEps: timeline.keyframeHitEps,
+      autoExpand: true,
+    });
+    afterClipSnap = clip.captureSnapshot();
+  }
+
+  if (recordHistory) {
+    const pushAll = () => {
+      history.push({
+        type: 'reparent',
+        label: `Emparentar "${child.name || 'objeto'}"`,
+        undo() {
+          applyHierarchyState(oldParent, oldChildIndex, beforeLocal, wasUserObject ? oldUserIndex : -1);
+        },
+        redo() {
+          applyHierarchyState(targetParent, afterChildIndex, afterLocal);
+        },
+      });
+      if (shouldAnimKey && clip) {
+        if (createdNewClip && beforeState && afterState) {
+          history.push({
+            type: 'animState',
+            before: beforeState,
+            after: afterState,
+            label: 'Crear clip',
+          });
+        }
+        history.push({
+          type: 'animClip',
+          clip,
+          owner: timeline.getClipOwner(clip) || child,
+          before: beforeClipSnap,
+          after: afterClipSnap,
+          label: `Keyframe Padre en ${t.toFixed(2)}s`,
+        });
+      }
+    };
+    if (shouldAnimKey) {
+      history.runGrouped(`Emparentar y keyframe en ${t.toFixed(2)}s`, pushAll);
+    } else {
+      pushAll();
+    }
+  }
+
+  syncCameraHelperSelection();
+  syncSelectedUI();
+  syncGizmoXyzPanel();
+  syncAnimationUI();
+  renderObjectList();
+
+  const destName = targetParent === viewport.scene ? 'Raíz de la escena' : (targetParent.name || 'objeto');
+  if (shouldAnimKey) {
+    setStatus(`"${child.name || 'Objeto'}" emparentado a "${destName}" + keyframe en ${t.toFixed(2)}s.`);
+  } else {
+    setStatus(`"${child.name || 'Objeto'}" movido dentro de "${destName}".`);
+  }
+  return true;
+}
+
+export function createFolder(opts = {}) {
+  if (!viewport.scene) return null;
+  const n = ++sceneStore.folderCounter;
+  const folder = new Object3D();
+  folder.isFolder = true;
+  folder.isGroup = true;
+  folder.selectChildrenAsGroup = true;
+  folder.name = opts.name || `Carpeta ${n}`;
+
+  const rawChildren = Array.isArray(opts.children)
+    ? opts.children
+    : opts.groupSelected && sceneStore.selectedList.length
+    ? sceneStore.selectedList
+    : [];
+  const childrenToGroup = rawChildren.filter(
+    (c) => c && !c.isBone && c !== folder && c !== viewport.scene && isInScene(c)
+  );
+  // Evitar agrupar a la vez un padre y su propio hijo
+  const topChildren = childrenToGroup.filter(
+    (c) => !childrenToGroup.some((other) => other !== c && isDescendantOrSelf(c, other))
+  );
+
+  if (topChildren.length) {
+    let sx = 0, sy = 0, sz = 0;
+    for (const c of topChildren) {
+      c.updateWorldMatrix(true, false);
+      const wp = c.getWorldPosition();
+      sx += wp.x; sy += wp.y; sz += wp.z;
+    }
+    folder.position.set(sx / topChildren.length, sy / topChildren.length, sz / topChildren.length);
+  }
+
+  const recordHistory = opts.recordHistory !== false;
+  const prevSelected = sceneStore.selected;
+  const build = () => {
+    const reg = registerUserObject(folder, folder.name, recordHistory);
+    if (reg?.cmd) reg.cmd.prevSelected = prevSelected;
+    for (const child of topChildren) {
+      reparentObject(child, folder, { keepWorld: true, recordHistory });
+    }
+  };
+
+  if (recordHistory && topChildren.length) {
+    history.runGrouped(`Crear ${folder.name}`, build);
+  } else {
+    build();
+  }
+
+  if (opts.select !== false) {
+    selectObject(folder);
+  } else {
+    renderObjectList();
+  }
+  setStatus(
+    topChildren.length
+      ? `${folder.name} creada con ${topChildren.length} elemento${topChildren.length === 1 ? '' : 's'}.`
+      : `${folder.name} creada. Arrastra objetos dentro desde la lista ☰.`
+  );
+  return folder;
+}
+
+export function ungroupFolder(folder, { recordHistory = true } = {}) {
+  if (!folder || !folder.isFolder || !viewport.scene) return false;
+  const targetParent = folder.parent || viewport.scene;
+  const children = folder.children.slice();
+
+  const run = () => {
+    for (const ch of children) {
+      reparentObject(ch, targetParent, { keepWorld: true, recordHistory });
+    }
+    if (recordHistory) {
+      const remRec = history.buildRemovalRecord(folder);
+      history.applyRemoval(remRec);
+      history.push({
+        type: 'delete',
+        removals: [remRec],
+        skeletonPatches: [],
+        prevSelected: folder,
+        afterSelected: children[0] || null,
+        label: `Desagrupar ${folder.name || 'carpeta'}`,
+      });
+    } else {
+      folder.removeFromParent();
+      sceneStore.userObjects = sceneStore.userObjects.filter((u) => u !== folder);
+    }
+  };
+
+  if (recordHistory) {
+    history.runGrouped(`Desagrupar ${folder.name || 'carpeta'}`, run);
+  } else {
+    run();
+  }
+
+  if (children[0] && isInScene(children[0])) selectObject(children[0]);
+  else selectObject(null);
+  setStatus(`Carpeta "${folder.name || 'Carpeta'}" desagrupada.`);
+  return true;
 }
 
 export function addPrimitive(kind, opts = {}) {
@@ -616,6 +922,7 @@ export function initDefaultScene() {
   clearUserObjects({ dispose: true });
   history.clear();
   sceneStore.objectCounter = 0;
+  sceneStore.folderCounter = 0;
   setStatus('');
 
   applyEnvironmentPreset('studio', { intensity: 0.65 });

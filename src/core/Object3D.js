@@ -11,7 +11,7 @@ const _m = new Mat4();
 const _up = new Vec3(0, 1, 0);
 const _zero = new Vec3(0, 0, 0);
 const _t = new Vec3(), _p = new Vec3(), _pp = new Vec3(), _ps = new Vec3();
-const _w = new Mat4(), _pq = new Quat(), _mQuatScratch = new Quat();
+const _w = new Mat4(), _rw = new Mat4(), _pq = new Quat(), _mQuatScratch = new Quat();
 
 function cloneUserDataValue(v, seen = new WeakMap()) {
   if (v === null || typeof v !== 'object') return v;
@@ -52,6 +52,9 @@ export class Object3D extends EventEmitter {
     this.exportable = true;
     this.outline = true;
     this.pickTarget = null;
+    this.isGroup = false;
+    this.isFolder = false;
+    this.selectChildrenAsGroup = true;
     this.castShadow = false;    // proyecta sombra (mallas y objetos con geometría)
     this.receiveShadow = true;   // recibe la sombra que le echen
     this.userData = {};
@@ -109,6 +112,76 @@ export class Object3D extends EventEmitter {
   }
   removeFromParent() { if (this.parent) this.parent.remove(this); return this; }
 
+  reparent(newParent = null, { keepWorld = true, index = -1 } = {}) {
+    if (newParent === this) return false;
+    if (newParent && newParent._isAncestor && newParent._isAncestor(this)) {
+      console.warn('Made3D Object3D.reparent: se omitió para evitar un ciclo en la jerarquía.');
+      return false;
+    }
+
+    if (this.parent === newParent) {
+      if (newParent && index >= 0) {
+        const curIdx = newParent.children.indexOf(this);
+        if (curIdx >= 0) newParent.children.splice(curIdx, 1);
+        const targetIdx = Math.max(0, Math.min(index, newParent.children.length));
+        newParent.children.splice(targetIdx, 0, this);
+      }
+      this.updateWorldMatrix(true, true);
+      return true;
+    }
+
+    if (keepWorld) {
+      this.updateWorldMatrix(true, false);
+      _rw.copy(this.matrixWorld);
+      this.removeFromParent();
+      if (newParent) {
+        newParent.updateWorldMatrix(true, false);
+        this.parent = newParent;
+        if (index >= 0 && index <= newParent.children.length) {
+          newParent.children.splice(index, 0, this);
+        } else {
+          newParent.children.push(this);
+        }
+        _w.copyInverse(newParent.matrixWorld);
+        _m.multiplyMatrices(_w, _rw);
+      } else {
+        this.parent = null;
+        _m.copy(_rw);
+      }
+
+      _m.decompose(_p, _pq, _ps);
+      this.quaternion.copy(_pq);
+      this.scale.copy(_ps);
+      const pv = this.pivot;
+      if (pv && (pv.x !== 0 || pv.y !== 0 || pv.z !== 0)) {
+        _w.compose(_zero, this.quaternion, this.scale);
+        const re = _w.elements;
+        const rx = re[0] * pv.x + re[4] * pv.y + re[8] * pv.z;
+        const ry = re[1] * pv.x + re[5] * pv.y + re[9] * pv.z;
+        const rz = re[2] * pv.x + re[6] * pv.y + re[10] * pv.z;
+        this.position.set(_p.x - pv.x + rx, _p.y - pv.y + ry, _p.z - pv.z + rz);
+      } else {
+        this.position.copy(_p);
+      }
+      this.updateWorldMatrix(true, true);
+      return true;
+    }
+
+    this.removeFromParent();
+    if (newParent) {
+      this.parent = newParent;
+      if (index >= 0 && index <= newParent.children.length) {
+        newParent.children.splice(index, 0, this);
+      } else {
+        newParent.children.push(this);
+      }
+    } else {
+      this.parent = null;
+    }
+    this.updateWorldMatrix(true, true);
+    return true;
+  }
+
   isPickable() {
     return this.pickable !== false && !(this.userData && (this.userData.pickable === false || this.userData.noPick === true));
   }
@@ -119,7 +192,17 @@ export class Object3D extends EventEmitter {
     return this.outline !== false && !(this.userData && this.userData.noOutline === true);
   }
   getPickTarget() {
-    return this.pickTarget || (this.userData && this.userData.pickTarget) || this;
+    const explicit = this.pickTarget || (this.userData && this.userData.pickTarget);
+    if (explicit) return explicit;
+    let chosen = this;
+    let cur = this.parent;
+    while (cur) {
+      if (cur.isFolder && cur.selectChildrenAsGroup !== false && (!cur.isPickable || cur.isPickable())) {
+        chosen = cur;
+      }
+      cur = cur.parent;
+    }
+    return chosen;
   }
   isHelper() {
     return Boolean(
@@ -377,6 +460,9 @@ export class Object3D extends EventEmitter {
       this.exportable = source.exportable !== false;
       this.outline = source.outline !== false;
       this.pickTarget = source.pickTarget === source ? this : (source.pickTarget || null);
+      this.isGroup = Boolean(source.isGroup);
+      this.isFolder = Boolean(source.isFolder);
+      this.selectChildrenAsGroup = source.selectChildrenAsGroup !== false;
       this.castShadow = source.castShadow;
       this.receiveShadow = source.receiveShadow;
       this.matrixAutoUpdate = source.matrixAutoUpdate;

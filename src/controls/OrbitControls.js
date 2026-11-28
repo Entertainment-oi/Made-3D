@@ -26,9 +26,19 @@ export class OrbitControls extends EventEmitter {
     this.syncFromCamera();
 
     dom.style.touchAction = 'none';
+    this._lastMoveEv = null;
+    this._lastUpEv = null;
     this._down = (e) => this._onDown(e);
-    this._move = (e) => this._onMove(e);
-    this._up = (e) => this._onUp(e);
+    this._move = (e) => {
+      if (e && e === this._lastMoveEv) return;
+      this._lastMoveEv = e;
+      this._onMove(e);
+    };
+    this._up = (e) => {
+      if (e && e === this._lastUpEv) return;
+      this._lastUpEv = e;
+      this._onUp(e);
+    };
     this._wheel = (e) => this._onWheel(e);
     this._ctx = (e) => e.preventDefault();
     this._blur = () => { this._ptrs.clear(); this._pinch = 0; };
@@ -38,7 +48,12 @@ export class OrbitControls extends EventEmitter {
     dom.addEventListener('pointercancel', this._up);
     dom.addEventListener('wheel', this._wheel, { passive: false });
     dom.addEventListener('contextmenu', this._ctx);
-    if (typeof window !== 'undefined') window.addEventListener('blur', this._blur);
+    if (typeof window !== 'undefined') {
+      window.addEventListener('pointermove', this._move);
+      window.addEventListener('pointerup', this._up);
+      window.addEventListener('pointercancel', this._up);
+      window.addEventListener('blur', this._blur);
+    }
   }
 
   // Llamar si moviste la cámara a mano (resincronización pública).
@@ -140,9 +155,14 @@ export class OrbitControls extends EventEmitter {
 
   _onDown(e) {
     if (!this.enabled) return;
+    if (e.pointerType === 'mouse' && (e.buttons === undefined || (e.buttons & ~1) === 0)) {
+      for (const [id, info] of this._ptrs) {
+        if (info.type === 'mouse' && id !== e.pointerId) this._ptrs.delete(id);
+      }
+    }
     try { this.dom.setPointerCapture(e.pointerId); } catch (_) { /* sin captura */ }
     const pt = clientToViewportPoint(e);
-    this._ptrs.set(e.pointerId, { x: pt.x, y: pt.y, button: e.button });
+    this._ptrs.set(e.pointerId, { x: pt.x, y: pt.y, button: e.button, type: e.pointerType || 'mouse' });
     if (this._ptrs.size === 2) { const [a, b] = [...this._ptrs.values()]; this._pinch = Math.hypot(a.x - b.x, a.y - b.y); this._mid = [(a.x + b.x) / 2, (a.y + b.y) / 2]; }
   }
   _onMove(e) {
@@ -187,6 +207,11 @@ export class OrbitControls extends EventEmitter {
     d.removeEventListener('pointerdown', this._down); d.removeEventListener('pointermove', this._move);
     d.removeEventListener('pointerup', this._up); d.removeEventListener('pointercancel', this._up);
     d.removeEventListener('wheel', this._wheel); d.removeEventListener('contextmenu', this._ctx);
-    if (typeof window !== 'undefined') window.removeEventListener('blur', this._blur);
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('pointermove', this._move);
+      window.removeEventListener('pointerup', this._up);
+      window.removeEventListener('pointercancel', this._up);
+      window.removeEventListener('blur', this._blur);
+    }
   }
 }

@@ -6,6 +6,7 @@ import {
   getAnimatedPropertyKind,
   readObjectPropertyValues,
   applyAnimatedProperty,
+  evaluateTrackWithParentGuard,
 } from './AnimationClip.js';
 
 const _v3 = { x: 0, y: 0, z: 0, set(x, y, z) { this.x = x; this.y = y; this.z = z; return this; } };
@@ -133,6 +134,8 @@ export class AnimationMixer {
     colorGroups.clear();
     discreteGroups.clear();
 
+    const touchedObjects = new Set();
+
     for (let ai = 0; ai < this.actions.length; ai++) {
       const a = this.actions[ai];
       const active = a.playing || a._applyFinished;
@@ -141,6 +144,19 @@ export class AnimationMixer {
       const w = a.weight;
       if (w <= 0) continue;
       const tracks = a.clip.tracks;
+
+      // Indexar pistas 'parent' dentro de este clip para evitar interpolar TRS entre espacios distintos.
+      let clipParentByObj = null;
+      for (let ti = 0; ti < tracks.length; ti++) {
+        const track = tracks[ti];
+        if (!track.times || !track.times.length) continue;
+        const t = this._resolve(track);
+        if (t && t.property === 'parent') {
+          if (!clipParentByObj) clipParentByObj = new Map();
+          clipParentByObj.set(t.object, track);
+        }
+      }
+
       for (let ti = 0; ti < tracks.length; ti++) {
         const track = tracks[ti];
         if (!track.times || !track.times.length) continue;
@@ -240,13 +256,27 @@ export class AnimationMixer {
           groups.set(key, g);
         }
         const quat = track.valueSize === 4;
-        const v = quat ? track.evaluate(a.time, _q4) : track.evaluate(a.time, _v3);
+        const parentTrack =
+          (prop === 'position' || prop === 'quaternion' || prop === 'rotation' || prop === 'scale') && clipParentByObj
+            ? (clipParentByObj.get(obj) || null)
+            : null;
+        const v = quat
+          ? evaluateTrackWithParentGuard(track, a.time, _q4, parentTrack)
+          : evaluateTrackWithParentGuard(track, a.time, _v3, parentTrack);
         let vx = v.x, vy = v.y, vz = v.z, vw = quat ? v.w : 0;
         if (quat && g.total > 0 && (g.x * vx + g.y * vy + g.z * vz + g.w * vw) < 0) {
           vx = -vx; vy = -vy; vz = -vz; vw = -vw;
         }
         g.x += vx * w; g.y += vy * w; g.z += vz * w; g.w += vw * w;
         g.total += w;
+      }
+    }
+
+    // Aplicar cambios de padre primero para que TRS quede en el espacio local correcto.
+    for (const dg of discreteGroups.values()) {
+      if (dg.prop === 'parent') {
+        applyAnimatedProperty(dg.obj, dg.prop, dg.val);
+        touchedObjects.add(dg.obj);
       }
     }
     for (const g of groups.values()) {
@@ -266,6 +296,7 @@ export class AnimationMixer {
       } else {
         value.set(g.ox + (g.x / t - g.ox) * t, g.oy + (g.y / t - g.oy) * t, g.oz + (g.z / t - g.oz) * t);
       }
+      touchedObjects.add(g.obj);
     }
     for (const ag of arrayGroups.values()) {
       const target = ag.obj[ag.prop];
@@ -275,12 +306,14 @@ export class AnimationMixer {
         const avg = ag.acc[j] / t;
         target[j] = t >= 1 ? avg : ag.base[j] + (avg - ag.base[j]) * t;
       }
+      touchedObjects.add(ag.obj);
     }
     for (const sg of scalarGroups.values()) {
       const t = sg.total;
       const avg = sg.acc / t;
       const blended = t >= 1 ? avg : sg.base + (avg - sg.base) * t;
       applyAnimatedProperty(sg.obj, sg.prop, sg.isBool ? blended >= 0.5 : blended);
+      touchedObjects.add(sg.obj);
     }
     for (const cg of colorGroups.values()) {
       const t = cg.total;
@@ -291,9 +324,15 @@ export class AnimationMixer {
         _c3.set(cg.or + (ar - cg.or) * t, cg.og + (ag - cg.og) * t, cg.ob + (ab - cg.ob) * t);
       }
       applyAnimatedProperty(cg.obj, cg.prop, _c3);
+      touchedObjects.add(cg.obj);
     }
     for (const dg of discreteGroups.values()) {
+      if (dg.prop === 'parent') continue;
       applyAnimatedProperty(dg.obj, dg.prop, dg.val);
+      touchedObjects.add(dg.obj);
+    }
+    for (const obj of touchedObjects) {
+      obj.updateWorldMatrix(true, true);
     }
   }
 

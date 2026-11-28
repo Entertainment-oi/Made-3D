@@ -6,7 +6,7 @@ import {
   getLogicalViewportSize,
 } from '../src/core/viewportCoords.js';
 import { dom, setStatus } from './dom.js';
-import { viewport, sceneStore, cameraView, timeline, animState, edit } from './store.js';
+import { viewport, sceneStore, cameraView, timeline, animState, edit, userNodeSet, markUserNode } from './store.js';
 import { history } from './history.js';
 import { syncRangeVisual } from './ui/rangeControls.js';
 
@@ -25,6 +25,7 @@ const PROP_LABELS = {
   position: 'Posición',
   quaternion: 'Rotación',
   scale: 'Escala',
+  parent: 'Padre (Emparentado)',
   visible: 'Visibilidad',
   castShadow: 'Sombras',
   fov: 'Campo de visión',
@@ -217,8 +218,28 @@ export function registerImportedClips(root, clips = []) {
 // EVALUACIÓN DE CLIPS CONSUMIENDO LA LIBRERÍA
 // ============================================================
 
+export function syncUserObjectsAfterEval(updatedObjects = []) {
+  if (!viewport.scene || !Array.isArray(updatedObjects) || !updatedObjects.length) return false;
+  let changed = false;
+  for (const obj of updatedObjects) {
+    if (!obj || obj.isBone) continue;
+    if (obj.parent === viewport.scene) {
+      if ((userNodeSet.has(obj) || sceneStore.userObjects.includes(obj)) && !sceneStore.userObjects.includes(obj)) {
+        sceneStore.userObjects.push(obj);
+        changed = true;
+      }
+    } else if (sceneStore.userObjects.includes(obj)) {
+      markUserNode(obj);
+      sceneStore.userObjects = sceneStore.userObjects.filter((u) => u !== obj);
+      changed = true;
+    }
+  }
+  return changed;
+}
+
 export function evaluateClipAt(clip, time) {
   const updatedObjects = timeline.evaluateClipAt(clip, time, viewport.scene);
+  syncUserObjectsAfterEval(updatedObjects);
   if (
     cameraView.activeSceneCam &&
     viewport.controls &&
@@ -231,6 +252,7 @@ export function evaluateClipAt(clip, time) {
 
 export function evaluateActiveAnimationsAt(time) {
   const updatedObjects = timeline.evaluateAt(time, sceneStore.userObjects, viewport.scene);
+  syncUserObjectsAfterEval(updatedObjects);
   if (
     cameraView.activeSceneCam &&
     viewport.controls &&
@@ -622,6 +644,7 @@ export function pasteKeyframeAtCurrentTime(targetObj = null, time = timeline.cur
 export function setTimelineTime(t) {
   flushAutoKeyframeSessions();
   const updatedObjects = timeline.setCurrentTime(t, sceneStore.userObjects, viewport.scene);
+  syncUserObjectsAfterEval(updatedObjects);
   if (
     cameraView.activeSceneCam &&
     viewport.controls &&
@@ -691,6 +714,7 @@ export function getTimelinePlaybackDuration() {
 
 export function stepAnimationTimeline(dt) {
   const stepRes = timeline.step(dt, sceneStore.userObjects, sceneStore.animations, viewport.scene);
+  syncUserObjectsAfterEval(stepRes.updatedObjects);
   if (
     cameraView.activeSceneCam &&
     viewport.controls &&

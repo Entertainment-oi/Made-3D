@@ -104,15 +104,17 @@ export class GizmoRenderer2D {
         for (const sg of k.bothSides ? [1, -1] : [dv > 0 ? -1 : 1]) {
           const away = sg * dv;
           const b = pr(at(a, sg * endB));
-          S.push({
-            key: a + (sg > 0 ? '+' : '-'),
-            kind: m === 'scale' ? 'sbox' : 'arrow',
-            c: COL[a],
-            a: pr(at(a, sg * k.arrowA)),
-            b,
-            z: b.w,
-            f: end * (k.bothSides ? clamp((0.55 - away) / 0.35, 0, 1) : 1),
-          });
+        S.push({
+          key: a + (sg > 0 ? '+' : '-'),
+          kind: m === 'scale' ? 'sbox' : 'arrow',
+          c: COL[a],
+          a: pr(at(a, sg * k.arrowA)),
+          b,
+          head: k.head,
+          box: k.box,
+          z: b.w,
+          f: end * (k.bothSides ? clamp((0.55 - away) / 0.35, 0, 1) : 1),
+        });
         }
       }
       S.push({
@@ -142,12 +144,17 @@ export class GizmoRenderer2D {
         });
       }
     } else {
+      const isOrtho = gizmo.camera.fov === undefined;
       const ring = (key, u, v, n, R, c, f, z) => {
         const pts = [];
         for (let i = 0; i <= 64; i++) {
           const t = (i / 64) * Math.PI * 2;
-          const pp = pr(_tmpVec.copy(P).addScaledVector(u, Math.cos(t) * R * L).addScaledVector(v, Math.sin(t) * R * L));
-          pp.front = key === 'view' || pp.w < p0.w;
+          const ox = u.x * Math.cos(t) * R * L + v.x * Math.sin(t) * R * L;
+          const oy = u.y * Math.cos(t) * R * L + v.y * Math.sin(t) * R * L;
+          const oz = u.z * Math.cos(t) * R * L + v.z * Math.sin(t) * R * L;
+          const pp = pr(_tmpVec.set(P.x + ox, P.y + oy, P.z + oz));
+          const frontDepth = ox * F.back.x + oy * F.back.y + oz * F.back.z >= -1e-4;
+          pp.front = key === 'view' || (isOrtho ? frontDepth : (pp.w < p0.w || (pp.w > 0.01 && frontDepth)));
           pts.push(pp);
         }
         S.push({ key, kind: 'ring', c, f, n, pts, z });
@@ -161,13 +168,51 @@ export class GizmoRenderer2D {
   }
 
   distToShape(s, x, y) {
-    const seg = (a, b) => {
-      const dx = b.x - a.x;
-      const dy = b.y - a.y;
-      const t = clamp(((x - a.x) * dx + (y - a.y) * dy) / (dx * dx + dy * dy || 1), 0, 1);
-      return Math.hypot(x - a.x - t * dx, y - a.y - t * dy);
+    const seg = (ax, ay, bx, by) => {
+      const dx = bx - ax;
+      const dy = by - ay;
+      const t = clamp(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1), 0, 1);
+      return Math.hypot(x - ax - t * dx, y - ay - t * dy);
     };
-    if (s.kind === 'arrow' || s.kind === 'sbox') return seg(s.a, s.b);
+    const pointInTri = (ax, ay, bx, by, cx, cy) => {
+      const d1 = (x - bx) * (ay - by) - (ax - bx) * (y - by);
+      const d2 = (x - cx) * (by - cy) - (bx - cx) * (y - cy);
+      const d3 = (x - ax) * (cy - ay) - (cx - ax) * (y - ay);
+      const hasNeg = d1 < 0 || d2 < 0 || d3 < 0;
+      const hasPos = d1 > 0 || d2 > 0 || d3 > 0;
+      return !(hasNeg && hasPos);
+    };
+    if (s.kind === 'arrow') {
+      const dShaft = seg(s.a.x, s.a.y, s.b.x, s.b.y);
+      const dx = s.b.x - s.a.x;
+      const dy = s.b.y - s.a.y;
+      const l = Math.hypot(dx, dy);
+      const h = s.head ?? 12;
+      if (l > 1e-3 && h > 0) {
+        const ux = dx / l;
+        const uy = dy / l;
+        const tx = s.b.x + ux * h;
+        const ty = s.b.y + uy * h;
+        const bx1 = s.b.x - ux * h * 0.25 - uy * h * 0.58;
+        const by1 = s.b.y - uy * h * 0.25 + ux * h * 0.58;
+        const bx2 = s.b.x - ux * h * 0.25 + uy * h * 0.58;
+        const by2 = s.b.y - uy * h * 0.25 - ux * h * 0.58;
+        if (pointInTri(tx, ty, bx1, by1, bx2, by2)) return 0;
+        return Math.min(
+          dShaft,
+          seg(tx, ty, bx1, by1),
+          seg(bx1, by1, bx2, by2),
+          seg(bx2, by2, tx, ty)
+        );
+      }
+      return dShaft;
+    }
+    if (s.kind === 'sbox') {
+      const dShaft = seg(s.a.x, s.a.y, s.b.x, s.b.y);
+      const box = s.box ?? 6;
+      const dBox = Math.hypot(Math.max(0, Math.abs(x - s.b.x) - box), Math.max(0, Math.abs(y - s.b.y) - box));
+      return Math.min(dShaft, dBox);
+    }
     if (s.kind === 'dot') return Math.max(0, Math.hypot(x - s.a.x, y - s.a.y) - s.r);
     if (s.kind === 'quad') {
       const p = s.pts;
@@ -177,36 +222,50 @@ export class GizmoRenderer2D {
           ins = !ins;
         }
       }
-      return ins ? 0 : Infinity;
+      if (ins) return 0;
+      let dEdge = Infinity;
+      for (let i = 0, j = 3; i < 4; j = i++) {
+        dEdge = Math.min(dEdge, seg(p[j].x, p[j].y, p[i].x, p[i].y));
+      }
+      return dEdge;
     }
     let d = Infinity;
     for (let i = 0; i < s.pts.length - 1; i++) {
-      if (s.pts[i].front || s.pts[i + 1].front) d = Math.min(d, seg(s.pts[i], s.pts[i + 1]));
+      if (s.pts[i].front || s.pts[i + 1].front) d = Math.min(d, seg(s.pts[i].x, s.pts[i].y, s.pts[i + 1].x, s.pts[i + 1].y));
     }
     return d;
+  }
+
+  pickFromShapes(shapes, x, y, touch, rayDir) {
+    const T = touch ? 22 : 14;
+    const quadEdgeTol = touch ? 6 : 4;
+    let best = null;
+    let bd = Infinity;
+    for (let i = 0; i < shapes.length; i++) {
+      const s = shapes[i];
+      const minF = s.kind === 'quad' ? 0.12 : 0.02;
+      if (s.f < minF) continue;
+      if (s.kind === 'quad' && s.n && rayDir && Math.abs(s.n.dot(rayDir)) < 0.08) continue;
+      const rawD = this.distToShape(s, x, y);
+      const maxD = s.kind === 'dot' ? T * 0.5 : s.kind === 'quad' ? quadEdgeTol : T;
+      if (rawD > maxD) continue;
+      let score = rawD + (1 - clamp(s.f, 0, 1)) * 2;
+      if (s.kind === 'dot') score -= 100;
+      else if (s.kind === 'quad' && rawD === 0) score -= 8;
+      if (score < bd) {
+        bd = score;
+        best = s;
+      }
+    }
+    return best;
   }
 
   pick(gizmo, x, y, touch, rayDir) {
     if (!gizmo.editPivot && gizmo._mode === 'select') return null;
     const F = this.computeFrame(gizmo);
     if (!F || !F.vis) return null;
-    const T = touch ? 18 : 12;
-    let best = null;
-    let bd = Infinity;
     const shapes = this.buildShapes(gizmo, F);
-    for (let i = 0; i < shapes.length; i++) {
-      const s = shapes[i];
-      if (s.f < 0.25) continue;
-      if (s.n && Math.abs(s.n.dot(rayDir)) < 0.08) continue;
-      let d = this.distToShape(s, x, y);
-      if (d > (s.kind === 'dot' ? T / 2 : T)) continue;
-      d -= s.kind === 'dot' ? 100 : s.kind === 'quad' ? 8 : 0;
-      if (d < bd) {
-        bd = d;
-        best = s;
-      }
-    }
-    return best;
+    return this.pickFromShapes(shapes, x, y, touch, rayDir);
   }
 
   draw2D(gizmo, skipOutline) {
@@ -277,7 +336,8 @@ export class GizmoRenderer2D {
     const shapes = this.buildShapes(gizmo, F).sort((a, b) => b.z - a.z);
     for (let i = 0; i < shapes.length; i++) {
       const s = shapes[i];
-      if (s.f >= 0.02) this.drawShape(c, gizmo, s, s.key === act, d);
+      const minF = s.kind === 'quad' ? 0.12 : 0.02;
+      if (s.f >= minF) this.drawShape(c, gizmo, s, s.key === act, d);
     }
     c.shadowBlur = 0;
     c.globalAlpha = 1;

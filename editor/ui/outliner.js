@@ -1,9 +1,9 @@
 import { dom, setStatus } from '../dom.js';
-import { viewport, sceneStore, cameraView, isDescendantOrSelf } from '../store.js';
+import { viewport, sceneStore, cameraView, userNodeSet, isDescendantOrSelf } from '../store.js';
 import { history } from '../history.js';
 import { selectObject } from '../viewport.js';
 import { enterCameraView, exitCameraView } from '../cameraView.js';
-import { clearUserObjects, deleteSelected } from '../sceneActions.js';
+import { clearUserObjects, deleteSelected, createFolder, reparentObject } from '../sceneActions.js';
 import { syncAnimationUI, recordAutoKeyframeIfNeeded } from '../animationController.js';
 import { closeAllPopovers } from './popovers.js';
 import { syncSelectedUI } from './objectInspector.js';
@@ -16,6 +16,178 @@ function makeEyeSvg(visible) {
 
 const PENCIL_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>`;
 const TRASH_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg>`;
+
+const _collapsedNodes = new WeakMap();
+const _rowToNode = new WeakMap();
+
+let _dragNode = null;
+let _dragRow = null;
+let _dropTargetEl = null;
+let _pointerDragging = false;
+let _suppressNextClick = false;
+
+function isInternalHelper(node) {
+  if (!node) return true;
+  if (typeof node.isHelper === 'function' && node.isHelper()) return true;
+  if (
+    node.isGizmo ||
+    node.isSelectionOutline ||
+    node.isSkeletonHelper ||
+    node.isCameraHelper ||
+    node.isLightOverlay ||
+    node.isCameraOverlay
+  ) {
+    return true;
+  }
+  if (node === sceneStore.grid || node === sceneStore.floor) return true;
+  return false;
+}
+
+function getVisibleChildren(node) {
+  if (!node || !Array.isArray(node.children)) return [];
+  return node.children.filter((ch) => !isInternalHelper(ch));
+}
+
+function hasNonBoneDescendant(node) {
+  for (const ch of getVisibleChildren(node)) {
+    if (!ch.isBone) return true;
+    if (hasNonBoneDescendant(ch)) return true;
+  }
+  return false;
+}
+
+function isNodeExpanded(node, children) {
+  if (!children.length) return false;
+  if (_collapsedNodes.has(node)) return !_collapsedNodes.get(node);
+  if (sceneStore.selected && sceneStore.selected !== node && isDescendantOrSelf(sceneStore.selected, node)) {
+    return true;
+  }
+  if (node.isBone) {
+    return children.some((ch) => !ch.isBone || hasNonBoneDescendant(ch));
+  }
+  return true;
+}
+
+function canDropOnto(dragNode, targetParent) {
+  if (!dragNode || !targetParent || dragNode === targetParent) return false;
+  if (isDescendantOrSelf(targetParent, dragNode)) return false;
+  if (dragNode.parent === targetParent) return false;
+  if (dragNode.isBone && !targetParent.isBone && !targetParent.isSkinnedMesh) return false;
+  return true;
+}
+
+function setDropTargetHighlight(el) {
+  if (_dropTargetEl && _dropTargetEl !== el) {
+    _dropTargetEl.classList.remove('is-drop-target');
+  }
+  _dropTargetEl = el || null;
+  if (_dropTargetEl) {
+    _dropTargetEl.classList.add('is-drop-target');
+  }
+}
+
+function updateRootDropBar(show) {
+  if (!dom.outlinerRootDrop) return;
+  const canDropRoot = Boolean(show && _dragNode && _dragNode.parent && _dragNode.parent !== viewport.scene && !_dragNode.isBone);
+  dom.outlinerRootDrop.hidden = !canDropRoot;
+  if (!canDropRoot) dom.outlinerRootDrop.classList.remove('is-drop-target');
+}
+
+function clearDragState() {
+  if (_dragRow) {
+    _dragRow.classList.remove('is-dragging');
+    _dragRow = null;
+  }
+  setDropTargetHighlight(null);
+  _dragNode = null;
+  _pointerDragging = false;
+  updateRootDropBar(false);
+}
+
+function beginPointerDrag(obj, li, pointerId) {
+  if (!obj || obj.isBone || _pointerDragging) return;
+  _pointerDragging = true;
+  _dragNode = obj;
+  _dragRow = li;
+  li.draggable = false;
+  li.classList.add('is-dragging');
+  updateRootDropBar(true);
+
+  const onMove = (ev) => {
+    if (pointerId != null && ev.pointerId !== pointerId) return;
+    if (ev.cancelable) ev.preventDefault();
+    const hitEl = document.elementFromPoint(ev.clientX, ev.clientY);
+    const rootHit = dom.outlinerRootDrop && !dom.outlinerRootDrop.hidden && hitEl?.closest?.('#outliner-root-drop');
+    if (rootHit) {
+      setDropTargetHighlight(dom.outlinerRootDrop);
+      return;
+    }
+    const rowHit = hitEl?.closest?.('.object-item');
+    const targetNode = rowHit ? _rowToNode.get(rowHit) : null;
+    if (rowHit && targetNode && canDropOnto(_dragNode, targetNode)) {
+      setDropTargetHighlight(rowHit);
+    } else {
+      setDropTargetHighlight(null);
+    }
+  };
+
+  const cleanup = () => {
+    window.removeEventListener('pointermove', onMove, true);
+    window.removeEventListener('pointerup', onUp, true);
+    window.removeEventListener('pointercancel', onCancel, true);
+    li.draggable = !obj.isBone;
+  };
+
+  const onUp = (ev) => {
+    if (pointerId != null && ev.pointerId !== pointerId) return;
+    cleanup();
+    const hitEl = document.elementFromPoint(ev.clientX, ev.clientY);
+    const rootHit = dom.outlinerRootDrop && !dom.outlinerRootDrop.hidden && hitEl?.closest?.('#outliner-root-drop');
+    const rowHit = hitEl?.closest?.('.object-item');
+    const targetNode = rowHit ? _rowToNode.get(rowHit) : null;
+    const moving = _dragNode;
+    clearDragState();
+
+    if (!moving) return;
+    if (rootHit && moving.parent && moving.parent !== viewport.scene && !moving.isBone) {
+      reparentObject(moving, viewport.scene, { keepWorld: true });
+    } else if (targetNode && canDropOnto(moving, targetNode)) {
+      _collapsedNodes.set(targetNode, false);
+      reparentObject(moving, targetNode, { keepWorld: true });
+    }
+  };
+
+  const onCancel = (ev) => {
+    if (pointerId != null && ev.pointerId !== pointerId) return;
+    cleanup();
+    clearDragState();
+  };
+
+  window.addEventListener('pointermove', onMove, { passive: false, capture: true });
+  window.addEventListener('pointerup', onUp, true);
+  window.addEventListener('pointercancel', onCancel, true);
+}
+
+function getRootObjects() {
+  if (!viewport.scene) return sceneStore.userObjects.slice();
+  const roots = [];
+  const seen = new Set();
+  for (const ch of viewport.scene.children) {
+    if (isInternalHelper(ch)) continue;
+    if (sceneStore.userObjects.includes(ch) || userNodeSet.has(ch)) {
+      roots.push(ch);
+      seen.add(ch);
+    }
+  }
+  for (const u of sceneStore.userObjects) {
+    if (!u || seen.has(u)) continue;
+    if (!u.parent || u.parent === viewport.scene) {
+      roots.push(u);
+      seen.add(u);
+    }
+  }
+  return roots;
+}
 
 function startInlineRename(obj, nameSpan) {
   const input = document.createElement('input');
@@ -49,7 +221,9 @@ function startInlineRename(obj, nameSpan) {
 export function renderObjectList() {
   if (!dom.objectList) return;
   dom.objectList.innerHTML = '';
-  if (!sceneStore.userObjects.length) {
+
+  const roots = getRootObjects();
+  if (!roots.length) {
     const li = document.createElement('li');
     li.className = 'helper-text';
     li.textContent = 'No hay objetos en la escena.';
@@ -59,28 +233,119 @@ export function renderObjectList() {
 
   const isMulti = sceneStore.selectedList.length > 1 || Boolean(viewport.gizmo?.multiSelectMode);
 
-  for (const obj of sceneStore.userObjects) {
+  const appendNodeRow = (obj, depth) => {
+    const children = getVisibleChildren(obj);
+    const expanded = isNodeExpanded(obj, children);
     const isSel = obj === sceneStore.selected || sceneStore.selectedList.includes(obj);
+
     const li = document.createElement('li');
     li.className =
       'object-item' +
+      (depth > 0 ? ' is-child' : '') +
+      (obj.isFolder ? ' is-folder' : '') +
       (isSel ? (isMulti ? ' is-multi' : ' is-selected') : '') +
       (!obj.visible ? ' is-hidden-obj' : '');
+    li.style.setProperty('--tree-depth', String(Math.min(8, depth)));
+    li.draggable = !obj.isBone;
+    _rowToNode.set(li, obj);
+
+    if (children.length) {
+      const toggleBtn = document.createElement('button');
+      toggleBtn.type = 'button';
+      toggleBtn.className = 'outliner-toggle-btn';
+      toggleBtn.title = expanded ? 'Contraer' : 'Expandir';
+      toggleBtn.textContent = expanded ? '▾' : '▸';
+      toggleBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        _collapsedNodes.set(obj, expanded);
+        renderObjectList();
+      });
+      li.appendChild(toggleBtn);
+    } else {
+      const spacer = document.createElement('span');
+      spacer.className = 'outliner-toggle-spacer';
+      li.appendChild(spacer);
+    }
+
+    const dragHandle = document.createElement('span');
+    dragHandle.className = 'outliner-drag-handle';
+    dragHandle.title = 'Arrastrar para emparentar o mover';
+    dragHandle.textContent = '⋮⋮';
+    dragHandle.addEventListener('click', (e) => e.stopPropagation());
+    dragHandle.addEventListener('pointerdown', (e) => {
+      if (e.button && e.button !== 0) return;
+      if (obj.isBone) return;
+      e.preventDefault();
+      e.stopPropagation();
+      beginPointerDrag(obj, li, e.pointerId);
+    });
 
     const mainBtn = document.createElement('div');
     mainBtn.className = 'object-item-main';
 
+    if (!obj.isBone) {
+      mainBtn.addEventListener('pointerdown', (e) => {
+        if (e.pointerType === 'mouse' || (e.button && e.button !== 0)) return;
+        const startX = e.clientX;
+        const startY = e.clientY;
+        const pid = e.pointerId;
+        let holdTimer = null;
+
+        const abortHold = () => {
+          if (holdTimer) {
+            clearTimeout(holdTimer);
+            holdTimer = null;
+          }
+          window.removeEventListener('pointermove', onWatchMove, true);
+          window.removeEventListener('pointerup', abortHold, true);
+          window.removeEventListener('pointercancel', abortHold, true);
+        };
+        const onWatchMove = (mv) => {
+          if (mv.pointerId !== pid) return;
+          if (Math.hypot(mv.clientX - startX, mv.clientY - startY) > 8) {
+            abortHold();
+          }
+        };
+
+        holdTimer = setTimeout(() => {
+          holdTimer = null;
+          abortHold();
+          _suppressNextClick = true;
+          try { navigator.vibrate?.(15); } catch {}
+          beginPointerDrag(obj, li, pid);
+        }, 230);
+
+        window.addEventListener('pointermove', onWatchMove, true);
+        window.addEventListener('pointerup', abortHold, true);
+        window.addEventListener('pointercancel', abortHold, true);
+      });
+    }
+
     const dot = document.createElement('span');
     dot.className =
       'object-item-dot' +
-      (obj.isLight ? ' is-light' : obj.isCamera ? ' is-camera' : '');
+      (obj.isFolder
+        ? ' is-folder'
+        : obj.isBone
+        ? ' is-bone'
+        : obj.isLight
+        ? ' is-light'
+        : obj.isCamera
+        ? ' is-camera'
+        : '');
 
     const nameSpan = document.createElement('span');
     nameSpan.className = 'object-item-name';
-    nameSpan.textContent = obj.name || `Objeto #${obj.id}`;
+    nameSpan.textContent = obj.name || (obj.isFolder ? `Carpeta #${obj.id}` : obj.isBone ? `Hueso #${obj.id}` : `Objeto #${obj.id}`);
 
     mainBtn.append(dot, nameSpan);
-    mainBtn.addEventListener('click', () => selectObject(obj));
+    mainBtn.addEventListener('click', () => {
+      if (_suppressNextClick) {
+        _suppressNextClick = false;
+        return;
+      }
+      selectObject(obj);
+    });
 
     const meta = document.createElement('span');
     meta.className = 'object-item-meta';
@@ -103,18 +368,21 @@ export function renderObjectList() {
       meta.appendChild(jumpBtn);
     }
 
-    const eyeBtn = document.createElement('button');
-    eyeBtn.type = 'button';
-    eyeBtn.className = 'outliner-icon-btn';
-    eyeBtn.title = obj.visible ? 'Ocultar' : 'Mostrar';
-    eyeBtn.innerHTML = makeEyeSvg(obj.visible !== false);
-    eyeBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      obj.visible = !obj.visible;
-      renderObjectList();
-      if (sceneStore.selected === obj) syncSelectedUI();
-      recordAutoKeyframeIfNeeded([obj], { properties: ['visible'] });
-    });
+    if (!obj.isBone) {
+      const eyeBtn = document.createElement('button');
+      eyeBtn.type = 'button';
+      eyeBtn.className = 'outliner-icon-btn';
+      eyeBtn.title = obj.visible !== false ? 'Ocultar' : 'Mostrar';
+      eyeBtn.innerHTML = makeEyeSvg(obj.visible !== false);
+      eyeBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        obj.visible = obj.visible === false;
+        renderObjectList();
+        if (sceneStore.selected === obj) syncSelectedUI();
+        recordAutoKeyframeIfNeeded([obj], { properties: ['visible'] });
+      });
+      meta.appendChild(eyeBtn);
+    }
 
     const renameBtn = document.createElement('button');
     renameBtn.type = 'button';
@@ -123,66 +391,145 @@ export function renderObjectList() {
     renameBtn.innerHTML = PENCIL_SVG;
     renameBtn.addEventListener('click', (e) => {
       e.stopPropagation();
+      li.draggable = false;
       startInlineRename(obj, nameSpan);
     });
+    meta.appendChild(renameBtn);
 
-    const delBtn = document.createElement('button');
-    delBtn.type = 'button';
-    delBtn.className = 'outliner-icon-btn is-danger';
-    delBtn.title = 'Eliminar';
-    delBtn.innerHTML = TRASH_SVG;
-    delBtn.addEventListener('click', (e) => {
+    if (!obj.isBone || obj.parent?.isBone || obj.parent?.isSkinnedMesh) {
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'outliner-icon-btn is-danger';
+      delBtn.title = 'Eliminar';
+      delBtn.innerHTML = TRASH_SVG;
+      delBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        deleteSelected(obj);
+      });
+      meta.appendChild(delBtn);
+    }
+
+    li.append(dragHandle, mainBtn, meta);
+
+    // Drag & Drop HTML5 (escritorio cuando se arrastra desde el cuerpo de la fila)
+    li.addEventListener('dragstart', (e) => {
+      if (_pointerDragging || e.target?.closest?.('input, button, .outliner-drag-handle')) {
+        e.preventDefault();
+        return;
+      }
+      _dragNode = obj;
+      _dragRow = li;
+      li.classList.add('is-dragging');
+      updateRootDropBar(true);
+      if (e.dataTransfer) {
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('application/x-made3d-outliner-node', String(obj.id));
+        e.dataTransfer.setData('text/plain', String(obj.id));
+      }
+    });
+    li.addEventListener('dragend', () => clearDragState());
+    li.addEventListener('dragenter', (e) => {
+      if (!_dragNode) return;
       e.stopPropagation();
-      deleteSelected(obj);
+      if (canDropOnto(_dragNode, obj)) e.preventDefault();
+    });
+    li.addEventListener('dragover', (e) => {
+      if (!_dragNode) return;
+      e.stopPropagation();
+      if (!canDropOnto(_dragNode, obj)) return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+      setDropTargetHighlight(li);
+    });
+    li.addEventListener('dragleave', (e) => {
+      if (_dragNode) e.stopPropagation();
+      if (_dropTargetEl === li && !li.contains(e.relatedTarget)) {
+        setDropTargetHighlight(null);
+      }
+    });
+    li.addEventListener('drop', (e) => {
+      if (!_dragNode) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const moving = _dragNode;
+      clearDragState();
+      if (moving && canDropOnto(moving, obj)) {
+        _collapsedNodes.set(obj, false);
+        reparentObject(moving, obj, { keepWorld: true });
+      }
     });
 
-    meta.append(eyeBtn, renameBtn, delBtn);
-    li.append(mainBtn, meta);
     dom.objectList.appendChild(li);
 
-    const parts = obj.collectMeshes ? obj.collectMeshes() : [];
-    for (const part of parts) {
-      const pli = document.createElement('li');
-      pli.className =
-        'object-item is-child' +
-        (part === sceneStore.selected ? ' is-selected' : '') +
-        (!part.visible ? ' is-hidden-obj' : '');
-      const pName = document.createElement('span');
-      pName.className = 'object-item-name';
-      pName.textContent = '↳ ' + (part.name || `Parte #${part.id}`);
-      const pEye = document.createElement('button');
-      pEye.type = 'button';
-      pEye.className = 'outliner-icon-btn';
-      pEye.innerHTML = makeEyeSvg(part.visible !== false);
-      pEye.addEventListener('click', (e) => {
-        e.stopPropagation();
-        part.visible = !part.visible;
-        renderObjectList();
-        if (sceneStore.selected === part) syncSelectedUI();
-        recordAutoKeyframeIfNeeded([part], { properties: ['visible'] });
-      });
-      pli.append(pName, pEye);
-      pli.addEventListener('click', () => selectObject(part));
-      dom.objectList.appendChild(pli);
+    if (expanded) {
+      for (const ch of children) {
+        appendNodeRow(ch, depth + 1);
+      }
     }
+  };
 
-    if (sceneStore.selected && sceneStore.selected.isBone && isDescendantOrSelf(sceneStore.selected, obj)) {
-      const bli = document.createElement('li');
-      bli.className = 'object-item is-child is-selected';
-      const bName = document.createElement('span');
-      bName.className = 'object-item-name';
-      bName.textContent = '↳ ' + (sceneStore.selected.name || `Hueso #${sceneStore.selected.id}`);
-      bli.append(bName);
-      dom.objectList.appendChild(bli);
-    }
+  for (const root of roots) {
+    appendNodeRow(root, 0);
   }
 }
 
 export function bindOutlinerActions() {
+  dom.btnOutlinerNewFolder?.addEventListener('click', () => {
+    createFolder({
+      groupSelected: sceneStore.selectedList.length > 1,
+      recordHistory: true,
+    });
+  });
+
+  if (dom.menuOutliner) {
+    dom.menuOutliner.addEventListener('dragenter', (e) => {
+      if (_dragNode) e.stopPropagation();
+    });
+    dom.menuOutliner.addEventListener('dragover', (e) => {
+      if (_dragNode) e.stopPropagation();
+    });
+    dom.menuOutliner.addEventListener('drop', (e) => {
+      if (_dragNode) {
+        e.stopPropagation();
+        e.preventDefault();
+      }
+    });
+  }
+
+  if (dom.outlinerRootDrop) {
+    dom.outlinerRootDrop.addEventListener('dragenter', (e) => {
+      if (!_dragNode) return;
+      e.stopPropagation();
+      if (!_dragNode.isBone && _dragNode.parent && _dragNode.parent !== viewport.scene) e.preventDefault();
+    });
+    dom.outlinerRootDrop.addEventListener('dragover', (e) => {
+      if (!_dragNode) return;
+      e.stopPropagation();
+      if (_dragNode.isBone || !_dragNode.parent || _dragNode.parent === viewport.scene) return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+      setDropTargetHighlight(dom.outlinerRootDrop);
+    });
+    dom.outlinerRootDrop.addEventListener('dragleave', (e) => {
+      if (_dragNode) e.stopPropagation();
+      if (_dropTargetEl === dom.outlinerRootDrop) setDropTargetHighlight(null);
+    });
+    dom.outlinerRootDrop.addEventListener('drop', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const moving = _dragNode;
+      clearDragState();
+      if (moving && !moving.isBone && moving.parent && moving.parent !== viewport.scene) {
+        reparentObject(moving, viewport.scene, { keepWorld: true });
+      }
+    });
+  }
+
   dom.btnClearScene?.addEventListener('click', () => {
-    if (!sceneStore.userObjects.length) return;
+    const roots = getRootObjects();
+    if (!roots.length) return;
     const prevSelected = sceneStore.selected;
-    const removals = sceneStore.userObjects.map((u) => history.buildRemovalRecord(u));
+    const removals = roots.map((u) => history.buildRemovalRecord(u));
     const sceneMeta = history.captureSceneMeta();
     clearUserObjects();
     const afterSceneMeta = history.captureSceneMeta();

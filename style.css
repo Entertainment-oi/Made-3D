@@ -2240,6 +2240,45 @@ input[type="range"]:disabled {
   gap: 8px;
 }
 
+.obj-parent-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.obj-parent-bar .field-label {
+  margin: 0;
+  flex-shrink: 0;
+}
+
+.obj-parent-controls {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.obj-parent-select {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  font-size: 12px;
+}
+
+.folder-summary-box {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
 /* ============================================================
    OUTLINER DRAWER (☰)
    ============================================================ */
@@ -2249,7 +2288,7 @@ input[type="range"]:disabled {
   right: 12px;
   bottom: 84px;
   z-index: 45;
-  width: min(312px, calc(var(--app-vw) - 24px));
+  width: min(326px, calc(var(--app-vw) - 24px));
   display: flex;
   flex-direction: column;
   background: var(--panel);
@@ -2268,6 +2307,7 @@ input[type="range"]:disabled {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   padding: 10px 12px;
   border-bottom: 1px solid var(--border);
 }
@@ -2275,7 +2315,26 @@ input[type="range"]:disabled {
 .outliner-head-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+}
+
+.outliner-root-drop {
+  margin: 6px 8px 0;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1.5px dashed rgba(245, 158, 11, 0.45);
+  background: rgba(245, 158, 11, 0.08);
+  color: #fde68a;
+  font-size: 11.5px;
+  font-weight: 600;
+  text-align: center;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.outliner-root-drop.is-drop-target {
+  background: rgba(245, 158, 11, 0.24);
+  border-color: var(--accent);
+  color: #fff;
 }
 
 .link-btn {
@@ -2296,7 +2355,7 @@ input[type="range"]:disabled {
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
 }
 
 .helper-text {
@@ -2310,11 +2369,13 @@ input[type="range"]:disabled {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  padding: 6px 8px;
+  gap: 5px;
+  padding: 5px 7px 5px calc(7px + var(--tree-depth, 0) * 14px);
   border-radius: 8px;
   border: 1px solid transparent;
   background: rgba(255, 255, 255, 0.03);
+  user-select: none;
+  transition: background 110ms ease, border-color 110ms ease, opacity 110ms ease;
 }
 
 .object-item:hover {
@@ -2332,8 +2393,21 @@ input[type="range"]:disabled {
 }
 
 .object-item.is-child {
-  margin-left: 16px;
-  background: rgba(255, 255, 255, 0.015);
+  background: rgba(255, 255, 255, 0.018);
+}
+
+.object-item.is-folder {
+  background: rgba(251, 191, 36, 0.065);
+}
+
+.object-item.is-dragging {
+  opacity: 0.42;
+}
+
+.object-item.is-drop-target {
+  background: rgba(245, 158, 11, 0.24) !important;
+  border-color: var(--accent) !important;
+  box-shadow: inset 0 0 0 1px rgba(245, 158, 11, 0.35);
 }
 
 .object-item.is-hidden-obj .object-item-name {
@@ -2341,14 +2415,64 @@ input[type="range"]:disabled {
   text-decoration: line-through;
 }
 
+.outliner-toggle-btn {
+  width: 16px;
+  height: 18px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  color: var(--text-dim);
+  border-radius: 4px;
+}
+
+.outliner-toggle-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text);
+}
+
+.outliner-toggle-spacer {
+  width: 16px;
+  flex-shrink: 0;
+}
+
+.outliner-drag-handle {
+  width: 22px;
+  height: 24px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  letter-spacing: -1px;
+  color: var(--text-muted);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  border-radius: 5px;
+}
+
+.outliner-drag-handle:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.outliner-drag-handle:active {
+  cursor: grabbing;
+}
+
 .object-item-main {
   flex: 1;
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   text-align: left;
   cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .object-item-dot {
@@ -2361,6 +2485,20 @@ input[type="range"]:disabled {
 
 .object-item-dot.is-light { background: #fde047; }
 .object-item-dot.is-camera { background: #38bdf8; }
+.object-item-dot.is-folder {
+  width: 12px;
+  height: 10px;
+  border-radius: 2.5px;
+  background: #fbbf24;
+  box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.25);
+}
+.object-item-dot.is-bone {
+  width: 7px;
+  height: 7px;
+  border-radius: 1.5px;
+  transform: rotate(45deg);
+  background: #a78bfa;
+}
 
 .object-item-name {
   flex: 1;
@@ -2386,7 +2524,7 @@ input[type="range"]:disabled {
 .object-item-meta {
   display: flex;
   align-items: center;
-  gap: 3px;
+  gap: 2px;
   flex-shrink: 0;
 }
 

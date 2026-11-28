@@ -40,9 +40,17 @@ export const sceneStore = {
   activeClipIndex: 0,
   animPlaying: true,
   objectCounter: 0,
+  folderCounter: 0,
   cameraCounter: 0,
   lightCounter: 0,
 };
+
+export const userNodeSet = new WeakSet();
+
+export function markUserNode(obj) {
+  if (obj) userNodeSet.add(obj);
+  return obj;
+}
 
 export const lighting = {
   ambientLight: null,

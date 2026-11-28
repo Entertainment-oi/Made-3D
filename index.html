@@ -1181,7 +1181,8 @@
                 <button type="button" class="action-btn" data-add="spotLight">+ Luz direccional</button>
                 <button type="button" class="action-btn" data-add="pointLight">+ Luz puntual</button>
                 <button type="button" class="action-btn" data-add="camera">+ Cámara</button>
-                <button type="button" class="action-btn is-span2" data-add="rig">+ Rig / Esqueleto</button>
+                <button type="button" class="action-btn" data-add="rig">+ Rig / Esqueleto</button>
+                <button type="button" class="action-btn is-accent" data-add="folder">+ Carpeta</button>
               </div>
             </div>
           </section>
@@ -1210,12 +1211,21 @@
                 <label class="check-row"><input type="checkbox" id="obj-visible" checked /> Visible en escena</label>
               </div>
 
+              <div id="obj-parent-row" class="obj-parent-bar">
+                <label class="field-label" for="obj-parent-select">Padre</label>
+                <div class="obj-parent-controls">
+                  <select id="obj-parent-select" class="input-select obj-parent-select"></select>
+                  <button type="button" id="btn-obj-unparent" class="mini-btn" title="Sacar a la raíz de la escena">Sacar</button>
+                </div>
+              </div>
+
               <div class="popover-subtabs" id="object-subtabs">
                 <button type="button" class="chip-tab is-active" data-obj-sub="material" id="tab-btn-obj-material">Material</button>
                 <button type="button" class="chip-tab" data-obj-sub="subsurf" id="tab-btn-obj-subsurf">Alisar</button>
                 <button type="button" class="chip-tab" data-obj-sub="text" id="tab-btn-obj-text" hidden>Texto 3D</button>
                 <button type="button" class="chip-tab" data-obj-sub="camera" id="tab-btn-obj-camera" hidden>Cámara</button>
                 <button type="button" class="chip-tab" data-obj-sub="light" id="tab-btn-obj-light" hidden>Luz</button>
+                <button type="button" class="chip-tab" data-obj-sub="folder" id="tab-btn-obj-folder" hidden>Carpeta</button>
                 <button type="button" class="chip-tab" data-obj-sub="pivot" id="tab-btn-obj-pivot">Pivote</button>
               </div>
 
@@ -1485,6 +1495,16 @@
                   </div>
                 </div>
 
+                <!-- Subpanel Carpeta / Grupo -->
+                <div id="folder-group" class="obj-subpanel" data-obj-panel="folder" hidden>
+                  <label class="check-row">
+                    <input type="checkbox" id="folder-select-group" checked />
+                    Seleccionar hijos como un solo modelo
+                  </label>
+                  <div id="folder-children-info" class="folder-summary-box">0 elementos dentro de esta carpeta.</div>
+                  <button type="button" id="btn-folder-ungroup" class="action-btn btn-full">Desagrupar carpeta</button>
+                </div>
+
                 <!-- Subpanel Pivote (sin coordenadas numéricas por indicación del usuario) -->
                 <div id="pivot-group" class="obj-subpanel" data-obj-panel="pivot" hidden>
                   <button type="button" id="btn-inspector-edit-pivot" class="action-btn btn-full">Editar pivote en visor</button>
@@ -1640,10 +1660,12 @@
             <div class="outliner-head">
               <h2 class="group-title">Objetos en escena</h2>
               <div class="outliner-head-actions">
-                <button type="button" id="btn-clear-scene" class="link-btn">Limpiar todo</button>
+                <button type="button" id="btn-outliner-new-folder" class="mini-btn" title="Crear carpeta (o agrupar selección)">+ Carpeta</button>
+                <button type="button" id="btn-clear-scene" class="link-btn">Limpiar</button>
                 <button type="button" id="btn-close-outliner" class="xyz-panel-close" aria-label="Cerrar lista">×</button>
               </div>
             </div>
+            <div id="outliner-root-drop" class="outliner-root-drop" hidden>Soltar aquí para sacar a la raíz de la escena</div>
             <ul id="object-list" class="object-list"></ul>
           </aside>
 

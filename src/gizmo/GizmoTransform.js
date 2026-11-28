@@ -114,6 +114,65 @@ export function setWorldTransform(o, worldPivotPos, worldQuat) {
   }
 }
 
+export function initRotateDrag(d, axis, F, ray, ringRadius = 1) {
+  d.A = axis;
+  const nDot = ray && ray.direction ? Math.abs(ray.direction.dot(d.A)) : 0;
+  if (nDot >= 0.14) {
+    const h = planeHit(F.P, d.A, ray);
+    if (h) {
+      d.v0 = h.sub(F.P).normalize();
+      return true;
+    }
+  }
+  const edgePlaneN = F.back.clone();
+  const h0 = planeHit(F.P, edgePlaneN, ray);
+  if (!h0) return false;
+  const frontVec = _tmpVec.copy(F.back).addScaledVector(d.A, -F.back.dot(d.A));
+  if (frontVec.lengthSq() < 1e-6) {
+    frontVec.copy(F.right).addScaledVector(d.A, -F.right.dot(d.A));
+  }
+  if (frontVec.lengthSq() < 1e-6) {
+    frontVec.copy(F.up).addScaledVector(d.A, -F.up.dot(d.A));
+  }
+  if (frontVec.lengthSq() < 1e-6) return false;
+  frontVec.normalize();
+  const edgeTangent = new Vector3().crossVectors(d.A, frontVec);
+  if (edgeTangent.lengthSq() < 1e-6) return false;
+  edgeTangent.normalize();
+  d.v0 = frontVec.clone();
+  d.edgePlaneN = edgePlaneN;
+  d.edgeH0 = h0;
+  d.edgeTangent = edgeTangent;
+  d.edgeRadius = Math.max(1e-4, ringRadius);
+  return true;
+}
+
+export function stepRotateDrag(d, ray, snapStep = null) {
+  let a;
+  if (d.edgeTangent) {
+    const h = planeHit(d.P0, d.edgePlaneN, ray);
+    if (!h) return null;
+    const delta = h.sub(d.edgeH0).dot(d.edgeTangent);
+    a = delta / d.edgeRadius;
+    d.acc = a;
+  } else {
+    const h = planeHit(d.P0, d.A, ray);
+    if (!h) return null;
+    h.sub(d.P0).normalize();
+    const raw = Math.atan2(d.A.dot(_tmpVec.crossVectors(d.v0, h)), d.v0.dot(h));
+    let da = raw - d.raw;
+    if (da > Math.PI) da -= 2 * Math.PI;
+    if (da < -Math.PI) da += 2 * Math.PI;
+    d.raw = raw;
+    d.acc += da;
+    a = d.acc;
+  }
+  const snapped = !!snapStep;
+  if (snapStep) a = Math.round(a / snapStep) * snapStep;
+  d.accShown = a;
+  return { angle: a, snapped };
+}
+
 export function beginDrag(gizmo, key, F, ray, x, y, e) {
   const m = gizmo.editPivot ? 'pivot' : gizmo._mode;
   const axn = /^[xyz][+-]?$/.test(key) ? key[0] : null;
@@ -181,10 +240,8 @@ export function beginDrag(gizmo, key, F, ray, x, y, e) {
   }
 
   if (m === 'rotate') {
-    d.A = key === 'view' ? F.back : A;
-    const h = planeHit(F.P, d.A, ray);
-    if (!h) return null;
-    d.v0 = h.sub(F.P).normalize();
+    const ringR = (key === 'view' ? gizmo.look?.viewR : gizmo.look?.ringR) ?? 0.85;
+    if (!initRotateDrag(d, key === 'view' ? F.back : A, F, ray, ringR * F.L)) return null;
   } else if (A) {
     d.A = A;
     d.t0 = closestT(F.P, A, ray);
@@ -279,21 +336,12 @@ export function updateDrag(gizmo, d, ray, x, y) {
     const deg = (2 * Math.acos(Math.min(1, Math.abs(dq.w))) * 180) / Math.PI;
     text = `${deg.toFixed(1)}°`;
   } else if (d.type === 'rotate') {
-    const h = planeHit(d.P0, d.A, ray);
-    if (!h) return false;
-    h.sub(d.P0).normalize();
-    const raw = Math.atan2(d.A.dot(_tmpVec.crossVectors(d.v0, h)), d.v0.dot(h));
-    let da = raw - d.raw;
-    if (da > Math.PI) da -= 2 * Math.PI;
-    if (da < -Math.PI) da += 2 * Math.PI;
-    d.raw = raw;
-    d.acc += da;
-    let a = d.acc;
     const sn = gizmo._snap('rotation');
-    snapped = !!sn;
-    if (sn) a = Math.round(a / sn) * sn;
+    const step = stepRotateDrag(d, ray, sn);
+    if (!step) return false;
+    const a = step.angle;
+    snapped = step.snapped;
     const dq = _tmpQuat2.setFromAxisAngle(d.A, a);
-    d.accShown = a;
     for (let i = 0; i < st.length; i++) {
       const s = st[i];
       const worldPos = _tmpTarget.copy(s.p).sub(d.P0).applyQuaternion(dq).add(d.P0);

@@ -5,6 +5,7 @@ import {
   Object3D,
   Scene,
   PerspectiveCamera,
+  OrthographicCamera,
   BoxGeometry,
   Geometry,
   StandardMaterial,
@@ -32,8 +33,9 @@ import { InstancedMesh } from '../src/objects/InstancedMesh.js';
 import { ChunkedInstances } from '../src/objects/ChunkedInstances.js';
 import { cloneSkinned } from '../src/modules/rigging.js';
 import { ensureEditableBase, canIncrementSubsurf } from '../src/modules/modeling.js';
+import { MeshEditor } from '../src/modeling/MeshEditor.js';
 import { CameraHelper, drawCamerasOverlay } from '../src/modules/helpers.js';
-import { GizmoBase } from '../src/modules/gizmo.js';
+import { GizmoBase, GizmoMade3d, GizmoClassic } from '../src/modules/gizmo.js';
 import { beginDrag, updateDrag } from '../src/gizmo/GizmoTransform.js';
 import { GizmoRenderer2D } from '../src/gizmo/GizmoRenderer2D.js';
 import {
@@ -2171,3 +2173,421 @@ test('AnimationClip, AnimationMixer y AnimationTimeline animan color, visibilida
   const glb = await new GLTFExporter().parse(scene, { binary: true, animations: [clip, envClip] });
   assert.ok(glb instanceof ArrayBuffer && glb.byteLength > 0);
 });
+
+test('Object3D.reparent conserva transform mundial con pivote, rechaza ciclos y soporta Carpetas (isFolder) + exportación GLTF', async () => {
+  const { GLTFExporter } = await loadGLTFExporter();
+  const { Bone, Skeleton } = await loadRigging();
+
+  const scene = new Scene();
+  const parent = new Object3D();
+  parent.name = 'PadreRotado';
+  parent.position.set(2, -1, 3);
+  parent.rotation.set(0.3, 0.7, -0.2);
+  parent.scale.set(1.5, 1.5, 1.5);
+
+  const child = new Mesh(new BoxGeometry(1, 1, 1), new StandardMaterial({ color: 0x44aa88 }));
+  child.name = 'HijoConPivote';
+  child.pivot.set(0.5, 0, 0);
+  child.position.set(-1.5, 2.25, 0.5);
+  child.rotation.set(0.25, -0.5, 0.4);
+  child.scale.set(1.2, 1.4, 0.9);
+
+  scene.add(parent, child);
+  scene.updateMatrixWorld(true);
+
+  const worldPosBefore = child.getWorldPosition(new Vec3());
+  const worldQuatBefore = child.getWorldQuaternion(new Quat());
+  const worldScaleBefore = child.getWorldScale(new Vec3());
+
+  // Reparent manteniendo transformación mundial
+  const ok = child.reparent(parent, { keepWorld: true });
+  assert.equal(ok, true);
+  assert.equal(child.parent, parent);
+
+  const worldPosAfter = child.getWorldPosition(new Vec3());
+  const worldQuatAfter = child.getWorldQuaternion(new Quat());
+  const worldScaleAfter = child.getWorldScale(new Vec3());
+
+  assert.ok(worldPosBefore.distanceTo(worldPosAfter) < 1e-4, 'Posición mundial debe mantenerse tras reparent');
+  assert.ok(Math.abs(Math.abs(worldQuatBefore.dot(worldQuatAfter)) - 1) < 1e-4, 'Orientación mundial debe mantenerse tras reparent');
+  assert.ok(worldScaleBefore.distanceTo(worldScaleAfter) < 1e-4, 'Escala mundial debe mantenerse tras reparent');
+
+  // Rechazo de ciclo (padre dentro de hijo o sobre sí mismo)
+  assert.equal(parent.reparent(child), false);
+  assert.equal(parent.reparent(parent), false);
+  assert.equal(parent.parent, scene);
+
+  // Carpetas: selección agrupada vs individual
+  const outerFolder = new Object3D();
+  outerFolder.name = 'CarpetaExterna';
+  outerFolder.isGroup = true;
+  outerFolder.isFolder = true;
+  outerFolder.selectChildrenAsGroup = true;
+
+  const innerFolder = new Object3D();
+  innerFolder.name = 'SubCarpeta';
+  innerFolder.isGroup = true;
+  innerFolder.isFolder = true;
+  innerFolder.selectChildrenAsGroup = true;
+
+  const leafMesh = new Mesh(new BoxGeometry(1, 1, 1), new StandardMaterial({ color: 0xff9900 }));
+  leafMesh.name = 'Hoja';
+
+  outerFolder.add(innerFolder);
+  innerFolder.add(leafMesh);
+  scene.add(outerFolder);
+
+  assert.equal(leafMesh.getPickTarget(), outerFolder, 'Clic en hijo debe seleccionar la carpeta raíz agrupada');
+  outerFolder.selectChildrenAsGroup = false;
+  assert.equal(leafMesh.getPickTarget(), innerFolder, 'Si la carpeta externa desactiva agrupación, resuelve a la subcarpeta activa');
+  innerFolder.selectChildrenAsGroup = false;
+  assert.equal(leafMesh.getPickTarget(), leafMesh, 'Sin carpetas agrupadas activas, resuelve al propio objeto');
+
+  // Hueso padre de un mesh + Exportación GLTF sin errores
+  const rootBone = new Bone('Brazo');
+  const palmBone = new Bone('Palma');
+  palmBone.position.set(0, 1, 0);
+  rootBone.add(palmBone);
+  const rigOwner = new Object3D();
+  rigOwner.name = 'Rig';
+  rigOwner.add(rootBone);
+  new Skeleton([rootBone, palmBone]);
+  scene.add(rigOwner);
+
+  const propMesh = new Mesh(new BoxGeometry(0.4, 0.4, 0.4), new StandardMaterial({ color: 0x3366ff }));
+  propMesh.name = 'Espada';
+  propMesh.reparent(palmBone, { keepWorld: true });
+  assert.equal(propMesh.parent, palmBone);
+
+  const glb = await new GLTFExporter().parse(scene, { binary: true });
+  assert.ok(glb instanceof ArrayBuffer && glb.byteLength > 0);
+});
+
+test('Keyframes de emparentado animado (parent) permiten agarrar y soltar objetos sin saltos ni deriva', async () => {
+  const { AnimationTimeline, AnimationMixer } = await loadAnimation();
+  const { Bone, Skeleton } = await loadRigging();
+
+  const scene = new Scene();
+  const armBase = new Bone('Brazo');
+  const palmBone = new Bone('Palma');
+  palmBone.position.set(0, 1.0, 0);
+  armBase.add(palmBone);
+  const rigRoot = new Object3D();
+  rigRoot.name = 'Personaje';
+  rigRoot.add(armBase);
+  new Skeleton([armBase, palmBone]);
+
+  const cube = new Mesh(new BoxGeometry(0.5, 0.5, 0.5), new StandardMaterial({ color: 0xff5533 }));
+  cube.name = 'CuboMesa';
+  cube.position.set(1.0, 0.5, 0.0);
+
+  scene.add(rigRoot, cube);
+  scene.updateMatrixWorld(true);
+
+  const tl = new AnimationTimeline();
+  const clip = tl.createClip(rigRoot, 'Agarre', { duration: 2.0 });
+
+  // t = 0: cubo en la escena, palma en (0, 1, 0)
+  armBase.position.set(0, 0, 0);
+  palmBone.position.set(0, 1.0, 0);
+  palmBone.rotation.set(0, 0, 0);
+  scene.updateMatrixWorld(true);
+  clip.setObjectKeyframe(armBase, 0, ['position', 'quaternion', 'scale']);
+  clip.setObjectKeyframe(palmBone, 0, ['position', 'quaternion', 'scale']);
+  clip.setObjectKeyframe(cube, 0, ['parent', 'position', 'quaternion', 'scale']);
+
+  // t = 1.0: la palma se acerca y rota 90° en Z, y el cubo pasa a ser hijo de la palma conservando su posición mundial (1, 0.5, 0)
+  palmBone.position.set(1.0, 1.5, 0.0);
+  palmBone.rotation.set(0, 0, Math.PI / 2);
+  scene.updateMatrixWorld(true);
+  clip.setObjectKeyframe(palmBone, 1.0, ['position', 'quaternion', 'scale']);
+
+  const reparentOk = cube.reparent(palmBone, { keepWorld: true });
+  assert.equal(reparentOk, true);
+  assert.equal(cube.parent, palmBone);
+  clip.setObjectKeyframe(cube, 1.0, ['parent', 'position', 'quaternion', 'scale']);
+
+  // t = 2.0: la palma se desplaza + (3, 1.5, -2) llevando el cubo consigo
+  palmBone.position.set(4.0, 3.0, -2.0);
+  clip.setObjectKeyframe(palmBone, 2.0, ['position', 'quaternion', 'scale']);
+
+  // Evaluar en t = 0.5: sigue siendo hijo de scene y NO debe derivar hacia el offset local de la palma
+  tl.setCurrentTime(0.5, [rigRoot, cube], scene);
+  assert.equal(cube.parent, scene, 'En t = 0.5 el cubo sigue en la escena');
+  const pos05 = cube.getWorldPosition(new Vec3());
+  assert.ok(pos05.distanceTo(new Vec3(1.0, 0.5, 0.0)) < 1e-4, `En t = 0.5 no debe interpolar TRS entre padres distintos (got ${pos05.x}, ${pos05.y}, ${pos05.z})`);
+
+  // Evaluar en t = 1.0: cambia de padre a palmBone exactamente en (1, 0.5, 0) sin salto
+  tl.setCurrentTime(1.0, [rigRoot, cube], scene);
+  assert.equal(cube.parent, palmBone, 'En t = 1.0 el cubo pasa a ser hijo de palmBone');
+  const pos10 = cube.getWorldPosition(new Vec3());
+  assert.ok(pos10.distanceTo(new Vec3(1.0, 0.5, 0.0)) < 1e-4, 'En t = 1.0 el cubo conserva su posición mundial exacta al agarrarse');
+
+  // Evaluar en t = 2.0: el cubo se mueve exactamente con la palma
+  tl.setCurrentTime(2.0, [rigRoot, cube], scene);
+  assert.equal(cube.parent, palmBone);
+  const pos20 = cube.getWorldPosition(new Vec3());
+  assert.ok(pos20.distanceTo(new Vec3(4.0, 2.0, -2.0)) < 1e-4, `En t = 2.0 el cubo debe seguir a la palma (got ${pos20.x}, ${pos20.y}, ${pos20.z})`);
+
+  // Verificar reproducción equivalente mediante AnimationMixer
+  const mixer = new AnimationMixer(scene);
+  const action = mixer.clipAction(clip, 'once');
+  action.play();
+
+  mixer.update(0.5); // t = 0.5
+  assert.equal(cube.parent, scene);
+  assert.ok(cube.getWorldPosition(new Vec3()).distanceTo(new Vec3(1.0, 0.5, 0.0)) < 1e-4);
+
+  mixer.update(0.5); // t = 1.0
+  assert.equal(cube.parent, palmBone);
+  assert.ok(cube.getWorldPosition(new Vec3()).distanceTo(new Vec3(1.0, 0.5, 0.0)) < 1e-4);
+
+  mixer.update(1.0); // t = 2.0
+  assert.equal(cube.parent, palmBone);
+  assert.ok(cube.getWorldPosition(new Vec3()).distanceTo(new Vec3(4.0, 2.0, -2.0)) < 1e-4);
+});
+
+test('GizmoMade3d/GizmoClassic interceptan flechas, cajas, anillos ortográficos/de canto y no fugan punteros hacia OrbitControls en PC y móvil', () => {
+  const prevWin = globalThis.window;
+  const prevDoc = globalThis.document;
+  const winListeners = new Map();
+  const docListeners = new Map();
+  globalThis.window = {
+    devicePixelRatio: 1,
+    addEventListener(t, fn) {
+      if (!winListeners.has(t)) winListeners.set(t, new Set());
+      winListeners.get(t).add(fn);
+    },
+    removeEventListener(t, fn) { winListeners.get(t)?.delete(fn); },
+    dispatch(t, ev) {
+      for (const fn of Array.from(winListeners.get(t) || [])) fn(ev);
+    },
+  };
+  globalThis.document = {
+    hidden: false,
+    addEventListener(t, fn) {
+      if (!docListeners.has(t)) docListeners.set(t, new Set());
+      docListeners.get(t).add(fn);
+    },
+    removeEventListener(t, fn) { docListeners.get(t)?.delete(fn); },
+    dispatch(t, ev) {
+      for (const fn of Array.from(docListeners.get(t) || [])) fn(ev);
+    },
+  };
+
+  try {
+    const noop = () => {};
+    const makeDom = () => {
+      const capListeners = new Map();
+      const bubbleListeners = new Map();
+      const captured = new Set();
+      return {
+        clientWidth: 600,
+        clientHeight: 600,
+        style: {},
+        addEventListener(t, fn, opts) {
+          const capture = Boolean(opts && (opts === true || opts.capture));
+          const map = capture ? capListeners : bubbleListeners;
+          if (!map.has(t)) map.set(t, new Set());
+          map.get(t).add(fn);
+        },
+        removeEventListener(t, fn, opts) {
+          const capture = Boolean(opts && (opts === true || opts.capture));
+          (capture ? capListeners : bubbleListeners).get(t)?.delete(fn);
+        },
+        setPointerCapture(id) { captured.add(id); },
+        releasePointerCapture(id) { captured.delete(id); },
+        hasPointerCapture(id) { return captured.has(id); },
+        getBoundingClientRect: () => ({ left: 0, top: 0, width: 600, height: 600 }),
+        dispatch(t, ev) {
+          let stopped = false;
+          const event = {
+            target: this,
+            type: t,
+            shiftKey: false,
+            button: 0,
+            buttons: 1,
+            stopImmediatePropagation() { stopped = true; },
+            stopPropagation() {},
+            preventDefault() {},
+            ...ev,
+          };
+          for (const fn of Array.from(capListeners.get(t) || [])) {
+            if (stopped) break;
+            fn(event);
+          }
+          for (const fn of Array.from(bubbleListeners.get(t) || [])) {
+            if (stopped) break;
+            fn(event);
+          }
+          if (ev.target === undefined || ev.target === this) {
+            globalThis.window.dispatch(t, event);
+          }
+          return event;
+        },
+      };
+    };
+
+    const fakeCtx = {
+      setTransform: noop, clearRect: noop, save: noop, restore: noop,
+      beginPath: noop, moveTo: noop, lineTo: noop, closePath: noop,
+      fill: noop, stroke: noop, arc: noop, setLineDash: noop,
+      fillRect: noop, measureText: () => ({ width: 20 }), fillText: noop, roundRect: noop,
+    };
+    const fakeOverlay = { width: 600, height: 600, style: {}, getContext: () => fakeCtx };
+
+    const dom = makeDom();
+    const cam = new PerspectiveCamera(50, 1, 0.1, 100);
+    cam.position.set(0, 1.5, 7);
+    cam.lookAt(0, 0, 0);
+    cam.updateMatrixWorld(true);
+    cam.updateProjection();
+
+    const controls = new OrbitControls(cam, dom);
+    const gizmo = new GizmoMade3d(cam, dom, { controls, overlay: fakeOverlay, mode: 'translate' });
+    const mesh = new Mesh(new BoxGeometry(1, 1, 1), new StandardMaterial());
+    mesh.updateMatrixWorld(true);
+    gizmo.attach(mesh);
+
+    // 1. Puntero cuando gizmo.enabled === false (p.ej. otro modo) + release fuera del canvas NO debe fugar _pointers
+    gizmo.enabled = false;
+    dom.dispatch('pointerdown', { pointerId: 10, pointerType: 'touch', clientX: 120, clientY: 120 });
+    assert.equal(gizmo._pointers.size, 0, 'Con gizmo deshabilitado no debe acumular punteros');
+    globalThis.window.dispatch('pointerup', { pointerId: 10, pointerType: 'touch', target: {}, clientX: 120, clientY: 120 });
+    assert.equal(controls._ptrs.size, 0, 'OrbitControls debe limpiar punteros soltados fuera del canvas');
+
+    // 2. Arrastre móvil sobre la punta exacta de la flecha (arrowhead) en X+ con pointerId creciente (11 -> 12)
+    gizmo.enabled = true;
+    const F1 = gizmo._frame();
+    const shapes1 = gizmo._shapes(F1);
+    const xArrow = shapes1.find((s) => s.key === 'x+' && s.kind === 'arrow');
+    assert.ok(xArrow && xArrow.head > 0);
+    const alen = Math.hypot(xArrow.b.x - xArrow.a.x, xArrow.b.y - xArrow.a.y);
+    const ux = (xArrow.b.x - xArrow.a.x) / alen;
+    const uy = (xArrow.b.y - xArrow.a.y) / alen;
+    const tipX = xArrow.b.x + ux * (xArrow.head * 0.75);
+    const tipY = xArrow.b.y + uy * (xArrow.head * 0.75);
+
+    const camAz0 = controls.azimuth;
+    dom.dispatch('pointerdown', { pointerId: 11, pointerType: 'touch', clientX: tipX, clientY: tipY });
+    assert.equal(gizmo.drag?.key, 'x+', 'Tocar la punta de la flecha debe activar eje x+');
+    assert.equal(controls.enabled, false, 'OrbitControls debe pausarse mientras se arrastra el gizmo');
+
+    dom.dispatch('pointermove', { pointerId: 11, pointerType: 'touch', clientX: tipX + 45, clientY: tipY });
+    assert.ok(mesh.position.x > 0.2, 'Arrastrar la flecha debe mover la malla en X');
+    assert.equal(controls.azimuth, camAz0, 'La cámara no debe rotar al arrastrar el gizmo');
+    // Simular release fuera del canvas (solo en window)
+    globalThis.window.dispatch('pointerup', { pointerId: 11, pointerType: 'touch', target: {}, clientX: tipX + 45, clientY: tipY });
+    assert.equal(gizmo.drag, null);
+    assert.equal(gizmo._pointers.size, 0);
+    assert.equal(controls.enabled, true);
+
+    // 3. Tocar caja de escala (sbox) en modo scale
+    gizmo.setMode('scale');
+    const FScale = gizmo._frame();
+    const scaleBox = gizmo._shapes(FScale).find((s) => s.key === 'y+' && s.kind === 'sbox');
+    assert.ok(scaleBox);
+    const sy0 = mesh.scale.y;
+    dom.dispatch('pointerdown', { pointerId: 12, pointerType: 'touch', clientX: scaleBox.b.x + 3, clientY: scaleBox.b.y - 3 });
+    assert.equal(gizmo.drag?.key, 'y+', 'Tocar la caja de escala debe capturar y+');
+    dom.dispatch('pointermove', { pointerId: 12, pointerType: 'touch', clientX: scaleBox.b.x, clientY: scaleBox.b.y - 40 });
+    assert.ok(mesh.scale.y > sy0 + 0.1, 'Arrastrar la caja de escala debe escalar en Y');
+    dom.dispatch('pointerup', { pointerId: 12, pointerType: 'touch', clientX: scaleBox.b.x, clientY: scaleBox.b.y - 40 });
+
+    // 4. Flecha visible con visibilidad baja (0.02 <= f < 0.25) en vista casi frontal sigue siendo clickable
+    const closeCam = new PerspectiveCamera(50, 1, 0.1, 100);
+    closeCam.position.set(1.0, 1.0, 7);
+    closeCam.lookAt(0, 0, 0);
+    closeCam.updateMatrixWorld(true);
+    closeCam.updateProjection();
+    gizmo.camera = closeCam;
+    controls.camera = closeCam;
+    gizmo.setMode('translate');
+    mesh.position.set(0, 0, 0);
+    mesh.updateMatrixWorld(true);
+    const FAngled = gizmo._frame();
+    const zArrowAngled = gizmo._shapes(FAngled).find((s) => s.key === 'z+' && s.kind === 'arrow');
+    assert.ok(zArrowAngled && zArrowAngled.f >= 0.02 && zArrowAngled.f < 0.25);
+    assert.equal(gizmo._pick(zArrowAngled.b.x, zArrowAngled.b.y, false)?.key, 'z+', 'Eje visible cercano a frontal debe seguir siendo elegible');
+
+    // 5. OrthographicCamera en modo rotate: los anillos proyectados son front y rotan el objeto
+    const orthoCam = new OrthographicCamera(-5, 5, 5, -5, 0.1, 100);
+    orthoCam.position.set(0, 0, 10);
+    orthoCam.lookAt(0, 0, 0);
+    orthoCam.updateMatrixWorld(true);
+    orthoCam.updateProjection();
+    gizmo.camera = orthoCam;
+    controls.camera = orthoCam;
+    gizmo.setMode('rotate');
+    const FOrtho = gizmo._frame();
+    const zRingOrtho = gizmo._shapes(FOrtho).find((s) => s.key === 'z' && s.kind === 'ring');
+    assert.ok(zRingOrtho && zRingOrtho.pts.some((p) => p.front), 'Anillo en cámara ortográfica debe marcar puntos frontales');
+    const ptZ = zRingOrtho.pts[8];
+    assert.ok(ptZ && ptZ.front);
+    assert.equal(gizmo._pick(ptZ.x, ptZ.y, false)?.key, 'z', 'Anillo Z en cámara ortográfica debe poder seleccionarse');
+    dom.dispatch('pointerdown', { pointerId: 13, pointerType: 'mouse', button: 0, clientX: ptZ.x, clientY: ptZ.y });
+    assert.equal(gizmo.drag?.key, 'z');
+    dom.dispatch('pointermove', { pointerId: 13, pointerType: 'mouse', clientX: ptZ.x - 30, clientY: ptZ.y - 30 });
+    assert.ok(Math.abs(mesh.rotation.z) > 0.05, 'Arrastrar anillo en cámara ortográfica debe rotar la malla');
+    dom.dispatch('pointerup', { pointerId: 13, pointerType: 'mouse', button: 0, clientX: ptZ.x - 30, clientY: ptZ.y - 30 });
+
+    // 6. Anillo de canto (vista horizonte casi paralela al plano del anillo): rotación por tangente de pantalla
+    const horizonCam = new PerspectiveCamera(50, 1, 0.1, 100);
+    horizonCam.position.set(0, 0.1, 8);
+    horizonCam.lookAt(0, 0, 0);
+    horizonCam.updateMatrixWorld(true);
+    horizonCam.updateProjection();
+    const classic = new GizmoClassic(horizonCam, makeDom(), { overlay: fakeOverlay, mode: 'rotate' });
+    classic.attach(mesh);
+    const FHoriz = classic._frame();
+    const yRing = classic._shapes(FHoriz).find((s) => s.key === 'y' && s.kind === 'ring');
+    assert.ok(yRing);
+    const ptY = yRing.pts[8];
+    assert.ok(ptY && ptY.front);
+    assert.equal(classic._pick(ptY.x, ptY.y, false)?.key, 'y', 'Anillo visto casi de canto debe poder seleccionarse');
+    const qBeforeY = mesh.quaternion.clone();
+    classic._down({
+      pointerId: 14,
+      pointerType: 'mouse',
+      button: 0,
+      clientX: ptY.x,
+      clientY: ptY.y,
+      stopImmediatePropagation: noop,
+      preventDefault: noop,
+    });
+    assert.equal(classic.drag?.key, 'y', 'Debe iniciar arrastre de rotación aunque el anillo esté casi de canto');
+    classic._move({ pointerId: 14, pointerType: 'mouse', clientX: ptY.x + 45, clientY: ptY.y });
+    assert.ok(Math.abs(mesh.quaternion.dot(qBeforeY)) < 0.999, 'Rotación tangencial debe girar la malla');
+    classic._up({ pointerId: 14, pointerType: 'mouse', button: 0, clientX: ptY.x + 45, clientY: ptY.y });
+    classic.dispose();
+
+    // 7. MeshEditor comparte la misma precisión de picking en flechas ortográficas/rotación
+    const editDom = makeDom();
+    const editControls = new OrbitControls(orthoCam, editDom);
+    const editMesh = new Mesh(new BoxGeometry(1, 1, 1), new StandardMaterial());
+    editMesh.updateMatrixWorld(true);
+    const editor = new MeshEditor({ enabled: false, transformMode: 'rotate', selectionMode: 'face' });
+    editor.setMesh(editMesh);
+    editor.getActiveSelectionSet().add(0);
+    editor.attach({ domElement: editDom, camera: orthoCam, controls: editControls });
+    editor._W = 600;
+    editor._H = 600;
+    editDom.dispatch('pointerdown', { pointerId: 20, pointerType: 'touch', clientX: ptZ.x, clientY: ptZ.y });
+    assert.equal(editor._pointers.size, 0, 'MeshEditor deshabilitado no debe acumular punteros');
+    editor.setEnabled(true);
+    const editState = editor._buildProxyGizmoState(orthoCam, 600, 600);
+    const editZRing = editor._renderer2d.buildShapes(editState.proxy, editState.frame).find((s) => s.key === 'z' && s.kind === 'ring');
+    const ptEditZ = editZRing.pts[8];
+    const gPick = editor._pickGizmo(orthoCam, ptEditZ.x, ptEditZ.y, false);
+    assert.equal(gPick?.shape?.key, 'z', 'MeshEditor debe seleccionar el anillo Z en cámara ortográfica');
+
+    editor.detach();
+    gizmo.dispose();
+    controls.dispose();
+  } finally {
+    globalThis.window = prevWin;
+    globalThis.document = prevDoc;
+  }
+});
+
+

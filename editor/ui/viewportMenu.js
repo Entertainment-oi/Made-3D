@@ -159,16 +159,10 @@ export function bindViewportContextMenu() {
       clearPress();
       suppressContextUntil = performance.now() + 600;
       viewport.controls?.cancelPointer?.(snapshot.id);
-      if (viewport.gizmo) {
-        viewport.gizmo._clearLongPress?.();
-        viewport.gizmo._tap = null;
-      }
-      if (edit.editor) {
-        edit.editor._clearLongPress?.();
-        edit.editor._tap = null;
-        if (edit.editor.boxDrag && !edit.editor.boxDrag.started) {
-          edit.editor.cancelBoxDrag?.();
-        }
+      viewport.gizmo?.cancelPointer?.(snapshot.id);
+      edit.editor?.cancelPointer?.(snapshot.id);
+      if (edit.editor?.boxDrag && !edit.editor.boxDrag.started) {
+        edit.editor.cancelBoxDrag?.();
       }
 
       if (snapshot.isTouch && typeof navigator !== 'undefined' && navigator.vibrate) {

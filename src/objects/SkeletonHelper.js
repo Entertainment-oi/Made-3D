@@ -212,6 +212,7 @@ export class SkeletonHelper extends Object3D {
     this._rigCache = null;
     this._rigTargetSig = '';
     this._lastSig = '';
+    this._rigScreens = null;
     return this;
   }
 
@@ -220,6 +221,7 @@ export class SkeletonHelper extends Object3D {
     this._rigCache = null;
     this._rigTargetSig = '';
     this._lastSig = '';
+    this._rigScreens = null;
     if (!target) {
       this.bones = [];
       this._rigScreens = null;

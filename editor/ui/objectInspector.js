@@ -14,8 +14,10 @@ import {
   lighting,
   cameraView,
   recorder,
+  userNodeSet,
   getCameraMeta,
   setCameraMeta,
+  isDescendantOrSelf,
   snapshotLocal,
 } from '../store.js';
 import { history } from '../history.js';
@@ -38,6 +40,8 @@ import {
   duplicateSelected,
   deleteSelected,
   playAnimationClip,
+  reparentObject,
+  ungroupFolder,
 } from '../sceneActions.js';
 import { recordAutoKeyframeIfNeeded, bindAutoKeyframeControl } from '../animationController.js';
 import { closeAllPopovers, syncViewCameraQuickBtn } from './popovers.js';
@@ -88,6 +92,75 @@ async function ensureTextGeometryCtor() {
 }
 
 let _activeObjSub = 'material';
+const _parentCandidateById = new Map();
+
+function isValidParentCandidate(node) {
+  if (!node) return false;
+  if (typeof node.isHelper === 'function' && node.isHelper()) return false;
+  if (
+    node.isGizmo ||
+    node.isSelectionOutline ||
+    node.isSkeletonHelper ||
+    node.isCameraHelper ||
+    node.isLightOverlay ||
+    node.isCameraOverlay
+  ) {
+    return false;
+  }
+  if (node === sceneStore.grid || node === sceneStore.floor) return false;
+  return true;
+}
+
+function syncParentSelectorUI(o) {
+  if (!dom.objParentRow || !dom.objParentSelect) return;
+  if (!o || o.isBone || !viewport.scene) {
+    dom.objParentRow.hidden = true;
+    return;
+  }
+  dom.objParentRow.hidden = false;
+  _parentCandidateById.clear();
+  dom.objParentSelect.innerHTML = '';
+
+  const rootOpt = document.createElement('option');
+  rootOpt.value = '';
+  rootOpt.textContent = 'Escena (Raíz)';
+  dom.objParentSelect.appendChild(rootOpt);
+
+  const appendCandidates = (node, depth) => {
+    if (!isValidParentCandidate(node)) return;
+    if (node === o || isDescendantOrSelf(node, o)) return;
+    const idStr = String(node.id);
+    _parentCandidateById.set(idStr, node);
+
+    const opt = document.createElement('option');
+    opt.value = idStr;
+    const indent = depth > 0 ? `${'  '.repeat(depth)}↳ ` : '';
+    const tag = node.isFolder ? '[Carpeta] ' : node.isBone ? '[Hueso] ' : '';
+    opt.textContent = `${indent}${tag}${node.name || `Objeto #${node.id}`}`;
+    dom.objParentSelect.appendChild(opt);
+
+    if (Array.isArray(node.children)) {
+      for (const ch of node.children) {
+        appendCandidates(ch, depth + 1);
+      }
+    }
+  };
+
+  for (const ch of viewport.scene.children) {
+    if (!isValidParentCandidate(ch)) continue;
+    if (sceneStore.userObjects.includes(ch) || userNodeSet.has(ch)) {
+      appendCandidates(ch, 0);
+    }
+  }
+
+  const curParentId = o.parent && o.parent !== viewport.scene ? String(o.parent.id) : '';
+  if (document.activeElement !== dom.objParentSelect) {
+    dom.objParentSelect.value = _parentCandidateById.has(curParentId) ? curParentId : '';
+  }
+  if (dom.btnObjUnparent) {
+    dom.btnObjUnparent.disabled = !o.parent || o.parent === viewport.scene;
+  }
+}
 
 export function switchObjectSubtab(subName) {
   _activeObjSub = subName;
@@ -225,6 +298,7 @@ export function syncAnimatedInspectorValues() {
   if (dom.objVisible && document.activeElement !== dom.objVisible) {
     dom.objVisible.checked = o.visible !== false;
   }
+  syncParentSelectorUI(o);
   if (dom.objCastShadow && document.activeElement !== dom.objCastShadow) {
     dom.objCastShadow.checked = o.hasShadowCaster();
   }
@@ -391,6 +465,7 @@ export function syncSelectedUI() {
   const multiCount = sceneStore.selectedList.length;
   const hasSelection = Boolean(o);
   const isBone = Boolean(o && o.isBone);
+  const isFolder = Boolean(o && o.isFolder);
   const isCam = Boolean(o && o.isCamera);
   const isLight = Boolean(o && o.isLight);
   const canDup = hasSelection && !isBone && !o.isInstancedMesh;
@@ -417,6 +492,8 @@ export function syncSelectedUI() {
   if (dom.selectedType) {
     dom.selectedType.textContent = isBone
       ? 'Hueso (Bone)'
+      : isFolder
+      ? 'Carpeta / Grupo'
       : isCam
       ? 'Cámara'
       : o.isPointLight
@@ -434,15 +511,18 @@ export function syncSelectedUI() {
       : 'Objeto 3D';
   }
 
-  const mat = !isCam && !isLight ? o.getPrimaryMaterial?.() : null;
+  syncParentSelectorUI(o);
+
+  const mat = !isCam && !isLight && !isFolder ? o.getPrimaryMaterial?.() : null;
   const isTextMesh = Boolean(o.isMesh && o.geometry?.isTextGeometry);
-  const hasSubsurf = Boolean(!isCam && !isLight && o.isMesh);
+  const hasSubsurf = Boolean(!isCam && !isLight && !isFolder && o.isMesh);
 
   const tabMat = document.getElementById('tab-btn-obj-material');
   const tabSub = document.getElementById('tab-btn-obj-subsurf');
   const tabTxt = document.getElementById('tab-btn-obj-text');
   const tabCam = document.getElementById('tab-btn-obj-camera');
   const tabLight = document.getElementById('tab-btn-obj-light');
+  const tabFolder = document.getElementById('tab-btn-obj-folder');
   const tabPiv = document.getElementById('tab-btn-obj-pivot');
 
   if (tabMat) tabMat.hidden = !mat;
@@ -450,9 +530,11 @@ export function syncSelectedUI() {
   if (tabTxt) tabTxt.hidden = !isTextMesh;
   if (tabCam) tabCam.hidden = !isCam;
   if (tabLight) tabLight.hidden = !isLight;
+  if (tabFolder) tabFolder.hidden = !isFolder;
   if (tabPiv) tabPiv.hidden = isBone;
 
   const validSubs = [];
+  if (isFolder) validSubs.push('folder');
   if (mat) validSubs.push('material');
   if (hasSubsurf) validSubs.push('subsurf');
   if (isTextMesh) validSubs.push('text');
@@ -467,6 +549,17 @@ export function syncSelectedUI() {
   }
 
   if (dom.objVisible) dom.objVisible.checked = o.visible !== false;
+
+  if (isFolder) {
+    if (dom.folderSelectGroup) {
+      dom.folderSelectGroup.checked = o.selectChildrenAsGroup !== false;
+    }
+    if (dom.folderChildrenInfo) {
+      const directCount = o.children ? o.children.length : 0;
+      const meshCount = o.collectMeshes ? o.collectMeshes().length : 0;
+      dom.folderChildrenInfo.textContent = `${directCount} hijo${directCount === 1 ? '' : 's'} directo${directCount === 1 ? '' : 's'} (${meshCount} malla${meshCount === 1 ? '' : 's'}).`;
+    }
+  }
 
   syncSubsurfUI();
   syncGizmoXyzPanel();
@@ -664,6 +757,37 @@ export function bindObjectInspector() {
     o.visible = e.target.checked;
     renderObjectList();
     recordAutoKeyframeIfNeeded([o], { properties: ['visible'] });
+  });
+
+  dom.objParentSelect?.addEventListener('change', (e) => {
+    const o = sceneStore.selected;
+    if (!o || o.isBone) return;
+    const val = e.target.value;
+    const nextParent = val ? (_parentCandidateById.get(val) || null) : viewport.scene;
+    if (val && !nextParent) return;
+    reparentObject(o, nextParent, { keepWorld: true });
+  });
+
+  dom.btnObjUnparent?.addEventListener('click', () => {
+    const o = sceneStore.selected;
+    if (!o || o.isBone || !viewport.scene) return;
+    reparentObject(o, viewport.scene, { keepWorld: true });
+  });
+
+  dom.folderSelectGroup?.addEventListener('change', (e) => {
+    const o = sceneStore.selected;
+    if (!o || !o.isFolder) return;
+    o.selectChildrenAsGroup = Boolean(e.target.checked);
+    setStatus(
+      o.selectChildrenAsGroup
+        ? 'Al tocar cualquier hijo en el visor se seleccionará toda la carpeta.'
+        : 'Ahora puedes tocar hijos individuales de esta carpeta en el visor.'
+    );
+  });
+
+  dom.btnFolderUngroup?.addEventListener('click', () => {
+    const o = sceneStore.selected;
+    if (o && o.isFolder) ungroupFolder(o);
   });
 
   // Luz seleccionada

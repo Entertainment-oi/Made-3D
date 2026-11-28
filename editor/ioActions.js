@@ -100,7 +100,11 @@ function promptExportOptions(kind) {
     });
   }
 
-  const objects = sceneStore.userObjects || [];
+  const baseObjects = sceneStore.userObjects || [];
+  const objects = [...baseObjects];
+  if (sceneStore.selected && !objects.includes(sceneStore.selected)) {
+    objects.push(sceneStore.selected);
+  }
   const supportsRigging = kind === 'glb' || kind === 'gltf' || kind === 'obj';
   const supportsAnimations = kind === 'glb' || kind === 'gltf';
 

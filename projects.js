@@ -31,6 +31,9 @@ import {
 } from './editor/hub/modals.js';
 import { handleImportFiles } from './editor/hub/importExport.js';
 
+applyThemeToDocument();
+syncThemeAcrossTabs();
+
 function bindEvents() {
   ui.search?.addEventListener('input', () => {
     state.searchQuery = ui.search.value || '';

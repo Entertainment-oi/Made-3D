@@ -518,7 +518,7 @@ export function setStatus(msg, isError = false) {
   }
   dom.loaderStatus.hidden = false;
   dom.loaderStatus.textContent = msg;
-  dom.loaderStatus.style.color = isError ? '#fca5a5' : '#fde68a';
+  dom.loaderStatus.style.color = isError ? '#fca5a5' : 'var(--accent-ink, #fde68a)';
   _statusTimer = setTimeout(() => {
     if (dom.loaderStatus) {
       dom.loaderStatus.hidden = true;

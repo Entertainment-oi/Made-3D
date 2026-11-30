@@ -679,7 +679,7 @@ export function getLayoutItemElement(itemId, doc = typeof document !== 'undefine
 export function applyLayoutConfigToDom(
   config,
   doc = typeof document !== 'undefined' ? document : null,
-  { unifyMobileLandscapeUndoRedo = true, isLayoutEditor = false } = {}
+  { unifyHorizontalUndoRedo = true, unifyMobileLandscapeUndoRedo = true, isLayoutEditor = false } = {}
 ) {
   if (!doc) return normalizeLayoutConfig(config);
   ensureLayoutIdsOnDom(doc);
@@ -749,29 +749,43 @@ export function applyLayoutConfigToDom(
     return el && el.dataset.leHidden !== 'true';
   }).length;
 
+  const visibleDockItems = cfg.containers['bottom-dock'].filter((id) => {
+    const el = getLayoutItemElement(id, doc);
+    return el && el.dataset.leHidden !== 'true';
+  }).length;
+
+  const editorUndoCount = isLayoutEditor
+    ? cfg.containers['undo-redo-bar'].filter((id) => Boolean(getLayoutItemElement(id, doc))).length
+    : undoCount;
+
+  const editorDockCount = isLayoutEditor
+    ? cfg.containers['bottom-dock'].filter((id) => Boolean(getLayoutItemElement(id, doc))).length
+    : visibleDockItems;
+
+  const isHorizontalLayout =
+    cfg.mode === 'horizontal' ||
+    Boolean(doc.documentElement?.classList?.contains('is-mobile-landscape-90'));
+
   const shouldUnifyUndo =
-    !isLayoutEditor &&
+    unifyHorizontalUndoRedo &&
     unifyMobileLandscapeUndoRedo &&
-    doc.documentElement?.classList?.contains('is-mobile-landscape-90') &&
-    cfg.gizmoDockPosition === 'bottom-center' &&
-    isDefaultLayoutStructure(cfg);
+    isHorizontalLayout;
 
   if (undoRedoBar && bottomDock) {
-    if (shouldUnifyUndo && undoCount > 0) {
-      if (dockUndoSep) dockUndoSep.hidden = false;
+    if (shouldUnifyUndo && (isLayoutEditor || undoCount > 0)) {
+      if (dockUndoSep) {
+        dockUndoSep.hidden = editorDockCount === 0 || editorUndoCount === 0;
+      }
       bottomDock.appendChild(undoRedoBar);
       undoRedoBar.classList.remove('is-empty');
     } else {
-      undoRedoBar.classList.toggle('is-empty', undoCount === 0);
+      undoRedoBar.classList.toggle('is-empty', !isLayoutEditor && undoCount === 0);
     }
   }
 
   if (bottomDock) {
-    const visibleDockItems = cfg.containers['bottom-dock'].filter((id) => {
-      const el = getLayoutItemElement(id, doc);
-      return el && el.dataset.leHidden !== 'true';
-    }).length;
-    bottomDock.classList.toggle('is-dock-empty', !isLayoutEditor && visibleDockItems === 0);
+    const hasUnifiedUndo = Boolean(undoRedoBar && shouldUnifyUndo && undoCount > 0);
+    bottomDock.classList.toggle('is-dock-empty', !isLayoutEditor && visibleDockItems === 0 && !hasUnifiedUndo);
   }
 
   return cfg;

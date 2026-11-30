@@ -662,8 +662,11 @@ export function initLayoutEditor() {
     for (const cid of LAYOUT_CONTAINERS) {
       const container = containerEls[cid];
       if (!container) continue;
+      const isNestedUndo = Boolean(
+        cid === 'undo-redo-bar' && bottomDock && container.parentElement === bottomDock
+      );
       const r = measureLogicalRect(container);
-      const pad = 22;
+      const pad = isNestedUndo ? 4 : 22;
       if (
         vpPt.x >= r.left - pad &&
         vpPt.x <= r.right + pad &&
@@ -673,7 +676,7 @@ export function initLayoutEditor() {
         const dx = Math.max(0, r.left - vpPt.x, vpPt.x - r.right);
         const dy = Math.max(0, r.top - vpPt.y, vpPt.y - r.bottom);
         const dist = dx + dy;
-        if (dist < bestDist) {
+        if (dist < bestDist || (isNestedUndo && dist === 0 && bestDist === 0)) {
           bestDist = dist;
           bestCid = cid;
         }

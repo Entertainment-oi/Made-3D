@@ -599,12 +599,25 @@ function initEditorSection() {
 
     const undoBar = document.createElement('div');
     undoBar.className = 'ep-prev-undo';
-    const undoChips = buildChipElements(cfg.containers['undo-redo-bar'] || [], cfg);
+    const undoChips = buildChipElements(cfg.containers['undo-redo-bar'] || [], cfg, {
+      isDock: mode === 'horizontal',
+    });
     undoBar.appendChild(undoChips);
 
     const modeBadge = document.createElement('span');
     modeBadge.className = 'ep-preview-badge';
     modeBadge.textContent = mode === 'vertical' ? '9:16' : '16:9';
+
+    if (mode === 'horizontal' && undoBar.childElementCount > 0) {
+      if (dock.childElementCount > 0) {
+        const sep = document.createElement('span');
+        sep.className = 'ep-prev-sep';
+        dock.appendChild(sep);
+      }
+      while (undoBar.firstChild) {
+        dock.appendChild(undoBar.firstChild);
+      }
+    }
 
     stage.append(grid, cube, topbar, dock);
     if (undoBar.childElementCount > 0) {

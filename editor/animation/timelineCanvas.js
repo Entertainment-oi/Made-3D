@@ -201,6 +201,13 @@ export function drawTimelineCanvas() {
       owner: clipCtx.owner,
     });
 
+    const rootStyle =
+      typeof document !== 'undefined' && typeof getComputedStyle === 'function'
+        ? getComputedStyle(document.documentElement)
+        : null;
+    const themeAccent = rootStyle?.getPropertyValue('--accent')?.trim() || '#f59e0b';
+    const themeAccentInk = rootStyle?.getPropertyValue('--accent-ink')?.trim() || '#fde68a';
+
     for (const kt of times) {
       const kx = timeToX(kt);
       if (kx < -14 || kx > w + 14) continue;
@@ -210,8 +217,8 @@ export function drawTimelineCanvas() {
       ctx.save();
       ctx.translate(kx, yMid);
       ctx.rotate(Math.PI / 4);
-      ctx.fillStyle = isAtHead ? '#60a5fa' : '#f59e0b';
-      ctx.strokeStyle = isAtHead ? '#eff6ff' : '#fde68a';
+      ctx.fillStyle = isAtHead ? '#60a5fa' : themeAccent;
+      ctx.strokeStyle = isAtHead ? '#eff6ff' : themeAccentInk;
       ctx.lineWidth = isAtHead ? 1.6 : 1.1;
       ctx.fillRect(-r, -r, r * 2, r * 2);
       ctx.strokeRect(-r, -r, r * 2, r * 2);

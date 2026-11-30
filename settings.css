@@ -932,7 +932,7 @@ input[type='range'].paint-value-range::-moz-range-thumb {
   gap: 2.5px;
   padding: 2.5px 3.5px;
   border-radius: 6px;
-  background: rgba(16, 18, 24, 0.88);
+  background: var(--panel);
   border: 1px solid rgba(255, 255, 255, 0.14);
   min-height: 11px;
   max-width: 48%;
@@ -966,6 +966,21 @@ input[type='range'].paint-value-range::-moz-range-thumb {
   border-radius: 3px;
 }
 
+.ep-prev-sep {
+  width: 1px;
+  height: 8px;
+  margin: 0 1px;
+  background: rgba(255, 255, 255, 0.22);
+  flex-shrink: 0;
+}
+
+.ep-prev-dock[data-dock-pos='left'] .ep-prev-sep,
+.ep-prev-dock[data-dock-pos='right'] .ep-prev-sep {
+  width: 8px;
+  height: 1px;
+  margin: 1px 0;
+}
+
 .ep-prev-undo {
   position: absolute;
   left: 6px;
@@ -975,7 +990,7 @@ input[type='range'].paint-value-range::-moz-range-thumb {
   gap: 2.5px;
   padding: 2.5px 3.5px;
   border-radius: 6px;
-  background: rgba(16, 18, 24, 0.88);
+  background: var(--panel);
   border: 1px solid rgba(255, 255, 255, 0.14);
   z-index: 2;
 }
@@ -987,7 +1002,7 @@ input[type='range'].paint-value-range::-moz-range-thumb {
   gap: 2.5px;
   padding: 3px 4px;
   border-radius: 7px;
-  background: rgba(18, 20, 27, 0.94);
+  background: var(--panel-solid);
   border: 1px solid color-mix(in srgb, var(--accent-border) 75%, rgba(255, 255, 255, 0.18));
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55);
   z-index: 3;
@@ -1247,7 +1262,7 @@ html.is-mobile-landscape-90 .hub-modal {
   height: 46px;
   border-radius: 6px;
   border: 2px solid var(--accent-ink);
-  background: rgba(16, 18, 24, 0.9);
+  background: var(--panel);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1317,7 +1332,7 @@ html.is-mobile-landscape-90 .hub-modal {
   max-width: min(480px, calc(100vw - 32px));
   padding: 9px 15px;
   border-radius: 10px;
-  background: rgba(20, 22, 28, 0.96);
+  background: var(--panel);
   border: 1px solid var(--border-strong);
   box-shadow: var(--shadow);
   font-size: 12.5px;
@@ -1464,7 +1479,7 @@ html.is-mobile-landscape-90 .m3d-portal-layer {
   bottom: 0;
   transform: translateX(-50%);
   width: min(680px, var(--app-vw));
-  background: rgba(15, 17, 23, 0.98);
+  background: var(--panel-solid);
   border-top: 1px solid var(--border-strong);
   border-left: 1px solid var(--border);
   border-right: 1px solid var(--border);

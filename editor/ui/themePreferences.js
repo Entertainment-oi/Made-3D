@@ -248,14 +248,23 @@ export function applyThemeToDocument(
 
 export function syncThemeAcrossTabs(onThemeUpdated = null) {
   if (typeof window === 'undefined') return () => {};
+  const refresh = () => {
+    const applied = applyThemeToDocument();
+    if (typeof onThemeUpdated === 'function') onThemeUpdated(applied);
+  };
   const onStorage = (e) => {
-    if (e.key === THEME_STORAGE_KEY) {
-      const applied = applyThemeToDocument();
-      if (typeof onThemeUpdated === 'function') onThemeUpdated(applied);
+    if (!e.key || e.key === THEME_STORAGE_KEY) {
+      refresh();
     }
   };
   window.addEventListener('storage', onStorage);
-  return () => window.removeEventListener('storage', onStorage);
+  window.addEventListener('pageshow', refresh);
+  window.addEventListener('focus', refresh);
+  return () => {
+    window.removeEventListener('storage', onStorage);
+    window.removeEventListener('pageshow', refresh);
+    window.removeEventListener('focus', refresh);
+  };
 }
 
 export function readEditorLayoutMode(

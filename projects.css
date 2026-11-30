@@ -1,8 +1,10 @@
 :root {
   --bg: #0d0e12;
   --bg-elev: #14161d;
-  --panel: #16181f;
+  --panel: rgba(20, 22, 28, 0.94);
+  --panel-solid: #16181f;
   --panel-hover: #1c1f29;
+  --panel-elev: #1e212b;
   --border: rgba(255, 255, 255, 0.09);
   --border-strong: rgba(255, 255, 255, 0.17);
   --text: #eef0f4;
@@ -11,6 +13,9 @@
   --accent: #f59e0b;
   --accent-strong: #d97706;
   --accent-soft: rgba(245, 158, 11, 0.16);
+  --accent-border: rgba(245, 158, 11, 0.48);
+  --accent-ink: #fde68a;
+  --accent-contrast: #111215;
   --danger: #ef4444;
   --danger-soft: rgba(239, 68, 68, 0.14);
   --ok: #22c55e;
@@ -101,7 +106,7 @@ a:focus-visible {
   flex-direction: column;
   overflow: hidden;
   background:
-    radial-gradient(900px 420px at 14% -8%, rgba(245, 158, 11, 0.08), transparent 65%),
+    radial-gradient(900px 420px at 14% -8%, var(--accent-soft), transparent 65%),
     radial-gradient(760px 380px at 88% 0%, rgba(59, 130, 246, 0.06), transparent 60%),
     var(--bg);
 }
@@ -161,7 +166,7 @@ html.is-mobile-landscape-90 .hub-shell {
   justify-content: space-between;
   gap: 12px;
   padding: 12px 24px;
-  background: rgba(13, 14, 18, 0.88);
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
   border-bottom: 1px solid var(--border);
   backdrop-filter: blur(14px);
 }
@@ -241,12 +246,12 @@ html.is-mobile-landscape-90 .hub-shell {
 .hub-btn.is-primary {
   background: var(--accent);
   border-color: var(--accent);
-  color: #14110a;
+  color: var(--accent-contrast);
 }
 
 .hub-btn.is-primary:hover {
-  background: #fbbf24;
-  border-color: #fbbf24;
+  background: var(--accent-strong);
+  border-color: var(--accent-strong);
 }
 
 .hub-btn.is-danger {
@@ -362,7 +367,7 @@ html.is-mobile-landscape-90 .hub-shell {
 }
 
 .project-card.is-active-project {
-  border-color: rgba(245, 158, 11, 0.45);
+  border-color: var(--accent-border);
 }
 
 .project-thumb-btn {
@@ -370,7 +375,7 @@ html.is-mobile-landscape-90 .hub-shell {
   display: block;
   width: 100%;
   aspect-ratio: 16 / 9;
-  background: #0b0c10;
+  background: var(--bg);
   overflow: hidden;
   border-bottom: 1px solid var(--border);
 }
@@ -432,7 +437,7 @@ html.is-mobile-landscape-90 .hub-shell {
   padding: 6px 12px;
   border-radius: var(--radius-sm);
   background: var(--accent);
-  color: #14110a;
+  color: var(--accent-contrast);
   font-size: 12px;
   font-weight: 700;
   box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45);
@@ -444,9 +449,9 @@ html.is-mobile-landscape-90 .hub-shell {
   left: 8px;
   padding: 2px 7px;
   border-radius: 5px;
-  background: rgba(16, 18, 24, 0.88);
-  border: 1px solid rgba(245, 158, 11, 0.55);
-  color: #fde68a;
+  background: var(--panel);
+  border: 1px solid var(--accent-border);
+  color: var(--accent-ink);
   font-size: 10.5px;
   font-weight: 600;
 }
@@ -498,8 +503,8 @@ html.is-mobile-landscape-90 .hub-shell {
   padding: 0 10px;
   border-radius: 7px;
   background: var(--accent-soft);
-  border: 1px solid rgba(245, 158, 11, 0.35);
-  color: #fde68a;
+  border: 1px solid var(--accent-border);
+  color: var(--accent-ink);
   font-size: 12px;
   font-weight: 600;
   display: inline-flex;
@@ -509,8 +514,8 @@ html.is-mobile-landscape-90 .hub-shell {
 }
 
 .card-open-btn:hover {
-  background: rgba(245, 158, 11, 0.25);
-  border-color: rgba(245, 158, 11, 0.65);
+  background: color-mix(in srgb, var(--accent) 25%, transparent);
+  border-color: var(--accent);
 }
 
 .card-icon-btn {
@@ -771,7 +776,7 @@ html.is-mobile-landscape-90 .hub-shell {
   padding: 3px 7px;
   border-radius: 5px;
   background: rgba(255, 255, 255, 0.08);
-  color: #fde68a;
+  color: var(--accent-ink);
   flex-shrink: 0;
 }
 
@@ -790,7 +795,7 @@ html.is-mobile-landscape-90 .hub-shell {
   height: 42px;
   border-radius: 6px;
   object-fit: cover;
-  background: #0b0c10;
+  background: var(--bg);
   flex-shrink: 0;
 }
 
@@ -821,7 +826,7 @@ html.is-mobile-landscape-90 .hub-shell {
   max-width: min(480px, calc(100vw - 32px));
   padding: 9px 15px;
   border-radius: 10px;
-  background: rgba(20, 22, 28, 0.96);
+  background: var(--panel);
   border: 1px solid var(--border-strong);
   box-shadow: var(--shadow);
   font-size: 12.5px;
@@ -852,8 +857,8 @@ html.is-mobile-landscape-90 .hub-shell {
 
 .hub-rotate-btn.is-active {
   background: var(--accent-soft);
-  border-color: rgba(245, 158, 11, 0.48);
-  color: #fde68a;
+  border-color: var(--accent-border);
+  color: var(--accent-ink);
 }
 
 @keyframes phoneTilt90 {
@@ -882,7 +887,7 @@ html.is-mobile-landscape-90 .hub-shell {
   height: 78px;
   border-radius: 18px;
   background: var(--accent-soft);
-  border: 1px solid rgba(245, 158, 11, 0.35);
+  border: 1px solid var(--accent-border);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -893,8 +898,8 @@ html.is-mobile-landscape-90 .hub-shell {
   width: 28px;
   height: 46px;
   border-radius: 6px;
-  border: 2px solid #fde68a;
-  background: rgba(16, 18, 24, 0.9);
+  border: 2px solid var(--accent-ink);
+  background: var(--panel);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -907,7 +912,7 @@ html.is-mobile-landscape-90 .hub-shell {
   width: 100%;
   flex: 1;
   border-radius: 3px;
-  background: rgba(245, 158, 11, 0.25);
+  background: var(--accent-soft);
   margin-bottom: 3px;
 }
 
@@ -915,7 +920,7 @@ html.is-mobile-landscape-90 .hub-shell {
   width: 5px;
   height: 2px;
   border-radius: 2px;
-  background: #fde68a;
+  background: var(--accent-ink);
 }
 
 .mobile-rotate-deg {
@@ -925,7 +930,7 @@ html.is-mobile-landscape-90 .hub-shell {
   font-family: var(--mono);
   font-size: 10px;
   font-weight: 700;
-  color: #fde68a;
+  color: var(--accent-ink);
 }
 
 .mobile-rotate-title {
@@ -946,7 +951,7 @@ html.is-mobile-landscape-90 .hub-shell {
   margin: 0;
   font-family: var(--mono);
   font-size: 11px;
-  color: #fde68a;
+  color: var(--accent-ink);
 }
 
 .mobile-rotate-foot {
@@ -1089,8 +1094,8 @@ html.is-mobile-landscape-90 .hub-toast {
 
 .hub-gear-btn[aria-expanded='true'] {
   background: var(--accent-soft);
-  border-color: rgba(245, 158, 11, 0.45);
-  color: #fde68a;
+  border-color: var(--accent-border);
+  color: var(--accent-ink);
 }
 
 .hub-popover-backdrop {
@@ -1201,8 +1206,8 @@ html.is-mobile-landscape-90 .hub-settings-popover {
 
 .hub-orient-btn.is-active {
   background: var(--accent-soft);
-  border-color: rgba(245, 158, 11, 0.5);
-  color: #fde68a;
+  border-color: var(--accent-border);
+  color: var(--accent-ink);
 }
 
 .hub-orient-btn:disabled {
@@ -1237,8 +1242,8 @@ html.is-mobile-landscape-90 .hub-settings-popover {
   justify-content: center;
   padding: 24px;
   background:
-    radial-gradient(640px 320px at 50% 42%, rgba(245, 158, 11, 0.1), transparent 70%),
-    #0d0e12;
+    radial-gradient(640px 320px at 50% 42%, var(--accent-soft), transparent 70%),
+    var(--bg);
   opacity: 1;
   transition: opacity 180ms ease;
 }
@@ -1380,7 +1385,7 @@ html.is-mobile-landscape-90 .m3d-portal-layer {
 
 .m3d-select-trigger.is-open {
   border-color: var(--accent);
-  box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.28);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 28%, transparent);
 }
 
 .m3d-select-trigger:disabled {
@@ -1413,7 +1418,7 @@ html.is-mobile-landscape-90 .m3d-portal-layer {
   position: absolute;
   display: flex;
   flex-direction: column;
-  background: rgba(20, 22, 29, 0.98);
+  background: var(--panel);
   border: 1px solid var(--border-strong);
   border-radius: 12px;
   box-shadow: var(--shadow);
@@ -1502,7 +1507,7 @@ html.is-mobile-landscape-90 .m3d-portal-layer {
 
 .m3d-select-option.is-selected {
   background: var(--accent-soft);
-  color: #fde68a;
+  color: var(--accent-ink);
   font-weight: 600;
 }
 
@@ -1536,7 +1541,7 @@ html.is-mobile-landscape-90 .m3d-portal-layer {
   bottom: 0;
   transform: translateX(-50%);
   width: min(680px, var(--app-vw));
-  background: rgba(15, 17, 23, 0.98);
+  background: var(--panel-solid);
   border-top: 1px solid var(--border-strong);
   border-left: 1px solid var(--border);
   border-right: 1px solid var(--border);
@@ -1579,7 +1584,7 @@ html.is-mobile-landscape-90 .m3d-portal-layer {
   padding: 2px 5px;
   border-radius: 4px;
   background: var(--accent-soft);
-  color: #fde68a;
+  color: var(--accent-ink);
   letter-spacing: 0.04em;
 }
 
@@ -1670,7 +1675,7 @@ html.is-mobile-landscape-90 .m3d-portal-layer {
 }
 
 .m3d-vk-key:active {
-  background: rgba(245, 158, 11, 0.35);
+  background: var(--accent-soft);
   border-color: var(--accent);
   transform: scale(0.96);
 }
@@ -1695,13 +1700,13 @@ html.is-mobile-landscape-90 .m3d-portal-layer {
 .m3d-vk-key.is-caps {
   background: var(--accent-soft);
   border-color: var(--accent);
-  color: #fde68a;
+  color: var(--accent-ink);
 }
 
 .m3d-vk-key.is-accent {
   background: var(--accent);
   border-color: var(--accent);
-  color: #111215;
+  color: var(--accent-contrast);
   font-weight: 700;
   font-size: 12px;
 }

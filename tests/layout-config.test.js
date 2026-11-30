@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   LAYOUT_CONTAINERS,
   LAYOUT_DOCK_POSITIONS,
@@ -26,11 +29,14 @@ import {
   importLayoutProfileJson,
   countLayoutCustomizations,
   isDefaultLayoutStructure,
+  applyLayoutConfigToDom,
 } from '../editor/ui/layoutConfig.js';
 import {
   readEditorLayoutMode,
   writeEditorLayoutMode,
 } from '../editor/ui/themePreferences.js';
+
+const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 function createMemoryStorage() {
   const map = new Map();
@@ -226,4 +232,186 @@ test('custom layout profiles support create, rename, activate, export/import, de
   assert.equal(vReset.profiles.length, 1);
   assert.equal(vReset.profiles[0].name, 'Predeterminado');
   assert.equal(readLayoutConfig('vertical', storage).gizmoDockPosition, 'bottom-center');
+});
+
+function createFakeEl(id = '') {
+  const classes = new Set();
+  const el = {
+    id,
+    dataset: {},
+    hidden: false,
+    children: [],
+    parentElement: null,
+    style: {
+      setProperty() {},
+    },
+    classList: {
+      add: (...cs) => cs.forEach((c) => classes.add(c)),
+      remove: (...cs) => cs.forEach((c) => classes.delete(c)),
+      toggle: (c, force) => {
+        const next = force === undefined ? !classes.has(c) : Boolean(force);
+        if (next) classes.add(c);
+        else classes.delete(c);
+        return next;
+      },
+      contains: (c) => classes.has(c),
+    },
+    appendChild(child) {
+      if (child.parentElement && child.parentElement !== el) {
+        const idx = child.parentElement.children.indexOf(child);
+        if (idx >= 0) child.parentElement.children.splice(idx, 1);
+      } else if (child.parentElement === el) {
+        const idx = el.children.indexOf(child);
+        if (idx >= 0) el.children.splice(idx, 1);
+      }
+      child.parentElement = el;
+      el.children.push(child);
+      return child;
+    },
+    insertBefore(newNode, refNode) {
+      if (newNode.parentElement) {
+        const idx = newNode.parentElement.children.indexOf(newNode);
+        if (idx >= 0) newNode.parentElement.children.splice(idx, 1);
+      }
+      newNode.parentElement = el;
+      const refIdx = refNode ? el.children.indexOf(refNode) : -1;
+      if (refIdx >= 0) el.children.splice(refIdx, 0, newNode);
+      else el.children.push(newNode);
+      return newNode;
+    },
+    querySelectorAll() {
+      return [];
+    },
+  };
+  return el;
+}
+
+function createFakeLayoutDom({ mobileLandscape90 = false } = {}) {
+  const htmlEl = createFakeEl('html');
+  if (mobileLandscape90) htmlEl.classList.add('is-mobile-landscape-90');
+
+  const viewportWrap = createFakeEl('viewport-wrap');
+  const topbarLeft = createFakeEl('topbar-left');
+  const topbarRight = createFakeEl('topbar-right');
+  const bottomDock = createFakeEl('bottom-dock');
+  const undoRedoBar = createFakeEl('undo-redo-bar');
+  const dockUndoSep = createFakeEl('dock-undo-sep');
+
+  bottomDock.appendChild(dockUndoSep);
+  viewportWrap.appendChild(undoRedoBar);
+  viewportWrap.appendChild(bottomDock);
+
+  const byId = new Map([
+    ['topbar-left', topbarLeft],
+    ['topbar-right', topbarRight],
+    ['bottom-dock', bottomDock],
+    ['undo-redo-bar', undoRedoBar],
+    ['dock-undo-sep', dockUndoSep],
+  ]);
+
+  for (const itemId of ALL_LAYOUT_ITEM_IDS) {
+    const itemEl = createFakeEl(itemId);
+    itemEl.dataset.layoutId = itemId;
+    byId.set(itemId, itemEl);
+  }
+
+  const doc = {
+    documentElement: htmlEl,
+    getElementById: (id) => byId.get(id) || null,
+    querySelector: (selector) => {
+      const m = selector.match(/^\[data-layout-id="([^"]+)"\]$/);
+      if (m) return byId.get(m[1]) || null;
+      if (selector === '.topbar-left') return topbarLeft;
+      if (selector === '.topbar-right') return topbarRight;
+      return null;
+    },
+  };
+
+  return { doc, viewportWrap, topbarLeft, topbarRight, bottomDock, undoRedoBar, dockUndoSep, byId };
+}
+
+test('applyLayoutConfigToDom keeps empty undo-redo-bar visible in layout editor and hides it when empty outside layout editor', () => {
+  let cfg = createDefaultLayoutConfig('horizontal');
+  cfg = moveLayoutItem(cfg, 'btn-undo', 'topbar-right', 0);
+  cfg = moveLayoutItem(cfg, 'btn-redo', 'topbar-right', 1);
+
+  const domInEditor = createFakeLayoutDom();
+  applyLayoutConfigToDom(cfg, domInEditor.doc, { isLayoutEditor: true });
+  assert.equal(domInEditor.undoRedoBar.classList.contains('is-empty'), false);
+
+  const domLive = createFakeLayoutDom();
+  applyLayoutConfigToDom(cfg, domLive.doc, { isLayoutEditor: false });
+  assert.equal(domLive.undoRedoBar.classList.contains('is-empty'), true);
+});
+
+test('applyLayoutConfigToDom automatically joins undo-redo-bar into bottom-dock in horizontal mode and keeps it separate in vertical mode', () => {
+  // Desktop / native horizontal mode (no is-mobile-landscape-90) joins undo-redo-bar into bottom-dock
+  const horizDefault = createDefaultLayoutConfig('horizontal');
+  const domDesktopHoriz = createFakeLayoutDom({ mobileLandscape90: false });
+  applyLayoutConfigToDom(horizDefault, domDesktopHoriz.doc, { isLayoutEditor: false });
+  assert.equal(domDesktopHoriz.undoRedoBar.parentElement, domDesktopHoriz.bottomDock);
+  assert.equal(domDesktopHoriz.dockUndoSep.hidden, false);
+  assert.equal(domDesktopHoriz.undoRedoBar.classList.contains('is-empty'), false);
+
+  // Customized horizontal dock position still keeps undo-redo-bar joined in bottom-dock
+  const horizCustomPos = setGizmoDockPosition(horizDefault, 'top-center');
+  const domCustomPos = createFakeLayoutDom({ mobileLandscape90: false });
+  applyLayoutConfigToDom(horizCustomPos, domCustomPos.doc, { isLayoutEditor: false });
+  assert.equal(domCustomPos.undoRedoBar.parentElement, domCustomPos.bottomDock);
+  assert.equal(domCustomPos.dockUndoSep.hidden, false);
+  assert.equal(domCustomPos.undoRedoBar.classList.contains('is-empty'), false);
+
+  // Mobile 90° rotated horizontal mode also joins undo-redo-bar into bottom-dock
+  const domMobile90 = createFakeLayoutDom({ mobileLandscape90: true });
+  applyLayoutConfigToDom(horizCustomPos, domMobile90.doc, { isLayoutEditor: false });
+  assert.equal(domMobile90.undoRedoBar.parentElement, domMobile90.bottomDock);
+  assert.equal(domMobile90.dockUndoSep.hidden, false);
+
+  // Vertical mode (portrait phone) keeps undo-redo-bar separate from bottom-dock
+  const verticalCfg = createDefaultLayoutConfig('vertical');
+  const domVertical = createFakeLayoutDom({ mobileLandscape90: false });
+  applyLayoutConfigToDom(verticalCfg, domVertical.doc, { isLayoutEditor: false });
+  assert.equal(domVertical.undoRedoBar.parentElement, domVertical.viewportWrap);
+  assert.equal(domVertical.dockUndoSep.hidden, true);
+  assert.equal(domVertical.undoRedoBar.classList.contains('is-empty'), false);
+
+  // Horizontal layout editor also keeps undo-redo-bar unified inside bottom-dock
+  const domHorizEditor = createFakeLayoutDom({ mobileLandscape90: true });
+  applyLayoutConfigToDom(horizDefault, domHorizEditor.doc, { isLayoutEditor: true });
+  assert.equal(domHorizEditor.undoRedoBar.parentElement, domHorizEditor.bottomDock);
+  assert.equal(domHorizEditor.dockUndoSep.hidden, false);
+  assert.equal(domHorizEditor.undoRedoBar.classList.contains('is-empty'), false);
+
+  // Vertical layout editor keeps undo-redo-bar as its own separate drop container
+  const domVertEditor = createFakeLayoutDom({ mobileLandscape90: false });
+  applyLayoutConfigToDom(verticalCfg, domVertEditor.doc, { isLayoutEditor: true });
+  assert.equal(domVertEditor.undoRedoBar.parentElement, domVertEditor.viewportWrap);
+  assert.equal(domVertEditor.dockUndoSep.hidden, true);
+  assert.equal(domVertEditor.undoRedoBar.classList.contains('is-empty'), false);
+});
+
+test('applyLayoutConfigToDom handles horizontal mode when all gizmo buttons are moved or hidden while undo-redo remains', () => {
+  let cfg = createDefaultLayoutConfig('horizontal');
+  for (const id of [...cfg.containers['bottom-dock']]) {
+    cfg = moveLayoutItem(cfg, id, 'topbar-right');
+  }
+  const dom = createFakeLayoutDom({ mobileLandscape90: false });
+  applyLayoutConfigToDom(cfg, dom.doc, { isLayoutEditor: false });
+  assert.equal(dom.undoRedoBar.parentElement, dom.bottomDock);
+  assert.equal(dom.dockUndoSep.hidden, true);
+  assert.equal(dom.bottomDock.classList.contains('is-dock-empty'), false);
+  assert.equal(dom.undoRedoBar.classList.contains('is-empty'), false);
+});
+
+test('CSS defines global inline .bottom-dock .undo-redo-bar layout and preserves standalone mobile-landscape-90 placement', () => {
+  const dockCss = fs.readFileSync(path.join(ROOT_DIR, 'styles/dock-and-popovers.css'), 'utf8');
+  assert.match(dockCss, /\.bottom-dock\s+\.undo-redo-bar[\s\S]*position:\s*static/);
+
+  const mobileCss = fs.readFileSync(path.join(ROOT_DIR, 'styles/mobile-landscape.css'), 'utf8');
+  assert.ok(
+    !/html\.is-mobile-landscape-90\s+\.undo-redo-bar\s*\{[^}]*position\s*:\s*static/.test(mobileCss),
+    'mobile-landscape.css must not force position: static on standalone .undo-redo-bar'
+  );
+  assert.match(mobileCss, /html\.is-mobile-landscape-90\s+\.bottom-dock\s+\.undo-redo-bar/);
+  assert.match(mobileCss, /html\.is-mobile-landscape-90\s+\.viewport-wrap\s*>\s*\.undo-redo-bar/);
 });

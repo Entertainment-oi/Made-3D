@@ -195,6 +195,26 @@ html #bottom-dock[data-dock-pos="right"] [data-layout-id] {
   width: 100%;
 }
 
+html #bottom-dock[data-dock-pos="left"] .dock-undo-sep,
+html #bottom-dock[data-dock-pos="right"] .dock-undo-sep {
+  width: 100%;
+  height: 1px;
+  margin: 3px 0;
+}
+
+html #bottom-dock[data-dock-pos="left"] .undo-redo-bar,
+html #bottom-dock[data-dock-pos="right"] .undo-redo-bar {
+  flex-wrap: wrap;
+  justify-content: center;
+  width: 100%;
+}
+
+html #bottom-dock[data-dock-pos="left"] .undo-redo-bar [data-layout-id].is-icon-only:not([data-le-label="show"]),
+html #bottom-dock[data-dock-pos="right"] .undo-redo-bar [data-layout-id].is-icon-only:not([data-le-label="show"]) {
+  justify-content: center;
+  width: calc(34px * var(--le-scale, 1));
+}
+
 /* ============================================================
    ESTILOS VISUALES DEL MODO EDITOR DE CONTROLES
    ============================================================ */
@@ -226,17 +246,36 @@ html.is-layout-editor .undo-redo-bar {
   transition: border-color 140ms ease, background 140ms ease, box-shadow 140ms ease;
 }
 
+html.is-layout-editor .bottom-dock .undo-redo-bar {
+  min-width: 0;
+  min-height: 0;
+  border: none;
+  padding: 0;
+  border-radius: 9px;
+}
+
+html.is-layout-editor .bottom-dock .undo-redo-bar:empty {
+  min-width: 38px;
+  min-height: 34px;
+  border: 1px dashed rgba(255, 255, 255, 0.22);
+}
+
 html.is-layout-editor .topbar-left.is-le-drop-target,
 html.is-layout-editor .topbar-right.is-le-drop-target,
 html.is-layout-editor .bottom-dock.is-le-drop-target,
 html.is-layout-editor .undo-redo-bar.is-le-drop-target {
   border-color: var(--accent);
-  background: rgba(245, 158, 11, 0.1);
-  box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.18);
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+html.is-layout-editor .bottom-dock .undo-redo-bar.is-le-drop-target {
+  border: 1px dashed var(--accent);
+  padding: 2px;
 }
 
 html.is-layout-editor [data-layout-id] {
-  border: 1px dashed rgba(245, 158, 11, 0.48) !important;
+  border: 1px dashed var(--accent-border) !important;
   background: rgba(255, 255, 255, 0.06) !important;
   cursor: grab;
   touch-action: none;
@@ -248,14 +287,14 @@ html.is-layout-editor [data-layout-id] {
 html.is-layout-editor [data-layout-id].is-le-holding {
   transform: scale(0.93);
   border-color: var(--accent) !important;
-  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.3);
+  box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
 html.is-layout-editor [data-layout-id].is-le-selected {
   border: 1.5px solid var(--accent) !important;
   background: var(--accent-soft) !important;
-  color: var(--accent-ink, #fde68a) !important;
-  box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.28);
+  color: var(--accent-ink) !important;
+  box-shadow: 0 0 0 2px var(--accent-soft);
 }
 
 html.is-layout-editor [data-layout-id].is-le-dragging-src {
@@ -267,7 +306,7 @@ html.is-layout-editor [data-layout-id].is-le-dragging-src {
   border-radius: 9px;
   border: 1.5px dashed var(--accent);
   background: var(--accent-soft);
-  box-shadow: inset 0 0 0 1px rgba(245, 158, 11, 0.22);
+  box-shadow: inset 0 0 0 1px var(--accent-border);
   transition: width 130ms ease, height 130ms ease;
   pointer-events: none;
 }
@@ -278,7 +317,7 @@ html.is-layout-editor [data-layout-id].is-le-dragging-src {
   pointer-events: none;
   margin: 0 !important;
   border: 1.5px solid var(--accent) !important;
-  background: rgba(22, 24, 31, 0.96) !important;
+  background: var(--panel-solid) !important;
   color: var(--text) !important;
   box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55);
   transform: scale(1.04);
@@ -309,7 +348,7 @@ html.is-layout-editor [data-layout-id].is-le-dragging-src {
 
 .le-dock-handle:hover,
 .bottom-dock.is-dock-moving .le-dock-handle {
-  color: var(--accent-ink, #fde68a);
+  color: var(--accent-ink);
   border-color: var(--accent);
   background: var(--accent-soft);
 }
@@ -332,8 +371,8 @@ html.is-layout-editor [data-layout-id].is-le-dragging-src {
   gap: 7px;
   padding: 4px 11px;
   border-radius: 999px;
-  background: rgba(16, 18, 24, 0.84);
-  border: 1px solid rgba(245, 158, 11, 0.38);
+  background: var(--panel);
+  border: 1px solid var(--accent-border);
   color: var(--text);
   font-size: 11px;
   font-weight: 500;
@@ -377,7 +416,7 @@ html.is-layout-editor [data-layout-id].is-le-dragging-src {
   padding: 6px 12px;
   border-radius: 12px;
   border: 1.5px dashed rgba(255, 255, 255, 0.35);
-  background: rgba(20, 22, 30, 0.72);
+  background: var(--panel);
   color: var(--text-dim);
   font-size: 11px;
   font-weight: 600;
@@ -387,9 +426,9 @@ html.is-layout-editor [data-layout-id].is-le-dragging-src {
 .le-snap-zone.is-hovered {
   border-color: var(--accent);
   border-style: solid;
-  background: rgba(245, 158, 11, 0.22);
-  color: var(--accent-ink, #fde68a);
-  box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.25);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  box-shadow: 0 0 0 2px var(--accent-border);
 }
 
 .le-snap-zone[data-snap-pos="top-left"] { top: 12px; left: 12px; width: 26%; height: 48px; }
@@ -409,8 +448,8 @@ html.is-layout-editor [data-layout-id].is-le-dragging-src {
   height: 46px;
   border-radius: 14px;
   border: 1.5px solid var(--accent);
-  background: rgba(20, 22, 30, 0.94);
-  color: var(--accent-ink, #fde68a);
+  background: var(--panel);
+  color: var(--accent-ink);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -433,7 +472,7 @@ html.is-layout-editor [data-layout-id].is-le-dragging-src {
 
 .le-fab-btn.is-open {
   background: var(--accent);
-  color: #14151a;
+  color: var(--accent-contrast, #14151a);
 }
 
 .le-fab-panel {
@@ -443,7 +482,7 @@ html.is-layout-editor [data-layout-id].is-le-dragging-src {
   flex-direction: column;
   border-radius: 16px;
   border: 1px solid var(--border-strong);
-  background: rgba(16, 18, 25, 0.96);
+  background: var(--panel);
   box-shadow: 0 18px 42px rgba(0, 0, 0, 0.62);
   backdrop-filter: blur(16px);
   overflow: hidden;
@@ -472,7 +511,7 @@ html.is-layout-editor [data-layout-id].is-le-dragging-src {
 
 .le-fab-title-wrap small {
   font-size: 10.5px;
-  color: var(--accent-ink, #fde68a);
+  color: var(--accent-ink);
 }
 
 .le-fab-scroll {
@@ -518,7 +557,7 @@ html.is-layout-editor [data-layout-id].is-le-dragging-src {
   padding: 2px 7px;
   border-radius: 999px;
   background: var(--accent-soft);
-  color: var(--accent-ink, #fde68a);
+  color: var(--accent-ink);
   font-size: 10px;
   font-weight: 600;
 }
@@ -577,7 +616,7 @@ html.is-layout-editor [data-layout-id].is-le-dragging-src {
 .le-mini-btn.is-accent {
   background: var(--accent-soft);
   border-color: var(--accent);
-  color: var(--accent-ink, #fde68a);
+  color: var(--accent-ink);
 }
 
 .le-move-grid {
@@ -634,7 +673,7 @@ html.is-layout-editor [data-layout-id].is-le-dragging-src {
 .le-pos-btn.is-active {
   background: var(--accent-soft);
   border-color: var(--accent);
-  color: var(--accent-ink, #fde68a);
+  color: var(--accent-ink);
 }
 
 .le-pos-center {
@@ -663,7 +702,7 @@ html.is-layout-editor [data-layout-id].is-le-dragging-src {
 .le-action-btn.is-primary {
   background: var(--accent);
   border-color: var(--accent);
-  color: #14151a;
+  color: var(--accent-contrast, #14151a);
 }
 
 .le-action-btn.is-danger {

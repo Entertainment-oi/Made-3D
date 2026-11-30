@@ -1,5 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+import { fileURLToPath } from 'node:url';
 import {
   DEFAULT_THEME_CONFIG,
   THEME_PRESETS,
@@ -8,6 +12,57 @@ import {
   buildThemeCssVars,
   applyThemeToDocument,
 } from '../editor/ui/themePreferences.js';
+
+const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+function extractHeadBootScript(htmlFileName) {
+  const html = fs.readFileSync(path.join(ROOT_DIR, htmlFileName), 'utf8');
+  const match = html.match(/<head>[\s\S]*?<script>([\s\S]*?)<\/script>/);
+  assert.ok(match, `Expected inline boot script in <head> of ${htmlFileName}`);
+  return match[1];
+}
+
+function runHeadBootScript(scriptCode, savedThemeConfig) {
+  const props = {};
+  const classes = new Set();
+  const dataset = {};
+  const fakeDoc = {
+    documentElement: {
+      dataset,
+      classList: {
+        add: (c) => classes.add(c),
+        remove: (c) => classes.delete(c),
+        contains: (c) => classes.has(c),
+      },
+      style: {
+        setProperty: (k, v) => {
+          props[k] = v;
+        },
+      },
+    },
+  };
+  const storageMap = new Map();
+  if (savedThemeConfig !== null) {
+    storageMap.set('made3d_theme_config_v1', JSON.stringify(savedThemeConfig));
+  }
+  const context = {
+    document: fakeDoc,
+    navigator: { userAgent: 'Mozilla/5.0 (X11; Linux x86_64)', maxTouchPoints: 0 },
+    window: {
+      innerWidth: 1280,
+      innerHeight: 800,
+      location: { search: '' },
+      matchMedia: () => ({ matches: false }),
+    },
+    localStorage: {
+      getItem: (k) => (storageMap.has(k) ? storageMap.get(k) : null),
+      setItem: (k, v) => storageMap.set(k, String(v)),
+      removeItem: (k) => storageMap.delete(k),
+    },
+  };
+  vm.runInNewContext(scriptCode, context);
+  return { props, dataset, classes };
+}
 
 test('normalizeHexColor validates and normalizes 3/6 digit hex colors', () => {
   assert.equal(normalizeHexColor('#ABC'), '#aabbcc');
@@ -67,4 +122,71 @@ test('applyThemeToDocument writes CSS variables to documentElement.style', () =>
   assert.equal(fakeDoc.documentElement.dataset.themePreset, 'violet');
   assert.equal(props.get('--accent'), '#a78bfa');
   assert.equal(props.get('--accent-strong'), '#7c3aed');
+});
+
+test('inline <head> theme bootstrap in index.html, studio.html, and settings.html matches buildThemeCssVars', () => {
+  const configs = [
+    ...THEME_PRESETS.map((p) => ({ presetId: p.id })),
+    { presetId: 'custom', customHex: '#2de' },
+    { presetId: 'custom', customHex: '#4f46e5' },
+    { presetId: 'custom', customHex: '#fde047' },
+  ];
+
+  for (const htmlFile of ['index.html', 'studio.html', 'settings.html']) {
+    const scriptCode = extractHeadBootScript(htmlFile);
+    for (const cfg of configs) {
+      const expected = buildThemeCssVars(cfg);
+      const actual = runHeadBootScript(scriptCode, cfg);
+      assert.equal(
+        actual.dataset.themePreset,
+        expected.presetId,
+        `${htmlFile} dataset.themePreset mismatch for ${JSON.stringify(cfg)}`
+      );
+      assert.deepEqual(
+        actual.props,
+        expected.vars,
+        `${htmlFile} CSS vars mismatch for ${JSON.stringify(cfg)}`
+      );
+    }
+  }
+});
+
+test('boot loader styles use theme variables instead of hardcoded amber or dark background', () => {
+  const files = ['projects.css', 'settings.css', 'styles/mobile-landscape.css'];
+  for (const relPath of files) {
+    const css = fs.readFileSync(path.join(ROOT_DIR, relPath), 'utf8');
+    const blockMatch = css.match(/\.app-boot-loader\s*\{([^}]*)\}/);
+    assert.ok(blockMatch, `Missing .app-boot-loader rule in ${relPath}`);
+    const block = blockMatch[1];
+    assert.match(block, /var\(--accent-soft\)/, `${relPath} .app-boot-loader should use var(--accent-soft)`);
+    assert.match(block, /var\(--bg\)/, `${relPath} .app-boot-loader should use var(--bg)`);
+    assert.ok(!block.includes('#0d0e12'), `${relPath} .app-boot-loader must not hardcode #0d0e12`);
+    assert.ok(!block.includes('rgba(245, 158, 11,'), `${relPath} .app-boot-loader must not hardcode amber rgba`);
+  }
+});
+
+test('stylesheets do not hardcode amber tint or #fde68a outside :root token defaults', () => {
+  const cssFiles = [
+    'styles/base.css',
+    'styles/dock-and-popovers.css',
+    'styles/tools-bars.css',
+    'styles/animation-and-modals.css',
+    'styles/mobile-landscape.css',
+    'styles/web-controls.css',
+    'styles/layout-editor.css',
+    'projects.css',
+    'settings.css',
+  ];
+  for (const relPath of cssFiles) {
+    const css = fs.readFileSync(path.join(ROOT_DIR, relPath), 'utf8');
+    const withoutRoot = css.replace(/:root\s*\{[^}]*\}/g, '');
+    assert.ok(
+      !withoutRoot.includes('#fde68a'),
+      `${relPath} should use var(--accent-ink) instead of #fde68a outside :root`
+    );
+    assert.ok(
+      !/rgba\(\s*245\s*,\s*158\s*,\s*11\s*,/.test(withoutRoot),
+      `${relPath} should use theme accent tokens instead of rgba(245, 158, 11, ...) outside :root`
+    );
+  }
 });

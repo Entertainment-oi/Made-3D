@@ -5,6 +5,10 @@ import {
   REQUIRED_STORAGE_FOLDERS,
   readStoragePreferences,
   writeStoragePreferences,
+  isCrossOriginIframe,
+  getDeviceFolderCapability,
+  isDeviceFolderSupported,
+  getDeviceStorageStatus,
   sanitizeStorageFilename,
   buildProjectStorageFilename,
   inspectAndEnsureSubfolders,
@@ -279,3 +283,82 @@ test('syncAllExistingToDeviceFolder pushes all projects and both control modes a
   assert.equal(root._dirs.get('controles')._files.size, 2);
   assert.equal(root._dirs.has('exportaciones'), true);
 });
+
+test('cross-origin iframe blocks showDirectoryPicker cleanly without throwing SecurityError', async () => {
+  const mem = createMemoryStorage();
+  let pickerCalled = false;
+
+  const crossOriginIframeWin = {
+    self: {},
+    top: {
+      get location() {
+        throw new Error('Blocked a frame with origin from accessing a cross-origin frame.');
+      },
+    },
+    location: {
+      origin: 'https://ais-dev.example.run.app',
+      ancestorOrigins: ['https://aistudio.google.com'],
+    },
+    showDirectoryPicker() {
+      pickerCalled = true;
+      const err = new Error(
+        "Failed to execute 'showDirectoryPicker' on 'Window': Cross origin sub frames aren't allowed to show a file picker."
+      );
+      err.name = 'SecurityError';
+      throw err;
+    },
+  };
+
+  assert.equal(isCrossOriginIframe(crossOriginIframeWin), true);
+  assert.deepEqual(getDeviceFolderCapability(crossOriginIframeWin), {
+    hasPickerApi: true,
+    blockedByIframe: true,
+    supported: false,
+  });
+  assert.equal(isDeviceFolderSupported(crossOriginIframeWin), false);
+
+  const pickRes = await pickDeviceFolderAndPrepare({
+    win: crossOriginIframeWin,
+    storage: mem,
+    persistHandle: false,
+  });
+  assert.equal(pickerCalled, false);
+  assert.equal(pickRes.ok, false);
+  assert.equal(pickRes.unsupported, true);
+  assert.equal(pickRes.blockedByIframe, true);
+  assert.match(pickRes.error, /vista embebida/i);
+
+  const secErrRes = await pickDeviceFolderAndPrepare({
+    pickerFn: async () => {
+      const err = new Error(
+        "Failed to execute 'showDirectoryPicker' on 'Window': Cross origin sub frames aren't allowed to show a file picker."
+      );
+      err.name = 'SecurityError';
+      throw err;
+    },
+    storage: mem,
+    persistHandle: false,
+  });
+  assert.equal(secErrRes.ok, false);
+  assert.equal(secErrRes.unsupported, true);
+  assert.equal(secErrRes.blockedByIframe, true);
+  assert.match(secErrRes.error, /vista embebida/i);
+
+  const topWin = {};
+  topWin.self = topWin;
+  topWin.top = topWin;
+  topWin.location = { origin: 'https://ais-dev.example.run.app', href: 'https://ais-dev.example.run.app/settings.html' };
+  topWin.showDirectoryPicker = async () => createMockDirectoryHandle('PhoneFolder');
+
+  assert.equal(isCrossOriginIframe(topWin), false);
+  assert.equal(isDeviceFolderSupported(topWin), true);
+
+  const statusInIframe = await getDeviceStorageStatus({
+    win: crossOriginIframeWin,
+    storage: mem,
+  });
+  assert.equal(statusInIframe.supported, false);
+  assert.equal(statusInIframe.hasPickerApi, true);
+  assert.equal(statusInIframe.blockedByIframe, true);
+});
+

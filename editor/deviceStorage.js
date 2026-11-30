@@ -111,8 +111,40 @@ export function syncStoragePreferencesAcrossTabs(onChange) {
   return () => window.removeEventListener('storage', handler);
 }
 
+export function isCrossOriginIframe(win = typeof window !== 'undefined' ? window : null) {
+  if (!win) return false;
+  try {
+    if (!win.top || win.self === win.top) return false;
+  } catch (_) {
+    return true;
+  }
+  try {
+    const ancestorOrigins = win.location?.ancestorOrigins;
+    if (ancestorOrigins && ancestorOrigins.length > 0) {
+      const ownOrigin = win.location.origin;
+      for (let i = 0; i < ancestorOrigins.length; i++) {
+        if (ancestorOrigins[i] !== ownOrigin) return true;
+      }
+    }
+    void win.top.location.href;
+    return false;
+  } catch (_) {
+    return true;
+  }
+}
+
+export function getDeviceFolderCapability(win = typeof window !== 'undefined' ? window : null) {
+  const hasPickerApi = Boolean(win && typeof win.showDirectoryPicker === 'function');
+  const blockedByIframe = isCrossOriginIframe(win);
+  return {
+    hasPickerApi,
+    blockedByIframe,
+    supported: hasPickerApi && !blockedByIframe,
+  };
+}
+
 export function isDeviceFolderSupported(win = typeof window !== 'undefined' ? window : null) {
-  return Boolean(win && typeof win.showDirectoryPicker === 'function');
+  return getDeviceFolderCapability(win).supported;
 }
 
 export function sanitizeStorageId(id) {
@@ -301,16 +333,35 @@ export async function inspectAndEnsureSubfolders(rootHandle, { createMissing = t
 }
 
 export async function pickDeviceFolderAndPrepare({
-  pickerFn = typeof window !== 'undefined' && typeof window.showDirectoryPicker === 'function'
-    ? (opts) => window.showDirectoryPicker(opts)
-    : null,
+  pickerFn = undefined,
+  win = typeof window !== 'undefined' ? window : null,
   storage = typeof localStorage !== 'undefined' ? localStorage : null,
   persistHandle = true,
 } = {}) {
-  if (!pickerFn) {
+  const usingDefaultPicker = typeof pickerFn !== 'function';
+  const capability = usingDefaultPicker ? getDeviceFolderCapability(win) : null;
+  const resolvedPickerFn = usingDefaultPicker
+    ? capability.supported
+      ? (opts) => win.showDirectoryPicker(opts)
+      : null
+    : pickerFn;
+
+  if (usingDefaultPicker && capability.blockedByIframe) {
     return {
       ok: false,
       unsupported: true,
+      blockedByIframe: true,
+      cancelled: false,
+      error:
+        'El navegador bloquea elegir carpetas dentro de una vista embebida. Ábrelo en una pestaña nueva.',
+    };
+  }
+
+  if (!resolvedPickerFn) {
+    return {
+      ok: false,
+      unsupported: true,
+      blockedByIframe: false,
       cancelled: false,
       error: 'Tu navegador actual no permite elegir carpetas locales directamente.',
     };
@@ -318,21 +369,47 @@ export async function pickDeviceFolderAndPrepare({
 
   let handle = null;
   try {
-    handle = await pickerFn({ id: 'made3d_workspace', mode: 'readwrite' });
+    handle = await resolvedPickerFn({ id: 'made3d_workspace', mode: 'readwrite' });
   } catch (err) {
     if (err?.name === 'AbortError') {
-      return { ok: false, cancelled: true, unsupported: false, error: '' };
+      return {
+        ok: false,
+        cancelled: true,
+        unsupported: false,
+        blockedByIframe: false,
+        error: '',
+      };
+    }
+    const msg = String(err?.message || '');
+    const isIframeSecurityErr =
+      err?.name === 'SecurityError' || /cross[- ]origin|sub[- ]?frames|file picker/i.test(msg);
+    if (isIframeSecurityErr) {
+      return {
+        ok: false,
+        cancelled: false,
+        unsupported: true,
+        blockedByIframe: true,
+        error:
+          'El navegador bloquea elegir carpetas dentro de una vista embebida. Ábrelo en una pestaña nueva.',
+      };
     }
     return {
       ok: false,
       cancelled: false,
       unsupported: false,
-      error: err?.message || 'No se pudo abrir el selector de carpetas.',
+      blockedByIframe: false,
+      error: msg || 'No se pudo abrir el selector de carpetas.',
     };
   }
 
   if (!handle) {
-    return { ok: false, cancelled: true, unsupported: false, error: '' };
+    return {
+      ok: false,
+      cancelled: true,
+      unsupported: false,
+      blockedByIframe: false,
+      error: '',
+    };
   }
 
   const permission = await verifyDirectoryPermission(handle, { request: true });
@@ -381,14 +458,18 @@ export async function getDeviceStorageStatus({
   requestPermission = false,
   storage = typeof localStorage !== 'undefined' ? localStorage : null,
   handleOverride = null,
+  win = typeof window !== 'undefined' ? window : null,
 } = {}) {
   const prefs = readStoragePreferences(storage);
-  const supported = isDeviceFolderSupported();
+  const capability = getDeviceFolderCapability(win);
+  const supported = capability.supported;
   const handle = handleOverride || (await getSavedDirectoryHandle());
 
   if (!handle) {
     return {
       supported,
+      hasPickerApi: capability.hasPickerApi,
+      blockedByIframe: capability.blockedByIframe,
       prefs,
       hasHandle: false,
       permission: 'unavailable',
@@ -404,6 +485,8 @@ export async function getDeviceStorageStatus({
 
   return {
     supported,
+    hasPickerApi: capability.hasPickerApi,
+    blockedByIframe: capability.blockedByIframe,
     prefs: readStoragePreferences(storage),
     hasHandle: true,
     permission,

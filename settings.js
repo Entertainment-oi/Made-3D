@@ -196,6 +196,7 @@ function initStorageSection() {
   const permBadgeEl = document.getElementById('pref-storage-perm-badge');
   const btnPickFolder = document.getElementById('btn-storage-pick-folder');
   const btnPickLabel = document.getElementById('btn-storage-pick-label');
+  const btnOpenStandalone = document.getElementById('btn-storage-open-standalone');
   const btnReauth = document.getElementById('btn-storage-reauth');
   const btnSync = document.getElementById('btn-storage-sync');
   const syncNoteEl = document.getElementById('pref-storage-sync-note');
@@ -208,6 +209,15 @@ function initStorageSection() {
 
   let _busy = false;
   let _lastStatus = null;
+
+  if (btnOpenStandalone && typeof window !== 'undefined') {
+    try {
+      const standaloneUrl = new URL('./settings.html', window.location.href);
+      standaloneUrl.searchParams.set('section', 'preferencias');
+      standaloneUrl.searchParams.set('pref', 'almacenamiento');
+      btnOpenStandalone.href = standaloneUrl.toString();
+    } catch (_) {}
+  }
 
   function renderSubfolderPill(el, status, hasFolder) {
     if (!el) return;
@@ -235,6 +245,9 @@ function initStorageSection() {
     const prefs = status?.prefs || readStoragePreferences();
     const isFolderMode = prefs.mode === 'folder';
     const supported = Boolean(status?.supported ?? isDeviceFolderSupported());
+    const blockedByIframe = Boolean(status?.blockedByIframe);
+    const hasPickerApi = status?.hasPickerApi !== undefined ? Boolean(status.hasPickerApi) : supported;
+    const canOpenStandaloneForPicker = blockedByIframe && hasPickerApi;
     const hasHandle = Boolean(status?.hasHandle);
     const permission = status?.permission || 'unavailable';
     const folderName = prefs.folderName || status?.handle?.name || '';
@@ -248,7 +261,9 @@ function initStorageSection() {
       badgeEl.textContent = isFolderMode
         ? folderName
           ? `Carpeta · ${folderName}`
-          : 'Carpeta local'
+          : blockedByIframe
+            ? 'Vista embebida'
+            : 'Carpeta local'
         : 'Navegador';
     }
 
@@ -256,6 +271,9 @@ function initStorageSection() {
       if (!isFolderMode) {
         hintEl.textContent =
           'De forma predeterminada Made3D guarda tus proyectos y controles internamente en el navegador y descarga las exportaciones de forma normal.';
+      } else if (canOpenStandaloneForPicker) {
+        hintEl.textContent =
+          'El navegador bloquea el selector de carpetas cuando la web está dentro de una vista embebida (iframe). Ábrela en una pestaña nueva para elegir una carpeta del dispositivo, o sigue usando el guardado en el navegador.';
       } else if (!supported) {
         hintEl.textContent =
           'Este navegador no permite seleccionar carpetas locales del dispositivo. Se mantendrá el guardado seguro en el navegador hasta que uses un navegador compatible.';
@@ -275,7 +293,10 @@ function initStorageSection() {
         : 'Carpeta del dispositivo';
     }
     if (folderSubtitleEl) {
-      if (!supported) {
+      if (canOpenStandaloneForPicker) {
+        folderSubtitleEl.textContent =
+          'Por seguridad del navegador, las vistas embebidas (iframe) no pueden abrir el selector de carpetas. Pulsa "Abrir en pestaña nueva" para elegir tu carpeta directamente.';
+      } else if (!supported) {
         folderSubtitleEl.textContent =
           'La API de acceso a carpetas del sistema no está disponible en este navegador o vista embebida.';
       } else if (hasHandle && permission === 'granted') {
@@ -291,7 +312,8 @@ function initStorageSection() {
     }
 
     if (permBadgeEl) {
-      if (!supported) permBadgeEl.textContent = 'No compatible';
+      if (blockedByIframe) permBadgeEl.textContent = 'Vista embebida';
+      else if (!supported) permBadgeEl.textContent = 'No compatible';
       else if (!hasHandle) permBadgeEl.textContent = 'Sin carpeta';
       else if (permission === 'granted') permBadgeEl.textContent = 'Permiso activo';
       else if (permission === 'prompt') permBadgeEl.textContent = 'Requiere permiso';
@@ -299,10 +321,14 @@ function initStorageSection() {
     }
 
     if (btnPickFolder) {
+      btnPickFolder.hidden = canOpenStandaloneForPicker;
       btnPickFolder.disabled = !supported || _busy;
     }
     if (btnPickLabel) {
       btnPickLabel.textContent = hasHandle ? 'Cambiar carpeta' : 'Elegir carpeta';
+    }
+    if (btnOpenStandalone) {
+      btnOpenStandalone.hidden = !canOpenStandaloneForPicker;
     }
     if (btnReauth) {
       btnReauth.hidden = !supported || !hasHandle || permission === 'granted';
@@ -355,7 +381,11 @@ function initStorageSection() {
       const picked = await pickDeviceFolderAndPrepare();
       if (picked.unsupported) {
         await refreshStorageStatus();
-        showToast(picked.error || 'Este navegador no soporta elegir carpetas.', true);
+        showToast(
+          picked.error || 'Este navegador no soporta elegir carpetas.',
+          true,
+          picked.blockedByIframe ? 3600 : 2600
+        );
         return;
       }
       if (picked.cancelled) {
@@ -401,7 +431,13 @@ function initStorageSection() {
     if (!status.supported) {
       writeStoragePreferences({ mode: 'folder' });
       await refreshStorageStatus();
-      showToast('Este navegador no permite elegir carpetas locales.', true);
+      showToast(
+        status.blockedByIframe && status.hasPickerApi
+          ? 'Las vistas embebidas bloquean elegir carpetas. Pulsa "Abrir en pestaña nueva".'
+          : 'Este navegador no permite elegir carpetas locales.',
+        true,
+        3600
+      );
       return;
     }
     if (!status.hasHandle) {

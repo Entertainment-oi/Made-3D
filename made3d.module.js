@@ -21,6 +21,14 @@ export { Scene } from './src/core/Scene.js';
 export { Fog, FogExp2 } from './src/core/Fog.js';
 export { Raycaster } from './src/core/Raycaster.js';
 export { computeBounds, computeSceneReference, autoScaleObject, resetAutoScale } from './src/core/autoScale.js';
+export {
+  isCssLandscape90,
+  getLogicalViewportSize,
+  clientToViewportPoint,
+  clientToLocalPointFromRect,
+  clientToLocalPoint,
+  isMobilePhoneDevice,
+} from './src/core/viewportCoords.js';
 
 // cámaras
 export { Camera, PerspectiveCamera, OrthographicCamera } from './src/cameras/Camera.js';

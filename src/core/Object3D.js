@@ -347,6 +347,10 @@ export class Object3D extends EventEmitter {
   getWorldPosition(target = new Vec3()) {
     return target.setFromMatrixPosition(this.matrixWorld);
   }
+  getWorldForward(target = new Vec3()) {
+    const e = this.matrixWorld.elements;
+    return target.set(-e[8], -e[9], -e[10]).normalize();
+  }
   getPivotWorldPosition(target = new Vec3()) {
     const pv = this.pivot;
     if (!pv || (pv.x === 0 && pv.y === 0 && pv.z === 0)) {
@@ -507,5 +511,22 @@ export class Object3D extends EventEmitter {
   }
   resetAutoScale() {
     return resetAutoScale(this);
+  }
+  static computeWorldCentroid(objects, target = new Vec3()) {
+    const list = Array.isArray(objects) ? objects : [];
+    let sx = 0, sy = 0, sz = 0, count = 0;
+    for (let i = 0; i < list.length; i++) {
+      const obj = list[i];
+      if (!obj) continue;
+      if (typeof obj.updateWorldMatrix === 'function') obj.updateWorldMatrix(true, false);
+      if (typeof obj.getWorldPosition === 'function') {
+        const wp = obj.getWorldPosition(_pp);
+        sx += wp.x; sy += wp.y; sz += wp.z;
+        count++;
+      }
+    }
+    if (count > 0) target.set(sx / count, sy / count, sz / count);
+    else target.set(0, 0, 0);
+    return target;
   }
 }

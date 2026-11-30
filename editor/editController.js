@@ -1,14 +1,7 @@
 import {
-  MeshEditor,
   ensureEditableBase,
   getMeshSubsurf,
-  setMeshSubsurf,
-  applyMeshSubsurf,
-  snapshotMeshModelingState,
-  isSubsurfSupported,
   canIncrementSubsurf,
-  getMeshDensityInfo,
-  hasModelingStateChanged,
 } from '../src/modules/modeling.js';
 import { drawLightsOverlay, drawCamerasOverlay } from '../src/modules/gizmo.js';
 import { dom, setStatus } from './dom.js';
@@ -26,124 +19,28 @@ import { setSculptMode } from './sculptController.js';
 import { exitCameraView } from './cameraView.js';
 import { syncSelectedUI, syncAppModeUI, syncGizmoXyzPanel, renderObjectList } from './inspectorUI.js';
 import { syncAllRanges } from './ui/rangeControls.js';
+import {
+  getEditablePrimaryMesh,
+  getSelectedMergeTargetMeshes,
+  renderMergeTargetsList,
+} from './edit/mergeTargets.js';
+import {
+  syncSubsurfUI,
+  updateEditDensityPreview,
+  runEditDensityStep as runEditDensityStepImpl,
+  runEditDensityScale as runEditDensityScaleImpl,
+  setSelectedSubsurfOptions as setSelectedSubsurfOptionsImpl,
+  stepSelectedSubsurf as stepSelectedSubsurfImpl,
+  applySelectedSubsurf as applySelectedSubsurfImpl,
+} from './edit/subsurfDensity.js';
 
-const mergeTargetMeshes = new Set();
-let _lastMergePrimary = null;
-
-function collectMergeableSceneMeshes() {
-  const seen = new Set();
-  const list = [];
-  for (const root of sceneStore.userObjects) {
-    if (!root) continue;
-    const meshes = root.collectMeshes ? root.collectMeshes({ includeSelf: true }) : [root];
-    for (const m of meshes) {
-      if (!m || seen.has(m)) continue;
-      if (m.isMesh && m.geometry && !m.isFloor && !m.isSkinnedMesh) {
-        seen.add(m);
-        list.push(m);
-      }
-    }
-  }
-  return list;
-}
-
-export function getSelectedMergeTargetMeshes() {
-  const available = new Set(collectMergeableSceneMeshes());
-  const out = [];
-  for (const m of mergeTargetMeshes) {
-    if (available.has(m)) out.push(m);
-  }
-  return out;
-}
-
-export function renderMergeTargetsList() {
-  const container = dom.editMergeTargetsList;
-  const available = collectMergeableSceneMeshes();
-  const availSet = new Set(available);
-
-  for (const m of [...mergeTargetMeshes]) {
-    if (!availSet.has(m)) mergeTargetMeshes.delete(m);
-  }
-
-  const activePrimary = edit.active && edit.editor.mesh ? edit.editor.mesh : getEditablePrimaryMesh();
-  if (activePrimary && availSet.has(activePrimary) && activePrimary !== _lastMergePrimary) {
-    mergeTargetMeshes.add(activePrimary);
-    _lastMergePrimary = activePrimary;
-  }
-  for (const sel of sceneStore.selectedList) {
-    if (sel && availSet.has(sel) && sceneStore.selectedList.length > 1) {
-      mergeTargetMeshes.add(sel);
-    }
-  }
-  if (!mergeTargetMeshes.size && activePrimary && availSet.has(activePrimary)) {
-    mergeTargetMeshes.add(activePrimary);
-  }
-
-  if (dom.btnEditMergeMeshes) {
-    const checkedCount = getSelectedMergeTargetMeshes().length;
-    dom.btnEditMergeMeshes.disabled = !edit.active || available.length < 2;
-    dom.btnEditMergeMeshes.textContent = checkedCount >= 2 ? `Mallas (${checkedCount})` : 'Mallas';
-  }
-
-  if (!container) return;
-  container.innerHTML = '';
-
-  if (available.length < 2) {
-    const note = document.createElement('div');
-    note.className = 'meta-text';
-    note.textContent = 'Agrega al menos 2 mallas en la escena para fusionarlas.';
-    container.appendChild(note);
-    return;
-  }
-
-  for (const mesh of available) {
-    const checked = mergeTargetMeshes.has(mesh);
-    const label = document.createElement('label');
-    label.className = 'merge-target-item' + (checked ? ' is-checked' : '');
-
-    const cb = document.createElement('input');
-    cb.type = 'checkbox';
-    cb.checked = checked;
-    cb.addEventListener('change', () => {
-      if (cb.checked) mergeTargetMeshes.add(mesh);
-      else mergeTargetMeshes.delete(mesh);
-      label.classList.toggle('is-checked', cb.checked);
-      if (dom.btnEditMergeMeshes) {
-        const count = getSelectedMergeTargetMeshes().length;
-        dom.btnEditMergeMeshes.textContent = count >= 2 ? `Mallas (${count})` : 'Mallas';
-      }
-    });
-
-    const nameSpan = document.createElement('span');
-    nameSpan.className = 'merge-target-name';
-    nameSpan.textContent = mesh === activePrimary
-      ? `${mesh.name || `Malla #${mesh.id}`} (activa)`
-      : (mesh.name || `Malla #${mesh.id}`);
-
-    const faceCount = mesh._subsurf?.baseMesh
-      ? mesh._subsurf.baseMesh.faces.length
-      : Math.floor((mesh.geometry?.getStats?.().triangles) || 0);
-    const countSpan = document.createElement('span');
-    countSpan.className = 'merge-target-count';
-    countSpan.textContent = `${faceCount}c`;
-
-    label.append(cb, nameSpan, countSpan);
-    container.appendChild(label);
-  }
-}
-
-export function getEditablePrimaryMesh() {
-  if (MeshEditor.isEditable(sceneStore.selected)) return sceneStore.selected;
-  if (sceneStore.selected) {
-    const parts = sceneStore.selected.collectMeshes({ includeSelf: true }).filter(MeshEditor.isEditable);
-    if (parts.length) return parts[0];
-  }
-  for (const root of sceneStore.userObjects) {
-    const parts = root.collectMeshes({ includeSelf: true }).filter(MeshEditor.isEditable);
-    if (parts.length) return parts[0];
-  }
-  return null;
-}
+export {
+  getEditablePrimaryMesh,
+  getSelectedMergeTargetMeshes,
+  renderMergeTargetsList,
+  syncSubsurfUI,
+  updateEditDensityPreview,
+};
 
 export function closeEditFlyouts(exceptId = null) {
   const flyouts = [
@@ -173,38 +70,6 @@ export function toggleEditFlyout(flyoutEl) {
   dom.btnEditSmoothToggle?.classList.toggle('is-active', Boolean(dom.popEditSmooth && !dom.popEditSmooth.hidden));
   dom.btnEditMergeToggle?.classList.toggle('is-active', Boolean(dom.popEditMerge && !dom.popEditMerge.hidden));
   dom.btnEditMore?.classList.toggle('is-active', Boolean(dom.popEditMore && !dom.popEditMore.hidden));
-}
-
-export function syncSubsurfUI() {
-  const obj = sceneStore.selected;
-  const supported = Boolean(obj && isSubsurfSupported(obj));
-  if (dom.subsurfGroup) dom.subsurfGroup.hidden = !supported;
-  if (!supported) return;
-
-  const mod = getMeshSubsurf(obj);
-  const level = mod ? mod.level : 0;
-  const smoothnessPct = Math.round((mod?.smoothness ?? 1) * 100);
-  const showCage = mod ? mod.showCage !== false : true;
-  const alwaysShowCage = Boolean(mod && mod.alwaysShowCage);
-  const smoothShading = mod ? mod.smoothShading !== false : true;
-  const canInc = canIncrementSubsurf(obj);
-
-  if (dom.btnSubsurfDec) dom.btnSubsurfDec.disabled = level <= 0;
-  if (dom.btnSubsurfInc) dom.btnSubsurfInc.disabled = !canInc;
-  if (dom.subsurfLevelVal) dom.subsurfLevelVal.textContent = `×${level}`;
-  if (dom.subsurfLevelBadge) {
-    dom.subsurfLevelBadge.textContent = level > 0 ? `Suave ×${level}` : 'Original';
-  }
-  if (dom.subsurfSmoothness && document.activeElement !== dom.subsurfSmoothness) {
-    dom.subsurfSmoothness.value = String(smoothnessPct);
-  }
-  if (dom.subsurfSmoothnessNum && document.activeElement !== dom.subsurfSmoothnessNum) {
-    dom.subsurfSmoothnessNum.value = String(smoothnessPct);
-  }
-  if (dom.subsurfShowCage) dom.subsurfShowCage.checked = showCage;
-  if (dom.subsurfAlwaysCage) dom.subsurfAlwaysCage.checked = alwaysShowCage;
-  if (dom.subsurfSmoothShading) dom.subsurfSmoothShading.checked = smoothShading;
-  if (dom.btnSubsurfApply) dom.btnSubsurfApply.disabled = level <= 0;
 }
 
 export function syncEditUI() {
@@ -333,100 +198,24 @@ export function syncEditUI() {
   syncAllRanges();
 }
 
-export function updateEditDensityPreview(meshOverride = null, { syncInputs = false, forceSyncInputs = false } = {}) {
-  const active = Boolean(edit.active);
-  const targetMesh = meshOverride || (active ? edit.editor.mesh : getEditablePrimaryMesh());
-  const baseOverride = active && edit.editor.mesh === targetMesh ? edit.editor.baseMesh : null;
-  const requestedPct = syncInputs ? null : (dom.editDensityScaleNum?.value ?? dom.editDensityScale?.value ?? null);
-  const info = getMeshDensityInfo(targetMesh, requestedPct, {
-    isEditable: active,
-    baseMeshOverride: baseOverride,
-  });
-
-  if (dom.editDensityScale) dom.editDensityScale.max = String(info.maxPct);
-  if (dom.editDensityScaleNum) dom.editDensityScaleNum.max = String(info.maxPct);
-
-  const isEditingScaleInput =
-    document.activeElement === dom.editDensityScale ||
-    document.activeElement === dom.editDensityScaleNum;
-
-  let effectiveInfo = info;
-  if (syncInputs && (forceSyncInputs || !isEditingScaleInput)) {
-    const syncVal = String(info.currentPct);
-    if (dom.editDensityScale) dom.editDensityScale.value = syncVal;
-    if (dom.editDensityScaleNum) dom.editDensityScaleNum.value = syncVal;
-    effectiveInfo = getMeshDensityInfo(targetMesh, info.currentPct, {
-      isEditable: active,
-      baseMeshOverride: baseOverride,
-    });
-  } else if (syncInputs) {
-    effectiveInfo = getMeshDensityInfo(
-      targetMesh,
-      dom.editDensityScaleNum?.value ?? dom.editDensityScale?.value ?? info.currentPct,
-      { isEditable: active, baseMeshOverride: baseOverride }
-    );
-  }
-
-  const { base, baseVerts, originVerts, targetVerts, canDec, canInc, canScale } = effectiveInfo;
-
-  if (dom.editDensityBadge) {
-    dom.editDensityBadge.textContent =
-      originVerts && originVerts !== baseVerts
-        ? `${baseVerts} / ${originVerts} V`
-        : `${baseVerts} V`;
-  }
-  if (dom.editDensityVal) {
-    dom.editDensityVal.textContent = !baseVerts || targetVerts === baseVerts
-      ? `${baseVerts} V`
-      : `${baseVerts} → ${targetVerts === originVerts ? originVerts : `~${targetVerts}`} V`;
-  }
-  if (dom.btnEditDensityDec) dom.btnEditDensityDec.disabled = !canDec;
-  if (dom.btnEditDensityInc) dom.btnEditDensityInc.disabled = !canInc;
-  if (dom.editDensityScale) dom.editDensityScale.disabled = !active || !base;
-  if (dom.editDensityScaleNum) dom.editDensityScaleNum.disabled = !active || !base;
-  if (dom.btnEditDensityApply) dom.btnEditDensityApply.disabled = !canScale;
-}
-
-function syncDensityScaleInputsToCurrent() {
-  updateEditDensityPreview(null, { syncInputs: true, forceSyncInputs: true });
-}
-
 export function runEditDensityStep(delta) {
-  if (!edit.active && !setEditMode(true)) return;
-  const mode = delta > 0 ? 'inc' : 'dec';
-  const res = edit.editor.adjustVertexDensity({ mode });
-  if (!res.changed) {
-    syncDensityScaleInputsToCurrent();
-    setStatus(res.error || 'No se pudo modificar la densidad de vértices.', true);
-    syncEditUI();
-    return;
-  }
-  syncEditUI();
-  syncDensityScaleInputsToCurrent();
-  syncSelectedUI();
-  setStatus(
-    `Densidad ${delta > 0 ? 'aumentada' : 'disminuida'}: ${res.beforeVerts} → ${res.afterVerts} vértices.`
-  );
+  runEditDensityStepImpl(delta, { setEditMode, syncEditUI });
 }
 
 export function runEditDensityScale(rawPct) {
-  if (!edit.active && !setEditMode(true)) return;
-  const info = getMeshDensityInfo(edit.editor.mesh, rawPct, {
-    isEditable: true,
-    baseMeshOverride: edit.editor.baseMesh,
-  });
-  const pct = info.targetPct;
-  const res = edit.editor.adjustVertexDensity({ mode: 'scale', factor: pct / 100, reference: 'origin' });
-  if (!res.changed) {
-    syncDensityScaleInputsToCurrent();
-    setStatus(res.error || 'No se pudo ajustar la densidad de vértices.', true);
-    syncEditUI();
-    return;
-  }
-  syncEditUI();
-  syncDensityScaleInputsToCurrent();
-  syncSelectedUI();
-  setStatus(`Densidad ajustada (${pct}%): ${res.beforeVerts} → ${res.afterVerts} vértices.`);
+  runEditDensityScaleImpl(rawPct, { setEditMode, syncEditUI });
+}
+
+export function setSelectedSubsurfOptions(opts, options = {}) {
+  setSelectedSubsurfOptionsImpl(opts, options, { syncEditUI });
+}
+
+export function stepSelectedSubsurf(delta) {
+  stepSelectedSubsurfImpl(delta, { syncEditUI });
+}
+
+export function applySelectedSubsurf() {
+  applySelectedSubsurfImpl({ syncEditUI });
 }
 
 export function setEditMode(enabled) {
@@ -529,79 +318,6 @@ export function setEditCutMode(mode) {
       ? 'Modo Bucle 360° activo: arrastra horizontal o verticalmente sobre la malla.'
       : 'Modo Línea libre activo: traza sobre las caras que quieras cortar.'
   );
-}
-
-export function setSelectedSubsurfOptions(opts, { commitHistory = true, beforeState: externalBefore = null } = {}) {
-  const target = edit.active && edit.editor.mesh ? edit.editor.mesh : getEditablePrimaryMesh();
-  if (!target || !isSubsurfSupported(target)) return;
-
-  const beforeState = externalBefore || (commitHistory ? snapshotMeshModelingState(target) : null);
-  const mod = setMeshSubsurf(target, opts);
-  if (!mod) return;
-
-  if (commitHistory) {
-    const afterState = snapshotMeshModelingState(target);
-    if (hasModelingStateChanged(beforeState, afterState)) {
-      history.push({
-        type: 'meshEdit',
-        mesh: target,
-        beforeState,
-        afterState,
-        label: 'Alisar objeto',
-      });
-    }
-  }
-
-  syncEditUI();
-  syncSelectedUI();
-  if (opts.level !== undefined) {
-    setStatus(
-      mod.level > 0
-        ? `Alisado ×${mod.level} aplicado sobre la jaula original.`
-        : 'Alisado desactivado (malla original visible).'
-    );
-  }
-}
-
-export function stepSelectedSubsurf(delta) {
-  const target = edit.active && edit.editor.mesh ? edit.editor.mesh : getEditablePrimaryMesh();
-  if (!target || !isSubsurfSupported(target)) return;
-  const current = getMeshSubsurf(target)?.level ?? 0;
-  if (delta > 0) {
-    if (!canIncrementSubsurf(target)) {
-      setStatus('Se alcanzó el límite seguro de densidad de malla.', true);
-      return;
-    }
-    setSelectedSubsurfOptions({ level: current + 1 });
-  } else if (delta < 0) {
-    if (current <= 0) return;
-    setSelectedSubsurfOptions({ level: current - 1 });
-  }
-}
-
-export function applySelectedSubsurf() {
-  const target = edit.active && edit.editor.mesh ? edit.editor.mesh : getEditablePrimaryMesh();
-  if (!target) return;
-  const mod = getMeshSubsurf(target);
-  if (!mod || mod.level <= 0) return;
-
-  const beforeState = snapshotMeshModelingState(target);
-  if (applyMeshSubsurf(target)) {
-    if (edit.active && edit.editor.mesh === target) {
-      edit.editor.clearSelection();
-    }
-    const afterState = snapshotMeshModelingState(target);
-    history.push({
-      type: 'meshEdit',
-      mesh: target,
-      beforeState,
-      afterState,
-      label: 'Aplicar alisado',
-    });
-    syncEditUI();
-    syncSelectedUI();
-    setStatus('Alisado horneado permanentemente en la geometría.');
-  }
 }
 
 export function runEditExtrude() {
@@ -753,7 +469,6 @@ export function renderEditOverlay(camera) {
     showPassiveCages: Boolean(edit.active),
   });
 
-  // Dibujar círculos cruzados de PointLights, rayos de DirectionalLights y silueta 2D cuando el gizmo está oculto (p. ej. Modelar)
   const ctx = dom.editOverlay.getContext('2d');
   if (ctx) {
     const dpr = Math.max(1, window.devicePixelRatio || 1);

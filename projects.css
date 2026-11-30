@@ -20,6 +20,24 @@
   --shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
   --font: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --app-vw: 100vw;
+  --app-vh: 100vh;
+}
+
+html.is-mobile-landscape-90 {
+  --app-vw: 100vh;
+  --app-vh: 100vw;
+  overflow: hidden;
+}
+
+@supports (height: 100dvh) {
+  :root {
+    --app-vh: 100dvh;
+  }
+
+  html.is-mobile-landscape-90 {
+    --app-vw: 100dvh;
+  }
 }
 
 * {
@@ -84,6 +102,24 @@ a:focus-visible {
     radial-gradient(900px 420px at 14% -8%, rgba(245, 158, 11, 0.08), transparent 65%),
     radial-gradient(760px 380px at 88% 0%, rgba(59, 130, 246, 0.06), transparent 60%),
     var(--bg);
+}
+
+html.is-mobile-landscape-90 body {
+  overflow: hidden;
+}
+
+html.is-mobile-landscape-90 .hub-shell {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: var(--app-vw);
+  height: var(--app-vh);
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  transform-origin: top left;
+  transform: translate3d(100vw, 0, 0) rotate(90deg);
 }
 
 /* Header */
@@ -779,3 +815,157 @@ a:focus-visible {
     display: none;
   }
 }
+
+.hub-rotate-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.hub-rotate-btn.is-active {
+  background: var(--accent-soft);
+  border-color: rgba(245, 158, 11, 0.48);
+  color: #fde68a;
+}
+
+@keyframes phoneTilt90 {
+  0%, 18% {
+    transform: rotate(0deg);
+  }
+  58%, 85% {
+    transform: rotate(-90deg);
+  }
+  100% {
+    transform: rotate(0deg);
+  }
+}
+
+.mobile-rotate-card {
+  width: min(360px, calc(var(--app-vw) - 24px));
+  align-items: center;
+  text-align: center;
+  padding: 20px 18px 16px;
+  gap: 10px;
+}
+
+.mobile-rotate-visual {
+  position: relative;
+  width: 78px;
+  height: 78px;
+  border-radius: 18px;
+  background: var(--accent-soft);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 2px;
+}
+
+.mobile-rotate-phone {
+  width: 28px;
+  height: 46px;
+  border-radius: 6px;
+  border: 2px solid #fde68a;
+  background: rgba(16, 18, 24, 0.9);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 4px 4px;
+  animation: phoneTilt90 2.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.mobile-rotate-screen {
+  width: 100%;
+  flex: 1;
+  border-radius: 3px;
+  background: rgba(245, 158, 11, 0.25);
+  margin-bottom: 3px;
+}
+
+.mobile-rotate-dot {
+  width: 5px;
+  height: 2px;
+  border-radius: 2px;
+  background: #fde68a;
+}
+
+.mobile-rotate-deg {
+  position: absolute;
+  right: 6px;
+  bottom: 5px;
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 700;
+  color: #fde68a;
+}
+
+.mobile-rotate-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.mobile-rotate-desc {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-dim);
+}
+
+.mobile-rotate-countdown {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: #fde68a;
+}
+
+.mobile-rotate-foot {
+  width: 100%;
+  justify-content: center;
+  margin-top: 4px;
+}
+
+html.is-mobile-landscape-90 .hub-header {
+  padding: 8px 16px;
+}
+
+html.is-mobile-landscape-90 .hub-main {
+  padding: 14px 16px 28px;
+  gap: 12px;
+}
+
+html.is-mobile-landscape-90 .projects-grid {
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+html.is-mobile-landscape-90 .hub-modal,
+html.is-mobile-landscape-90 .drop-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: auto;
+  bottom: auto;
+  width: var(--app-vw);
+  height: var(--app-vh);
+  transform-origin: top left;
+  transform: translate3d(100vw, 0, 0) rotate(90deg);
+  overflow-y: auto;
+}
+
+html.is-mobile-landscape-90 .hub-modal-card {
+  max-height: calc(var(--app-vh) - 24px);
+  overflow-y: auto;
+}
+
+html.is-mobile-landscape-90 .hub-toast {
+  position: fixed;
+  top: 50vh;
+  bottom: auto;
+  left: 20px;
+  transform-origin: center center;
+  transform: translateY(-50%) rotate(90deg);
+  max-width: min(460px, calc(var(--app-vw) - 32px));
+}
+

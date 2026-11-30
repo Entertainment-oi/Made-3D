@@ -1,0 +1,224 @@
+import { isMobilePhoneDevice } from '../../made3d.module.js';
+
+const STORAGE_KEY = 'made3d_mobile_landscape_90';
+
+function readSavedPreference() {
+  try {
+    return localStorage.getItem(STORAGE_KEY) === '1';
+  } catch (_) {
+    return false;
+  }
+}
+
+function writeSavedPreference(enabled) {
+  try {
+    if (enabled) localStorage.setItem(STORAGE_KEY, '1');
+    else localStorage.removeItem(STORAGE_KEY);
+  } catch (_) {
+    /* ignore */
+  }
+}
+
+/**
+ * Controlador compartido para el giro de 90° en dispositivos móviles (usado por Gestor de Proyectos y Estudio).
+ */
+export function createMobileLandscapeController({
+  btnToggle = null,
+  stateLabel = null,
+  modal = null,
+  countdownEl = null,
+  btnNow = null,
+  btnCancel = null,
+  onSyncLayout = null,
+  onStatus = null,
+  desktopTitle = 'Solo disponible en teléfonos móviles',
+  activeTitle = 'Volver al modo vertical normal',
+  inactiveTitle = 'Girar la web 90 grados a modo horizontal',
+} = {}) {
+  let mobileLandscapeEnabled = isMobilePhoneDevice() && readSavedPreference();
+  let rotateTimer = 0;
+  let countdownInterval = 0;
+
+  const clearRotateNoticeTimers = () => {
+    if (rotateTimer) {
+      clearTimeout(rotateTimer);
+      rotateTimer = 0;
+    }
+    if (countdownInterval) {
+      clearInterval(countdownInterval);
+      countdownInterval = 0;
+    }
+  };
+
+  const closeNotice = () => {
+    clearRotateNoticeTimers();
+    if (modal) modal.hidden = true;
+  };
+
+  const syncCssRotation = () => {
+    const html = document.documentElement;
+    const isPortrait = window.innerWidth <= window.innerHeight;
+    const shouldCssRotate = Boolean(mobileLandscapeEnabled && isPortrait);
+    const hadRotate = html.classList.contains('is-mobile-landscape-90');
+    html.classList.toggle('is-mobile-landscape-90', shouldCssRotate);
+
+    if (typeof onSyncLayout === 'function') {
+      onSyncLayout(shouldCssRotate, hadRotate);
+    }
+    if (hadRotate !== shouldCssRotate) {
+      window.dispatchEvent(new Event('resize'));
+    }
+  };
+
+  const syncButtonAvailability = () => {
+    const isPhone = isMobilePhoneDevice();
+    if (!isPhone && mobileLandscapeEnabled) {
+      mobileLandscapeEnabled = false;
+      writeSavedPreference(false);
+      closeNotice();
+      document.documentElement.classList.remove('is-mobile-landscape-90');
+      if (typeof onSyncLayout === 'function') {
+        onSyncLayout(false, true);
+      }
+    }
+    if (btnToggle) {
+      btnToggle.disabled = !isPhone;
+      btnToggle.classList.toggle('is-active', isPhone && mobileLandscapeEnabled);
+      btnToggle.setAttribute('aria-pressed', isPhone && mobileLandscapeEnabled ? 'true' : 'false');
+      btnToggle.title = !isPhone ? desktopTitle : mobileLandscapeEnabled ? activeTitle : inactiveTitle;
+    }
+    if (stateLabel) {
+      stateLabel.textContent = !isPhone
+        ? 'Solo teléfono'
+        : mobileLandscapeEnabled
+        ? 'Activo (90°)'
+        : 'Off';
+    }
+  };
+
+  const activate = async ({ fromUserClick = false, silent = false } = {}) => {
+    if (!isMobilePhoneDevice()) {
+      closeNotice();
+      syncButtonAvailability();
+      return;
+    }
+    closeNotice();
+    mobileLandscapeEnabled = true;
+    writeSavedPreference(true);
+    syncButtonAvailability();
+
+    if (fromUserClick) {
+      try {
+        if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+          await document.documentElement.requestFullscreen();
+        }
+      } catch (_) {}
+      try {
+        if (screen.orientation && typeof screen.orientation.lock === 'function') {
+          await screen.orientation.lock('landscape');
+        }
+      } catch (_) {}
+    }
+
+    syncCssRotation();
+    if (!silent && typeof onStatus === 'function') {
+      onStatus('Modo horizontal móvil (90°) activado.');
+    }
+  };
+
+  const disable = ({ silent = false } = {}) => {
+    closeNotice();
+    mobileLandscapeEnabled = false;
+    writeSavedPreference(false);
+    try {
+      if (screen.orientation && typeof screen.orientation.unlock === 'function') {
+        screen.orientation.unlock();
+      }
+    } catch (_) {}
+    try {
+      if (document.fullscreenElement && typeof document.exitFullscreen === 'function') {
+        document.exitFullscreen().catch(() => {});
+      }
+    } catch (_) {}
+    syncButtonAvailability();
+    syncCssRotation();
+    if (!silent && typeof onStatus === 'function') {
+      onStatus('Modo horizontal móvil (90°) desactivado.');
+    }
+  };
+
+  const openNotice = () => {
+    if (!isMobilePhoneDevice()) return;
+    clearRotateNoticeTimers();
+    if (!modal) {
+      void activate({ fromUserClick: true });
+      return;
+    }
+    let secondsLeft = 2;
+    if (countdownEl) {
+      countdownEl.textContent = `Girando automáticamente en ${secondsLeft} s...`;
+    }
+    modal.hidden = false;
+    countdownInterval = setInterval(() => {
+      secondsLeft = Math.max(0, secondsLeft - 1);
+      if (countdownEl) {
+        countdownEl.textContent =
+          secondsLeft > 0 ? `Girando automáticamente en ${secondsLeft} s...` : 'Girando a modo horizontal...';
+      }
+    }, 850);
+    rotateTimer = setTimeout(() => {
+      void activate({ fromUserClick: false });
+    }, 1700);
+  };
+
+  btnToggle?.addEventListener('click', () => {
+    if (!isMobilePhoneDevice()) {
+      syncButtonAvailability();
+      return;
+    }
+    if (mobileLandscapeEnabled) {
+      disable();
+    } else {
+      openNotice();
+    }
+  });
+
+  btnNow?.addEventListener('click', () => {
+    void activate({ fromUserClick: true });
+  });
+  btnCancel?.addEventListener('click', closeNotice);
+  modal?.addEventListener('click', (e) => {
+    if (e.target === modal) closeNotice();
+  });
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && modal && !modal.hidden) {
+      closeNotice();
+    }
+  });
+
+  const handleViewportChange = () => {
+    syncButtonAvailability();
+    if (mobileLandscapeEnabled) syncCssRotation();
+  };
+  window.addEventListener('resize', handleViewportChange);
+  window.addEventListener('orientationchange', handleViewportChange);
+  if (typeof window.matchMedia === 'function') {
+    const coarseMq = window.matchMedia('(pointer: coarse)');
+    coarseMq.addEventListener?.('change', handleViewportChange);
+  }
+
+  syncButtonAvailability();
+  if (mobileLandscapeEnabled) {
+    syncCssRotation();
+  }
+
+  return {
+    isEnabled: () => mobileLandscapeEnabled,
+    syncCssRotation,
+    syncButtonAvailability,
+    activate,
+    disable,
+    openNotice,
+    closeNotice,
+  };
+}

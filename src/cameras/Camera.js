@@ -26,6 +26,19 @@ export class Camera extends Object3D {
     super.updateWorldMatrix(updateParents, updateChildren);
     this.viewMatrix.copyInverse(this.matrixWorld);
   }
+  getWorldForward(target = new Vec3()) {
+    this.updateWorldMatrix(true, false);
+    return super.getWorldForward(target);
+  }
+  getSpawnPoseInFront(distance = 2.5) {
+    this.updateWorldMatrix(true, false);
+    const position = this.getWorldPosition(new Vec3());
+    const forward = this.getWorldForward(new Vec3());
+    const quaternion = this.getWorldQuaternion(new Quat());
+    const step = Number.isFinite(distance) ? distance : 2.5;
+    position.addScaledVector(forward, step);
+    return { position, quaternion, forward };
+  }
   copy(source, recursive = true) {
     super.copy(source, recursive);
     this.sourceCamera = source.sourceCamera || null;

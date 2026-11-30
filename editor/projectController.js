@@ -290,7 +290,7 @@ function bindProjectUI() {
     closeAllPopovers();
     setStatus('Guardando vista del proyecto...');
     await saveCurrentProject({ silent: true });
-    window.location.href = './projects.html';
+    window.location.href = './index.html';
   };
 
   const btnNavProjects = document.getElementById('btn-nav-projects');

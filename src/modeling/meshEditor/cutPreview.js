@@ -1,0 +1,186 @@
+import { Vec3 } from '../../math/Vec3.js';
+import { Mat4 } from '../../math/Mat4.js';
+import { Raycaster } from '../../core/Raycaster.js';
+import { screenRay } from '../../gizmo/GizmoTransform.js';
+
+const _tmpVec = new Vec3();
+const _tmpVec2 = new Vec3();
+const _tmpVec3 = new Vec3();
+const _invMat = new Mat4();
+const _rayTmp0 = new Raycaster();
+const _rayTmp1 = new Raycaster();
+const _rayLocal0 = { origin: new Vec3(), direction: new Vec3(0, 0, -1) };
+const _rayLocal1 = { origin: new Vec3(), direction: new Vec3(0, 0, -1) };
+
+export function buildCutContextImpl(editor, camera, x0, y0, x1, y1) {
+  const mesh = editor.mesh;
+  const base = editor.baseMesh;
+  if (!mesh || !base || !camera) return null;
+
+  mesh.updateWorldMatrix(true, false);
+  camera.updateWorldMatrix(true, false);
+  if (camera.updateViewMatrix) camera.updateViewMatrix();
+  _invMat.copyInverse(mesh.matrixWorld);
+
+  const projVerts = editor._projectBaseVerts(camera, mesh, base, editor._W, editor._H);
+
+  const allowBackfaces = mesh.material?.side === 'double';
+  const ce = camera.matrixWorld.elements;
+  const camPosW = new Vec3(ce[12], ce[13], ce[14]);
+  const camBackW = new Vec3(ce[8], ce[9], ce[10]).normalize();
+  const camRightW = new Vec3(ce[0], ce[1], ce[2]).normalize();
+  const camUpW = new Vec3(ce[4], ce[5], ce[6]).normalize();
+
+  const worldVerts = new Array(base.verts.length);
+  for (let i = 0; i < base.verts.length; i++) {
+    const v = base.verts[i];
+    worldVerts[i] = new Vec3(v.x, v.y, v.z).applyMatrix4(mesh.matrixWorld);
+  }
+
+  const faceFrontMask = new Uint8Array(base.faces.length);
+  for (let fi = 0; fi < base.faces.length; fi++) {
+    if (allowBackfaces) {
+      faceFrontMask[fi] = 1;
+      continue;
+    }
+    const f = base.faces[fi];
+    if (!f || f.length < 3) continue;
+    let nx = 0, ny = 0, nz = 0;
+    let cx = 0, cy = 0, cz = 0;
+    for (let i = 0; i < f.length; i++) {
+      const a = worldVerts[f[i]];
+      const b = worldVerts[f[(i + 1) % f.length]];
+      cx += a.x; cy += a.y; cz += a.z;
+      nx += (a.y - b.y) * (a.z + b.z);
+      ny += (a.z - b.z) * (a.x + b.x);
+      nz += (a.x - b.x) * (a.y + b.y);
+    }
+    cx /= f.length; cy /= f.length; cz /= f.length;
+    if (camera.fov) {
+      const tx = camPosW.x - cx, ty = camPosW.y - cy, tz = camPosW.z - cz;
+      faceFrontMask[fi] = nx * tx + ny * ty + nz * tz > 1e-6 ? 1 : 0;
+    } else {
+      faceFrontMask[fi] = nx * camBackW.x + ny * camBackW.y + nz * camBackW.z > 1e-6 ? 1 : 0;
+    }
+  }
+
+  const r0 = screenRay(camera, _rayTmp0, x0, y0, editor._W, editor._H);
+  const r1 = screenRay(camera, _rayTmp1, x1, y1, editor._W, editor._H);
+
+  const toLocalRay = (wRay, outRay) => {
+    outRay.origin.copy(wRay.origin).applyMatrix4(_invMat);
+    _tmpVec.copy(wRay.origin).add(wRay.direction).applyMatrix4(_invMat);
+    outRay.direction.copy(_tmpVec).sub(outRay.origin).normalize();
+  };
+  toLocalRay(r0, _rayLocal0);
+  toLocalRay(r1, _rayLocal1);
+
+  let planeNormalLocal = null;
+  let planePointLocal = null;
+  if (Math.hypot(x1 - x0, y1 - y0) >= 2) {
+    const p0W = r0.origin;
+    const p1W = _tmpVec2.copy(r0.origin).add(r0.direction);
+    const p2W = camera.fov
+      ? _tmpVec3.copy(r1.origin).add(r1.direction)
+      : _tmpVec3.copy(r1.origin);
+    const p0L = p0W.clone().applyMatrix4(_invMat);
+    const p1L = p1W.clone().applyMatrix4(_invMat);
+    const p2L = p2W.clone().applyMatrix4(_invMat);
+    const e1 = p1L.clone().sub(p0L);
+    const e2 = p2L.clone().sub(p0L);
+    const nL = e1.cross(e2);
+    if (nL.lengthSq() > 1e-12) {
+      planePointLocal = p0L;
+      planeNormalLocal = nL.normalize();
+    }
+  }
+
+  return {
+    projVerts,
+    worldVerts,
+    faceFrontMask,
+    camRightW,
+    camUpW,
+    planePointLocal,
+    planeNormalLocal,
+    ray0Local: _rayLocal0,
+    ray1Local: _rayLocal1,
+  };
+}
+
+export function buildLoopPlanFromDragImpl(editor, camera, x0, y0, x1, y1, lockedVertical = null) {
+  const base = editor.baseMesh;
+  const mesh = editor.mesh;
+  if (!base || !mesh || !camera) return null;
+  const ctx = buildCutContextImpl(editor, camera, x0, y0, x1, y1);
+  if (!ctx) return null;
+
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+  const isVerticalCut = typeof lockedVertical === 'boolean' ? lockedVertical : Math.abs(dx) >= Math.abs(dy);
+
+  const tryPickFaceAt = (px, py) => {
+    const r = screenRay(camera, editor._ray, px, py, editor._W, editor._H);
+    return base.raycastFace(r, _invMat);
+  };
+
+  let hit = tryPickFaceAt(x1, y1) || tryPickFaceAt((x0 + x1) * 0.5, (y0 + y1) * 0.5) || tryPickFaceAt(x0, y0);
+  let anchorFace = hit ? hit.faceIndex : -1;
+  let anchorLocal = hit ? hit.localPoint : null;
+
+  if (anchorFace < 0) {
+    let bestDist = Infinity;
+    const mx = x1, my = y1;
+    for (let fi = 0; fi < base.faces.length; fi++) {
+      if (!ctx.faceFrontMask[fi]) continue;
+      const f = base.faces[fi];
+      let sx = 0, sy = 0, ok = true;
+      for (let i = 0; i < f.length; i++) {
+        const p = ctx.projVerts[f[i]];
+        if (!p || p.w <= 0.01) { ok = false; break; }
+        sx += p.x; sy += p.y;
+      }
+      if (!ok || !f.length) continue;
+      const d = Math.hypot(sx / f.length - mx, sy / f.length - my);
+      if (d < bestDist) {
+        bestDist = d;
+        anchorFace = fi;
+      }
+    }
+    if (anchorFace >= 0) {
+      anchorLocal = base.computeFaceCenter(anchorFace, new Vec3());
+    }
+  }
+
+  const fallbackPointL = anchorLocal ? anchorLocal.clone() : new Vec3(0, 0, 0);
+  if (!anchorLocal && base.verts.length) {
+    fallbackPointL.set(0, 0, 0);
+    for (let i = 0; i < base.verts.length; i++) {
+      fallbackPointL.x += base.verts[i].x;
+      fallbackPointL.y += base.verts[i].y;
+      fallbackPointL.z += base.verts[i].z;
+    }
+    fallbackPointL.multiplyScalar(1 / base.verts.length);
+  }
+
+  const fallbackPointW = fallbackPointL.clone().applyMatrix4(mesh.matrixWorld);
+  const wAxis = isVerticalCut ? ctx.camRightW : ctx.camUpW;
+  const tA = isVerticalCut ? ctx.camUpW : ctx.camRightW;
+  const tB = new Vec3().crossVectors(wAxis, tA).normalize();
+  const p0L = fallbackPointW.clone().applyMatrix4(_invMat);
+  const p1L = fallbackPointW.clone().add(tA).applyMatrix4(_invMat).sub(p0L);
+  const p2L = fallbackPointW.clone().add(tB).applyMatrix4(_invMat).sub(p0L);
+  const planeNormalLocal = new Vec3().crossVectors(p1L, p2L).normalize();
+
+  const plan = base.computeLoopCutPlan({
+    projVerts: ctx.projVerts,
+    faceFrontMask: ctx.faceFrontMask,
+    anchorFace,
+    anchorLocal,
+    isVerticalCut,
+    planePointLocal: p0L,
+    planeNormalLocal,
+  });
+  if (plan) plan.isVerticalCut = isVerticalCut;
+  return plan;
+}

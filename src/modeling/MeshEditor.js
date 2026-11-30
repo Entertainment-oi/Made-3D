@@ -1,11 +1,9 @@
 import { Vec3 } from '../math/Vec3.js';
-import { Quat } from '../math/Quat.js';
-import { Mat4 } from '../math/Mat4.js';
 import { Raycaster } from '../core/Raycaster.js';
 import { clientToLocalPoint } from '../core/viewportCoords.js';
 import { GizmoMade3d } from '../gizmo/GizmoMade3d.js';
-import { GizmoRenderer2D, clamp, PAIRS } from '../gizmo/GizmoRenderer2D.js';
-import { screenRay, closestT, planeHit, initRotateDrag, stepRotateDrag, SNAP_DEFAULT, LABEL } from '../gizmo/GizmoTransform.js';
+import { GizmoRenderer2D } from '../gizmo/GizmoRenderer2D.js';
+import { screenRay, SNAP_DEFAULT, LABEL } from '../gizmo/GizmoTransform.js';
 import {
   ensureEditableBase,
   syncMeshSubsurf,
@@ -14,35 +12,35 @@ import {
   isSubsurfSupported,
   adjustMeshVertexDensity,
 } from './SubdivisionSurface.js';
+import {
+  pickGizmoImpl,
+  pickElementImpl,
+  selectElementsInBoxImpl,
+} from './meshEditor/picking.js';
+import {
+  getGizmoAxesImpl,
+  buildProxyGizmoStateImpl,
+  beginDragImpl,
+  updateDragImpl,
+} from './meshEditor/transform.js';
+import {
+  buildCutContextImpl,
+  buildLoopPlanFromDragImpl,
+} from './meshEditor/cutPreview.js';
+import {
+  projectBaseVertsImpl,
+  drawMeshEditorOverlayImpl,
+  drawBoxSelectRectImpl,
+  drawCutPreviewImpl,
+  drawPassiveCageImpl,
+  drawActiveEditMeshImpl,
+} from './meshEditor/overlay.js';
 
 export const EDIT_SELECTION_MODES = ['vertex', 'edge', 'face'];
 export const EDIT_TRANSFORM_MODES = ['select', 'translate', 'rotate', 'scale'];
 export const EDIT_CUT_MODES = ['knife', 'loop'];
 
 const _tmpVec = new Vec3();
-const _tmpVec2 = new Vec3();
-const _tmpVec3 = new Vec3();
-const _tmpPos = new Vec3();
-const _tmpQuat = new Quat();
-const _tmpQuat2 = new Quat();
-const _tmpScale = new Vec3();
-const _invMat = new Mat4();
-const _rayTmp0 = new Raycaster();
-const _rayTmp1 = new Raycaster();
-const _rayLocal0 = { origin: new Vec3(), direction: new Vec3(0, 0, -1) };
-const _rayLocal1 = { origin: new Vec3(), direction: new Vec3(0, 0, -1) };
-
-const fmt = (v) => (v < 0 ? '−' : '+') + Math.abs(v).toFixed(2);
-const f2 = (v) => v.toFixed(2);
-
-function distToSegment2D(px, py, ax, ay, bx, by) {
-  const dx = bx - ax;
-  const dy = by - ay;
-  const lenSq = dx * dx + dy * dy;
-  if (lenSq < 1e-6) return Math.hypot(px - ax, py - ay);
-  const t = clamp(((px - ax) * dx + (py - ay) * dy) / lenSq, 0, 1);
-  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
-}
 
 /**
  * Controlador interactivo de Edición 3D (vértices, aristas, caras, mover, rotar, escalar, extruir, dividir)
@@ -639,286 +637,19 @@ export class MeshEditor {
   }
 
   getGizmoAxes() {
-    if (!this.mesh) {
-      return {
-        x: new Vec3(1, 0, 0),
-        y: new Vec3(0, 1, 0),
-        z: new Vec3(0, 0, 1),
-      };
-    }
-
-    this.mesh.updateWorldMatrix(true, false);
-    const bq = new Quat();
-    this.mesh.matrixWorld.decompose(_tmpPos, bq, _tmpScale);
-    const objX = new Vec3(1, 0, 0).applyQuaternion(bq).normalize();
-    const objY = new Vec3(0, 1, 0).applyQuaternion(bq).normalize();
-    const objZ = new Vec3(0, 0, 1).applyQuaternion(bq).normalize();
-
-    if (this.space !== 'local') {
-      return {
-        x: new Vec3(1, 0, 0),
-        y: new Vec3(0, 1, 0),
-        z: new Vec3(0, 0, 1),
-      };
-    }
-
-    const base = this.baseMesh;
-    if (!base) {
-      return { x: objX, y: objY, z: objZ };
-    }
-
-    this.mesh.matrixWorld.normalMatrix(this._normalMat3);
-
-    const orthoFrameFromNZ = (zAxis, tangentHint) => {
-      const z = zAxis.clone().normalize();
-      const x = new Vec3();
-      const candidates = [];
-      if (tangentHint) candidates.push(tangentHint);
-      candidates.push(objX, objZ, new Vec3(1, 0, 0), new Vec3(0, 0, 1), new Vec3(0, 1, 0));
-      let found = false;
-      for (let i = 0; i < candidates.length; i++) {
-        const c = candidates[i];
-        if (!c) continue;
-        x.copy(c).addScaledVector(z, -c.dot(z));
-        if (x.lengthSq() > 1e-8) {
-          x.normalize();
-          found = true;
-          break;
-        }
-      }
-      if (!found) x.set(1, 0, 0);
-      const y = new Vec3().crossVectors(z, x).normalize();
-      return { x, y, z };
-    };
-
-    if (this.selectionMode === 'face' && this.selectedFaces.size > 0) {
-      const sumN = new Vec3();
-      let lastFi = -1;
-      for (const fi of this.selectedFaces) {
-        if (fi < 0 || fi >= base.faces.length) continue;
-        base.computeFaceAreaNormal(fi, _tmpVec);
-        sumN.add(_tmpVec);
-        lastFi = fi;
-      }
-      const zAxis = sumN.lengthSq() > 1e-10
-        ? this._localNormalToWorld(sumN.x, sumN.y, sumN.z, new Vec3())
-        : null;
-      if (zAxis) {
-        let tanW = null;
-        if (lastFi >= 0) {
-          const f = base.faces[lastFi];
-          if (f && f.length >= 2) {
-            const va = base.verts[f[0]];
-            const vb = base.verts[f[1]];
-            tanW = this._localDirToWorld(vb.x - va.x, vb.y - va.y, vb.z - va.z, new Vec3());
-          }
-        }
-        return orthoFrameFromNZ(zAxis, tanW);
-      }
-    } else if (this.selectionMode === 'edge' && this.selectedEdges.size > 0) {
-      const edges = base.getEdges();
-      const sumN = new Vec3();
-      const faceSeen = new Set();
-      let lastEdge = null;
-      let edgeCount = 0;
-      for (const ei of this.selectedEdges) {
-        const edge = edges[ei];
-        if (!edge) continue;
-        lastEdge = edge;
-        edgeCount++;
-        if (edge.faces && edge.faces.length) {
-          for (let i = 0; i < edge.faces.length; i++) {
-            const fi = edge.faces[i];
-            if (faceSeen.has(fi)) continue;
-            faceSeen.add(fi);
-            base.computeFaceAreaNormal(fi, _tmpVec);
-            sumN.add(_tmpVec);
-          }
-        } else {
-          base.computeVertexNormal(edge.a, _tmpVec);
-          sumN.add(_tmpVec);
-          base.computeVertexNormal(edge.b, _tmpVec);
-          sumN.add(_tmpVec);
-        }
-      }
-
-      const nWorld = sumN.lengthSq() > 1e-10
-        ? this._localNormalToWorld(sumN.x, sumN.y, sumN.z, new Vec3())
-        : null;
-      const edgeDir = lastEdge
-        ? this._localDirToWorld(
-            base.verts[lastEdge.b].x - base.verts[lastEdge.a].x,
-            base.verts[lastEdge.b].y - base.verts[lastEdge.a].y,
-            base.verts[lastEdge.b].z - base.verts[lastEdge.a].z,
-            new Vec3()
-          )
-        : null;
-
-      if (edgeCount === 1 && edgeDir) {
-        const x = edgeDir;
-        const z = new Vec3();
-        const refList = [nWorld, objZ, objY, new Vec3(0, 1, 0), new Vec3(0, 0, 1)];
-        for (let i = 0; i < refList.length; i++) {
-          const ref = refList[i];
-          if (!ref) continue;
-          z.copy(ref).addScaledVector(x, -ref.dot(x));
-          if (z.lengthSq() > 1e-8) {
-            z.normalize();
-            const y = new Vec3().crossVectors(z, x).normalize();
-            return { x, y, z };
-          }
-        }
-      }
-      if (nWorld) {
-        return orthoFrameFromNZ(nWorld, edgeDir);
-      }
-    } else if (this.selectionMode === 'vertex' && this.selectedVertices.size > 0) {
-      const sumN = new Vec3();
-      for (const vi of this.selectedVertices) {
-        if (vi < 0 || vi >= base.verts.length) continue;
-        base.computeVertexNormal(vi, _tmpVec);
-        sumN.add(_tmpVec);
-      }
-      const zAxis = sumN.lengthSq() > 1e-10
-        ? this._localNormalToWorld(sumN.x, sumN.y, sumN.z, new Vec3())
-        : null;
-      if (zAxis) {
-        return orthoFrameFromNZ(zAxis, null);
-      }
-    }
-
-    return { x: objX, y: objY, z: objZ };
+    return getGizmoAxesImpl(this);
   }
 
   _buildProxyGizmoState(camera, W, H) {
-    const P = this._getSelectionCentroidWorld(new Vec3());
-    if (!P || !camera) return null;
-
-    const ax = this.getGizmoAxes();
-
-    camera.updateWorldMatrix(true, false);
-    if (camera.updateViewMatrix) camera.updateViewMatrix();
-    const e = camera.matrixWorld.elements;
-    const cp = new Vec3(e[12], e[13], e[14]);
-    const dist = Math.max(1e-3, cp.distanceTo(P));
-    const px = this.size <= 1 ? this.size * H : this.size;
-    const worldH = camera.fov
-      ? 2 * dist * Math.tan((camera.fov * Math.PI) / 360)
-      : Math.abs((camera.top ?? 1) - (camera.bottom ?? -1));
-
-    const pr = this._renderer2d.project(camera, P, W, H);
-    const frame = {
-      P,
-      ax,
-      L: (px * worldH) / Math.max(1, H),
-      view: new Vec3().copy(P).sub(cp).normalize(),
-      vis: pr.w > 0.01,
-      back: new Vec3(e[8], e[9], e[10]).normalize(),
-      right: new Vec3(e[0], e[1], e[2]).normalize(),
-      up: new Vec3(e[4], e[5], e[6]).normalize(),
-      isPivotEdit: false,
-    };
-
-    const proxy = {
-      _mode: this.transformMode,
-      editPivot: false,
-      _space: this.space,
-      camera,
-      W,
-      H,
-      size: this.size,
-      look: this.look,
-      show: this.show,
-      hover: this.hoverGizmo,
-      drag: this.drag,
-    };
-
-    return { proxy, frame };
+    return buildProxyGizmoStateImpl(this, camera, W, H);
   }
 
   _pickGizmo(camera, x, y, touch) {
-    if (this.transformMode === 'select') return null;
-    const state = this._buildProxyGizmoState(camera, this._W, this._H);
-    if (!state || !state.frame.vis) return null;
-    const ray = screenRay(camera, this._ray, x, y, this._W, this._H);
-    const shapes = this._renderer2d.buildShapes(state.proxy, state.frame);
-    const best = this._renderer2d.pickFromShapes(shapes, x, y, touch, ray.direction);
-    return best ? { shape: best, frame: state.frame, ray } : null;
+    return pickGizmoImpl(this, camera, x, y, touch);
   }
 
   _pickElement(camera, x, y, touch) {
-    const mesh = this.mesh;
-    const base = this.baseMesh;
-    if (!mesh || !base || !camera) return null;
-
-    mesh.updateWorldMatrix(true, false);
-    _invMat.copyInverse(mesh.matrixWorld);
-    const ray = screenRay(camera, this._ray, x, y, this._W, this._H);
-    const faceHit = base.raycastFace(ray, _invMat);
-
-    if (this.selectionMode === 'face') {
-      return faceHit ? { type: 'face', index: faceHit.faceIndex } : null;
-    }
-
-    const hitFaceVerts = new Set();
-    const hitFaceEdgeKeys = new Set();
-    if (faceHit) {
-      const f = base.faces[faceHit.faceIndex];
-      if (f) {
-        for (let i = 0; i < f.length; i++) {
-          const a = f[i], b = f[(i + 1) % f.length];
-          hitFaceVerts.add(a);
-          hitFaceEdgeKeys.add(a < b ? `${a}_${b}` : `${b}_${a}`);
-        }
-      }
-    }
-
-    if (this.selectionMode === 'vertex') {
-      const tol = touch ? 20 : 13;
-      let best = null;
-      let bestScore = Infinity;
-      for (let vi = 0; vi < base.verts.length; vi++) {
-        const v = base.verts[vi];
-        _tmpVec.set(v.x, v.y, v.z).applyMatrix4(mesh.matrixWorld);
-        const p = this._renderer2d.project(camera, _tmpVec, this._W, this._H);
-        if (p.w <= 0.01) continue;
-        const dist2D = Math.hypot(x - p.x, y - p.y);
-        if (dist2D > tol) continue;
-        const onHitFace = hitFaceVerts.has(vi) ? 0 : 18;
-        const score = dist2D + onHitFace + p.w * 0.05;
-        if (score < bestScore) {
-          bestScore = score;
-          best = { type: 'vertex', index: vi };
-        }
-      }
-      return best;
-    }
-
-    // selectionMode === 'edge'
-    const tol = touch ? 17 : 11;
-    const edges = base.getEdges();
-    let best = null;
-    let bestScore = Infinity;
-    for (let ei = 0; ei < edges.length; ei++) {
-      const e = edges[ei];
-      const va = base.verts[e.a];
-      const vb = base.verts[e.b];
-      _tmpPos.set(va.x, va.y, va.z).applyMatrix4(mesh.matrixWorld);
-      _tmpVec.set(vb.x, vb.y, vb.z).applyMatrix4(mesh.matrixWorld);
-      const pa = this._renderer2d.project(camera, _tmpPos, this._W, this._H);
-      const pb = this._renderer2d.project(camera, _tmpVec, this._W, this._H);
-      if (pa.w <= 0.01 || pb.w <= 0.01) continue;
-      const dist2D = distToSegment2D(x, y, pa.x, pa.y, pb.x, pb.y);
-      if (dist2D > tol) continue;
-      const onHitFace = hitFaceEdgeKeys.has(e.key) ? 0 : 16;
-      const midW = (pa.w + pb.w) * 0.5;
-      const score = dist2D + onHitFace + midW * 0.05;
-      if (score < bestScore) {
-        bestScore = score;
-        best = { type: 'edge', index: ei };
-      }
-    }
-    return best;
+    return pickElementImpl(this, camera, x, y, touch);
   }
 
   _snapVal(kind) {
@@ -927,194 +658,11 @@ export class MeshEditor {
   }
 
   _beginDrag(pickRes, x, y, e) {
-    const base = this.baseMesh;
-    const mesh = this.mesh;
-    if (!base || !mesh) return null;
-
-    const selVerts = base.getSelectedVertexIndices(this.selectionMode, this.getActiveSelectionSet());
-    if (!selVerts.size) return null;
-
-    mesh.updateWorldMatrix(true, false);
-    const matWorld = mesh.matrixWorld.clone();
-    const invWorld = new Mat4().copyInverse(matWorld);
-    const beforeState = snapshotMeshModelingState(mesh);
-
-    const startLocal = new Map();
-    const startWorld = new Map();
-    for (const vi of selVerts) {
-      const v = base.verts[vi];
-      const lv = new Vec3(v.x, v.y, v.z);
-      const wv = lv.clone().applyMatrix4(matWorld);
-      startLocal.set(vi, lv);
-      startWorld.set(vi, wv);
-    }
-
-    const { shape, frame: F, ray } = pickRes;
-    const key = shape.key;
-    const m = this.transformMode;
-    const axn = /^[xyz][+-]?$/.test(key) ? key[0] : null;
-    const sg = key[1] === '-' ? -1 : 1;
-    const A = axn ? new Vec3().copy(F.ax[axn]).multiplyScalar(sg) : null;
-
-    const d = {
-      key,
-      axis: axn,
-      sg,
-      type: m,
-      P0: F.P.clone(),
-      L: F.L,
-      ax: F.ax,
-      x0: x,
-      y0: y,
-      clientX0: e.clientX,
-      clientY0: e.clientY,
-      id: e.pointerId,
-      moved: false,
-      text: '',
-      raw: 0,
-      acc: 0,
-      accShown: 0,
-      beforeState,
-      startLocal,
-      startWorld,
-      matWorld,
-      invWorld,
-      ctrl: this._attached?.getControls?.()?.enabled ?? true,
-    };
-
-    if (m === 'rotate') {
-      const ringR = (key === 'view' ? this.look?.viewR : this.look?.ringR) ?? 0.85;
-      if (!initRotateDrag(d, key === 'view' ? F.back : A, F, ray, ringR * F.L)) return null;
-    } else if (A) {
-      d.A = A;
-      d.t0 = closestT(F.P, A, ray);
-      if (d.t0 === null) return null;
-    } else if (PAIRS[key]) {
-      const [u, v, n] = PAIRS[key];
-      d.n = F.ax[n];
-      d.u = F.ax[u];
-      d.w = F.ax[v];
-      d.un = u;
-      d.wn = v;
-      d.axes = [u, v];
-      d.h0 = planeHit(F.P, d.n, ray);
-      if (!d.h0) return null;
-      if (m === 'scale') {
-        d.len0 = _tmpVec.subVectors(d.h0, F.P).length();
-        if (d.len0 < 1e-6) return null;
-      }
-    } else if (key === 'free') {
-      d.n = F.back;
-      d.h0 = planeHit(F.P, d.n, ray);
-      if (!d.h0) return null;
-    }
-
-    return d;
+    return beginDragImpl(this, pickRes, x, y, e);
   }
 
   _updateDrag(d, ray, x, y) {
-    const base = this.baseMesh;
-    const mesh = this.mesh;
-    if (!base || !mesh) return false;
-
-    let text = '';
-    let snapped = false;
-
-    if (d.type === 'translate') {
-      const sn = this._snapVal('translation');
-      snapped = !!sn;
-      const del = new Vec3();
-      if (d.A) {
-        const t = closestT(d.P0, d.A, ray);
-        if (t === null) return false;
-        let k = t - d.t0;
-        if (sn) k = Math.round(k / sn) * sn;
-        del.addScaledVector(d.A, k);
-        text = `${d.axis.toUpperCase()}  ${fmt(k * d.sg)}`;
-      } else {
-        const h = planeHit(d.P0, d.n, ray);
-        if (!h) return false;
-        h.sub(d.h0);
-        const q = (v) => (sn ? Math.round(v / sn) * sn : v);
-        if (d.u) {
-          const a = q(h.dot(d.u));
-          const b = q(h.dot(d.w));
-          del.addScaledVector(d.u, a).addScaledVector(d.w, b);
-          text = `Δ${d.un.toUpperCase()} ${fmt(a)}   Δ${d.wn.toUpperCase()} ${fmt(b)}`;
-        } else {
-          del.set(q(h.x), q(h.y), q(h.z));
-          text = `Δ ${del.length().toFixed(2)}`;
-        }
-      }
-
-      for (const [vi, w0] of d.startWorld.entries()) {
-        _tmpVec.copy(w0).add(del).applyMatrix4(d.invWorld);
-        base.verts[vi].x = _tmpVec.x;
-        base.verts[vi].y = _tmpVec.y;
-        base.verts[vi].z = _tmpVec.z;
-      }
-    } else if (d.type === 'rotate') {
-      const sn = this._snapVal('rotation');
-      const step = stepRotateDrag(d, ray, sn);
-      if (!step) return false;
-      const a = step.angle;
-      snapped = step.snapped;
-      const dq = _tmpQuat2.setFromAxisAngle(d.A, a);
-
-      for (const [vi, w0] of d.startWorld.entries()) {
-        _tmpVec.copy(w0).sub(d.P0).applyQuaternion(dq).add(d.P0).applyMatrix4(d.invWorld);
-        base.verts[vi].x = _tmpVec.x;
-        base.verts[vi].y = _tmpVec.y;
-        base.verts[vi].z = _tmpVec.z;
-      }
-      text = `${((a * 180) / Math.PI).toFixed(1)}°`;
-    } else if (d.type === 'scale') {
-      let f;
-      if (d.A) {
-        const t = closestT(d.P0, d.A, ray);
-        if (t === null) return false;
-        f = 1 + (t - d.t0) / d.L;
-      } else if (d.axes) {
-        const h = planeHit(d.P0, d.n, ray);
-        if (!h) return false;
-        f = _tmpVec.subVectors(h, d.P0).length() / d.len0;
-      } else {
-        f = Math.exp(((x - d.x0) - (y - d.y0)) / 150);
-      }
-      const sn = this._snapVal('scale');
-      snapped = !!sn;
-      if (sn) f = Math.round(f / sn) * sn;
-      f = Math.max(0.01, f);
-
-      const scaleX = !d.axis && !d.axes ? f : (d.axis === 'x' || d.axes?.includes('x') ? f : 1);
-      const scaleY = !d.axis && !d.axes ? f : (d.axis === 'y' || d.axes?.includes('y') ? f : 1);
-      const scaleZ = !d.axis && !d.axes ? f : (d.axis === 'z' || d.axes?.includes('z') ? f : 1);
-
-      for (const [vi, w0] of d.startWorld.entries()) {
-        const rel = _tmpPos.copy(w0).sub(d.P0);
-        const cx = rel.dot(d.ax.x) * scaleX;
-        const cy = rel.dot(d.ax.y) * scaleY;
-        const cz = rel.dot(d.ax.z) * scaleZ;
-        _tmpVec
-          .copy(d.P0)
-          .addScaledVector(d.ax.x, cx)
-          .addScaledVector(d.ax.y, cy)
-          .addScaledVector(d.ax.z, cz)
-          .applyMatrix4(d.invWorld);
-        base.verts[vi].x = _tmpVec.x;
-        base.verts[vi].y = _tmpVec.y;
-        base.verts[vi].z = _tmpVec.z;
-      }
-      text = `×${f2(f)}`;
-    }
-
-    base.invalidateTopology();
-    syncMeshSubsurf(mesh);
-
-    d.text = text + (snapped ? '  · snap' : '');
-    this.info = { mode: d.type, key: d.key, text: d.text };
-    this._attached?.onReadoutChange?.(this.info.text);
-    return true;
+    return updateDragImpl(this, d, ray, x, y);
   }
 
   cancelDrag() {
@@ -1174,89 +722,7 @@ export class MeshEditor {
   }
 
   _selectElementsInBox(camera, x0, y0, x1, y1, additive = false) {
-    const mesh = this.mesh;
-    const base = this.baseMesh;
-    if (!mesh || !base || !camera) return 0;
-    const minX = Math.min(x0, x1);
-    const maxX = Math.max(x0, x1);
-    const minY = Math.min(y0, y1);
-    const maxY = Math.max(y0, y1);
-
-    const pts = this._projectBaseVerts(camera, mesh, base, this._W, this._H);
-    const set = this.getActiveSelectionSet();
-    if (!additive) set.clear();
-
-    const inBox = (p) => p && p.w > 0.01 && p.x >= minX && p.x <= maxX && p.y >= minY && p.y <= maxY;
-    const segHitsBox = (ax, ay, bx, by) => {
-      if (ax >= minX && ax <= maxX && ay >= minY && ay <= maxY) return true;
-      if (bx >= minX && bx <= maxX && by >= minY && by <= maxY) return true;
-      // Comprobar intersección contra los 4 lados del rectángulo
-      const clipEdge = (xA, yA, xB, yB, cx0, cy0, cx1, cy1) => {
-        const ddx = xB - xA, ddy = yB - yA;
-        const edx = cx1 - cx0, edy = cy1 - cy0;
-        const den = ddx * edy - ddy * edx;
-        if (Math.abs(den) < 1e-8) return false;
-        const t = ((cx0 - xA) * edy - (cy0 - yA) * edx) / den;
-        const u = ((cx0 - xA) * ddy - (cy0 - yA) * ddx) / den;
-        return t >= 0 && t <= 1 && u >= 0 && u <= 1;
-      };
-      return (
-        clipEdge(ax, ay, bx, by, minX, minY, maxX, minY) ||
-        clipEdge(ax, ay, bx, by, maxX, minY, maxX, maxY) ||
-        clipEdge(ax, ay, bx, by, maxX, maxY, minX, maxY) ||
-        clipEdge(ax, ay, bx, by, minX, maxY, minX, minY)
-      );
-    };
-
-    let added = 0;
-    if (this.selectionMode === 'vertex') {
-      for (let vi = 0; vi < pts.length; vi++) {
-        if (inBox(pts[vi])) {
-          if (!set.has(vi)) added++;
-          set.add(vi);
-        }
-      }
-    } else if (this.selectionMode === 'edge') {
-      const edges = base.getEdges();
-      for (let ei = 0; ei < edges.length; ei++) {
-        const pa = pts[edges[ei].a];
-        const pb = pts[edges[ei].b];
-        if (!pa || !pb || pa.w <= 0.01 || pb.w <= 0.01) continue;
-        if (segHitsBox(pa.x, pa.y, pb.x, pb.y)) {
-          if (!set.has(ei)) added++;
-          set.add(ei);
-        }
-      }
-    } else {
-      // mode === 'face'
-      for (let fi = 0; fi < base.faces.length; fi++) {
-        const f = base.faces[fi];
-        let cx = 0, cy = 0, ok = true, anyVertIn = false;
-        for (let i = 0; i < f.length; i++) {
-          const p = pts[f[i]];
-          if (!p || p.w <= 0.01) { ok = false; break; }
-          cx += p.x; cy += p.y;
-          if (p.x >= minX && p.x <= maxX && p.y >= minY && p.y <= maxY) anyVertIn = true;
-        }
-        if (!ok || !f.length) continue;
-        cx /= f.length; cy /= f.length;
-        const centerIn = cx >= minX && cx <= maxX && cy >= minY && cy <= maxY;
-        let edgeCross = false;
-        if (!centerIn && !anyVertIn) {
-          for (let i = 0; i < f.length; i++) {
-            const pa = pts[f[i]], pb = pts[f[(i + 1) % f.length]];
-            if (segHitsBox(pa.x, pa.y, pb.x, pb.y)) { edgeCross = true; break; }
-          }
-        }
-        if (centerIn || anyVertIn || edgeCross) {
-          if (!set.has(fi)) added++;
-          set.add(fi);
-        }
-      }
-    }
-
-    this._attached?.onSelectionChange?.(this.getStats());
-    return added;
+    return selectElementsInBoxImpl(this, camera, x0, y0, x1, y1, additive);
   }
 
   setEnabled(on) {
@@ -1298,510 +764,35 @@ export class MeshEditor {
   }
 
   _buildCutContext(camera, x0, y0, x1, y1) {
-    const mesh = this.mesh;
-    const base = this.baseMesh;
-    if (!mesh || !base || !camera) return null;
-
-    mesh.updateWorldMatrix(true, false);
-    camera.updateWorldMatrix(true, false);
-    if (camera.updateViewMatrix) camera.updateViewMatrix();
-    _invMat.copyInverse(mesh.matrixWorld);
-
-    const projVerts = this._projectBaseVerts(camera, mesh, base, this._W, this._H);
-
-    // Máscara de caras frontales en espacio mundo (o todas si material es double-sided)
-    const allowBackfaces = mesh.material?.side === 'double';
-    const ce = camera.matrixWorld.elements;
-    const camPosW = new Vec3(ce[12], ce[13], ce[14]);
-    const camBackW = new Vec3(ce[8], ce[9], ce[10]).normalize();
-    const camRightW = new Vec3(ce[0], ce[1], ce[2]).normalize();
-    const camUpW = new Vec3(ce[4], ce[5], ce[6]).normalize();
-
-    const worldVerts = new Array(base.verts.length);
-    for (let i = 0; i < base.verts.length; i++) {
-      const v = base.verts[i];
-      worldVerts[i] = new Vec3(v.x, v.y, v.z).applyMatrix4(mesh.matrixWorld);
-    }
-
-    const faceFrontMask = new Uint8Array(base.faces.length);
-    for (let fi = 0; fi < base.faces.length; fi++) {
-      if (allowBackfaces) {
-        faceFrontMask[fi] = 1;
-        continue;
-      }
-      const f = base.faces[fi];
-      if (!f || f.length < 3) continue;
-      let nx = 0, ny = 0, nz = 0;
-      let cx = 0, cy = 0, cz = 0;
-      for (let i = 0; i < f.length; i++) {
-        const a = worldVerts[f[i]];
-        const b = worldVerts[f[(i + 1) % f.length]];
-        cx += a.x; cy += a.y; cz += a.z;
-        nx += (a.y - b.y) * (a.z + b.z);
-        ny += (a.z - b.z) * (a.x + b.x);
-        nz += (a.x - b.x) * (a.y + b.y);
-      }
-      cx /= f.length; cy /= f.length; cz /= f.length;
-      if (camera.fov) {
-        const tx = camPosW.x - cx, ty = camPosW.y - cy, tz = camPosW.z - cz;
-        faceFrontMask[fi] = nx * tx + ny * ty + nz * tz > 1e-6 ? 1 : 0;
-      } else {
-        faceFrontMask[fi] = nx * camBackW.x + ny * camBackW.y + nz * camBackW.z > 1e-6 ? 1 : 0;
-      }
-    }
-
-    const r0 = screenRay(camera, _rayTmp0, x0, y0, this._W, this._H);
-    const r1 = screenRay(camera, _rayTmp1, x1, y1, this._W, this._H);
-
-    // Rayos en espacio local
-    const toLocalRay = (wRay, outRay) => {
-      outRay.origin.copy(wRay.origin).applyMatrix4(_invMat);
-      _tmpVec.copy(wRay.origin).add(wRay.direction).applyMatrix4(_invMat);
-      outRay.direction.copy(_tmpVec).sub(outRay.origin).normalize();
-    };
-    toLocalRay(r0, _rayLocal0);
-    toLocalRay(r1, _rayLocal1);
-
-    // Plano local de corte por línea (para Cuchillo)
-    let planeNormalLocal = null;
-    let planePointLocal = null;
-    if (Math.hypot(x1 - x0, y1 - y0) >= 2) {
-      const p0W = r0.origin;
-      const p1W = _tmpVec2.copy(r0.origin).add(r0.direction);
-      const p2W = camera.fov
-        ? _tmpVec3.copy(r1.origin).add(r1.direction)
-        : _tmpVec3.copy(r1.origin);
-      const p0L = p0W.clone().applyMatrix4(_invMat);
-      const p1L = p1W.clone().applyMatrix4(_invMat);
-      const p2L = p2W.clone().applyMatrix4(_invMat);
-      const e1 = p1L.clone().sub(p0L);
-      const e2 = p2L.clone().sub(p0L);
-      const nL = e1.cross(e2);
-      if (nL.lengthSq() > 1e-12) {
-        planePointLocal = p0L;
-        planeNormalLocal = nL.normalize();
-      }
-    }
-
-    return {
-      projVerts,
-      worldVerts,
-      faceFrontMask,
-      camRightW,
-      camUpW,
-      planePointLocal,
-      planeNormalLocal,
-      ray0Local: _rayLocal0,
-      ray1Local: _rayLocal1,
-    };
+    return buildCutContextImpl(this, camera, x0, y0, x1, y1);
   }
 
   _buildLoopPlanFromDrag(camera, x0, y0, x1, y1, lockedVertical = null) {
-    const base = this.baseMesh;
-    const mesh = this.mesh;
-    if (!base || !mesh || !camera) return null;
-    const ctx = this._buildCutContext(camera, x0, y0, x1, y1);
-    if (!ctx) return null;
-
-    const dx = x1 - x0;
-    const dy = y1 - y0;
-    const isVerticalCut = typeof lockedVertical === 'boolean' ? lockedVertical : Math.abs(dx) >= Math.abs(dy);
-
-    const tryPickFaceAt = (px, py) => {
-      const r = screenRay(camera, this._ray, px, py, this._W, this._H);
-      return base.raycastFace(r, _invMat);
-    };
-
-    let hit = tryPickFaceAt(x1, y1) || tryPickFaceAt((x0 + x1) * 0.5, (y0 + y1) * 0.5) || tryPickFaceAt(x0, y0);
-    let anchorFace = hit ? hit.faceIndex : -1;
-    let anchorLocal = hit ? hit.localPoint : null;
-
-    if (anchorFace < 0) {
-      // Buscar la cara frontal más cercana al punto actual del cursor/dedo
-      let bestDist = Infinity;
-      const mx = x1, my = y1;
-      for (let fi = 0; fi < base.faces.length; fi++) {
-        if (!ctx.faceFrontMask[fi]) continue;
-        const f = base.faces[fi];
-        let sx = 0, sy = 0, ok = true;
-        for (let i = 0; i < f.length; i++) {
-          const p = ctx.projVerts[f[i]];
-          if (!p || p.w <= 0.01) { ok = false; break; }
-          sx += p.x; sy += p.y;
-        }
-        if (!ok || !f.length) continue;
-        const d = Math.hypot(sx / f.length - mx, sy / f.length - my);
-        if (d < bestDist) {
-          bestDist = d;
-          anchorFace = fi;
-        }
-      }
-      if (anchorFace >= 0) {
-        anchorLocal = base.computeFaceCenter(anchorFace, new Vec3());
-      }
-    }
-
-    // Plano local 360° de respaldo (perpendicular a derecha para corte vertical, arriba para corte horizontal)
-    let fallbackPointL = anchorLocal ? anchorLocal.clone() : new Vec3(0, 0, 0);
-    if (!anchorLocal && base.verts.length) {
-      fallbackPointL.set(0, 0, 0);
-      for (let i = 0; i < base.verts.length; i++) {
-        fallbackPointL.x += base.verts[i].x;
-        fallbackPointL.y += base.verts[i].y;
-        fallbackPointL.z += base.verts[i].z;
-      }
-      fallbackPointL.multiplyScalar(1 / base.verts.length);
-    }
-
-    const fallbackPointW = fallbackPointL.clone().applyMatrix4(mesh.matrixWorld);
-    const wAxis = isVerticalCut ? ctx.camRightW : ctx.camUpW;
-    // Construir normal local robusta bajo escalado usando 2 tangentes ortogonales en el plano
-    const tA = isVerticalCut ? ctx.camUpW : ctx.camRightW;
-    const tB = new Vec3().crossVectors(wAxis, tA).normalize();
-    const p0L = fallbackPointW.clone().applyMatrix4(_invMat);
-    const p1L = fallbackPointW.clone().add(tA).applyMatrix4(_invMat).sub(p0L);
-    const p2L = fallbackPointW.clone().add(tB).applyMatrix4(_invMat).sub(p0L);
-    const planeNormalLocal = new Vec3().crossVectors(p1L, p2L).normalize();
-
-    const plan = base.computeLoopCutPlan({
-      projVerts: ctx.projVerts,
-      faceFrontMask: ctx.faceFrontMask,
-      anchorFace,
-      anchorLocal,
-      isVerticalCut,
-      planePointLocal: p0L,
-      planeNormalLocal,
-    });
-    if (plan) plan.isVerticalCut = isVerticalCut;
-    return plan;
+    return buildLoopPlanFromDragImpl(this, camera, x0, y0, x1, y1, lockedVertical);
   }
 
-  /**
-   * Dibuja en el canvas 2D:
-   * - Las jaulas originales de cualquier objeto con Subdivisión Suave únicamente cuando Modo Edición está activo (o `showPassiveCages: true`).
-   * - En Modo Edición 3D: las caras, aristas, vértices, previsualización de corte y el gizmo de sub-selección.
-   */
   drawOverlay(canvas, camera, cageMeshes = [], opts = {}) {
-    if (!canvas || !camera) return false;
-    const { cssW, cssH, dpr } = this._syncOverlaySize(canvas, opts);
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return false;
-
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, cssW, cssH);
-
-    // 1. Dibujar jaulas de control ("líneas de suavizado") únicamente en Modo Edición
-    const showPassiveCages = opts.showPassiveCages !== undefined ? Boolean(opts.showPassiveCages) : this.enabled;
-    if (showPassiveCages && Array.isArray(cageMeshes) && cageMeshes.length) {
-      for (let m = 0; m < cageMeshes.length; m++) {
-        const mesh = cageMeshes[m];
-        if (!mesh || !mesh.visible || (this.enabled && mesh === this.mesh)) continue;
-        const mod = mesh._subsurf;
-        if (!mod || !mod.baseMesh) continue;
-        const isSelected = Boolean(opts.selectedSet?.has(mesh));
-        if (!mod.alwaysShowCage && !(isSelected && mod.showCage !== false)) continue;
-        const isMulti = Boolean(opts.multiSelectSet?.has(mesh) || (isSelected && opts.isMultiSelect));
-        this._drawPassiveCage(ctx, camera, mesh, mod.baseMesh, cssW, cssH, isSelected, isMulti);
-      }
-    }
-
-    // 2. Si Modo Edición 3D está activo, dibujar elementos editables, recuadro/corte activo o gizmo
-    if (this.enabled && this.mesh && this.baseMesh) {
-      this._drawActiveEditMesh(ctx, camera, this.mesh, this.baseMesh, cssW, cssH);
-      if (this.boxDrag && this.boxDrag.started) {
-        this._drawBoxSelectRect(ctx, this.boxDrag);
-      }
-      if (this.cutDrag) {
-        this._drawCutPreview(ctx, camera, this.mesh, this.cutDrag, cssW, cssH);
-      } else if (!this.cutTool && !this.boxDrag?.started && this.transformMode !== 'select' && this.getSelectionCount() > 0) {
-        const gState = this._buildProxyGizmoState(camera, cssW, cssH);
-        if (gState && gState.frame.vis) {
-          const { proxy, frame } = gState;
-          const p0 = this._renderer2d.project(camera, frame.P, cssW, cssH);
-          const act = this.drag ? this.drag.key : this.hoverGizmo;
-          ctx.save();
-          ctx.lineCap = ctx.lineJoin = 'round';
-          const shapes = this._renderer2d.buildShapes(proxy, frame).sort((a, b) => b.z - a.z);
-          for (let i = 0; i < shapes.length; i++) {
-            const s = shapes[i];
-            if (s.f >= 0.02) this._renderer2d.drawShape(ctx, proxy, s, s.key === act, this.drag);
-          }
-          ctx.shadowBlur = 0;
-          ctx.globalAlpha = 1;
-          if (this.drag && this.drag.moved) this._renderer2d.drawDrag(ctx, proxy, this.drag, p0);
-          ctx.restore();
-        }
-      }
-    }
-
-    return true;
+    return drawMeshEditorOverlayImpl(this, canvas, camera, cageMeshes, opts);
   }
 
   _drawBoxSelectRect(ctx, bd) {
-    const x = Math.min(bd.x0, bd.x1);
-    const y = Math.min(bd.y0, bd.y1);
-    const w = Math.abs(bd.x1 - bd.x0);
-    const h = Math.abs(bd.y1 - bd.y0);
-    if (w < 2 && h < 2) return;
-    const isYellow = this.multiSelectMode || bd.shift;
-    ctx.save();
-    ctx.fillStyle = isYellow ? 'rgba(250, 204, 21, 0.18)' : 'rgba(56, 189, 248, 0.16)';
-    ctx.strokeStyle = isYellow ? '#facc15' : '#38bdf8';
-    ctx.lineWidth = 1.6;
-    ctx.setLineDash([5, 4]);
-    ctx.fillRect(x, y, w, h);
-    ctx.strokeRect(x, y, w, h);
-    ctx.restore();
+    drawBoxSelectRectImpl(this, ctx, bd);
   }
 
   _drawCutPreview(ctx, camera, mesh, cd, W, H) {
-    ctx.save();
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-
-    if (cd.mode === 'loop' && cd.preview?.previewSegments?.length) {
-      mesh.updateWorldMatrix(true, false);
-      ctx.strokeStyle = '#38bdf8';
-      ctx.lineWidth = 2.6;
-      ctx.setLineDash([6, 4]);
-      ctx.beginPath();
-      for (const [a, b] of cd.preview.previewSegments) {
-        _tmpPos.set(a.x, a.y, a.z).applyMatrix4(mesh.matrixWorld);
-        _tmpVec.set(b.x, b.y, b.z).applyMatrix4(mesh.matrixWorld);
-        const pa = this._renderer2d.project(camera, _tmpPos, W, H);
-        const pb = this._renderer2d.project(camera, _tmpVec, W, H);
-        if (!pa || !pb || pa.w <= 0.01 || pb.w <= 0.01) continue;
-        ctx.moveTo(pa.x, pa.y);
-        ctx.lineTo(pb.x, pb.y);
-      }
-      ctx.stroke();
-
-      // Trazo guía sutil del gesto del usuario
-      ctx.setLineDash([3, 3]);
-      ctx.strokeStyle = 'rgba(251, 191, 36, 0.65)';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(cd.x0, cd.y0);
-      ctx.lineTo(cd.x1, cd.y1);
-      ctx.stroke();
-    } else {
-      // Línea de corte libre (Cuchillo)
-      ctx.strokeStyle = '#fbbf24';
-      ctx.lineWidth = 2.4;
-      ctx.setLineDash([6, 4]);
-      ctx.beginPath();
-      ctx.moveTo(cd.x0, cd.y0);
-      ctx.lineTo(cd.x1, cd.y1);
-      ctx.stroke();
-
-      ctx.setLineDash([]);
-      ctx.fillStyle = '#fbbf24';
-      ctx.beginPath();
-      ctx.arc(cd.x0, cd.y0, 4, 0, Math.PI * 2);
-      ctx.arc(cd.x1, cd.y1, 4, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    ctx.restore();
+    drawCutPreviewImpl(this, ctx, camera, mesh, cd, W, H);
   }
 
   _projectBaseVerts(camera, mesh, base, W, H) {
-    mesh.updateWorldMatrix(true, false);
-    const pts = new Array(base.verts.length);
-    for (let i = 0; i < base.verts.length; i++) {
-      const v = base.verts[i];
-      _tmpVec.set(v.x, v.y, v.z).applyMatrix4(mesh.matrixWorld);
-      pts[i] = this._renderer2d.project(camera, _tmpVec, W, H);
-    }
-    return pts;
+    return projectBaseVertsImpl(this, camera, mesh, base, W, H);
   }
 
   _drawPassiveCage(ctx, camera, mesh, base, W, H, isSelected, isMulti = false) {
-    const pts = this._projectBaseVerts(camera, mesh, base, W, H);
-    const edges = base.getEdges();
-
-    ctx.save();
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.strokeStyle = isMulti
-      ? 'rgba(250, 204, 21, 0.96)'
-      : isSelected
-      ? 'rgba(251, 191, 36, 0.9)'
-      : 'rgba(245, 158, 11, 0.45)';
-    ctx.lineWidth = isMulti ? 1.85 : isSelected ? 1.55 : 1.1;
-    ctx.setLineDash([5, 4]);
-    ctx.beginPath();
-    for (let i = 0; i < edges.length; i++) {
-      const pa = pts[edges[i].a];
-      const pb = pts[edges[i].b];
-      if (!pa || !pb || pa.w <= 0.01 || pb.w <= 0.01) continue;
-      ctx.moveTo(pa.x, pa.y);
-      ctx.lineTo(pb.x, pb.y);
-    }
-    ctx.stroke();
-
-    if (isSelected) {
-      ctx.setLineDash([]);
-      ctx.fillStyle = isMulti ? 'rgba(253, 224, 71, 0.98)' : 'rgba(251, 191, 36, 0.92)';
-      for (let i = 0; i < pts.length; i++) {
-        const p = pts[i];
-        if (!p || p.w <= 0.01) continue;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, isMulti ? 2.9 : 2.5, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-    ctx.restore();
+    drawPassiveCageImpl(this, ctx, camera, mesh, base, W, H, isSelected, isMulti);
   }
 
   _drawActiveEditMesh(ctx, camera, mesh, base, W, H) {
-    const pts = this._projectBaseVerts(camera, mesh, base, W, H);
-    const edges = base.getEdges();
-    const hov = this.hoverElement;
-    const multi = this.multiSelectMode;
-
-    // Paleta AMARILLA cuando selección múltiple por pulsación prolongada / modo multi-sel está activa
-    const faceFillSel = multi ? 'rgba(250, 204, 21, 0.38)' : 'rgba(249, 115, 22, 0.28)';
-    const faceStrokeSel = multi ? '#facc15' : 'rgba(251, 146, 60, 0.92)';
-    const dotSel = multi ? '#fde047' : '#fb923c';
-    const edgeSel = multi ? '#fde047' : '#fb923c';
-
-    ctx.save();
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-
-    // 1. Caras seleccionadas / hover
-    for (let fi = 0; fi < base.faces.length; fi++) {
-      const isSel = this.selectionMode === 'face' && this.selectedFaces.has(fi);
-      const isHov = this.selectionMode === 'face' && hov && hov.type === 'face' && hov.index === fi;
-      if (!isSel && !isHov) continue;
-
-      const f = base.faces[fi];
-      let valid = true;
-      for (let i = 0; i < f.length; i++) {
-        if (!pts[f[i]] || pts[f[i]].w <= 0.01) { valid = false; break; }
-      }
-      if (!valid) continue;
-
-      ctx.beginPath();
-      for (let i = 0; i < f.length; i++) {
-        const p = pts[f[i]];
-        if (i === 0) ctx.moveTo(p.x, p.y);
-        else ctx.lineTo(p.x, p.y);
-      }
-      ctx.closePath();
-      ctx.fillStyle = isSel ? faceFillSel : 'rgba(56, 189, 248, 0.16)';
-      ctx.fill();
-      if (isSel || isHov) {
-        ctx.strokeStyle = isSel ? faceStrokeSel : 'rgba(125, 211, 252, 0.8)';
-        ctx.lineWidth = isSel ? 2.0 : 1.3;
-        ctx.stroke();
-      }
-
-      if (this.selectionMode === 'face') {
-        let cx = 0, cy = 0;
-        for (let i = 0; i < f.length; i++) { cx += pts[f[i]].x; cy += pts[f[i]].y; }
-        cx /= f.length; cy /= f.length;
-        ctx.fillStyle = isSel ? dotSel : '#7dd3fc';
-        ctx.beginPath();
-        ctx.arc(cx, cy, isSel ? 3.8 : 2.6, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-
-    // 2. Aristas de la jaula base
-    ctx.beginPath();
-    ctx.strokeStyle = 'rgba(245, 242, 237, 0.42)';
-    ctx.lineWidth = 1.2;
-    for (let ei = 0; ei < edges.length; ei++) {
-      const e = edges[ei];
-      if (this.selectionMode === 'edge' && (this.selectedEdges.has(ei) || (hov?.type === 'edge' && hov.index === ei))) {
-        continue;
-      }
-      if (base.getEdgeCrease && base.getEdgeCrease(e.a, e.b) > 0.01) continue;
-      const pa = pts[e.a], pb = pts[e.b];
-      if (!pa || !pb || pa.w <= 0.01 || pb.w <= 0.01) continue;
-      ctx.moveTo(pa.x, pa.y);
-      ctx.lineTo(pb.x, pb.y);
-    }
-    ctx.stroke();
-
-    // 2b. Aristas con dureza individual (Creases) en tono rosado/violeta
-    if (base.creases && base.creases.size > 0) {
-      for (let ei = 0; ei < edges.length; ei++) {
-        const e = edges[ei];
-        const cr = base.getEdgeCrease(e.a, e.b);
-        if (cr <= 0.01) continue;
-        if (this.selectionMode === 'edge' && this.selectedEdges.has(ei)) continue;
-        const pa = pts[e.a], pb = pts[e.b];
-        if (!pa || !pb || pa.w <= 0.01 || pb.w <= 0.01) continue;
-        ctx.beginPath();
-        ctx.strokeStyle = `rgba(244, 63, 94, ${0.45 + cr * 0.5})`;
-        ctx.lineWidth = 1.5 + cr * 1.4;
-        ctx.moveTo(pa.x, pa.y);
-        ctx.lineTo(pb.x, pb.y);
-        ctx.stroke();
-      }
-    }
-
-    // Resaltar aristas seleccionadas / hover
-    if (this.selectionMode === 'edge') {
-      for (let ei = 0; ei < edges.length; ei++) {
-        const isSel = this.selectedEdges.has(ei);
-        const isHov = hov && hov.type === 'edge' && hov.index === ei;
-        if (!isSel && !isHov) continue;
-        const pa = pts[edges[ei].a], pb = pts[edges[ei].b];
-        if (!pa || !pb || pa.w <= 0.01 || pb.w <= 0.01) continue;
-        ctx.beginPath();
-        ctx.strokeStyle = isSel ? edgeSel : '#38bdf8';
-        ctx.lineWidth = isSel ? 3.2 : 2.2;
-        ctx.moveTo(pa.x, pa.y);
-        ctx.lineTo(pb.x, pb.y);
-        ctx.stroke();
-      }
-    }
-
-    // 3. Vértices (puntos siempre visibles suavemente; destacados en modo vértice)
-    const isVertMode = this.selectionMode === 'vertex';
-    for (let vi = 0; vi < pts.length; vi++) {
-      const p = pts[vi];
-      if (!p || p.w <= 0.01) continue;
-      const isSel = isVertMode && this.selectedVertices.has(vi);
-      const isHov = isVertMode && hov && hov.type === 'vertex' && hov.index === vi;
-      if (!isVertMode && !isSel && !isHov) {
-        ctx.fillStyle = 'rgba(245, 242, 237, 0.45)';
-        ctx.fillRect(p.x - 1.5, p.y - 1.5, 3, 3);
-        continue;
-      }
-
-      const r = isSel ? 5.0 : isHov ? 4.4 : 3.2;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-      ctx.fillStyle = isSel ? dotSel : isHov ? '#38bdf8' : '#1c1917';
-      ctx.fill();
-      ctx.lineWidth = isSel || isHov ? 1.6 : 1.2;
-      ctx.strokeStyle = isSel ? '#0f172a' : isHov ? '#e0f2fe' : '#e7e5e4';
-      ctx.stroke();
-    }
-
-    // Puntos medios sutiles en modo cara para orientarse rápido
-    if (this.selectionMode === 'face') {
-      ctx.fillStyle = 'rgba(245, 242, 237, 0.35)';
-      for (let fi = 0; fi < base.faces.length; fi++) {
-        if (this.selectedFaces.has(fi)) continue;
-        const f = base.faces[fi];
-        let cx = 0, cy = 0, ok = true;
-        for (let i = 0; i < f.length; i++) {
-          const p = pts[f[i]];
-          if (!p || p.w <= 0.01) { ok = false; break; }
-          cx += p.x; cy += p.y;
-        }
-        if (!ok || !f.length) continue;
-        ctx.fillRect(cx / f.length - 1.5, cy / f.length - 1.5, 3, 3);
-      }
-    }
-
-    ctx.restore();
+    drawActiveEditMeshImpl(this, ctx, camera, mesh, base, W, H);
   }
 
   _releasePointerCapture(pointerId = null) {
@@ -1869,7 +860,6 @@ export class MeshEditor {
       const [x, y] = toXY(e);
       const touch = e.pointerType !== 'mouse';
 
-      // 0. Modo Corte interactivo (Línea libre o Bucle 360°)
       if (this.cutTool) {
         e.stopImmediatePropagation();
         e.preventDefault();
@@ -1896,7 +886,6 @@ export class MeshEditor {
         return;
       }
 
-      // 1. Verificar primero si tocó un asa del gizmo de sub-selección
       const gPick = this._pickGizmo(cam, x, y, touch);
       if (gPick) {
         const d = this._beginDrag(gPick, x, y, e);
@@ -1916,7 +905,6 @@ export class MeshEditor {
         }
       }
 
-      // 2. Selección por recuadro (cuando Modo Recuadro o Cursor están activos)
       const useBoxDrag = this.boxSelectMode || this.transformMode === 'select';
       if (useBoxDrag) {
         e.stopImmediatePropagation();
@@ -1940,7 +928,6 @@ export class MeshEditor {
         try { this._captureEl.setPointerCapture(e.pointerId); } catch (_) {}
       }
 
-      // 3. Registrar posible tap y temporizador de pulsación prolongada (selección múltiple AMARILLA)
       this._tap = { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId, shift: !!e.shiftKey };
       this._clearLongPress();
       const pointerId = e.pointerId;
@@ -1963,7 +950,6 @@ export class MeshEditor {
         const hit = this._pickElement(activeCam, px, py, touch);
         if (!hit) return;
 
-        // Activar selección múltiple en AMARILLO y cancelar arrastre pendiente de OrbitControls
         this.multiSelectMode = true;
         this._tap = null;
         if (this.boxDrag && this.boxDrag.id === pointerId && !this.boxDrag.started) {

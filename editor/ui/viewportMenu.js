@@ -1,4 +1,4 @@
-import { clientToLocalPoint } from '../../src/core/viewportCoords.js';
+import { clientToLocalPoint } from '../../made3d.module.js';
 import { dom, setStatus } from '../dom.js';
 import { viewport, sceneStore, lighting, sculpt, edit, rig, paint } from '../store.js';
 import { resetCamera, syncShadowResolutionUI } from '../viewport.js';

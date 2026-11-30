@@ -12,6 +12,9 @@ export {
   hsvToRgb,
   hexToHsv,
   hsvToHex,
+  generateColorWheelBuffer,
+  polarPointOnColorWheel,
+  sampleColorWheelPoint,
   hasOverlappingOrMissingUVs,
   unwrapBoxAtlas,
 } from '../paint/Painter.js';

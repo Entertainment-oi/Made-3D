@@ -4,14 +4,8 @@ import {
   PAINT_SYMMETRIES,
   PAINT_MODES,
   PAINT_RESOLUTIONS,
-  PAINT_DEFAULT_PALETTE,
-  parseHexColor,
-  rgbToHex,
-  hexToHsv,
-  hsvToRgb,
-  hsvToHex,
 } from '../src/modules/paint.js';
-import { dom, setStatus, downloadBlob } from './dom.js';
+import { dom, setStatus } from './dom.js';
 import {
   viewport,
   sceneStore,
@@ -27,12 +21,21 @@ import { setSculptMode } from './sculptController.js';
 import { setEditMode } from './editController.js';
 import { syncSelectedUI, syncAppModeUI, syncGizmoXyzPanel, renderObjectList } from './inspectorUI.js';
 import { syncRangeVisual, syncAllRanges } from './ui/rangeControls.js';
+import {
+  renderColorWheel,
+  updateColorControls,
+  bindPaintColorControls,
+} from './paint/colorWheel.js';
+import {
+  clearPendingUvPreviewTimers,
+  clearPendingUvTimerOnly,
+  updatePaintUvPreview,
+  scheduleUvPreviewUpdate,
+  closePaintUvModal,
+  bindPaintUvControls,
+} from './paint/uvPreview.js';
 
 let _bound = false;
-let _uvRaf = 0;
-let _uvTimer = 0;
-let _lastUvDrawMs = 0;
-const UV_STROKE_MIN_INTERVAL_MS = 260;
 
 const SYMMETRY_LABELS = { none: 'Ninguna', x: 'Eje X', y: 'Eje Y', z: 'Eje Z' };
 const MODE_LABELS = { texture: 'Textura (UV)', vertex: 'Vértices' };
@@ -46,10 +49,6 @@ const PRESET_LABELS = {
   pixel: 'Píxel',
   rake: 'Cerdas',
 };
-
-const _wheelHsv = { h: 0, s: 0.71, v: 0.94 };
-let _baseWheelCanvas = null;
-let _baseWheelSize = 0;
 
 export function getPaintTargets() {
   if (Painter.isPaintable(sceneStore.selected)) return [sceneStore.selected];
@@ -105,253 +104,6 @@ function openPaintBrushFlyout() {
   dom.popPaintBrushes.hidden = false;
   syncPaintUI();
   requestAnimationFrame(() => positionPaintBrushFlyout());
-}
-
-function ensureBaseColorWheel(pxSize) {
-  if (typeof document === 'undefined') return null;
-  if (_baseWheelCanvas && _baseWheelSize === pxSize) return _baseWheelCanvas;
-  const cv = document.createElement('canvas');
-  cv.width = pxSize;
-  cv.height = pxSize;
-  const ctx = cv.getContext('2d');
-  if (!ctx) return null;
-
-  const img = ctx.createImageData(pxSize, pxSize);
-  const d = img.data;
-  const half = pxSize * 0.5;
-  const radius = Math.max(1, half - 2);
-
-  for (let y = 0; y < pxSize; y++) {
-    const dy = y + 0.5 - half;
-    for (let x = 0; x < pxSize; x++) {
-      const dx = x + 0.5 - half;
-      const dist = Math.hypot(dx, dy);
-      const o = (y * pxSize + x) * 4;
-      if (dist > radius + 1.2) {
-        d[o + 3] = 0;
-        continue;
-      }
-      const sat = Math.min(1, dist / radius);
-      const hue = ((Math.atan2(dy, dx) * 180) / Math.PI + 360) % 360;
-      const [r, g, b] = hsvToRgb(hue, sat, 1);
-      const edgeAlpha = dist <= radius ? 255 : Math.max(0, Math.min(255, Math.round((1 - (dist - radius) / 1.2) * 255)));
-      d[o] = r;
-      d[o + 1] = g;
-      d[o + 2] = b;
-      d[o + 3] = edgeAlpha;
-    }
-  }
-
-  ctx.putImageData(img, 0, 0);
-  _baseWheelCanvas = cv;
-  _baseWheelSize = pxSize;
-  return cv;
-}
-
-function renderColorWheel() {
-  const cv = dom.paintColorWheel;
-  const wrap = dom.paintColorWheelWrap;
-  if (!cv || !wrap) return;
-  const cssSize = Math.max(120, Math.round(wrap.clientWidth || cv.clientWidth || 176));
-  const dpr = Math.min((typeof window !== 'undefined' ? window.devicePixelRatio : 1) || 1, 2);
-  const pxSize = Math.round(cssSize * dpr);
-  if (cv.width !== pxSize || cv.height !== pxSize) {
-    cv.width = pxSize;
-    cv.height = pxSize;
-  }
-  const ctx = cv.getContext('2d');
-  if (!ctx) return;
-
-  const base = ensureBaseColorWheel(pxSize);
-  ctx.clearRect(0, 0, pxSize, pxSize);
-  ctx.save();
-  ctx.beginPath();
-  ctx.arc(pxSize * 0.5, pxSize * 0.5, Math.max(1, pxSize * 0.5 - 2 * dpr), 0, Math.PI * 2);
-  ctx.clip();
-  ctx.fillStyle = '#000000';
-  ctx.fillRect(0, 0, pxSize, pxSize);
-  if (base) {
-    ctx.globalAlpha = Math.max(0, Math.min(1, _wheelHsv.v));
-    ctx.drawImage(base, 0, 0, pxSize, pxSize);
-  }
-  ctx.restore();
-
-  const rad = (_wheelHsv.h * Math.PI) / 180;
-  const maxR = Math.max(4, cssSize * 0.5 - 3);
-  const rPx = Math.max(0, Math.min(1, _wheelHsv.s)) * maxR;
-  const cx = cssSize * 0.5 + Math.cos(rad) * rPx;
-  const cy = cssSize * 0.5 + Math.sin(rad) * rPx;
-  const currentHex = hsvToHex(_wheelHsv.h, _wheelHsv.s, _wheelHsv.v);
-  if (dom.paintWheelCursor) {
-    dom.paintWheelCursor.style.left = `${cx.toFixed(1)}px`;
-    dom.paintWheelCursor.style.top = `${cy.toFixed(1)}px`;
-    dom.paintWheelCursor.style.background = currentHex;
-  }
-  if (dom.paintColorValue) {
-    const fullBrightHex = hsvToHex(_wheelHsv.h, _wheelHsv.s, 1);
-    dom.paintColorValue.style.setProperty('--val-full-color', fullBrightHex);
-  }
-}
-
-function updateColorControls(hex, { syncHsvFromHex = true } = {}) {
-  const normalized = paint.painter.setColor(hex);
-  if (syncHsvFromHex) {
-    const nextHsv = hexToHsv(normalized);
-    if (nextHsv.s > 0.01 && nextHsv.v > 0.01) _wheelHsv.h = nextHsv.h;
-    if (nextHsv.v > 0.01) _wheelHsv.s = nextHsv.s;
-    _wheelHsv.v = nextHsv.v;
-  }
-
-  const upper = normalized.toUpperCase();
-  if (dom.paintColor) dom.paintColor.value = normalized;
-  if (dom.paintColorPreview) dom.paintColorPreview.style.background = normalized;
-  if (dom.paintWheelSwatch) dom.paintWheelSwatch.style.background = normalized;
-  if (dom.paintColorHexBadge) dom.paintColorHexBadge.textContent = upper;
-  if (dom.paintHexInput && document.activeElement !== dom.paintHexInput) {
-    dom.paintHexInput.value = upper;
-  }
-  if (dom.paintColorValue) {
-    const vPct = Math.round(_wheelHsv.v * 100);
-    if (document.activeElement !== dom.paintColorValue) {
-      dom.paintColorValue.value = String(vPct);
-    }
-    if (dom.paintColorValueNum) dom.paintColorValueNum.textContent = `${vPct}%`;
-  }
-  if (dom.popPaintColor && !dom.popPaintColor.hidden) {
-    renderColorWheel();
-  }
-  dom.paintPaletteGrid?.querySelectorAll('[data-paint-swatch]').forEach((btn) => {
-    btn.classList.toggle('is-active', btn.dataset.paintSwatch.toLowerCase() === normalized.toLowerCase());
-  });
-}
-
-function renderPaletteSwatches() {
-  const grid = dom.paintPaletteGrid;
-  if (!grid) return;
-  grid.innerHTML = '';
-  const colors = paint.painter.palette || PAINT_DEFAULT_PALETTE;
-  for (const hex of colors) {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'paint-palette-swatch';
-    btn.dataset.paintSwatch = hex;
-    btn.style.background = hex;
-    btn.title = hex.toUpperCase();
-    btn.setAttribute('aria-label', `Color ${hex.toUpperCase()}`);
-    btn.addEventListener('click', () => {
-      updateColorControls(hex);
-      if (paint.painter.tool === 'eraser' || paint.painter.tool === 'picker') {
-        paint.painter.tool = 'brush';
-        syncPaintUI();
-      }
-    });
-    grid.appendChild(btn);
-  }
-}
-
-function updatePaintUvPreview({ includeLarge = false } = {}) {
-  const mesh = getPaintPrimaryMesh();
-  if (dom.paintUvMiniCanvas) {
-    Painter.renderUvPreview(dom.paintUvMiniCanvas, mesh, {
-      width: 128,
-      height: 128,
-      showWireframe: true,
-      lineWidth: 0.75,
-    });
-  }
-  const modalOpen = Boolean(dom.paintUvModal && !dom.paintUvModal.hidden);
-  if ((includeLarge || modalOpen) && dom.paintUvLargeCanvas) {
-    const showWire = dom.paintUvWireframe ? Boolean(dom.paintUvWireframe.checked) : true;
-    Painter.renderUvPreview(dom.paintUvLargeCanvas, mesh, {
-      width: 512,
-      height: 512,
-      showWireframe: showWire,
-      lineWidth: 1.15,
-    });
-    if (dom.paintUvMeta) {
-      if (mesh) {
-        const tex = mesh.material?.map;
-        const isPaintTex = Boolean(tex?.userData?.isPaintTexture && tex?.mipmaps?.[0]);
-        const resLabel = isPaintTex
-          ? `${tex.mipmaps[0].width}×${tex.mipmaps[0].height} px`
-          : tex?.image?.width
-          ? `${tex.image.width}×${tex.image.height} px`
-          : `Base ${paint.painter.resolution} px`;
-        const geo = mesh.geometry;
-        const triCount = geo?.index
-          ? (geo.index.count / 3) | 0
-          : ((geo?.attributes?.position?.count || 0) / 3) | 0;
-        dom.paintUvMeta.textContent = `${mesh.name || `Malla #${mesh.id}`} · ${resLabel} · ${triCount} tris`;
-      } else {
-        dom.paintUvMeta.textContent = 'Sin modelo seleccionado';
-      }
-    }
-    if (dom.btnPaintUvDownload) dom.btnPaintUvDownload.disabled = !mesh;
-  }
-  _lastUvDrawMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
-}
-
-function scheduleUvPreviewUpdate() {
-  if (paint.painter.isStroking && paint.painter._isMobile) {
-    return;
-  }
-  if (_uvRaf || _uvTimer) return;
-  const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
-  const elapsed = now - _lastUvDrawMs;
-  if (elapsed >= UV_STROKE_MIN_INTERVAL_MS) {
-    _uvRaf = requestAnimationFrame(() => {
-      _uvRaf = 0;
-      if (paint.active) updatePaintUvPreview();
-    });
-  } else {
-    _uvTimer = setTimeout(() => {
-      _uvTimer = 0;
-      if (_uvRaf) return;
-      _uvRaf = requestAnimationFrame(() => {
-        _uvRaf = 0;
-        if (paint.active) updatePaintUvPreview();
-      });
-    }, Math.max(16, UV_STROKE_MIN_INTERVAL_MS - elapsed));
-  }
-}
-
-function getMeshBaseUvSize(mesh) {
-  const tex = mesh?.material?.map;
-  const fallback = Number(paint.painter.resolution) || 1024;
-  const w = tex?.mipmaps?.[0]?.width || tex?.image?.width || fallback;
-  const h = tex?.mipmaps?.[0]?.height || tex?.image?.height || fallback;
-  return {
-    width: Math.max(64, Math.min(8192, Math.round(w))),
-    height: Math.max(64, Math.min(8192, Math.round(h))),
-  };
-}
-
-function syncPaintUvExportSizeInputs(mesh) {
-  const preset = dom.paintUvSizePreset ? dom.paintUvSizePreset.value : 'auto';
-  if (preset === 'custom') return;
-  if (preset === 'auto') {
-    const base = getMeshBaseUvSize(mesh);
-    if (dom.paintUvWidth) dom.paintUvWidth.value = String(base.width);
-    if (dom.paintUvHeight) dom.paintUvHeight.value = String(base.height);
-  } else {
-    const [pw, ph] = preset.split('x').map(Number);
-    if (pw > 0 && ph > 0) {
-      if (dom.paintUvWidth) dom.paintUvWidth.value = String(pw);
-      if (dom.paintUvHeight) dom.paintUvHeight.value = String(ph);
-    }
-  }
-}
-
-function openPaintUvModal() {
-  if (!dom.paintUvModal) return;
-  dom.paintUvModal.hidden = false;
-  syncPaintUvExportSizeInputs(getPaintPrimaryMesh());
-  updatePaintUvPreview({ includeLarge: true });
-}
-
-function closePaintUvModal() {
-  if (!dom.paintUvModal) return;
-  dom.paintUvModal.hidden = true;
 }
 
 export function syncPaintUI() {
@@ -427,7 +179,7 @@ export function syncPaintUI() {
   }
 
   if (active) {
-    updatePaintUvPreview();
+    updatePaintUvPreview(targetMesh);
   }
 }
 
@@ -461,8 +213,7 @@ export function setPaintMode(enabled) {
   if (next) {
     paint.painter.previewHoverAtCenter?.(viewport.camera, getPaintTargets());
   } else {
-    if (_uvTimer) { clearTimeout(_uvTimer); _uvTimer = 0; }
-    if (_uvRaf) { cancelAnimationFrame(_uvRaf); _uvRaf = 0; }
+    clearPendingUvPreviewTimers();
   }
 
   if (viewport.controls) {
@@ -595,7 +346,7 @@ export function bindPaintControls() {
     }
   }
 
-  renderPaletteSwatches();
+  bindPaintColorControls(syncPaintUI);
 
   let lastBrushTapAt = 0;
   let brushSecondTapTimer = 0;
@@ -669,83 +420,6 @@ export function bindPaintControls() {
     }
   });
 
-  // Interacción táctil y con ratón sobre el círculo cromático HSV
-  if (dom.paintColorWheelWrap) {
-    let wheelPointerId = null;
-    const pickFromWheelEvent = (e) => {
-      const rect = dom.paintColorWheelWrap.getBoundingClientRect();
-      if (!rect.width || !rect.height) return;
-      const cx = rect.left + rect.width * 0.5;
-      const cy = rect.top + rect.height * 0.5;
-      const dx = e.clientX - cx;
-      const dy = e.clientY - cy;
-      const maxR = Math.max(4, rect.width * 0.5 - 3);
-      const dist = Math.hypot(dx, dy);
-      _wheelHsv.h = ((Math.atan2(dy, dx) * 180) / Math.PI + 360) % 360;
-      _wheelHsv.s = Math.max(0, Math.min(1, dist / maxR));
-      if (_wheelHsv.v < 0.02) _wheelHsv.v = 1;
-      const nextHex = hsvToHex(_wheelHsv.h, _wheelHsv.s, _wheelHsv.v);
-      updateColorControls(nextHex, { syncHsvFromHex: false });
-      if (paint.painter.tool === 'eraser' || paint.painter.tool === 'picker') {
-        paint.painter.tool = 'brush';
-        syncPaintUI();
-      }
-    };
-
-    dom.paintColorWheelWrap.addEventListener('pointerdown', (e) => {
-      if (e.pointerType === 'mouse' && e.button !== 0) return;
-      e.preventDefault();
-      wheelPointerId = e.pointerId;
-      try { dom.paintColorWheelWrap.setPointerCapture(e.pointerId); } catch (_) {}
-      pickFromWheelEvent(e);
-    });
-    dom.paintColorWheelWrap.addEventListener('pointermove', (e) => {
-      if (wheelPointerId !== e.pointerId) return;
-      pickFromWheelEvent(e);
-    });
-    const endWheelDrag = (e) => {
-      if (wheelPointerId !== e.pointerId) return;
-      wheelPointerId = null;
-      try {
-        if (dom.paintColorWheelWrap.hasPointerCapture?.(e.pointerId)) {
-          dom.paintColorWheelWrap.releasePointerCapture(e.pointerId);
-        }
-      } catch (_) {}
-    };
-    dom.paintColorWheelWrap.addEventListener('pointerup', endWheelDrag);
-    dom.paintColorWheelWrap.addEventListener('pointercancel', endWheelDrag);
-  }
-
-  dom.paintColorValue?.addEventListener('input', (e) => {
-    const pct = Math.max(0, Math.min(100, Number(e.target.value) || 0));
-    _wheelHsv.v = pct / 100;
-    const nextHex = hsvToHex(_wheelHsv.h, _wheelHsv.s, _wheelHsv.v);
-    updateColorControls(nextHex, { syncHsvFromHex: false });
-    if (paint.painter.tool === 'eraser' || paint.painter.tool === 'picker') {
-      paint.painter.tool = 'brush';
-      syncPaintUI();
-    }
-  });
-
-  dom.paintColor?.addEventListener('input', (e) => {
-    updateColorControls(e.target.value);
-    if (paint.painter.tool === 'eraser' || paint.painter.tool === 'picker') {
-      paint.painter.tool = 'brush';
-      syncPaintUI();
-    }
-  });
-
-  dom.paintHexInput?.addEventListener('change', (e) => {
-    const raw = String(e.target.value || '').trim();
-    const cleaned = raw.startsWith('#') ? raw : `#${raw}`;
-    if (/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(cleaned)) {
-      const [r, g, b] = parseHexColor(cleaned);
-      updateColorControls(rgbToHex(r, g, b));
-    } else {
-      e.target.value = paint.painter.color.toUpperCase();
-    }
-  });
-
   dom.paintRadius?.addEventListener('input', (e) => {
     const v = Number(e.target.value);
     paint.painter.radius = v;
@@ -802,51 +476,7 @@ export function bindPaintControls() {
   dom.btnPaintFillAll?.addEventListener('click', fillPaintTargetAll);
   dom.btnPaintClear?.addEventListener('click', clearPaintTarget);
 
-  dom.paintUvCard?.addEventListener('click', () => {
-    if (paint.active) openPaintUvModal();
-  });
-  dom.btnPaintUvX?.addEventListener('click', closePaintUvModal);
-  dom.btnPaintUvClose?.addEventListener('click', closePaintUvModal);
-  dom.paintUvModal?.addEventListener('click', (e) => {
-    if (e.target === dom.paintUvModal) closePaintUvModal();
-  });
-  dom.paintUvWireframe?.addEventListener('change', () => {
-    updatePaintUvPreview({ includeLarge: true });
-  });
-  dom.paintUvSizePreset?.addEventListener('change', () => {
-    if (dom.paintUvSizePreset.value === 'custom') {
-      dom.paintUvWidth?.focus();
-    } else {
-      syncPaintUvExportSizeInputs(getPaintPrimaryMesh());
-    }
-  });
-  const onUvDimInput = () => {
-    if (dom.paintUvSizePreset) dom.paintUvSizePreset.value = 'custom';
-  };
-  dom.paintUvWidth?.addEventListener('input', onUvDimInput);
-  dom.paintUvHeight?.addEventListener('input', onUvDimInput);
-  dom.btnPaintUvDownload?.addEventListener('click', async () => {
-    const mesh = getPaintPrimaryMesh();
-    if (!mesh) return;
-    const base = getMeshBaseUvSize(mesh);
-    const width = Math.max(64, Math.min(8192, Math.round(Number(dom.paintUvWidth?.value) || base.width)));
-    const height = Math.max(64, Math.min(8192, Math.round(Number(dom.paintUvHeight?.value) || base.height)));
-    if (dom.paintUvWidth) dom.paintUvWidth.value = String(width);
-    if (dom.paintUvHeight) dom.paintUvHeight.value = String(height);
-    const blob = await Painter.exportUvTextureBlob(mesh, {
-      width,
-      height,
-      includeWireframe: Boolean(dom.paintUvWireframe?.checked),
-    });
-    if (!blob) {
-      setStatus('No se pudo exportar la imagen de textura UV.', true);
-      return;
-    }
-    const safeName = (mesh.name || 'textura_uv').replace(/\s+/g, '_');
-    const filename = `${safeName}_uv_${width}x${height}.png`;
-    downloadBlob(blob, filename);
-    setStatus(`Textura UV descargada: ${filename} (${width}×${height} px)`);
-  });
+  bindPaintUvControls(getPaintPrimaryMesh);
 
   paint.painter.attach({
     domElement: dom.viewportWrap,
@@ -874,10 +504,10 @@ export function bindPaintControls() {
       setStatus(`Color capturado: ${pickedHex.toUpperCase()}`);
     },
     onStrokeStep: () => {
-      scheduleUvPreviewUpdate();
+      scheduleUvPreviewUpdate(getPaintPrimaryMesh);
     },
     onStrokeEnd: (res) => {
-      if (_uvTimer) { clearTimeout(_uvTimer); _uvTimer = 0; }
+      clearPendingUvTimerOnly();
       if (res && res.diff) {
         history.push({
           type: 'paint',
@@ -890,12 +520,12 @@ export function bindPaintControls() {
         syncSelectedUI();
         syncPaintUI();
       } else if (paint.active) {
-        updatePaintUvPreview();
+        updatePaintUvPreview(getPaintPrimaryMesh());
       }
     },
     onStrokeCancel: () => {
-      if (_uvTimer) { clearTimeout(_uvTimer); _uvTimer = 0; }
-      if (paint.active) updatePaintUvPreview();
+      clearPendingUvTimerOnly();
+      if (paint.active) updatePaintUvPreview(getPaintPrimaryMesh());
       setStatus('Trazo cancelado.');
     },
     onRadiusChange: () => syncPaintUI(),

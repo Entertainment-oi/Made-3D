@@ -1,502 +1,21 @@
 import { EventEmitter } from '../core/EventEmitter.js';
 import { MP4Muxer, WebMMuxer } from './VideoMuxer.js';
+import {
+  isMobileBrowser,
+  pickVideoMimeType,
+  pickWebCodecsConfig,
+  getSupportedVideoFormats,
+} from './video/mimeConfig.js';
+import { patchWebmBufferDuration, patchWebmDuration } from './video/webmPatch.js';
 
-const MP4_MIME_CANDIDATES = [
-  'video/mp4;codecs=avc1.42E01E',
-  'video/mp4;codecs=avc1',
-  'video/mp4;codecs=h264',
-  'video/mp4',
-];
-
-const WEBM_VP9_CANDIDATES = [
-  'video/webm;codecs=vp9',
-  'video/webm;codecs=vp8',
-  'video/webm',
-];
-
-const WEBM_VP8_CANDIDATES = [
-  'video/webm;codecs=vp8',
-  'video/webm',
-];
-
-const WEBM_FAST_CANDIDATES = [
-  'video/webm;codecs=vp8',
-  'video/webm;codecs=vp9',
-  'video/webm',
-];
-
-// En tiempo real, H.264 (acelerado por hardware en casi todos los navegadores) y VP8
-// evitan los cuellos de botella de CPU de VP9 al codificar 1080p/4K en vivo.
-const DESKTOP_AUTO_CANDIDATES = [
-  ...MP4_MIME_CANDIDATES,
-  ...WEBM_FAST_CANDIDATES,
-];
-
-const MOBILE_AUTO_CANDIDATES = [
-  ...MP4_MIME_CANDIDATES,
-  ...WEBM_FAST_CANDIDATES,
-];
-
-function isMobileBrowser() {
-  if (typeof navigator === 'undefined') return false;
-  return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') ||
-    (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches);
-}
-
-export function pickVideoMimeType(preferred = 'auto') {
-  if (typeof MediaRecorder === 'undefined') {
-    return { mimeType: '', extension: 'webm' };
-  }
-  const canCheck = typeof MediaRecorder.isTypeSupported === 'function';
-  let candidates = isMobileBrowser() ? MOBILE_AUTO_CANDIDATES : DESKTOP_AUTO_CANDIDATES;
-
-  if (preferred === 'mp4' || preferred === 'video/mp4') {
-    candidates = [...MP4_MIME_CANDIDATES, ...WEBM_FAST_CANDIDATES];
-  } else if (preferred === 'webm' || preferred === 'video/webm') {
-    candidates = WEBM_FAST_CANDIDATES;
-  } else if (preferred === 'webm-vp9' || preferred === 'video/webm;codecs=vp9') {
-    candidates = WEBM_VP9_CANDIDATES;
-  } else if (preferred === 'webm-vp8' || preferred === 'video/webm;codecs=vp8') {
-    candidates = WEBM_VP8_CANDIDATES;
-  } else if (preferred && preferred !== 'auto') {
-    candidates = [preferred, ...DESKTOP_AUTO_CANDIDATES];
-  }
-
-  for (const mime of candidates) {
-    if (!canCheck || MediaRecorder.isTypeSupported(mime)) {
-      return {
-        mimeType: mime,
-        extension: mime.includes('mp4') ? 'mp4' : 'webm',
-      };
-    }
-  }
-  return { mimeType: '', extension: 'webm' };
-}
-
-export async function pickWebCodecsConfig(width, height, fps, bitrate, preferred = 'auto', mode = 'realtime') {
-  if (typeof VideoEncoder !== 'function' || typeof VideoFrame !== 'function' || typeof VideoEncoder.isConfigSupported !== 'function') {
-    return null;
-  }
-
-  // Calcular nivel H.264 y VP9 mínimo para la resolución/FPS objetivo
-  const mbs = Math.ceil(width / 16) * Math.ceil(height / 16);
-  const mbps = mbs * fps;
-  let avcLvl = '28'; // Level 4.0 (1080p30)
-  if (mbs <= 3600 && mbps <= 108000) avcLvl = '1f'; // Level 3.1 (720p30)
-  else if (mbs <= 8192 && mbps <= 245760) avcLvl = '28'; // Level 4.0 (1080p30)
-  else if (mbs <= 8704 && mbps <= 522240) avcLvl = '2a'; // Level 4.2 (1080p60)
-  else if (mbs <= 36864 && mbps <= 983040) avcLvl = '33'; // Level 5.1 (4K30)
-  else avcLvl = '34'; // Level 5.2 (4K60)
-
-  let vp9Lvl = '40';
-  if (mbs <= 3600 && mbps <= 108000) vp9Lvl = '31';
-  else if (mbs <= 8192 && mbps <= 245760) vp9Lvl = '40';
-  else if (mbs <= 8704 && mbps <= 522240) vp9Lvl = '41';
-  else if (mbs <= 36864 && mbps <= 983040) vp9Lvl = '50';
-  else vp9Lvl = '51';
-
-  const avcLevels = avcLvl === '2a' ? ['2a', '32'] : [avcLvl];
-  const avcSet = (hw, avcFormat = 'avc') => {
-    const out = [];
-    for (const lvl of avcLevels) {
-      for (const prof of ['42e0', '6400', '4d40', '4d00', '4200']) {
-        out.push({
-          codec: `avc1.${prof}${lvl}`,
-          ext: 'mp4',
-          mime: 'video/mp4;codecs=avc1',
-          mux: 'mp4',
-          muxCodec: 'avc1',
-          avc: { format: avcFormat },
-          hw,
-        });
-      }
-    }
-    return out;
-  };
-  const vp8Set = (hw) => [
-    { codec: 'vp8', ext: 'webm', mime: 'video/webm;codecs=vp8', mux: 'webm', muxCodec: 'V_VP8', hw },
-  ];
-  const vp9Set = (hw) => [
-    { codec: `vp09.00.${vp9Lvl}.08`, ext: 'webm', mime: 'video/webm;codecs=vp9', mux: 'webm', muxCodec: 'V_VP9', hw },
-  ];
-
-  const mobile = isMobileBrowser();
-  let list;
-  if (preferred === 'mp4' || preferred === 'video/mp4') {
-    list = [
-      ...avcSet('prefer-hardware', 'avc'),
-      ...avcSet('no-preference', 'avc'),
-      ...avcSet('prefer-hardware', 'annexb'),
-      ...vp9Set('prefer-hardware'),
-      ...vp8Set(mobile ? 'no-preference' : 'prefer-hardware'),
-      ...vp8Set(mobile ? 'prefer-hardware' : 'no-preference'),
-    ];
-  } else if (preferred === 'webm' || preferred === 'video/webm') {
-    list = mobile
-      ? [...vp9Set('prefer-hardware'), ...vp9Set('no-preference'), ...vp8Set('no-preference'), ...vp8Set('prefer-hardware')]
-      : [...vp8Set('prefer-hardware'), ...vp8Set('no-preference'), ...vp9Set('prefer-hardware'), ...vp9Set('no-preference')];
-  } else if (preferred === 'webm-vp9' || preferred === 'video/webm;codecs=vp9') {
-    list = [...vp9Set('prefer-hardware'), ...vp9Set('no-preference'), ...vp8Set('no-preference')];
-  } else if (preferred === 'webm-vp8' || preferred === 'video/webm;codecs=vp8') {
-    list = mobile
-      ? [...vp8Set('no-preference'), ...vp8Set('prefer-hardware')]
-      : [...vp8Set('prefer-hardware'), ...vp8Set('no-preference')];
-  } else {
-    list = [
-      ...avcSet('prefer-hardware', 'avc'),
-      ...avcSet('no-preference', 'avc'),
-      ...avcSet('prefer-hardware', 'annexb'),
-      ...vp9Set('prefer-hardware'),
-      ...(mobile
-        ? [...vp9Set('no-preference'), ...vp8Set('no-preference'), ...vp8Set('prefer-hardware')]
-        : [...vp8Set('prefer-hardware'), ...vp8Set('no-preference'), ...vp9Set('no-preference')]),
-    ];
-  }
-
-  const canCheckDec = typeof VideoDecoder === 'function' && typeof VideoDecoder.isConfigSupported === 'function';
-  let fallbackChoice = null;
-  let encOnlyFallback = null;
-
-  for (const cand of list) {
-    const base = {
-      codec: cand.codec,
-      width,
-      height,
-      bitrate,
-      framerate: fps,
-      hardwareAcceleration: cand.hw,
-    };
-    if (cand.avc) base.avc = cand.avc;
-
-    const rtOnly = {
-      ...base,
-      latencyMode: 'realtime',
-    };
-
-    const full = {
-      ...base,
-      bitrateMode: 'variable',
-      latencyMode: 'realtime',
-    };
-
-    for (const cfg of [full, rtOnly, base]) {
-      try {
-        const res = await VideoEncoder.isConfigSupported(cfg);
-        if (res && res.supported) {
-          const choice = {
-            config: res.config || cfg,
-            extension: cand.ext,
-            mimeType: cand.mime,
-            mux: cand.mux,
-            muxCodec: cand.muxCodec,
-            hardwarePreferred: cand.hw === 'prefer-hardware',
-          };
-          if (canCheckDec && cand.mux === 'webm') {
-            if (!encOnlyFallback) encOnlyFallback = choice;
-            try {
-              const decHw = await VideoDecoder.isConfigSupported({
-                codec: choice.config.codec || cand.codec,
-                codedWidth: width,
-                codedHeight: height,
-                hardwareAcceleration: 'prefer-hardware',
-              });
-              if (decHw && decHw.supported) return choice;
-              if (!fallbackChoice) {
-                const decAny = await VideoDecoder.isConfigSupported({
-                  codec: choice.config.codec || cand.codec,
-                  codedWidth: width,
-                  codedHeight: height,
-                });
-                if (decAny && decAny.supported) fallbackChoice = choice;
-              }
-              break;
-            } catch (_) {
-              return choice;
-            }
-          }
-          return choice;
-        }
-      } catch (_) {
-        // continuar con siguiente variante
-      }
-    }
-  }
-  return fallbackChoice || encOnlyFallback;
-}
-
-export function getSupportedVideoFormats() {
-  const hasMR = typeof MediaRecorder !== 'undefined';
-  const hasWC = typeof VideoEncoder === 'function' && typeof VideoFrame === 'function';
-  const supported = (hasMR || hasWC) && typeof HTMLCanvasElement !== 'undefined';
-  if (!supported) {
-    return { supported: false, formats: [], defaultMimeType: '', defaultExtension: 'webm' };
-  }
-  const canCheck = hasMR && typeof MediaRecorder.isTypeSupported === 'function';
-  const all = [...MP4_MIME_CANDIDATES, ...WEBM_VP9_CANDIDATES];
-  const unique = [...new Set(all)];
-  const formats = hasMR ? unique.filter((m) => !canCheck || MediaRecorder.isTypeSupported(m)) : [];
-  const def = pickVideoMimeType('auto');
-  return {
-    supported: true,
-    webcodecs: hasWC,
-    formats,
-    defaultMimeType: def.mimeType,
-    defaultExtension: def.extension,
-  };
-}
-
-// ───────── Parcheador EBML para escribir la duración real en archivos WebM ─────────
-// Chrome/Edge MediaRecorder omiten el elemento Duration (0x4489) dentro de Info (0x1549A966),
-// haciendo que galerías móviles y reproductores muestren "0:00". Este parche añade o actualiza
-// TimecodeScale + Duration directamente en bytes sin dependencias externas.
-
-function readVintWidth(firstByte) {
-  if (!firstByte) return 0;
-  let mask = 0x80;
-  let len = 1;
-  while (len <= 8 && (firstByte & mask) === 0) {
-    mask >>= 1;
-    len++;
-  }
-  return len <= 8 ? len : 0;
-}
-
-function readEbmlId(u8, pos) {
-  if (pos >= u8.length) return null;
-  const len = readVintWidth(u8[pos]);
-  if (!len || len > 4 || pos + len > u8.length) return null;
-  let id = 0;
-  for (let i = 0; i < len; i++) {
-    id = id * 256 + u8[pos + i];
-  }
-  return { id, length: len };
-}
-
-function readEbmlSize(u8, pos) {
-  if (pos >= u8.length) return null;
-  const len = readVintWidth(u8[pos]);
-  if (!len || pos + len > u8.length) return null;
-  const firstMask = (1 << (8 - len)) - 1;
-  let val = u8[pos] & firstMask;
-  let allOnes = val === firstMask;
-  for (let i = 1; i < len; i++) {
-    const b = u8[pos + i];
-    if (b !== 0xff) allOnes = false;
-    val = val * 256 + b;
-  }
-  return { value: val, length: len, unknown: allOnes };
-}
-
-function encodeEbmlSize(val) {
-  let len = 1;
-  while (len <= 8) {
-    const maxVal = Math.pow(2, 7 * len) - 2; // reservar todo-unos para "desconocido"
-    if (val <= maxVal) break;
-    len++;
-  }
-  if (len > 8) len = 8;
-  const out = new Uint8Array(len);
-  let v = Math.floor(val);
-  for (let i = len - 1; i >= 0; i--) {
-    out[i] = v & 0xff;
-    v = Math.floor(v / 256);
-  }
-  out[0] |= 1 << (8 - len);
-  return out;
-}
-
-function readUintBE(u8, pos, len) {
-  let v = 0;
-  for (let i = 0; i < len; i++) v = v * 256 + u8[pos + i];
-  return v;
-}
-
-export function patchWebmBufferDuration(buffer, durationMs) {
-  const src = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
-  const safeDurationMs = Math.max(1, Number(durationMs) || 0);
-  if (src.length < 32) return src;
-
-  const ebmlId = readEbmlId(src, 0);
-  if (!ebmlId || ebmlId.id !== 0x1a45dfa3) return src;
-  const ebmlSize = readEbmlSize(src, ebmlId.length);
-  if (!ebmlSize || ebmlSize.unknown) return src;
-
-  let pos = ebmlId.length + ebmlSize.length + ebmlSize.value;
-  if (pos >= src.length) return src;
-
-  const segId = readEbmlId(src, pos);
-  if (!segId || segId.id !== 0x18538067) return src;
-  const segSizePos = pos + segId.length;
-  const segSize = readEbmlSize(src, segSizePos);
-  if (!segSize) return src;
-
-  const segDataStart = segSizePos + segSize.length;
-  const segEnd = segSize.unknown ? src.length : Math.min(src.length, segDataStart + segSize.value);
-
-  // Recorrer hijos directos de Segment hasta encontrar Info (0x1549A966)
-  let cur = segDataStart;
-  let info = null;
-  const seekHeads = [];
-  while (cur < segEnd) {
-    const childId = readEbmlId(src, cur);
-    if (!childId) break;
-    const childSizePos = cur + childId.length;
-    const childSize = readEbmlSize(src, childSizePos);
-    if (!childSize) break;
-    const dataStart = childSizePos + childSize.length;
-    if (childSize.unknown) break;
-    const dataEnd = Math.min(segEnd, dataStart + childSize.value);
-
-    if (childId.id === 0x114d9b74) {
-      seekHeads.push({ dataStart, dataEnd });
-    } else if (childId.id === 0x1549a966) {
-      info = {
-        pos: cur,
-        sizePos: childSizePos,
-        sizeLen: childSize.length,
-        sizeVal: childSize.value,
-        dataStart,
-        dataEnd,
-      };
-      break;
-    } else if (childId.id === 0x1f43b675) {
-      // Cluster antes de Info: poco común, parar
-      break;
-    }
-    cur = dataEnd;
-  }
-
-  if (!info) return src;
-
-  // Buscar TimecodeScale (0x2AD7B1) y Duration (0x4489) dentro de Info
-  let timecodeScale = 1000000;
-  let hasTimecodeScale = false;
-  let durElem = null;
-
-  let ic = info.dataStart;
-  while (ic < info.dataEnd) {
-    const id = readEbmlId(src, ic);
-    if (!id) break;
-    const szPos = ic + id.length;
-    const sz = readEbmlSize(src, szPos);
-    if (!sz || sz.unknown) break;
-    const dStart = szPos + sz.length;
-    const dEnd = Math.min(info.dataEnd, dStart + sz.value);
-
-    if (id.id === 0x2ad7b1 && sz.value >= 1 && sz.value <= 8) {
-      timecodeScale = readUintBE(src, dStart, sz.value) || 1000000;
-      hasTimecodeScale = true;
-    } else if (id.id === 0x4489 && (sz.value === 4 || sz.value === 8)) {
-      durElem = { dataStart: dStart, size: sz.value };
-    }
-    ic = dEnd;
-  }
-
-  const durationTicks = (safeDurationMs * 1000000) / timecodeScale;
-
-  // Caso 1: Duration ya existe dentro de Info -> sobrescribir in-place
-  if (durElem) {
-    const out = new Uint8Array(src);
-    const dv = new DataView(out.buffer, out.byteOffset, out.byteLength);
-    if (durElem.size === 4) dv.setFloat32(durElem.dataStart, durationTicks, false);
-    else dv.setFloat64(durElem.dataStart, durationTicks, false);
-    return out;
-  }
-
-  // Caso 2: Insertar Duration (y TimecodeScale si faltaba) al final de Info
-  const extraParts = [];
-  if (!hasTimecodeScale) {
-    extraParts.push(0x2a, 0xd7, 0xb1, 0x83, 0x0f, 0x42, 0x40); // 1_000_000 ns
-  }
-  const durBytes = new Uint8Array(11);
-  durBytes[0] = 0x44;
-  durBytes[1] = 0x89;
-  durBytes[2] = 0x88;
-  new DataView(durBytes.buffer).setFloat64(3, durationTicks, false);
-  for (let i = 0; i < durBytes.length; i++) extraParts.push(durBytes[i]);
-
-  const extra = new Uint8Array(extraParts);
-  const newInfoPayloadLen = info.sizeVal + extra.length;
-  const newInfoSizeVint = encodeEbmlSize(newInfoPayloadLen);
-  const delta = (newInfoSizeVint.length - info.sizeLen) + extra.length;
-
-  const out = new Uint8Array(src.length + delta);
-  // Copiar hasta el tamaño de Info
-  out.set(src.subarray(0, info.sizePos), 0);
-  // Nuevo tamaño VINT de Info
-  out.set(newInfoSizeVint, info.sizePos);
-  // Hijos existentes de Info
-  const infoChildrenDest = info.sizePos + newInfoSizeVint.length;
-  out.set(src.subarray(info.dataStart, info.dataEnd), infoChildrenDest);
-  // Nuevos elementos TimecodeScale / Duration
-  out.set(extra, infoChildrenDest + info.sizeVal);
-  // Resto del Segment (Tracks, Clusters, etc.)
-  out.set(src.subarray(info.dataEnd), infoChildrenDest + info.sizeVal + extra.length);
-
-  // Si Segment tenía tamaño fijo (no desconocido) y cabe en los mismos bytes de VINT, actualizarlo
-  if (!segSize.unknown) {
-    const newSegVint = encodeEbmlSize(segSize.value + delta);
-    if (newSegVint.length === segSize.length) {
-      out.set(newSegVint, segSizePos);
-    }
-  }
-
-  // Ajustar offsets de SeekHead anteriores a Info que apunten después de Info
-  const infoRelEnd = info.dataEnd - segDataStart;
-  for (const sh of seekHeads) {
-    let sc = sh.dataStart;
-    while (sc < sh.dataEnd) {
-      const sId = readEbmlId(out, sc);
-      if (!sId) break;
-      const sSzPos = sc + sId.length;
-      const sSz = readEbmlSize(out, sSzPos);
-      if (!sSz || sSz.unknown) break;
-      const sStart = sSzPos + sSz.length;
-      const sEnd = Math.min(sh.dataEnd, sStart + sSz.value);
-      if (sId.id === 0x4dbb) {
-        let kc = sStart;
-        while (kc < sEnd) {
-          const kId = readEbmlId(out, kc);
-          if (!kId) break;
-          const kSzPos = kc + kId.length;
-          const kSz = readEbmlSize(out, kSzPos);
-          if (!kSz || kSz.unknown) break;
-          const kStart = kSzPos + kSz.length;
-          const kEnd = Math.min(sEnd, kStart + kSz.value);
-          if (kId.id === 0x53ac && kSz.value >= 1 && kSz.value <= 6) {
-            const oldOffset = readUintBE(out, kStart, kSz.value);
-            if (oldOffset >= infoRelEnd) {
-              const nextOffset = oldOffset + delta;
-              if (nextOffset < Math.pow(2, kSz.value * 8)) {
-                let tmp = nextOffset;
-                for (let b = kSz.value - 1; b >= 0; b--) {
-                  out[kStart + b] = tmp & 0xff;
-                  tmp = Math.floor(tmp / 256);
-                }
-              }
-            }
-          }
-          kc = kEnd;
-        }
-      }
-      sc = sEnd;
-    }
-  }
-
-  return out;
-}
-
-export async function patchWebmDuration(blob, durationMs) {
-  if (!blob || !(durationMs > 0)) return blob;
-  try {
-    const ab = await blob.arrayBuffer();
-    const patched = patchWebmBufferDuration(ab, durationMs);
-    if (patched.buffer === ab) return blob;
-    return new Blob([patched], { type: blob.type || 'video/webm' });
-  } catch (_) {
-    return blob;
-  }
-}
+export {
+  isMobileBrowser,
+  pickVideoMimeType,
+  pickWebCodecsConfig,
+  getSupportedVideoFormats,
+  patchWebmBufferDuration,
+  patchWebmDuration,
+};
 
 /**
  * Grabador de video de alta resolución para Renderer + Camera en Made3D.
@@ -644,7 +163,6 @@ export class VideoRecorder extends EventEmitter {
       try {
         vf = new VideoFrame(srcCanvas, { timestamp: tsUs, duration: frameDurUs });
       } catch (_) {
-        // Si el canvas fuente aún no admite VideoFrame directo en este navegador/WebView, copiar al canvas 2D
         if (this.canvas && this.renderer && this.renderer.backend) {
           const targetCv = nextCapCanvas();
           this.renderer.backend.copyCanvasTo2D(targetCv, this.width, this.height, { opaque: true });
@@ -885,7 +403,6 @@ export class VideoRecorder extends EventEmitter {
         this.didRenderViewport = false;
         return false;
       }
-      // Contrapresión real: mantener cola acotada para no agotar superficies de GPU/encoder a 60fps
       const rtMaxQueue = this.fps >= 45 ? 2 : 3;
       if (!force && this._encoder.encodeQueueSize >= rtMaxQueue) {
         this.elapsed = (now - this._startTime) / 1000;
@@ -1025,10 +542,6 @@ export class VideoRecorder extends EventEmitter {
     return this.recording && Boolean(this._encoder) && this._encoder.state !== 'closed';
   }
 
-  /**
-   * Captura un cuadro con paso temporal exacto (`frameIndex / fps`), esperando contrapresión
-   * del codificador para producir videos a 30/60 FPS constantes sin pérdida de cuadros.
-   */
   async captureFixedFrame(frameIndex, opts = {}) {
     if (!this.recording) return false;
     if (!this._useWebCodecs || !this._encoder) {
@@ -1106,11 +619,6 @@ export class VideoRecorder extends EventEmitter {
     return true;
   }
 
-  /**
-   * Ejecuta el bucle completo de grabación a FPS fijos (`mode === 'fixed'`), avanzando el reloj
-   * simulado de manera uniforme, esperando contrapresión de WebCodecs y actualizando el viewport
-   * de vista previa sin bloquear el renderizado.
-   */
   async runFixedLoop(opts = {}) {
     const duration = Math.max(0, Number(opts.duration || 0));
     const targetFrames = duration > 0 ? Math.max(1, Math.round(duration * this.fps)) : 0;
@@ -1158,8 +666,7 @@ export class VideoRecorder extends EventEmitter {
         }
 
         const now = performance.now();
-        const shouldRenderPreview =
-          frameIdx === 0 || now - lastPreviewAt >= previewIntervalMs;
+        const shouldRenderPreview = frameIdx === 0 || now - lastPreviewAt >= previewIntervalMs;
         let didRenderPreview = Boolean(this.didRenderViewport);
 
         if (
@@ -1311,7 +818,6 @@ export class VideoRecorder extends EventEmitter {
       return Promise.resolve(null);
     }
 
-    // Asegurar al menos un cuadro final reciente antes de cerrar el MediaRecorder
     if (this.frames < 2 || performance.now() - this._lastCapTime > 30) {
       this.captureFrame(true, { viewportCamera: this._lastViewportCamera });
     }

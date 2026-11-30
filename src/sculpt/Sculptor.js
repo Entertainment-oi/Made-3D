@@ -2,21 +2,21 @@ import { Vec3 } from '../math/Vec3.js';
 import { Mat4 } from '../math/Mat4.js';
 import { Raycaster } from '../core/Raycaster.js';
 import { clientToLocalPoint } from '../core/viewportCoords.js';
-import { Geometry } from '../geometry/Geometry.js';
-import { BufferAttribute } from '../geometry/BufferAttribute.js';
 import { syncEditableBaseFromGeometry } from '../modeling/SubdivisionSurface.js';
+import {
+  markGeometrySculpted,
+  evalFalloff,
+  prepareSculptGeometry,
+  computeWeldedNormals,
+  subdivideGeometry,
+} from './sculptGeometry.js';
+import {
+  applySculptBrushAt,
+  drawSculptCursor,
+  renderSculptOverlay,
+} from './sculptBrushes.js';
 
-function markGeometrySculpted(mesh, geo) {
-  if (geo) {
-    geo._modifiedBySculpt = true;
-    geo._isGeneratedSubsurf = false;
-    geo.boundingBox = null;
-    geo.boundingSphere = null;
-  }
-  if (mesh) {
-    mesh._subsurfDirtyFromGeometry = true;
-  }
-}
+export { prepareSculptGeometry, computeWeldedNormals, subdivideGeometry };
 
 export const SCULPT_TOOLS = ['draw', 'carve', 'clay', 'crease', 'grab', 'smooth', 'inflate', 'deflate', 'flatten', 'pinch'];
 export const SCULPT_SYMMETRIES = ['none', 'x', 'y', 'z'];
@@ -26,353 +26,6 @@ const _invMat = new Mat4();
 const _raycaster = new Raycaster();
 const _v0 = new Vec3();
 const _v1 = new Vec3();
-const _v2 = new Vec3();
-const _tan = new Vec3();
-const _bitan = new Vec3();
-const _proj = new Vec3();
-
-const _topoCache = new WeakMap();
-
-function evalFalloff(t, type) {
-  if (t >= 1) return 0;
-  if (t <= 0) return 1;
-  if (type === 'sphere') return Math.sqrt(Math.max(0, 1 - t * t));
-  if (type === 'tip') {
-    const u = 1 - t;
-    return u * u;
-  }
-  const u = 1 - t * t;
-  return u * u;
-}
-
-/**
- * Construye y cachea el mapa de vértices soldados (evita grietas en costuras UV o esquinas)
- * y la lista de adyacencia topológica para el pincel Suavizar y normales suaves.
- */
-export function prepareSculptGeometry(geo) {
-  if (!geo || !geo.attributes || !geo.attributes.position) return null;
-  const posAttr = geo.attributes.position;
-  const vCount = posAttr.count;
-  const idxAttr = geo.index || null;
-  const idxVer = idxAttr ? idxAttr.version : -1;
-
-  let topo = _topoCache.get(geo);
-  if (topo && topo.vCount === vCount && topo.idxVer === idxVer) {
-    return topo;
-  }
-
-  const pos = posAttr.array;
-  const bb = geo.getBoundingBox();
-  const dx = bb ? bb.max.x - bb.min.x : 1;
-  const dy = bb ? bb.max.y - bb.min.y : 1;
-  const dz = bb ? bb.max.z - bb.min.z : 1;
-  const diag = Math.hypot(dx, dy, dz) || 1;
-  const eps = Math.max(1e-6, diag * 1e-5);
-  const invEps = 1 / eps;
-
-  const map = new Map();
-  const weldOf = new Int32Array(vCount);
-  const groupCounts = [];
-
-  for (let i = 0; i < vCount; i++) {
-    const o = i * 3;
-    const kx = Math.round(pos[o] * invEps);
-    const ky = Math.round(pos[o + 1] * invEps);
-    const kz = Math.round(pos[o + 2] * invEps);
-    const key = `${kx},${ky},${kz}`;
-    let w = map.get(key);
-    if (w === undefined) {
-      w = groupCounts.length;
-      map.set(key, w);
-      groupCounts.push(0);
-    }
-    weldOf[i] = w;
-    groupCounts[w]++;
-  }
-
-  const W = groupCounts.length;
-  const weldOffsets = new Int32Array(W + 1);
-  for (let w = 0; w < W; w++) weldOffsets[w + 1] = weldOffsets[w] + groupCounts[w];
-
-  const writeCursor = new Int32Array(W);
-  const weldMembers = new Int32Array(vCount);
-  for (let i = 0; i < vCount; i++) {
-    const w = weldOf[i];
-    weldMembers[weldOffsets[w] + writeCursor[w]++] = i;
-  }
-
-  const idx = idxAttr ? idxAttr.array : null;
-  const tris = idx ? (idx.length / 3) | 0 : (vCount / 3) | 0;
-  const triWeld = new Int32Array(tris * 3);
-  const adjSets = new Array(W);
-  for (let w = 0; w < W; w++) adjSets[w] = new Set();
-
-  for (let t = 0; t < tris; t++) {
-    const t3 = t * 3;
-    const ia = idx ? idx[t3] : t3;
-    const ib = idx ? idx[t3 + 1] : t3 + 1;
-    const ic = idx ? idx[t3 + 2] : t3 + 2;
-    const wa = weldOf[ia];
-    const wb = weldOf[ib];
-    const wc = weldOf[ic];
-    triWeld[t3] = wa;
-    triWeld[t3 + 1] = wb;
-    triWeld[t3 + 2] = wc;
-    if (wa !== wb) { adjSets[wa].add(wb); adjSets[wb].add(wa); }
-    if (wb !== wc) { adjSets[wb].add(wc); adjSets[wc].add(wb); }
-    if (wc !== wa) { adjSets[wc].add(wa); adjSets[wa].add(wc); }
-  }
-
-  const adjOffsets = new Int32Array(W + 1);
-  let totalAdj = 0;
-  for (let w = 0; w < W; w++) {
-    adjOffsets[w] = totalAdj;
-    totalAdj += adjSets[w].size;
-  }
-  adjOffsets[W] = totalAdj;
-  const adjNeighbors = new Int32Array(totalAdj);
-  let ptr = 0;
-  for (let w = 0; w < W; w++) {
-    for (const nb of adjSets[w]) adjNeighbors[ptr++] = nb;
-  }
-
-  topo = {
-    vCount,
-    idxVer,
-    W,
-    tris,
-    weldOf,
-    weldOffsets,
-    weldMembers,
-    triWeld,
-    adjOffsets,
-    adjNeighbors,
-    weldNormals: new Float32Array(W * 3),
-    smoothBuf: new Float32Array(W * 3),
-    activeWelds: new Int32Array(W),
-    activeWeights: new Float32Array(W),
-    activeCount: 0,
-  };
-  _topoCache.set(geo, topo);
-  return topo;
-}
-
-/**
- * Recalcula normales suaves respetando grupos soldados (sin costuras ni aristas rotas).
- */
-export function computeWeldedNormals(geo, topo = null) {
-  topo = topo || prepareSculptGeometry(geo);
-  if (!topo) return;
-  const posAttr = geo.attributes.position;
-  if (!posAttr) return;
-  const pos = posAttr.array;
-
-  let norAttr = geo.attributes.normal;
-  if (!norAttr || norAttr.array.length !== pos.length) {
-    norAttr = new BufferAttribute(new Float32Array(pos.length), 3);
-    geo.attributes.normal = norAttr;
-  }
-  const nor = norAttr.array;
-
-  const { W, tris, triWeld, weldOffsets, weldMembers, weldNormals } = topo;
-  weldNormals.fill(0);
-
-  for (let t = 0; t < tris; t++) {
-    const t3 = t * 3;
-    const wa = triWeld[t3];
-    const wb = triWeld[t3 + 1];
-    const wc = triWeld[t3 + 2];
-    const ia = weldMembers[weldOffsets[wa]] * 3;
-    const ib = weldMembers[weldOffsets[wb]] * 3;
-    const ic = weldMembers[weldOffsets[wc]] * 3;
-
-    const ax = pos[ia], ay = pos[ia + 1], az = pos[ia + 2];
-    const e1x = pos[ib] - ax, e1y = pos[ib + 1] - ay, e1z = pos[ib + 2] - az;
-    const e2x = pos[ic] - ax, e2y = pos[ic + 1] - ay, e2z = pos[ic + 2] - az;
-    const nx = e1y * e2z - e1z * e2y;
-    const ny = e1z * e2x - e1x * e2z;
-    const nz = e1x * e2y - e1y * e2x;
-
-    const wa3 = wa * 3, wb3 = wb * 3, wc3 = wc * 3;
-    weldNormals[wa3] += nx; weldNormals[wa3 + 1] += ny; weldNormals[wa3 + 2] += nz;
-    weldNormals[wb3] += nx; weldNormals[wb3 + 1] += ny; weldNormals[wb3 + 2] += nz;
-    weldNormals[wc3] += nx; weldNormals[wc3 + 1] += ny; weldNormals[wc3 + 2] += nz;
-  }
-
-  for (let w = 0; w < W; w++) {
-    const w3 = w * 3;
-    let nx = weldNormals[w3], ny = weldNormals[w3 + 1], nz = weldNormals[w3 + 2];
-    const len = Math.hypot(nx, ny, nz) || 1;
-    nx /= len; ny /= len; nz /= len;
-    const start = weldOffsets[w], end = weldOffsets[w + 1];
-    for (let k = start; k < end; k++) {
-      const m3 = weldMembers[k] * 3;
-      nor[m3] = nx; nor[m3 + 1] = ny; nor[m3 + 2] = nz;
-    }
-  }
-  norAttr.needsUpdate = true;
-}
-
-/**
- * Subdivide una geometría triangular por punto medio (cada triángulo -> 4 triángulos).
- * Preserva position, normal, uv, uv1 y color; suelda puntos medios de aristas compartidas.
- */
-export function subdivideGeometry(geo, levels = 1, opts = {}) {
-  if (!geo || !geo.attributes || !geo.attributes.position) {
-    throw new Error('Geometría inválida para subdividir.');
-  }
-  const maxTriangles = opts.maxTriangles ?? 250000;
-  let curPos = geo.attributes.position.array.slice();
-  let curNor = geo.attributes.normal ? geo.attributes.normal.array.slice() : null;
-  let curUv = geo.attributes.uv ? geo.attributes.uv.array.slice() : null;
-  let curUv1 = geo.attributes.uv1 ? geo.attributes.uv1.array.slice() : null;
-  let curCol = geo.attributes.color ? geo.attributes.color.array.slice() : null;
-  let curSkinIdx = geo.attributes.skinIndex ? geo.attributes.skinIndex.array.slice() : null;
-  let curSkinWt = geo.attributes.skinWeight ? geo.attributes.skinWeight.array.slice() : null;
-  const colSize = geo.attributes.color ? geo.attributes.color.itemSize : 0;
-
-  let curIdx;
-  if (geo.index) {
-    curIdx = Array.from(geo.index.array);
-  } else {
-    const n = geo.attributes.position.count;
-    curIdx = new Array(n);
-    for (let i = 0; i < n; i++) curIdx[i] = i;
-  }
-
-  const steps = Math.max(1, Math.min(4, levels | 0));
-  for (let lv = 0; lv < steps; lv++) {
-    const tris = (curIdx.length / 3) | 0;
-    if (tris * 4 > maxTriangles) {
-      throw new Error(`La subdivisión superaría el límite de ${maxTriangles.toLocaleString()} triángulos.`);
-    }
-
-    const pos = Array.from(curPos);
-    const nor = curNor ? Array.from(curNor) : null;
-    const uv = curUv ? Array.from(curUv) : null;
-    const uv1 = curUv1 ? Array.from(curUv1) : null;
-    const col = curCol ? Array.from(curCol) : null;
-    const skinIdx = curSkinIdx ? Array.from(curSkinIdx) : null;
-    const skinWt = curSkinWt ? Array.from(curSkinWt) : null;
-    const nextIdx = [];
-    const midCache = new Map();
-
-    const getMid = (a, b) => {
-      const lo = a < b ? a : b;
-      const hi = a < b ? b : a;
-      const key = `${lo}_${hi}`;
-      let m = midCache.get(key);
-      if (m !== undefined) return m;
-      m = (pos.length / 3) | 0;
-      midCache.set(key, m);
-
-      const a3 = lo * 3, b3 = hi * 3;
-      pos.push(
-        (pos[a3] + pos[b3]) * 0.5,
-        (pos[a3 + 1] + pos[b3 + 1]) * 0.5,
-        (pos[a3 + 2] + pos[b3 + 2]) * 0.5
-      );
-      if (nor) {
-        let nx = nor[a3] + nor[b3];
-        let ny = nor[a3 + 1] + nor[b3 + 1];
-        let nz = nor[a3 + 2] + nor[b3 + 2];
-        const l = Math.hypot(nx, ny, nz) || 1;
-        nor.push(nx / l, ny / l, nz / l);
-      }
-      if (uv) {
-        const a2 = lo * 2, b2 = hi * 2;
-        uv.push((uv[a2] + uv[b2]) * 0.5, (uv[a2 + 1] + uv[b2 + 1]) * 0.5);
-      }
-      if (uv1) {
-        const a2 = lo * 2, b2 = hi * 2;
-        uv1.push((uv1[a2] + uv1[b2]) * 0.5, (uv1[a2 + 1] + uv1[b2 + 1]) * 0.5);
-      }
-      if (col && colSize > 0) {
-        const ac = lo * colSize, bc = hi * colSize;
-        for (let k = 0; k < colSize; k++) {
-          col.push((col[ac + k] + col[bc + k]) * 0.5);
-        }
-      }
-      if (skinIdx && skinWt) {
-        const influences = new Map();
-        const addSide = (base) => {
-          for (let k = 0; k < 4; k++) {
-            const w = skinWt[base + k] * 0.5;
-            if (w <= 0) continue;
-            const bi = Math.round(skinIdx[base + k]) | 0;
-            influences.set(bi, (influences.get(bi) || 0) + w);
-          }
-        };
-        addSide(lo * 4);
-        addSide(hi * 4);
-        const top = Array.from(influences.entries()).sort((x, y) => y[1] - x[1]).slice(0, 4);
-        let wSum = 0;
-        for (let k = 0; k < top.length; k++) wSum += top[k][1];
-        const inv = wSum > 1e-6 ? 1 / wSum : 0;
-        for (let k = 0; k < 4; k++) {
-          if (k < top.length && inv > 0) {
-            skinIdx.push(top[k][0]);
-            skinWt.push(top[k][1] * inv);
-          } else {
-            skinIdx.push(0);
-            skinWt.push(0);
-          }
-        }
-      }
-      return m;
-    };
-
-    for (let t = 0; t < tris; t++) {
-      const t3 = t * 3;
-      const i0 = curIdx[t3], i1 = curIdx[t3 + 1], i2 = curIdx[t3 + 2];
-      const m01 = getMid(i0, i1);
-      const m12 = getMid(i1, i2);
-      const m20 = getMid(i2, i0);
-      nextIdx.push(
-        i0, m01, m20,
-        m01, i1, m12,
-        m20, m12, i2,
-        m01, m12, m20
-      );
-    }
-
-    curPos = new Float32Array(pos);
-    if (nor) curNor = new Float32Array(nor);
-    if (uv) curUv = new Float32Array(uv);
-    if (uv1) curUv1 = new Float32Array(uv1);
-    if (col) curCol = new Float32Array(col);
-    if (skinIdx) curSkinIdx = new Float32Array(skinIdx);
-    if (skinWt) curSkinWt = new Float32Array(skinWt);
-    curIdx = nextIdx;
-  }
-
-  const out = new Geometry();
-  out.setAttribute('position', curPos, 3);
-  if (curNor) out.setAttribute('normal', curNor, 3);
-  if (curUv) out.setAttribute('uv', curUv, 2);
-  if (curUv1) out.setAttribute('uv1', curUv1, 2);
-  if (curCol && colSize > 0) out.setAttribute('color', curCol, colSize);
-  if (curSkinIdx) out.setAttribute('skinIndex', curSkinIdx, 4);
-  if (curSkinWt) out.setAttribute('skinWeight', curSkinWt, 4);
-  out.setIndex(curIdx);
-  if (!curNor || opts.smoothNormals !== false) {
-    computeWeldedNormals(out);
-  }
-  return out;
-}
-
-const TOOL_COLORS = {
-  draw: '#60a5fa',
-  carve: '#f87171',
-  clay: '#f59e0b',
-  crease: '#fb7185',
-  grab: '#fbbf24',
-  smooth: '#34d399',
-  inflate: '#a78bfa',
-  deflate: '#c084fc',
-  flatten: '#38bdf8',
-  pinch: '#f472b6',
-};
 
 /**
  * Motor de esculpido / modelado orgánico con pinceles 3D para cualquier Mesh de Made3D.
@@ -423,9 +76,6 @@ export class Sculptor {
     return -1;
   }
 
-  /**
-   * Lanza un rayo contra una malla (o arreglo/árbol de objetos) y devuelve también el punto simétrico.
-   */
   pickSurface(camera, ndcX, ndcY, target) {
     if (!camera || !target) return null;
     _raycaster.setFromCamera({ x: ndcX, y: ndcY }, camera);
@@ -587,7 +237,6 @@ export class Sculptor {
         entries,
       };
     } else {
-      // Aplicar un primer toque inmediato para que clics individuales también esculpan
       const activeTool = opts.shift ? 'smooth' : this.tool;
       const invert = opts.invert !== undefined ? Boolean(opts.invert) : this.invert;
       const symAxis = this._getSymmetryAxisIndex();
@@ -715,154 +364,7 @@ export class Sculptor {
   }
 
   _applyBrushAt(geo, topo, tool, cx, cy, cz, lnx, lny, lnz, r, invert, isMirrorPass) {
-    const pos = geo.attributes.position.array;
-    const nor = geo.attributes.normal.array;
-    const {
-      W, weldOffsets, weldMembers,
-      adjOffsets, adjNeighbors, smoothBuf,
-      activeWelds, activeWeights,
-    } = topo;
-
-    const r2 = r * r;
-    const symAxis = this._getSymmetryAxisIndex();
-    let activeCount = 0;
-
-    let avgNx = 0, avgNy = 0, avgNz = 0;
-    let avgPx = 0, avgPy = 0, avgPz = 0;
-    let wSum = 0;
-
-    for (let w = 0; w < W; w++) {
-      const rep = weldMembers[weldOffsets[w]];
-      const rep3 = rep * 3;
-      const vx = pos[rep3], vy = pos[rep3 + 1], vz = pos[rep3 + 2];
-      const dx = vx - cx, dy = vy - cy, dz = vz - cz;
-      const d2 = dx * dx + dy * dy + dz * dz;
-      if (d2 >= r2) continue;
-
-      if (isMirrorPass && symAxis >= 0) {
-        const px = symAxis === 0 ? -cx : cx;
-        const py = symAxis === 1 ? -cy : cy;
-        const pz = symAxis === 2 ? -cz : cz;
-        const d2Other = (vx - px) ** 2 + (vy - py) ** 2 + (vz - pz) ** 2;
-        if (d2Other < d2) continue;
-      }
-
-      const vnx = nor[rep3], vny = nor[rep3 + 1], vnz = nor[rep3 + 2];
-      if (this.frontFacesOnly && (vnx * lnx + vny * lny + vnz * lnz) <= -0.15) continue;
-
-      const weight = evalFalloff(Math.sqrt(d2) / r, this.falloff);
-      if (weight <= 0) continue;
-
-      activeWelds[activeCount] = w;
-      activeWeights[activeCount] = weight;
-      activeCount++;
-
-      avgNx += vnx * weight; avgNy += vny * weight; avgNz += vnz * weight;
-      avgPx += vx * weight; avgPy += vy * weight; avgPz += vz * weight;
-      wSum += weight;
-    }
-
-    if (!activeCount || wSum <= 1e-8) return;
-
-    const avgLen = Math.hypot(avgNx, avgNy, avgNz);
-    if (avgLen > 1e-6) {
-      avgNx /= avgLen; avgNy /= avgLen; avgNz /= avgLen;
-    } else {
-      avgNx = lnx; avgNy = lny; avgNz = lnz;
-    }
-    avgPx /= wSum; avgPy /= wSum; avgPz /= wSum;
-
-    const str = this.strength;
-    const sign = invert ? -1 : 1;
-
-    if (tool === 'smooth') {
-      const tBase = Math.min(0.88, str * 0.65);
-      for (let i = 0; i < activeCount; i++) {
-        const w = activeWelds[i];
-        const weight = activeWeights[i];
-        const aStart = adjOffsets[w], aEnd = adjOffsets[w + 1];
-        const nbCount = aEnd - aStart;
-        const rep3 = weldMembers[weldOffsets[w]] * 3;
-        const vx = pos[rep3], vy = pos[rep3 + 1], vz = pos[rep3 + 2];
-        if (!nbCount) {
-          smoothBuf[w * 3] = vx; smoothBuf[w * 3 + 1] = vy; smoothBuf[w * 3 + 2] = vz;
-          continue;
-        }
-        let sx = 0, sy = 0, sz = 0;
-        for (let k = aStart; k < aEnd; k++) {
-          const nb = adjNeighbors[k];
-          const nb3 = weldMembers[weldOffsets[nb]] * 3;
-          sx += pos[nb3]; sy += pos[nb3 + 1]; sz += pos[nb3 + 2];
-        }
-        const invN = 1 / nbCount;
-        const blend = tBase * weight;
-        smoothBuf[w * 3] = vx + (sx * invN - vx) * blend;
-        smoothBuf[w * 3 + 1] = vy + (sy * invN - vy) * blend;
-        smoothBuf[w * 3 + 2] = vz + (sz * invN - vz) * blend;
-      }
-      for (let i = 0; i < activeCount; i++) {
-        const w = activeWelds[i];
-        const nx = smoothBuf[w * 3], ny = smoothBuf[w * 3 + 1], nz = smoothBuf[w * 3 + 2];
-        const start = weldOffsets[w], end = weldOffsets[w + 1];
-        for (let k = start; k < end; k++) {
-          const m3 = weldMembers[k] * 3;
-          pos[m3] = nx; pos[m3 + 1] = ny; pos[m3 + 2] = nz;
-        }
-      }
-      return;
-    }
-
-    const baseAmp = r * str * 0.14;
-    for (let i = 0; i < activeCount; i++) {
-      const w = activeWelds[i];
-      const weight = activeWeights[i];
-      const rep3 = weldMembers[weldOffsets[w]] * 3;
-      let vx = pos[rep3], vy = pos[rep3 + 1], vz = pos[rep3 + 2];
-      let dx = 0, dy = 0, dz = 0;
-
-      if (tool === 'draw') {
-        const amt = sign * baseAmp * weight;
-        dx = avgNx * amt; dy = avgNy * amt; dz = avgNz * amt;
-      } else if (tool === 'carve') {
-        const amt = -sign * baseAmp * 1.1 * weight;
-        dx = avgNx * amt; dy = avgNy * amt; dz = avgNz * amt;
-      } else if (tool === 'clay') {
-        const proj = (vx - avgPx) * avgNx + (vy - avgPy) * avgNy + (vz - avgPz) * avgNz;
-        const lift = sign * baseAmp - proj * 0.35 * str;
-        const amt = lift * weight;
-        dx = avgNx * amt; dy = avgNy * amt; dz = avgNz * amt;
-      } else if (tool === 'crease') {
-        const indent = -sign * baseAmp * 0.95 * weight;
-        const pull = sign * Math.min(0.45, str * 0.18) * weight;
-        dx = avgNx * indent + (cx - vx) * pull;
-        dy = avgNy * indent + (cy - vy) * pull;
-        dz = avgNz * indent + (cz - vz) * pull;
-      } else if (tool === 'inflate') {
-        const vnx = nor[rep3], vny = nor[rep3 + 1], vnz = nor[rep3 + 2];
-        const amt = sign * baseAmp * weight;
-        dx = vnx * amt; dy = vny * amt; dz = vnz * amt;
-      } else if (tool === 'deflate') {
-        const vnx = nor[rep3], vny = nor[rep3 + 1], vnz = nor[rep3 + 2];
-        const amt = -sign * baseAmp * weight;
-        dx = vnx * amt; dy = vny * amt; dz = vnz * amt;
-      } else if (tool === 'flatten') {
-        const proj = (vx - avgPx) * avgNx + (vy - avgPy) * avgNy + (vz - avgPz) * avgNz;
-        const amt = -proj * sign * Math.min(0.85, str * 0.55) * weight;
-        dx = avgNx * amt; dy = avgNy * amt; dz = avgNz * amt;
-      } else if (tool === 'pinch') {
-        const pull = sign * Math.min(0.55, str * 0.22) * weight;
-        dx = (cx - vx) * pull;
-        dy = (cy - vy) * pull;
-        dz = (cz - vz) * pull;
-      }
-
-      vx += dx; vy += dy; vz += dz;
-      const start = weldOffsets[w], end = weldOffsets[w + 1];
-      for (let k = start; k < end; k++) {
-        const m3 = weldMembers[k] * 3;
-        pos[m3] = vx; pos[m3 + 1] = vy; pos[m3 + 2] = vz;
-      }
-    }
+    applySculptBrushAt(this, geo, topo, tool, cx, cy, cz, lnx, lny, lnz, r, invert, isMirrorPass);
   }
 
   endStroke() {
@@ -970,86 +472,8 @@ export class Sculptor {
     }
   }
 
-  /**
-   * Dibuja en el canvas 2D el anillo 3D proyectado del pincel sobre la superficie (y el anillo espejo).
-   */
   drawCursor(ctx, camera, width, height, hover, opts = {}) {
-    if (!ctx || !camera || !hover || !hover.point || !hover.normal) return;
-    const tool = opts.shift ? 'smooth' : this.tool;
-    const color = opts.invert ? '#f87171' : (TOOL_COLORS[tool] || '#60a5fa');
-
-    const drawRing = (center, normal, dashed = false, alpha = 1) => {
-      const ref = Math.abs(normal.y) < 0.9 ? _v1.set(0, 1, 0) : _v1.set(1, 0, 0);
-      _tan.crossVectors(ref, normal).normalize();
-      _bitan.crossVectors(normal, _tan).normalize();
-
-      const steps = 36;
-      const r = this.radius;
-      ctx.save();
-      ctx.globalAlpha = alpha;
-      ctx.strokeStyle = color;
-      ctx.lineWidth = dashed ? 1.4 : 2.0;
-      if (dashed) ctx.setLineDash([5, 4]);
-
-      ctx.beginPath();
-      let started = false;
-      for (let i = 0; i <= steps; i++) {
-        const a = (i / steps) * Math.PI * 2;
-        const ca = Math.cos(a) * r, sa = Math.sin(a) * r;
-        _proj.set(
-          center.x + _tan.x * ca + _bitan.x * sa,
-          center.y + _tan.y * ca + _bitan.y * sa,
-          center.z + _tan.z * ca + _bitan.z * sa
-        ).project(camera);
-        if (_proj.z < -1 || _proj.z > 1) { started = false; continue; }
-        const sx = (_proj.x * 0.5 + 0.5) * width;
-        const sy = (-_proj.y * 0.5 + 0.5) * height;
-        if (!started) { ctx.moveTo(sx, sy); started = true; }
-        else ctx.lineTo(sx, sy);
-      }
-      ctx.stroke();
-
-      if (!dashed) {
-        // Anillo interior proporcional a la fuerza + punto central
-        const ir = r * (0.18 + 0.55 * this.strength);
-        ctx.beginPath();
-        ctx.globalAlpha = 0.45;
-        ctx.lineWidth = 1.1;
-        started = false;
-        for (let i = 0; i <= 24; i++) {
-          const a = (i / 24) * Math.PI * 2;
-          const ca = Math.cos(a) * ir, sa = Math.sin(a) * ir;
-          _proj.set(
-            center.x + _tan.x * ca + _bitan.x * sa,
-            center.y + _tan.y * ca + _bitan.y * sa,
-            center.z + _tan.z * ca + _bitan.z * sa
-          ).project(camera);
-          if (_proj.z < -1 || _proj.z > 1) { started = false; continue; }
-          const sx = (_proj.x * 0.5 + 0.5) * width;
-          const sy = (-_proj.y * 0.5 + 0.5) * height;
-          if (!started) { ctx.moveTo(sx, sy); started = true; }
-          else ctx.lineTo(sx, sy);
-        }
-        ctx.stroke();
-
-        _proj.copy(center).project(camera);
-        if (_proj.z >= -1 && _proj.z <= 1) {
-          const cx2 = (_proj.x * 0.5 + 0.5) * width;
-          const cy2 = (-_proj.y * 0.5 + 0.5) * height;
-          ctx.globalAlpha = 0.95;
-          ctx.fillStyle = color;
-          ctx.beginPath();
-          ctx.arc(cx2, cy2, 2.8, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-      ctx.restore();
-    };
-
-    drawRing(hover.point, hover.normal, false, 0.95);
-    if (hover.mirrorPoint && hover.mirrorNormal && hover.point.distanceTo(hover.mirrorPoint) > 1e-3) {
-      drawRing(hover.mirrorPoint, hover.mirrorNormal, true, 0.6);
-    }
+    drawSculptCursor(this, ctx, camera, width, height, hover, opts);
   }
 
   static ensureUniqueGeometry(mesh, scene = null) {
@@ -1071,25 +495,7 @@ export class Sculptor {
   }
 
   renderOverlay(canvas, camera, hover, opts = {}) {
-    if (!canvas || canvas.hidden || !camera) return false;
-    const refEl = opts.referenceElement || canvas;
-    const cssW = Math.max(1, opts.width || refEl.clientWidth || canvas.clientWidth || 1);
-    const cssH = Math.max(1, opts.height || refEl.clientHeight || canvas.clientHeight || 1);
-    const dpr = Math.min((typeof window !== 'undefined' ? window.devicePixelRatio : 1) || 1, opts.maxDpr ?? 2);
-    const pw = Math.round(cssW * dpr);
-    const ph = Math.round(cssH * dpr);
-    if (canvas.width !== pw || canvas.height !== ph) {
-      canvas.width = pw;
-      canvas.height = ph;
-    }
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return false;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, cssW, cssH);
-    if (hover) {
-      this.drawCursor(ctx, camera, cssW, cssH, hover, opts);
-    }
-    return true;
+    return renderSculptOverlay(this, canvas, camera, hover, opts);
   }
 
   _releasePointerCapture(pointerId = this._activePointerId) {

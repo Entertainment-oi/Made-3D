@@ -91,9 +91,16 @@ export const ALL_LAYOUT_ITEM_IDS = Object.freeze(Object.keys(LAYOUT_ITEM_META));
 export function createDefaultItemStyle() {
   return {
     scale: 1,
+    length: 1,
     opacity: 1,
     labelMode: 'auto',
     hidden: false,
+  };
+}
+
+export function createDefaultContainerStyle() {
+  return {
+    scale: 1,
   };
 }
 
@@ -113,8 +120,10 @@ export function getLayoutStorageKey(mode = 'horizontal') {
 
 export function createDefaultLayoutConfig(mode = 'horizontal') {
   const containers = {};
+  const containerStyles = {};
   for (const cid of LAYOUT_CONTAINERS) {
     containers[cid] = [...DEFAULT_LAYOUT_CONTAINERS[cid]];
+    containerStyles[cid] = createDefaultContainerStyle();
   }
   const items = {};
   for (const id of ALL_LAYOUT_ITEM_IDS) {
@@ -125,6 +134,7 @@ export function createDefaultLayoutConfig(mode = 'horizontal') {
     mode: normalizeLayoutMode(mode),
     gizmoDockPosition: 'bottom-center',
     containers,
+    containerStyles,
     items,
   };
 }
@@ -135,9 +145,17 @@ export function normalizeLayoutItemStyle(raw) {
     raw.labelMode === 'show' || raw.labelMode === 'hide' ? raw.labelMode : 'auto';
   return {
     scale: Number(clamp(raw.scale, 0.65, 1.55, 1).toFixed(2)),
+    length: Number(clamp(raw.length, 0.7, 2.2, 1).toFixed(2)),
     opacity: Number(clamp(raw.opacity, 0.25, 1, 1).toFixed(2)),
     labelMode,
     hidden: Boolean(raw.hidden),
+  };
+}
+
+export function normalizeLayoutContainerStyle(raw) {
+  if (!raw || typeof raw !== 'object') return createDefaultContainerStyle();
+  return {
+    scale: Number(clamp(raw.scale, 0.75, 1.35, 1).toFixed(2)),
   };
 }
 
@@ -179,6 +197,13 @@ export function normalizeLayoutConfig(raw, fallbackMode = 'horizontal') {
     }
   }
 
+  const containerStyles = {};
+  const rawContainerStyles =
+    raw.containerStyles && typeof raw.containerStyles === 'object' ? raw.containerStyles : {};
+  for (const cid of LAYOUT_CONTAINERS) {
+    containerStyles[cid] = normalizeLayoutContainerStyle(rawContainerStyles[cid]);
+  }
+
   const items = {};
   const rawItems = raw.items && typeof raw.items === 'object' ? raw.items : {};
   for (const id of ALL_LAYOUT_ITEM_IDS) {
@@ -190,6 +215,7 @@ export function normalizeLayoutConfig(raw, fallbackMode = 'horizontal') {
     mode,
     gizmoDockPosition,
     containers,
+    containerStyles,
     items,
   };
 }
@@ -248,6 +274,92 @@ export function updateLayoutItemStyle(config, itemId, patch = {}) {
   return cfg;
 }
 
+export function updateLayoutContainerStyle(config, containerId, patch = {}) {
+  const cfg = normalizeLayoutConfig(config, config?.mode);
+  if (!LAYOUT_CONTAINERS.includes(containerId)) return cfg;
+  const current = cfg.containerStyles?.[containerId] || createDefaultContainerStyle();
+  cfg.containerStyles[containerId] = normalizeLayoutContainerStyle({ ...current, ...patch });
+  return cfg;
+}
+
+export function resetLayoutContainer(config, containerId) {
+  const cfg = normalizeLayoutConfig(config, config?.mode);
+  if (!LAYOUT_CONTAINERS.includes(containerId)) return cfg;
+  cfg.containerStyles[containerId] = createDefaultContainerStyle();
+  return cfg;
+}
+
+export function shiftLayoutItemInContainer(config, itemId, delta = 0) {
+  const cfg = normalizeLayoutConfig(config, config?.mode);
+  const step = Number(delta) < 0 ? -1 : Number(delta) > 0 ? 1 : 0;
+  if (!step) return cfg;
+  const loc = findItemContainer(cfg, itemId);
+  if (!loc) return cfg;
+  const list = cfg.containers[loc.containerId];
+  const nextIndex = loc.index + step;
+  if (nextIndex < 0 || nextIndex >= list.length) return cfg;
+  const tmp = list[loc.index];
+  list[loc.index] = list[nextIndex];
+  list[nextIndex] = tmp;
+  return cfg;
+}
+
+export function isLayoutContainerVertical(config, containerId, doc = null) {
+  const cfg = normalizeLayoutConfig(config, config?.mode);
+  const pos = cfg.gizmoDockPosition;
+  const isDockVertical = pos === 'left' || pos === 'right';
+  if (containerId === 'bottom-dock') return isDockVertical;
+  if (containerId === 'undo-redo-bar') {
+    const isHorizLayout =
+      cfg.mode === 'horizontal' ||
+      Boolean(doc?.documentElement?.classList?.contains('is-mobile-landscape-90'));
+    if (isHorizLayout && isDockVertical) return true;
+  }
+  return false;
+}
+
+export function createLayoutHistory({ maxEntries = 60 } = {}) {
+  const undoStack = [];
+  const redoStack = [];
+  const snapshot = (cfg) => normalizeLayoutConfig(cfg, cfg?.mode);
+
+  return {
+    push(prevConfig, nextConfig) {
+      const prevSnap = snapshot(prevConfig);
+      const nextSnap = snapshot(nextConfig);
+      if (JSON.stringify(prevSnap) === JSON.stringify(nextSnap)) return false;
+      undoStack.push(prevSnap);
+      if (undoStack.length > maxEntries) {
+        undoStack.shift();
+      }
+      redoStack.length = 0;
+      return true;
+    },
+    canUndo() {
+      return undoStack.length > 0;
+    },
+    canRedo() {
+      return redoStack.length > 0;
+    },
+    undo(currentConfig) {
+      if (!undoStack.length) return null;
+      const prev = undoStack.pop();
+      redoStack.push(snapshot(currentConfig));
+      return snapshot(prev);
+    },
+    redo(currentConfig) {
+      if (!redoStack.length) return null;
+      const next = redoStack.pop();
+      undoStack.push(snapshot(currentConfig));
+      return snapshot(next);
+    },
+    clear() {
+      undoStack.length = 0;
+      redoStack.length = 0;
+    },
+  };
+}
+
 export function resetLayoutItem(config, itemId) {
   const cfg = normalizeLayoutConfig(config, config?.mode);
   if (!LAYOUT_ITEM_META[itemId]) return cfg;
@@ -283,7 +395,7 @@ export function parseLayoutConfigJson(jsonText, fallbackMode = 'horizontal') {
       parsed.config && typeof parsed.config === 'object' && !Array.isArray(parsed.config)
         ? parsed.config
         : parsed;
-    if (!rawCfg.containers && !rawCfg.gizmoDockPosition && !rawCfg.items) {
+    if (!rawCfg.containers && !rawCfg.gizmoDockPosition && !rawCfg.items && !rawCfg.containerStyles) {
       return {
         ok: false,
         config: null,
@@ -608,10 +720,19 @@ export function countLayoutCustomizations(config) {
     if (actual.length !== expected.length || actual.some((id, idx) => id !== expected[idx])) {
       changes += 1;
     }
+    if ((cfg.containerStyles?.[cid]?.scale ?? 1) !== 1) {
+      changes += 1;
+    }
   }
   for (const id of ALL_LAYOUT_ITEM_IDS) {
     const st = cfg.items[id];
-    if (st.hidden || st.scale !== 1 || st.opacity !== 1 || st.labelMode !== 'auto') {
+    if (
+      st.hidden ||
+      st.scale !== 1 ||
+      st.length !== 1 ||
+      st.opacity !== 1 ||
+      st.labelMode !== 'auto'
+    ) {
       changes += 1;
     }
   }
@@ -716,11 +837,38 @@ export function applyLayoutConfigToDom(
     });
   }
 
+  const isHorizontalLayout =
+    cfg.mode === 'horizontal' ||
+    Boolean(doc.documentElement?.classList?.contains('is-mobile-landscape-90'));
+
+  const shouldUnifyUndo =
+    unifyHorizontalUndoRedo &&
+    unifyMobileLandscapeUndoRedo &&
+    isHorizontalLayout;
+
+  const isDockVertical =
+    cfg.gizmoDockPosition === 'left' || cfg.gizmoDockPosition === 'right';
+
+  const dockBarScale = cfg.containerStyles?.['bottom-dock']?.scale ?? 1;
+
   for (const cid of LAYOUT_CONTAINERS) {
     const container = containerMap[cid];
     if (!container) continue;
     const isTopbar = cid === 'topbar-left' || cid === 'topbar-right';
     const anchorSep = cid === 'bottom-dock' ? dockUndoSep : null;
+    const rawBarScale = cfg.containerStyles?.[cid]?.scale ?? 1;
+    const effectiveBarScale =
+      cid === 'undo-redo-bar' && shouldUnifyUndo && rawBarScale === 1
+        ? dockBarScale
+        : rawBarScale;
+    const isVerticalBar =
+      (cid === 'bottom-dock' && isDockVertical) ||
+      (cid === 'undo-redo-bar' && shouldUnifyUndo && isDockVertical);
+
+    container.style?.setProperty('--le-bar-scale', String(effectiveBarScale));
+    if (container.dataset) {
+      container.dataset.leOrientation = isVerticalBar ? 'vertical' : 'horizontal';
+    }
 
     for (const itemId of cfg.containers[cid]) {
       const el = getLayoutItemElement(itemId, doc);
@@ -732,9 +880,33 @@ export function applyLayoutConfigToDom(
 
       const itemCfg = cfg.items[itemId] || createDefaultItemStyle();
       el.style?.setProperty('--le-scale', String(itemCfg.scale));
+      el.style?.setProperty('--le-btn-len', String(itemCfg.length ?? 1));
       el.style?.setProperty('--le-opacity', String(itemCfg.opacity));
+      el.dataset.leAxis = isVerticalBar ? 'vertical' : 'horizontal';
       el.dataset.leLabel = itemCfg.labelMode;
       el.dataset.leHidden = itemCfg.hidden ? 'true' : 'false';
+
+      if (typeof doc.createElement === 'function' && typeof el.querySelector === 'function') {
+        const nativeLabel = el.querySelector(
+          '.dock-label:not(.le-auto-label), .projects-nav-label, :scope > span:not(.chev-icon):not(.le-auto-label)'
+        );
+        const existingAuto = el.querySelector(':scope > .le-auto-label');
+        if (!nativeLabel) {
+          if (itemCfg.labelMode === 'show') {
+            if (!existingAuto) {
+              const span = doc.createElement('span');
+              span.className = 'dock-label le-auto-label';
+              span.textContent = LAYOUT_ITEM_META[itemId]?.label || itemId;
+              el.appendChild(span);
+            } else {
+              existingAuto.textContent = LAYOUT_ITEM_META[itemId]?.label || itemId;
+              existingAuto.hidden = false;
+            }
+          } else if (existingAuto) {
+            existingAuto.remove();
+          }
+        }
+      }
 
       if (anchorSep && anchorSep.parentElement === container) {
         container.insertBefore(el, anchorSep);
@@ -761,15 +933,6 @@ export function applyLayoutConfigToDom(
   const editorDockCount = isLayoutEditor
     ? cfg.containers['bottom-dock'].filter((id) => Boolean(getLayoutItemElement(id, doc))).length
     : visibleDockItems;
-
-  const isHorizontalLayout =
-    cfg.mode === 'horizontal' ||
-    Boolean(doc.documentElement?.classList?.contains('is-mobile-landscape-90'));
-
-  const shouldUnifyUndo =
-    unifyHorizontalUndoRedo &&
-    unifyMobileLandscapeUndoRedo &&
-    isHorizontalLayout;
 
   if (undoRedoBar && bottomDock) {
     if (shouldUnifyUndo && (isLayoutEditor || undoCount > 0)) {

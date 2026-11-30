@@ -46,4 +46,5 @@ test('ratioToInputValue y syncRangeVisual respetan min/max/step y actualizan --r
 
   syncRangeVisual(input);
   assert.equal(input.style.vars['--range-pct'], '15.29%');
+  assert.equal(input.style.vars['--range-fill'], 'calc(7px + (100% - 14px) * 0.1529)');
 });

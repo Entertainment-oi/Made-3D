@@ -7,6 +7,7 @@ import { dom, setStatus } from '../dom.js';
 import { viewport } from '../store.js';
 import { navigateWithPreload } from './pageTransition.js';
 import { bindScrollbar } from './scrollbars.js';
+import { bindRangeControls, syncAllRanges } from './rangeControls.js';
 import {
   LAYOUT_CONTAINERS,
   LAYOUT_CONTAINER_LABELS,
@@ -15,13 +16,20 @@ import {
   LAYOUT_ITEM_META,
   ALL_LAYOUT_ITEM_IDS,
   createDefaultItemStyle,
+  createDefaultContainerStyle,
   createDefaultLayoutConfig,
+  normalizeLayoutConfig,
   getLayoutProfileById,
   saveLayoutProfileConfig,
   moveLayoutItem,
+  shiftLayoutItemInContainer,
   setGizmoDockPosition,
   updateLayoutItemStyle,
+  updateLayoutContainerStyle,
   resetLayoutItem,
+  resetLayoutContainer,
+  isLayoutContainerVertical,
+  createLayoutHistory,
   findItemContainer,
   applyLayoutConfigToDom,
   getLayoutItemElement,
@@ -104,9 +112,15 @@ export function initLayoutEditor() {
   document.documentElement.classList.add('is-layout-editor');
   document.documentElement.dataset.layoutEditorMode = mode;
 
+  bindRangeControls();
+
   let activeProfile = getLayoutProfileById(mode, profileId);
   let config = activeProfile.config;
+  const history = createLayoutHistory({ maxEntries: 60 });
+  let sliderStartConfig = null;
+  let activeTab = 'botones';
   let selectedItemId = null;
+  let selectedContainerId = 'bottom-dock';
   let suppressClickUntil = 0;
   let lastSandboxNoticeAt = 0;
   let resetConfirmArmed = false;
@@ -196,78 +210,167 @@ export function initLayoutEditor() {
         <strong id="le-fab-profile-title">${activeProfile.name}</strong>
         <small>Editor · Modo ${modeLabel}</small>
       </div>
-      <button type="button" id="le-fab-close" class="xyz-panel-close" aria-label="Cerrar menú">×</button>
+      <div class="le-fab-head-actions">
+        <button type="button" id="le-editor-undo" class="le-head-icon-btn" title="Deshacer edición (Ctrl+Z)" aria-label="Deshacer edición" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 14L4 9l5-5" />
+            <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
+          </svg>
+        </button>
+        <button type="button" id="le-editor-redo" class="le-head-icon-btn" title="Rehacer edición (Ctrl+Y)" aria-label="Rehacer edición" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M15 14l5-5-5-5" />
+            <path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13" />
+          </svg>
+        </button>
+        <button type="button" id="le-fab-close" class="xyz-panel-close" aria-label="Cerrar menú">×</button>
+      </div>
     </div>
+
+    <div class="le-fab-tabs" role="tablist" aria-label="Secciones del editor">
+      <button type="button" role="tab" class="le-fab-tab is-active" data-le-tab="botones" aria-selected="true">Botones</button>
+      <button type="button" role="tab" class="le-fab-tab" data-le-tab="posicion" aria-selected="false">Posición</button>
+      <button type="button" role="tab" class="le-fab-tab" data-le-tab="preferencias" aria-selected="false">Preferencias</button>
+    </div>
+
     <div class="le-fab-scroll" id="le-fab-scroll">
-      <div class="le-fab-sec">
-        <div class="le-sec-head">
-          <span>Botón seleccionado</span>
-          <span id="le-selected-badge" class="le-badge">Ninguno</span>
+      <div class="le-tab-pane" data-le-pane="botones">
+        <div class="le-fab-sec">
+          <div class="le-sec-head">
+            <span>Botón seleccionado</span>
+            <span id="le-selected-badge" class="le-badge">Ninguno</span>
+          </div>
+          <select id="le-item-select" class="le-select" aria-label="Elegir botón a editar"></select>
+          <div id="le-item-editor" class="le-item-editor" hidden>
+            <div class="le-field-row">
+              <span>Tamaño</span>
+              <strong id="le-scale-val">100%</strong>
+            </div>
+            <input type="range" id="le-scale-range" min="0.65" max="1.55" step="0.05" value="1" />
+
+            <div class="le-field-row">
+              <span id="le-length-label">Largo ↔ (horizontal)</span>
+              <strong id="le-length-val">100%</strong>
+            </div>
+            <input type="range" id="le-length-range" min="0.7" max="2.2" step="0.05" value="1" />
+
+            <div class="le-field-row">
+              <span>Opacidad</span>
+              <strong id="le-opacity-val">100%</strong>
+            </div>
+            <input type="range" id="le-opacity-range" min="0.25" max="1" step="0.05" value="1" />
+          </div>
+          <p id="le-item-empty-hint" class="le-empty-hint">
+            Toca o mantén pulsado un botón (o elígelo arriba) para ajustar su tamaño, largo según la barra y opacidad.
+          </p>
         </div>
-        <select id="le-item-select" class="le-select" aria-label="Elegir botón a editar"></select>
-        <div id="le-item-editor" class="le-item-editor" hidden>
-          <div class="le-field-row">
-            <span>Tamaño</span>
-            <strong id="le-scale-val">100%</strong>
-          </div>
-          <input type="range" id="le-scale-range" min="0.65" max="1.55" step="0.05" value="1" />
 
+        <div class="le-fab-sec">
+          <div class="le-sec-head">
+            <span>Barra / Contenedor</span>
+            <span id="le-container-orient-badge" class="le-badge">Horizontal</span>
+          </div>
+          <select id="le-container-select" class="le-select" aria-label="Elegir barra o contenedor"></select>
           <div class="le-field-row">
-            <span>Opacidad</span>
-            <strong id="le-opacity-val">100%</strong>
+            <span>Tamaño de la barra</span>
+            <strong id="le-bar-scale-val">100%</strong>
           </div>
-          <input type="range" id="le-opacity-range" min="0.25" max="1" step="0.05" value="1" />
-
-          <div class="le-field-row">
-            <span>Texto del botón</span>
-          </div>
-          <div class="le-seg-row" id="le-label-seg" role="group" aria-label="Texto del botón">
-            <button type="button" class="le-seg-btn" data-le-label-mode="auto">Auto</button>
-            <button type="button" class="le-seg-btn" data-le-label-mode="show">Mostrar</button>
-            <button type="button" class="le-seg-btn" data-le-label-mode="hide">Ocultar</button>
-          </div>
-
-          <div class="le-field-row">
-            <span>Mover a barra</span>
-          </div>
-          <div class="le-move-grid" id="le-move-grid">
-            <button type="button" class="le-mini-btn" data-le-move-to="topbar-left">Sup. Izq</button>
-            <button type="button" class="le-mini-btn" data-le-move-to="topbar-right">Sup. Der</button>
-            <button type="button" class="le-mini-btn" data-le-move-to="bottom-dock">Gizmo</button>
-            <button type="button" class="le-mini-btn" data-le-move-to="undo-redo-bar">Deshacer</button>
-          </div>
-
+          <input type="range" id="le-bar-scale-range" min="0.75" max="1.35" step="0.05" value="1" />
           <div class="le-item-actions">
-            <label class="le-check-row">
-              <input type="checkbox" id="le-item-hidden" />
-              <span>Ocultar botón</span>
-            </label>
-            <button type="button" id="le-item-reset" class="le-mini-btn">Restablecer botón</button>
+            <span class="le-inline-note">Escala la barra sin deformar sus botones</span>
+            <button type="button" id="le-container-reset" class="le-mini-btn">Restablecer barra</button>
           </div>
         </div>
-        <p id="le-item-empty-hint" class="le-empty-hint">
-          Mantén presionado un botón de arriba o del Gizmo (o elígelo arriba) para cambiar su tamaño, visibilidad o barra.
-        </p>
       </div>
 
-      <div class="le-fab-sec">
-        <div class="le-sec-head">
-          <span>Posición barra del Gizmo</span>
-          <span id="le-dock-pos-badge" class="le-badge">Abajo · Centro</span>
+      <div class="le-tab-pane" data-le-pane="posicion" hidden>
+        <div class="le-fab-sec">
+          <div class="le-sec-head">
+            <span>Posición barra del Gizmo</span>
+            <span id="le-dock-pos-badge" class="le-badge">Abajo · Centro</span>
+          </div>
+          <div class="le-pos-grid" id="le-pos-grid">
+            ${SNAP_GRID_CELLS.map((cell) =>
+              cell.pos
+                ? `<button type="button" class="le-pos-btn" data-le-dock-pos="${cell.pos}" title="${cell.label}">${cell.arrow}</button>`
+                : `<div class="le-pos-center" aria-hidden="true">${cell.arrow}</div>`
+            ).join('')}
+          </div>
         </div>
-        <div class="le-pos-grid" id="le-pos-grid">
-          ${SNAP_GRID_CELLS.map((cell) =>
-            cell.pos
-              ? `<button type="button" class="le-pos-btn" data-le-dock-pos="${cell.pos}" title="${cell.label}">${cell.arrow}</button>`
-              : `<div class="le-pos-center" aria-hidden="true">${cell.arrow}</div>`
-          ).join('')}
+
+        <div class="le-fab-sec">
+          <div class="le-sec-head">
+            <span>Ubicar botón</span>
+            <span id="le-pos-item-badge" class="le-badge">Ninguno</span>
+          </div>
+          <select id="le-item-select-pos" class="le-select" aria-label="Elegir botón para mover"></select>
+          <div id="le-pos-item-controls" class="le-item-editor" hidden>
+            <div class="le-field-row">
+              <span>Mover a barra</span>
+            </div>
+            <div class="le-move-grid" id="le-move-grid">
+              <button type="button" class="le-mini-btn" data-le-move-to="topbar-left">Sup. Izq</button>
+              <button type="button" class="le-mini-btn" data-le-move-to="topbar-right">Sup. Der</button>
+              <button type="button" class="le-mini-btn" data-le-move-to="bottom-dock">Gizmo</button>
+              <button type="button" class="le-mini-btn" data-le-move-to="undo-redo-bar">Deshacer</button>
+            </div>
+            <div class="le-field-row">
+              <span>Orden dentro de su barra</span>
+            </div>
+            <div class="le-order-row">
+              <button type="button" id="le-order-prev" class="le-mini-btn">← Anterior</button>
+              <button type="button" id="le-order-next" class="le-mini-btn">Siguiente →</button>
+            </div>
+          </div>
+          <p id="le-pos-empty-hint" class="le-empty-hint">
+            Elige un botón arriba o arrástralo directamente entre barras para reordenarlo.
+          </p>
         </div>
       </div>
 
-      <div class="le-fab-sec le-fab-footer-actions">
-        <button type="button" id="le-reset-all" class="le-action-btn is-danger">Restablecer todo</button>
-        <button type="button" id="le-exit-editor" class="le-action-btn is-primary">Salir de editar</button>
+      <div class="le-tab-pane" data-le-pane="preferencias" hidden>
+        <div class="le-fab-sec">
+          <div class="le-sec-head">
+            <span>Nombre y visibilidad</span>
+            <span id="le-pref-item-badge" class="le-badge">Ninguno</span>
+          </div>
+          <select id="le-item-select-pref" class="le-select" aria-label="Elegir botón para preferencias"></select>
+          <div id="le-pref-item-controls" class="le-item-editor" hidden>
+            <div class="le-field-row">
+              <span>Nombre en el botón</span>
+            </div>
+            <div class="le-seg-row" id="le-label-seg" role="group" aria-label="Nombre del botón">
+              <button type="button" class="le-seg-btn" data-le-label-mode="show">Mostrar</button>
+              <button type="button" class="le-seg-btn" data-le-label-mode="auto">Auto</button>
+              <button type="button" class="le-seg-btn" data-le-label-mode="hide">Ocultar</button>
+            </div>
+            <p class="le-empty-hint">
+              El texto se ajusta automáticamente para caber dentro de la barra donde esté el botón.
+            </p>
+            <div class="le-item-actions">
+              <label class="le-check-row">
+                <input type="checkbox" id="le-item-hidden" />
+                <span>Ocultar botón</span>
+              </label>
+              <button type="button" id="le-item-reset" class="le-mini-btn">Restablecer botón</button>
+            </div>
+          </div>
+          <p id="le-pref-empty-hint" class="le-empty-hint">
+            Selecciona un botón arriba para activar o desactivar su nombre, ocultarlo o restablecerlo.
+          </p>
+        </div>
+
+        <div class="le-fab-sec">
+          <div class="le-sec-head">
+            <span>Restablecer perfil</span>
+          </div>
+          <button type="button" id="le-reset-all" class="le-action-btn is-danger">Restablecer todo</button>
+        </div>
       </div>
+    </div>
+
+    <div class="le-fab-foot">
+      <button type="button" id="le-exit-editor" class="le-action-btn is-primary">Salir de editar</button>
     </div>
   `;
 
@@ -329,9 +432,29 @@ export function initLayoutEditor() {
       syncFabInspectorUI();
       requestAnimationFrame(() => {
         positionFabPanel();
+        syncAllRanges(fabPanel);
         fabScrollbar?.sync();
       });
     }
+  }
+
+  function setActiveTab(tabName) {
+    if (tabName !== 'botones' && tabName !== 'posicion' && tabName !== 'preferencias') return;
+    activeTab = tabName;
+    fabPanel.querySelectorAll('[data-le-tab]').forEach((btn) => {
+      const isActive = btn.dataset.leTab === tabName;
+      btn.classList.toggle('is-active', isActive);
+      btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
+    });
+    fabPanel.querySelectorAll('[data-le-pane]').forEach((pane) => {
+      pane.hidden = pane.dataset.lePane !== tabName;
+    });
+    syncFabInspectorUI();
+    requestAnimationFrame(() => {
+      positionFabPanel();
+      syncAllRanges(fabPanel);
+      fabScrollbar?.sync();
+    });
   }
 
   function notifySandbox(msg = 'Vista de editor: los botones no modifican el proyecto ni la escena.') {
@@ -347,6 +470,20 @@ export function initLayoutEditor() {
     }
   }
 
+  function syncHistoryButtons() {
+    const undoBtn = fabPanel.querySelector('#le-editor-undo');
+    const redoBtn = fabPanel.querySelector('#le-editor-redo');
+    if (undoBtn) undoBtn.disabled = !history.canUndo();
+    if (redoBtn) redoBtn.disabled = !history.canRedo();
+  }
+
+  function commitSliderGesture() {
+    if (!sliderStartConfig) return;
+    history.push(sliderStartConfig, config);
+    sliderStartConfig = null;
+    syncHistoryButtons();
+  }
+
   function applyAndSave(nextConfig, { skipSave = false } = {}) {
     config = applyLayoutConfigToDom(nextConfig, document, { isLayoutEditor: true });
     ensureDockHandleFirst();
@@ -360,6 +497,32 @@ export function initLayoutEditor() {
     syncFabInspectorUI();
   }
 
+  function commitChange(nextConfig) {
+    commitSliderGesture();
+    const prev = normalizeLayoutConfig(config, mode);
+    applyAndSave(nextConfig);
+    history.push(prev, config);
+    syncHistoryButtons();
+  }
+
+  function handleEditorUndo() {
+    commitSliderGesture();
+    const prev = history.undo(config);
+    if (!prev) return;
+    applyAndSave(prev);
+    syncHistoryButtons();
+    setStatus('Edición deshecha.');
+  }
+
+  function handleEditorRedo() {
+    commitSliderGesture();
+    const next = history.redo(config);
+    if (!next) return;
+    applyAndSave(next);
+    syncHistoryButtons();
+    setStatus('Edición rehecha.');
+  }
+
   function highlightSelectedElement() {
     document.querySelectorAll('[data-layout-id].is-le-selected').forEach((el) => {
       el.classList.remove('is-le-selected');
@@ -371,6 +534,12 @@ export function initLayoutEditor() {
 
   function selectControl(itemId, { openMenu = false } = {}) {
     selectedItemId = itemId && LAYOUT_ITEM_META[itemId] ? itemId : null;
+    if (selectedItemId) {
+      const loc = findItemContainer(config, selectedItemId);
+      if (loc?.containerId) {
+        selectedContainerId = loc.containerId;
+      }
+    }
     highlightSelectedElement();
     syncFabInspectorUI();
     if (openMenu) {
@@ -378,47 +547,98 @@ export function initLayoutEditor() {
     }
   }
 
-  // Populate item dropdown once
-  const itemSelectEl = fabPanel.querySelector('#le-item-select');
-  if (itemSelectEl) {
+  // Populate item dropdowns and container dropdown once
+  const itemSelectEls = [
+    fabPanel.querySelector('#le-item-select'),
+    fabPanel.querySelector('#le-item-select-pos'),
+    fabPanel.querySelector('#le-item-select-pref'),
+  ].filter(Boolean);
+
+  for (const sel of itemSelectEls) {
     const emptyOpt = document.createElement('option');
     emptyOpt.value = '';
-    emptyOpt.textContent = '— Elige un botón o mantén pulsado —';
-    itemSelectEl.appendChild(emptyOpt);
+    emptyOpt.textContent = '— Elige un botón o tócalo —';
+    sel.appendChild(emptyOpt);
     for (const id of ALL_LAYOUT_ITEM_IDS) {
       const opt = document.createElement('option');
       opt.value = id;
       opt.textContent = LAYOUT_ITEM_META[id]?.label || id;
-      itemSelectEl.appendChild(opt);
+      sel.appendChild(opt);
+    }
+  }
+
+  const containerSelectEl = fabPanel.querySelector('#le-container-select');
+  if (containerSelectEl) {
+    for (const cid of LAYOUT_CONTAINERS) {
+      const opt = document.createElement('option');
+      opt.value = cid;
+      opt.textContent = LAYOUT_CONTAINER_LABELS[cid] || cid;
+      containerSelectEl.appendChild(opt);
     }
   }
 
   function syncFabInspectorUI() {
     const selectedBadge = fabPanel.querySelector('#le-selected-badge');
+    const posItemBadge = fabPanel.querySelector('#le-pos-item-badge');
+    const prefItemBadge = fabPanel.querySelector('#le-pref-item-badge');
     const itemEditor = fabPanel.querySelector('#le-item-editor');
     const emptyHint = fabPanel.querySelector('#le-item-empty-hint');
+    const posItemControls = fabPanel.querySelector('#le-pos-item-controls');
+    const posEmptyHint = fabPanel.querySelector('#le-pos-empty-hint');
+    const prefItemControls = fabPanel.querySelector('#le-pref-item-controls');
+    const prefEmptyHint = fabPanel.querySelector('#le-pref-empty-hint');
+
     const scaleRange = fabPanel.querySelector('#le-scale-range');
     const scaleVal = fabPanel.querySelector('#le-scale-val');
+    const lengthLabel = fabPanel.querySelector('#le-length-label');
+    const lengthRange = fabPanel.querySelector('#le-length-range');
+    const lengthVal = fabPanel.querySelector('#le-length-val');
     const opacityRange = fabPanel.querySelector('#le-opacity-range');
     const opacityVal = fabPanel.querySelector('#le-opacity-val');
+
+    const barScaleRange = fabPanel.querySelector('#le-bar-scale-range');
+    const barScaleVal = fabPanel.querySelector('#le-bar-scale-val');
+    const containerOrientBadge = fabPanel.querySelector('#le-container-orient-badge');
+
+    const orderPrevBtn = fabPanel.querySelector('#le-order-prev');
+    const orderNextBtn = fabPanel.querySelector('#le-order-next');
     const hiddenChk = fabPanel.querySelector('#le-item-hidden');
     const dockPosBadge = fabPanel.querySelector('#le-dock-pos-badge');
 
-    if (itemSelectEl) itemSelectEl.value = selectedItemId || '';
+    for (const sel of itemSelectEls) {
+      sel.value = selectedItemId || '';
+    }
 
     const hasSel = Boolean(selectedItemId && LAYOUT_ITEM_META[selectedItemId]);
-    if (selectedBadge) {
-      selectedBadge.textContent = hasSel ? LAYOUT_ITEM_META[selectedItemId].label : 'Ninguno';
-    }
+    const selLabel = hasSel ? LAYOUT_ITEM_META[selectedItemId].label : 'Ninguno';
+    if (selectedBadge) selectedBadge.textContent = selLabel;
+    if (posItemBadge) posItemBadge.textContent = selLabel;
+    if (prefItemBadge) prefItemBadge.textContent = selLabel;
+
     if (itemEditor) itemEditor.hidden = !hasSel;
     if (emptyHint) emptyHint.hidden = hasSel;
+    if (posItemControls) posItemControls.hidden = !hasSel;
+    if (posEmptyHint) posEmptyHint.hidden = hasSel;
+    if (prefItemControls) prefItemControls.hidden = !hasSel;
+    if (prefEmptyHint) prefEmptyHint.hidden = hasSel;
 
     if (hasSel) {
       const style = config.items[selectedItemId] || createDefaultItemStyle();
       const loc = findItemContainer(config, selectedItemId);
+      const itemVertical = loc ? isLayoutContainerVertical(config, loc.containerId, document) : false;
 
       if (scaleRange) scaleRange.value = String(style.scale);
       if (scaleVal) scaleVal.textContent = `${Math.round(style.scale * 100)}%`;
+
+      const itemLen = style.length ?? 1;
+      if (lengthLabel) {
+        lengthLabel.textContent = itemVertical
+          ? 'Alto ↕ (barra vertical)'
+          : 'Largo ↔ (barra horizontal)';
+      }
+      if (lengthRange) lengthRange.value = String(itemLen);
+      if (lengthVal) lengthVal.textContent = `${Math.round(itemLen * 100)}%`;
+
       if (opacityRange) opacityRange.value = String(style.opacity);
       if (opacityVal) opacityVal.textContent = `${Math.round(style.opacity * 100)}%`;
       if (hiddenChk) hiddenChk.checked = Boolean(style.hidden);
@@ -429,7 +649,31 @@ export function initLayoutEditor() {
       fabPanel.querySelectorAll('[data-le-move-to]').forEach((btn) => {
         btn.classList.toggle('is-active', loc?.containerId === btn.dataset.leMoveTo);
       });
+
+      const listLen = loc ? (config.containers[loc.containerId]?.length || 0) : 0;
+      if (orderPrevBtn) {
+        orderPrevBtn.textContent = itemVertical ? '↑ Subir' : '← Anterior';
+        orderPrevBtn.disabled = !loc || loc.index <= 0;
+      }
+      if (orderNextBtn) {
+        orderNextBtn.textContent = itemVertical ? 'Bajar ↓' : 'Siguiente →';
+        orderNextBtn.disabled = !loc || loc.index >= listLen - 1;
+      }
     }
+
+    if (!LAYOUT_CONTAINERS.includes(selectedContainerId)) {
+      selectedContainerId = 'bottom-dock';
+    }
+    if (containerSelectEl) {
+      containerSelectEl.value = selectedContainerId;
+    }
+    const barStyle = config.containerStyles?.[selectedContainerId] || createDefaultContainerStyle();
+    const isContainerVert = isLayoutContainerVertical(config, selectedContainerId, document);
+    if (containerOrientBadge) {
+      containerOrientBadge.textContent = isContainerVert ? 'Vertical' : 'Horizontal';
+    }
+    if (barScaleRange) barScaleRange.value = String(barStyle.scale);
+    if (barScaleVal) barScaleVal.textContent = `${Math.round(barStyle.scale * 100)}%`;
 
     if (dockPosBadge) {
       dockPosBadge.textContent = LAYOUT_DOCK_POSITION_LABELS[config.gizmoDockPosition] || config.gizmoDockPosition;
@@ -438,52 +682,112 @@ export function initLayoutEditor() {
       btn.classList.toggle('is-active', btn.dataset.leDockPos === config.gizmoDockPosition);
     });
 
+    syncHistoryButtons();
+    syncAllRanges(fabPanel);
     fabScrollbar?.sync();
   }
 
   // Bind inspector controls inside #le-fab-panel
   fabPanel.querySelector('#le-fab-close')?.addEventListener('click', () => setFabPanelOpen(false));
-  itemSelectEl?.addEventListener('change', (e) => {
-    selectControl(e.target.value || null, { openMenu: false });
+  fabPanel.querySelector('#le-editor-undo')?.addEventListener('click', handleEditorUndo);
+  fabPanel.querySelector('#le-editor-redo')?.addEventListener('click', handleEditorRedo);
+
+  fabPanel.querySelectorAll('[data-le-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => setActiveTab(btn.dataset.leTab));
   });
 
-  fabPanel.querySelector('#le-scale-range')?.addEventListener('input', (e) => {
-    if (!selectedItemId) return;
-    applyAndSave(updateLayoutItemStyle(config, selectedItemId, { scale: Number(e.target.value) }));
+  for (const sel of itemSelectEls) {
+    sel.addEventListener('change', (e) => {
+      selectControl(e.target.value || null, { openMenu: false });
+    });
+  }
+
+  containerSelectEl?.addEventListener('change', (e) => {
+    const nextCid = e.target.value;
+    if (LAYOUT_CONTAINERS.includes(nextCid)) {
+      selectedContainerId = nextCid;
+      syncFabInspectorUI();
+    }
   });
-  fabPanel.querySelector('#le-opacity-range')?.addEventListener('input', (e) => {
-    if (!selectedItemId) return;
-    applyAndSave(updateLayoutItemStyle(config, selectedItemId, { opacity: Number(e.target.value) }));
+
+  const bindRangeEdit = (selector, makeNextConfig) => {
+    const input = fabPanel.querySelector(selector);
+    if (!input) return;
+    input.addEventListener('input', (e) => {
+      const nextCfg = makeNextConfig(Number(e.target.value));
+      if (!nextCfg) return;
+      if (!sliderStartConfig) {
+        sliderStartConfig = normalizeLayoutConfig(config, mode);
+      }
+      applyAndSave(nextCfg);
+    });
+    input.addEventListener('change', () => {
+      commitSliderGesture();
+    });
+  };
+
+  bindRangeEdit('#le-scale-range', (val) =>
+    selectedItemId ? updateLayoutItemStyle(config, selectedItemId, { scale: val }) : null
+  );
+  bindRangeEdit('#le-length-range', (val) =>
+    selectedItemId ? updateLayoutItemStyle(config, selectedItemId, { length: val }) : null
+  );
+  bindRangeEdit('#le-opacity-range', (val) =>
+    selectedItemId ? updateLayoutItemStyle(config, selectedItemId, { opacity: val }) : null
+  );
+  bindRangeEdit('#le-bar-scale-range', (val) =>
+    updateLayoutContainerStyle(config, selectedContainerId, { scale: val })
+  );
+
+  fabPanel.querySelector('#le-container-reset')?.addEventListener('click', () => {
+    commitChange(resetLayoutContainer(config, selectedContainerId));
+    setStatus(`${LAYOUT_CONTAINER_LABELS[selectedContainerId] || 'Barra'} restablecida.`);
   });
+
   fabPanel.querySelectorAll('[data-le-label-mode]').forEach((btn) => {
     btn.addEventListener('click', () => {
       if (!selectedItemId) return;
-      applyAndSave(updateLayoutItemStyle(config, selectedItemId, { labelMode: btn.dataset.leLabelMode }));
+      commitChange(updateLayoutItemStyle(config, selectedItemId, { labelMode: btn.dataset.leLabelMode }));
     });
   });
+
   fabPanel.querySelectorAll('[data-le-move-to]').forEach((btn) => {
     btn.addEventListener('click', () => {
       if (!selectedItemId) return;
       const targetCid = btn.dataset.leMoveTo;
-      applyAndSave(moveLayoutItem(config, selectedItemId, targetCid));
+      selectedContainerId = targetCid;
+      commitChange(moveLayoutItem(config, selectedItemId, targetCid));
       setStatus(`Botón "${LAYOUT_ITEM_META[selectedItemId]?.label}" movido a ${LAYOUT_CONTAINER_LABELS[targetCid]}.`);
     });
   });
+
+  fabPanel.querySelector('#le-order-prev')?.addEventListener('click', () => {
+    if (!selectedItemId) return;
+    commitChange(shiftLayoutItemInContainer(config, selectedItemId, -1));
+  });
+  fabPanel.querySelector('#le-order-next')?.addEventListener('click', () => {
+    if (!selectedItemId) return;
+    commitChange(shiftLayoutItemInContainer(config, selectedItemId, 1));
+  });
+
   fabPanel.querySelector('#le-item-hidden')?.addEventListener('change', (e) => {
     if (!selectedItemId) return;
-    applyAndSave(updateLayoutItemStyle(config, selectedItemId, { hidden: Boolean(e.target.checked) }));
+    commitChange(updateLayoutItemStyle(config, selectedItemId, { hidden: Boolean(e.target.checked) }));
   });
+
   fabPanel.querySelector('#le-item-reset')?.addEventListener('click', () => {
     if (!selectedItemId) return;
     const label = LAYOUT_ITEM_META[selectedItemId]?.label || selectedItemId;
-    applyAndSave(resetLayoutItem(config, selectedItemId));
+    const defCid = LAYOUT_ITEM_META[selectedItemId]?.defaultContainer;
+    if (defCid) selectedContainerId = defCid;
+    commitChange(resetLayoutItem(config, selectedItemId));
     setStatus(`Botón "${label}" restablecido.`);
   });
 
   fabPanel.querySelectorAll('[data-le-dock-pos]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const nextPos = btn.dataset.leDockPos;
-      applyAndSave(setGizmoDockPosition(config, nextPos));
+      commitChange(setGizmoDockPosition(config, nextPos));
       setStatus(`Barra del Gizmo movida a: ${LAYOUT_DOCK_POSITION_LABELS[nextPos]}.`);
     });
   });
@@ -507,11 +811,13 @@ export function initLayoutEditor() {
     resetAllBtn.textContent = 'Restablecer todo';
     resetAllBtn.classList.remove('is-armed');
     selectedItemId = null;
-    applyAndSave(createDefaultLayoutConfig(mode));
+    selectedContainerId = 'bottom-dock';
+    commitChange(createDefaultLayoutConfig(mode));
     setStatus('Todos los controles de este perfil fueron restablecidos.');
   });
 
   fabPanel.querySelector('#le-exit-editor')?.addEventListener('click', () => {
+    commitSliderGesture();
     saveLayoutProfileConfig(mode, activeProfile.id, config);
     setFabPanelOpen(false);
     void navigateWithPreload(`./settings.html?section=editor&editorMode=${encodeURIComponent(mode)}`, {
@@ -630,7 +936,7 @@ export function initLayoutEditor() {
     snapOverlay.hidden = true;
     bottomDock?.classList.remove('is-dock-moving');
     if (wasActive && nextPos) {
-      applyAndSave(setGizmoDockPosition(config, nextPos));
+      commitChange(setGizmoDockPosition(config, nextPos));
       setStatus(`Barra del Gizmo movida a: ${LAYOUT_DOCK_POSITION_LABELS[nextPos]}.`);
     }
   };
@@ -872,7 +1178,7 @@ export function initLayoutEditor() {
       cleanupItemGesture();
       if (drop) {
         const nextCfg = moveLayoutItem(config, g.itemId, drop.containerId, drop.insertIndex);
-        applyAndSave(nextCfg);
+        commitChange(nextCfg);
         selectControl(g.itemId, { openMenu: false });
       }
     } else {
@@ -917,6 +1223,19 @@ export function initLayoutEditor() {
         return;
       }
 
+      const itemEl = e.target.closest('[data-layout-id]');
+      if (itemEl) {
+        const itemId = itemEl.dataset.layoutId;
+        if (itemId && LAYOUT_ITEM_META[itemId]) {
+          e.preventDefault();
+          e.stopPropagation();
+          e.stopImmediatePropagation();
+          selectControl(itemId, { openMenu: false });
+          setStatus(`Botón seleccionado: ${LAYOUT_ITEM_META[itemId].label}`);
+          return;
+        }
+      }
+
       if (e.target.closest('.app-shell')) {
         e.preventDefault();
         e.stopPropagation();
@@ -943,6 +1262,22 @@ export function initLayoutEditor() {
   window.addEventListener(
     'keydown',
     (e) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+        const key = String(e.key || '').toLowerCase();
+        if (key === 'z') {
+          e.preventDefault();
+          e.stopPropagation();
+          if (e.shiftKey) handleEditorRedo();
+          else handleEditorUndo();
+          return;
+        }
+        if (key === 'y') {
+          e.preventDefault();
+          e.stopPropagation();
+          handleEditorRedo();
+          return;
+        }
+      }
       if (e.target.closest('#le-fab-panel')) return;
       if (e.key === 'Escape') {
         if (!fabPanel.hidden) {

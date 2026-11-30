@@ -60,6 +60,7 @@ export function syncRangeVisual(input) {
       ? Math.max(0, Math.min(100, ((val - min) / (max - min)) * 100))
       : 0;
   input.style.setProperty('--range-pct', `${pct.toFixed(2)}%`);
+  input.style.setProperty('--range-fill', `calc(7px + (100% - 14px) * ${(pct / 100).toFixed(4)})`);
 }
 
 export function syncAllRanges(root = typeof document !== 'undefined' ? document : null) {

@@ -651,8 +651,8 @@ input[type="range"]::-webkit-slider-runnable-track {
   background: linear-gradient(
     to right,
     var(--accent) 0%,
-    var(--accent) var(--range-pct, 50%),
-    rgba(255, 255, 255, 0.14) var(--range-pct, 50%),
+    var(--accent) var(--range-fill, var(--range-pct, 50%)),
+    rgba(255, 255, 255, 0.14) var(--range-fill, var(--range-pct, 50%)),
     rgba(255, 255, 255, 0.14) 100%
   );
 }

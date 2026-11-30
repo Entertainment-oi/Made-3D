@@ -12,7 +12,12 @@ import {
   moveLayoutItem,
   setGizmoDockPosition,
   updateLayoutItemStyle,
+  updateLayoutContainerStyle,
   resetLayoutItem,
+  resetLayoutContainer,
+  shiftLayoutItemInContainer,
+  isLayoutContainerVertical,
+  createLayoutHistory,
   serializeLayoutConfigJson,
   serializeLayoutProfileJson,
   parseLayoutConfigJson,
@@ -243,7 +248,10 @@ function createFakeEl(id = '') {
     children: [],
     parentElement: null,
     style: {
-      setProperty() {},
+      vars: {},
+      setProperty(k, v) {
+        this.vars[k] = v;
+      },
     },
     classList: {
       add: (...cs) => cs.forEach((c) => classes.add(c)),
@@ -414,4 +422,70 @@ test('CSS defines global inline .bottom-dock .undo-redo-bar layout and preserves
   );
   assert.match(mobileCss, /html\.is-mobile-landscape-90\s+\.bottom-dock\s+\.undo-redo-bar/);
   assert.match(mobileCss, /html\.is-mobile-landscape-90\s+\.viewport-wrap\s*>\s*\.undo-redo-bar/);
+});
+
+test('item directional length, container bar scaling, order shifting, and axis orientation work cleanly', () => {
+  let cfg = createDefaultLayoutConfig('horizontal');
+
+  cfg = updateLayoutItemStyle(cfg, 'dock-mode-move', { length: 1.5 }); // ignored invalid id
+  cfg = updateLayoutItemStyle(cfg, 'dock-mode-translate', { length: 1.65 });
+  assert.equal(cfg.items['dock-mode-translate'].length, 1.65);
+
+  cfg = updateLayoutContainerStyle(cfg, 'bottom-dock', { scale: 1.2 });
+  assert.equal(cfg.containerStyles['bottom-dock'].scale, 1.2);
+  assert.equal(countLayoutCustomizations(cfg), 2);
+
+  // Horizontal dock orientation -> horizontal axis
+  assert.equal(isLayoutContainerVertical(cfg, 'bottom-dock'), false);
+  assert.equal(isLayoutContainerVertical(cfg, 'topbar-left'), false);
+
+  // Move dock to left -> bottom-dock AND unified horizontal undo-redo-bar become vertical
+  cfg = setGizmoDockPosition(cfg, 'left');
+  assert.equal(isLayoutContainerVertical(cfg, 'bottom-dock'), true);
+  assert.equal(isLayoutContainerVertical(cfg, 'undo-redo-bar'), true);
+  assert.equal(isLayoutContainerVertical(cfg, 'topbar-right'), false);
+
+  // Shift order within bottom-dock
+  const beforeSecond = cfg.containers['bottom-dock'][1];
+  cfg = shiftLayoutItemInContainer(cfg, beforeSecond, -1);
+  assert.equal(cfg.containers['bottom-dock'][0], beforeSecond);
+
+  // Apply to DOM sets --le-bar-scale, --le-btn-len, and axis metadata
+  const dom = createFakeLayoutDom();
+  applyLayoutConfigToDom(cfg, dom.doc, { isLayoutEditor: true });
+  assert.equal(dom.bottomDock.style.vars['--le-bar-scale'], '1.2');
+  assert.equal(dom.bottomDock.dataset.leOrientation, 'vertical');
+  assert.equal(dom.byId.get('dock-mode-translate').style.vars['--le-btn-len'], '1.65');
+  assert.equal(dom.byId.get('dock-mode-translate').dataset.leAxis, 'vertical');
+
+  cfg = resetLayoutContainer(cfg, 'bottom-dock');
+  assert.equal(cfg.containerStyles['bottom-dock'].scale, 1);
+});
+
+test('createLayoutHistory supports undo and redo across layout edits', () => {
+  const history = createLayoutHistory({ maxEntries: 10 });
+  const c0 = createDefaultLayoutConfig('horizontal');
+  const c1 = setGizmoDockPosition(c0, 'right');
+  const c2 = updateLayoutItemStyle(c1, 'btn-undo', { length: 1.4, opacity: 0.6 });
+
+  assert.equal(history.push(c0, c0), false);
+  assert.equal(history.push(c0, c1), true);
+  assert.equal(history.push(c1, c2), true);
+  assert.equal(history.canUndo(), true);
+  assert.equal(history.canRedo(), false);
+
+  const u1 = history.undo(c2);
+  assert.equal(u1.gizmoDockPosition, 'right');
+  assert.equal(u1.items['btn-undo'].length, 1);
+  assert.equal(history.canRedo(), true);
+
+  const u0 = history.undo(u1);
+  assert.equal(u0.gizmoDockPosition, 'bottom-center');
+  assert.equal(history.canUndo(), false);
+
+  const r1 = history.redo(u0);
+  assert.equal(r1.gizmoDockPosition, 'right');
+  const r2 = history.redo(r1);
+  assert.equal(r2.items['btn-undo'].length, 1.4);
+  assert.equal(r2.items['btn-undo'].opacity, 0.6);
 });

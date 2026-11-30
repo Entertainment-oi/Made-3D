@@ -282,6 +282,9 @@ export function buildGizmo(style) {
     gizmo.visible = sceneStore.selected !== cameraView.activeSceneCam;
     gizmo.deselectOnEscape = false;
   }
+  if (viewport.isLayoutEditor) {
+    gizmo.enabled = false;
+  }
   if (sculpt.active || edit.active || paint.active || (rig.active && (rig.rigger.boneTool || rig.rigger.weightPaint))) {
     gizmo.enabled = false;
     gizmo.visible = false;

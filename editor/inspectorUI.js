@@ -23,6 +23,9 @@ import { bindSettingsPanel, syncAnimatedSettingsLights } from './ui/settingsPane
 import { bindViewportContextMenu, syncViewportContextMenu } from './ui/viewportMenu.js';
 import { bindShortcutsAndModes } from './ui/shortcuts.js';
 import { bindRangeControls } from './ui/rangeControls.js';
+import { bindWebControls } from './ui/webControls.js';
+import { bindVirtualKeyboard } from './ui/virtualKeyboard.js';
+import { bindScrollbars } from './ui/scrollbars.js';
 import { bindRigControls } from './rigController.js';
 import { bindPaintControls } from './paintController.js';
 
@@ -51,6 +54,21 @@ export function bindUI() {
   bindViewportContextMenu();
   bindShortcutsAndModes();
   bindRangeControls();
+  bindWebControls();
+  bindVirtualKeyboard();
+  bindScrollbars(
+    [
+      '.top-popover.popover-mode .menu-stack',
+      '.popover-body',
+      '.popover-scroll',
+      '#sculpt-brush-bar',
+      '#paint-brush-bar',
+      '#rig-tool-bar',
+      '#rig-weights-bar',
+    ],
+    { axis: 'y' }
+  );
+  bindScrollbars(['.bottom-dock', '.popover-subtabs'], { axis: 'x', edgeOffset: 1 });
   bindRigControls();
   bindPaintControls();
   bindRenderPreviewModal();

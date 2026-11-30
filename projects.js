@@ -1,14 +1,21 @@
-import { createMobileLandscapeController } from './editor/ui/mobileLandscape.js';
+import { bindRangeControls } from './editor/ui/rangeControls.js';
+import { bindWebControls } from './editor/ui/webControls.js';
+import { bindVirtualKeyboard } from './editor/ui/virtualKeyboard.js';
+import { bindScrollbars } from './editor/ui/scrollbars.js';
 import {
   isPreloadMode,
   notifyPreloadReady,
   finishPageBoot,
   navigateWithPreload,
+  verifyOrientationBeforeSwitch,
 } from './editor/ui/pageTransition.js';
+import {
+  applyThemeToDocument,
+  syncThemeAcrossTabs,
+} from './editor/ui/themePreferences.js';
 import {
   ui,
   state,
-  showToast,
   closeModal,
   closeAllModals,
 } from './editor/hub/state.js';
@@ -113,24 +120,16 @@ function bindEvents() {
   window.addEventListener('focus', () => void refreshProjects());
   window.addEventListener('pageshow', () => void refreshProjects());
 
-  function setSettingsPopoverOpen(open) {
-    const nextOpen = Boolean(open);
-    if (ui.hubSettingsPopover) ui.hubSettingsPopover.hidden = !nextOpen;
-    if (ui.hubPopoverBackdrop) ui.hubPopoverBackdrop.hidden = !nextOpen;
-    if (ui.btnHubSettings) ui.btnHubSettings.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
-  }
-
-  ui.btnHubSettings?.addEventListener('click', () => {
-    const currentlyOpen = Boolean(ui.hubSettingsPopover && !ui.hubSettingsPopover.hidden);
-    setSettingsPopoverOpen(!currentlyOpen);
-  });
-  ui.btnHubSettingsClose?.addEventListener('click', () => setSettingsPopoverOpen(false));
-  ui.hubPopoverBackdrop?.addEventListener('click', () => setSettingsPopoverOpen(false));
-
-  window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && ui.hubSettingsPopover && !ui.hubSettingsPopover.hidden) {
-      setSettingsPopoverOpen(false);
-    }
+  ui.btnHubSettings?.addEventListener('click', (e) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    const targetHref = ui.btnHubSettings.getAttribute('href') || './settings.html';
+    void navigateWithPreload(targetHref, {
+      targetKind: 'settings',
+      message: 'Abriendo configuración...',
+      preloadMessage: 'Verificando orientación y cargando configuración...',
+      nextBootMessage: 'Abriendo configuración...',
+    });
   });
 
   ui.btnBackStudio?.addEventListener('click', (e) => {
@@ -145,18 +144,17 @@ function bindEvents() {
     });
   });
 
-  createMobileLandscapeController({
-    btnVertical: ui.btnOrientVertical,
-    btnHorizontal: ui.btnOrientHorizontal,
-    stateLabel: ui.hubOrientState,
-    deviceHintEl: ui.hubOrientHint,
-    modal: ui.mobileRotateModal,
-    countdownEl: ui.mobileRotateCountdown,
-    btnNow: ui.btnMobileRotateNow,
-    btnCancel: ui.btnMobileRotateCancel,
-    beforeActivateNotice: () => setSettingsPopoverOpen(false),
-    onStatus: (msg) => showToast(msg),
-  });
+  verifyOrientationBeforeSwitch();
+  window.addEventListener('resize', verifyOrientationBeforeSwitch);
+  window.addEventListener('orientationchange', verifyOrientationBeforeSwitch);
+
+  applyThemeToDocument();
+  syncThemeAcrossTabs();
+
+  bindRangeControls();
+  bindWebControls();
+  bindVirtualKeyboard();
+  bindScrollbars(['.hub-scroll', '.hub-modal-card'], { axis: 'y' });
 }
 
 bindEvents();

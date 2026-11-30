@@ -1,0 +1,411 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Made3D Studio — Configuración</title>
+    <meta
+      name="description"
+      content="Configuración de Made3D Studio: preferencias de orientación, tema visual y distribución del editor."
+    />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <meta property="og:title" content="Made3D Studio — Configuración" />
+    <meta
+      property="og:description"
+      content="Configura orientación, tema visual con círculo cromático y opciones del editor en Made3D Studio."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      (function () {
+        var doc = document.documentElement;
+        doc.classList.add('is-booting');
+        try {
+          var nav = navigator;
+          var ua = String(nav.userAgent || '');
+          var isPhoneUA = /iphone|ipod|windows phone|iemobile|blackberry|bb10|opera mini|mobile.*firefox/i.test(ua) || (/android/i.test(ua) && /mobile/i.test(ua));
+          var isTabletUA = /ipad|tablet|playbook|silk/i.test(ua) || (/android/i.test(ua) && !/mobile/i.test(ua));
+          var isDesktop = nav.userAgentData && nav.userAgentData.mobile === false && /windows nt|macintosh|cros|x11|linux x86_64/i.test(ua);
+          var coarse = typeof window.matchMedia === 'function' ? Boolean(window.matchMedia('(pointer: coarse)').matches) : false;
+          var shortSide = Math.min(Number(window.screen && window.screen.width) || window.innerWidth || 9999, Number(window.screen && window.screen.height) || window.innerHeight || 9999);
+          var isPhone = Boolean((nav.userAgentData && nav.userAgentData.mobile) || isPhoneUA || (!isTabletUA && !isDesktop && coarse && Number(nav.maxTouchPoints || 0) > 0 && shortSide <= 600));
+          if (!isPhone) {
+            localStorage.removeItem('made3d_mobile_landscape_90');
+          } else if (localStorage.getItem('made3d_mobile_landscape_90') === '1' && window.innerWidth <= window.innerHeight) {
+            doc.classList.add('is-mobile-landscape-90');
+          }
+          var savedThemeRaw = localStorage.getItem('made3d_theme_config_v1');
+          if (savedThemeRaw) {
+            var parsedTheme = JSON.parse(savedThemeRaw);
+            var presets = {
+              amber: { accent: '#f59e0b', strong: '#d97706', soft: 'rgba(245, 158, 11, 0.16)', ink: '#fde68a', bg: '#0d0e12' },
+              ocean: { accent: '#38bdf8', strong: '#0284c7', soft: 'rgba(56, 189, 248, 0.16)', ink: '#bae6fd', bg: '#0a0f16' },
+              emerald: { accent: '#34d399', strong: '#059669', soft: 'rgba(52, 211, 153, 0.16)', ink: '#a7f3d0', bg: '#0a100e' },
+              violet: { accent: '#a78bfa', strong: '#7c3aed', soft: 'rgba(167, 139, 250, 0.16)', ink: '#ddd6fe', bg: '#0e0c14' },
+              crimson: { accent: '#fb7185', strong: '#e11d48', soft: 'rgba(251, 113, 133, 0.16)', ink: '#fecdd3', bg: '#120c10' },
+              graphite: { accent: '#94a3b8', strong: '#64748b', soft: 'rgba(148, 163, 184, 0.16)', ink: '#e2e8f0', bg: '#0c0d10' }
+            };
+            var p = presets[parsedTheme && parsedTheme.presetId];
+            if (p) {
+              doc.style.setProperty('--accent', p.accent);
+              doc.style.setProperty('--accent-strong', p.strong);
+              doc.style.setProperty('--accent-soft', p.soft);
+              doc.style.setProperty('--accent-ink', p.ink);
+              doc.style.setProperty('--bg', p.bg);
+            } else if (parsedTheme && parsedTheme.presetId === 'custom' && /^#([0-9a-f]{6})$/i.test(parsedTheme.customHex || '')) {
+              doc.style.setProperty('--accent', parsedTheme.customHex);
+            }
+          }
+        } catch (_) {}
+      })();
+    </script>
+    <link rel="stylesheet" href="./settings.css" />
+  </head>
+  <body>
+    <div id="app-boot-loader" class="app-boot-loader" role="status" aria-live="polite" aria-label="Cargando configuración">
+      <div class="boot-loader-card">
+        <div class="boot-loader-brand">
+          <img src="/icon.svg" alt="Made3D Studio" class="boot-loader-logo" />
+          <div class="boot-loader-spinner" aria-hidden="true"></div>
+        </div>
+        <div class="boot-loader-title">Made3D Studio</div>
+        <div id="app-boot-loader-text" class="boot-loader-text">Verificando orientación y cargando configuración...</div>
+      </div>
+    </div>
+    <script>
+      try {
+        var msg = sessionStorage.getItem('made3d_transition_msg');
+        if (msg) {
+          var el = document.getElementById('app-boot-loader-text');
+          if (el) el.textContent = msg;
+        }
+      } catch (_) {}
+    </script>
+
+    <div class="settings-shell">
+      <header class="settings-header">
+        <div class="settings-brand">
+          <img class="settings-logo" src="/icon.svg" alt="Made3D Studio" />
+          <div class="settings-brand-text">
+            <span class="settings-title">Made3D Studio</span>
+            <span class="settings-subtitle">Configuración</span>
+          </div>
+        </div>
+
+        <div class="settings-header-actions">
+          <a id="btn-settings-projects" href="./index.html" class="hub-btn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M15 18l-6-6 6-6" />
+            </svg>
+            <span>Proyectos</span>
+          </a>
+          <a id="btn-settings-studio" href="./studio.html" class="hub-btn is-primary">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+              <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
+              <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
+              <line x1="12" y1="22.08" x2="12" y2="12" />
+            </svg>
+            <span class="hub-btn-label-hide-sm">Ir al estudio</span>
+          </a>
+        </div>
+      </header>
+
+      <div class="settings-workspace">
+        <aside class="settings-sidebar" aria-label="Secciones de configuración">
+          <div class="settings-sidebar-label">Secciones</div>
+          <nav class="settings-nav" role="tablist" aria-orientation="vertical">
+            <button
+              type="button"
+              id="tab-preferencias"
+              class="settings-nav-item is-active"
+              role="tab"
+              aria-selected="true"
+              aria-controls="section-preferencias"
+              data-settings-section="preferencias"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+                <path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6" />
+              </svg>
+              <span>Preferencias</span>
+            </button>
+
+            <button
+              type="button"
+              id="tab-tema"
+              class="settings-nav-item"
+              role="tab"
+              aria-selected="false"
+              aria-controls="section-tema"
+              data-settings-section="tema"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+                <circle cx="12" cy="12" r="9" />
+                <circle cx="12" cy="7.5" r="1.2" fill="currentColor" stroke="none" />
+                <circle cx="7.8" cy="10.5" r="1.2" fill="currentColor" stroke="none" />
+                <circle cx="16.2" cy="10.5" r="1.2" fill="currentColor" stroke="none" />
+                <circle cx="9.2" cy="15.2" r="1.2" fill="currentColor" stroke="none" />
+                <circle cx="14.8" cy="15.2" r="1.2" fill="currentColor" stroke="none" />
+              </svg>
+              <span>Tema</span>
+            </button>
+
+            <button
+              type="button"
+              id="tab-editor"
+              class="settings-nav-item"
+              role="tab"
+              aria-selected="false"
+              aria-controls="section-editor"
+              data-settings-section="editor"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+                <rect x="3" y="4" width="18" height="16" rx="2.5" />
+                <path d="M9 4v16M9 14h12" />
+              </svg>
+              <span>Editor</span>
+            </button>
+          </nav>
+        </aside>
+
+        <main class="settings-content">
+          <!-- Sección 1: Preferencias -->
+          <section
+            id="section-preferencias"
+            class="settings-panel"
+            role="tabpanel"
+            aria-labelledby="tab-preferencias"
+            data-settings-panel="preferencias"
+          >
+            <div class="settings-panel-head">
+              <div>
+                <h1 class="settings-panel-title">Preferencias</h1>
+                <p class="settings-panel-desc">Ajustes generales de pantalla y comportamiento de la interfaz.</p>
+              </div>
+            </div>
+
+            <article class="settings-card">
+              <div class="settings-card-head">
+                <div>
+                  <h2 class="settings-card-title">Orientación de la aplicación</h2>
+                  <p class="settings-card-subtitle">Cambia entre vista vertical u horizontal (90°) en teléfonos móviles.</p>
+                </div>
+                <span id="pref-orient-state" class="settings-badge">Vertical</span>
+              </div>
+
+              <div class="settings-mode-switch" role="group" aria-label="Orientación de la aplicación">
+                <button type="button" id="btn-pref-orient-vertical" class="settings-mode-btn is-active" aria-pressed="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+                    <rect x="7" y="3" width="10" height="18" rx="2" />
+                    <path d="M12 17.5h.01" />
+                  </svg>
+                  <div class="settings-mode-copy">
+                    <strong>Vertical</strong>
+                    <small>Vista estándar de arriba hacia abajo</small>
+                  </div>
+                </button>
+
+                <button type="button" id="btn-pref-orient-horizontal" class="settings-mode-btn" aria-pressed="false">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+                    <rect x="3" y="7" width="18" height="10" rx="2" />
+                    <path d="M17.5 12v.01" />
+                  </svg>
+                  <div class="settings-mode-copy">
+                    <strong>Horizontal (90°)</strong>
+                    <small>Gira la interfaz 90 grados en móvil</small>
+                  </div>
+                </button>
+              </div>
+
+              <p id="pref-orient-hint" class="settings-hint">
+                En laptops y escritorio la vista permanece siempre en vertical. El cambio entre horizontal y vertical solo se habilita en teléfonos móviles.
+              </p>
+            </article>
+          </section>
+
+          <!-- Sección 2: Tema -->
+          <section
+            id="section-tema"
+            class="settings-panel"
+            role="tabpanel"
+            aria-labelledby="tab-tema"
+            data-settings-panel="tema"
+            hidden
+          >
+            <div class="settings-panel-head">
+              <div>
+                <h1 class="settings-panel-title">Tema</h1>
+                <p class="settings-panel-desc">Elige una paleta predefinida para el editor o crea tu propio color con el círculo cromático.</p>
+              </div>
+              <button type="button" id="btn-theme-reset" class="hub-btn">Restablecer</button>
+            </div>
+
+            <div class="theme-layout-grid">
+              <article class="settings-card">
+                <div class="settings-card-head">
+                  <div>
+                    <h2 class="settings-card-title">Temas para el editor</h2>
+                    <p class="settings-card-subtitle">Se aplican al instante en el gestor, estudio y configuración.</p>
+                  </div>
+                  <span id="theme-active-badge" class="settings-badge">Ámbar Studio</span>
+                </div>
+
+                <div id="theme-presets-grid" class="theme-presets-grid" role="radiogroup" aria-label="Temas predefinidos"></div>
+
+                <div class="theme-preview-box">
+                  <div class="theme-preview-head">
+                    <span>Vista previa rápida</span>
+                    <span id="theme-preview-hex" class="theme-hex-chip">#F59E0B</span>
+                  </div>
+                  <div class="theme-preview-controls">
+                    <span class="theme-preview-pill">Botón activo</span>
+                    <span class="theme-preview-tag">Selección 3D</span>
+                    <span class="theme-preview-bar"><i></i></span>
+                  </div>
+                </div>
+              </article>
+
+              <article class="settings-card theme-custom-card">
+                <div class="settings-card-head">
+                  <div>
+                    <h2 class="settings-card-title">Color personalizado</h2>
+                    <p class="settings-card-subtitle">Círculo cromático HSV de Made3D.</p>
+                  </div>
+                </div>
+
+                <div class="theme-wheel-stage">
+                  <div id="theme-color-wheel-wrap" class="paint-color-wheel-wrap" aria-label="Círculo cromático de color del tema">
+                    <canvas id="theme-color-wheel" class="paint-color-wheel" width="176" height="176"></canvas>
+                    <span id="theme-wheel-cursor" class="paint-wheel-cursor"></span>
+                  </div>
+
+                  <div class="theme-wheel-controls">
+                    <div class="theme-slider-row">
+                      <div class="theme-slider-labels">
+                        <span>Brillo</span>
+                        <span id="theme-color-value-num" class="theme-mono-num">100%</span>
+                      </div>
+                      <input
+                        type="range"
+                        id="theme-color-value"
+                        class="paint-value-range"
+                        min="25"
+                        max="100"
+                        step="1"
+                        value="100"
+                        aria-label="Brillo del color del tema"
+                      />
+                    </div>
+
+                    <div class="theme-hex-row">
+                      <span id="theme-wheel-swatch" class="paint-wheel-swatch" aria-hidden="true"></span>
+                      <input
+                        type="text"
+                        id="theme-hex-input"
+                        class="modal-input theme-hex-input"
+                        value="#F59E0B"
+                        maxlength="7"
+                        spellcheck="false"
+                        data-vk-mode="hex"
+                        data-vk-label="Color del tema (HEX)"
+                        aria-label="Código HEX del tema"
+                      />
+                    </div>
+
+                    <div id="theme-palette-grid" class="theme-swatch-row" aria-label="Colores rápidos"></div>
+                  </div>
+                </div>
+              </article>
+            </div>
+          </section>
+
+          <!-- Sección 3: Editor -->
+          <section
+            id="section-editor"
+            class="settings-panel"
+            role="tabpanel"
+            aria-labelledby="tab-editor"
+            data-settings-panel="editor"
+            hidden
+          >
+            <div class="settings-panel-head">
+              <div>
+                <h1 class="settings-panel-title">Editor</h1>
+                <p class="settings-panel-desc">Selecciona el modo de distribución del estudio que quieres configurar.</p>
+              </div>
+            </div>
+
+            <article class="settings-card">
+              <div class="settings-card-head">
+                <div>
+                  <h2 class="settings-card-title">Modo del editor</h2>
+                  <p class="settings-card-subtitle">Elige la distribución del estudio que quieres abrir y personalizar.</p>
+                </div>
+                <span id="editor-layout-state" class="settings-badge">Horizontal</span>
+              </div>
+
+              <div class="settings-mode-switch" role="group" aria-label="Modo de distribución del editor">
+                <button type="button" id="btn-editor-layout-horizontal" class="settings-mode-btn is-active" aria-pressed="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+                    <rect x="3" y="7" width="18" height="10" rx="2" />
+                    <path d="M7.5 9.5v5M16.5 9.5v5" />
+                  </svg>
+                  <div class="settings-mode-copy">
+                    <strong>Modo horizontal</strong>
+                    <small>Personalizar controles (móvil horizontal y laptop)</small>
+                  </div>
+                </button>
+
+                <button type="button" id="btn-editor-layout-vertical" class="settings-mode-btn" aria-pressed="false">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+                    <rect x="7" y="3" width="10" height="18" rx="2" />
+                    <path d="M9.5 7.5h5M9.5 16.5h5" />
+                  </svg>
+                  <div class="settings-mode-copy">
+                    <strong>Modo vertical</strong>
+                    <small>Exclusivo para teléfonos en vertical</small>
+                  </div>
+                </button>
+              </div>
+
+              <p id="editor-layout-hint" class="settings-hint">
+                Tu laptop usa pantalla apaisada, así que toma la configuración Horizontal (el modo vertical es exclusivo para teléfonos). Toca "Modo horizontal" para abrir el editor visual de controles.
+              </p>
+            </article>
+          </section>
+        </main>
+      </div>
+    </div>
+
+    <!-- Modal: Giro 90° en móvil -->
+    <div id="mobile-rotate-modal" class="hub-modal" role="dialog" aria-modal="true" aria-labelledby="mobile-rotate-title" hidden>
+      <div class="hub-modal-card mobile-rotate-card">
+        <div class="mobile-rotate-visual" aria-hidden="true">
+          <div class="mobile-rotate-phone">
+            <span class="mobile-rotate-screen"></span>
+            <span class="mobile-rotate-dot"></span>
+          </div>
+          <span class="mobile-rotate-deg">90°</span>
+        </div>
+        <h2 id="mobile-rotate-title" class="mobile-rotate-title">La web girará 90 grados</h2>
+        <p class="mobile-rotate-desc">
+          La interfaz pasará a modo horizontal para que puedas navegar cómodamente desde tu teléfono.
+        </p>
+        <p id="mobile-rotate-countdown" class="mobile-rotate-countdown">Girando automáticamente en 2 s...</p>
+        <div class="hub-modal-foot mobile-rotate-foot">
+          <button type="button" id="btn-mobile-rotate-cancel" class="hub-btn">Cancelar</button>
+          <button type="button" id="btn-mobile-rotate-now" class="hub-btn is-primary">Girar ahora</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="settings-toast" class="hub-toast" role="status" aria-live="polite" hidden></div>
+
+    <script type="module" src="./settings.js"></script>
+  </body>
+</html>

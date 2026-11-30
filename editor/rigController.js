@@ -211,7 +211,7 @@ export function syncRigUI() {
     const showGizmo = !active
       ? !sculpt.active && !edit.active && !paint.active && !(cameraView.activeSceneCam && sceneStore.selected === cameraView.activeSceneCam)
       : !interactiveOverlay;
-    viewport.gizmo.enabled = showGizmo;
+    viewport.gizmo.enabled = !viewport.isLayoutEditor && showGizmo;
     viewport.gizmo.visible = showGizmo;
   }
   dom.viewportWrap?.classList.toggle('is-sculpt-cursor', active && ed.weightPaint);
@@ -242,7 +242,7 @@ export function setRigMode(enabled) {
   }
 
   rig.active = next;
-  rig.rigger.setEnabled(next);
+  rig.rigger.setEnabled(next && !viewport.isLayoutEditor);
 
   if (viewport.controls) {
     viewport.controls.enabled = !(cameraView.activeSceneCam && cameraView.camViewLocked);

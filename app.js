@@ -65,6 +65,20 @@ import {
   finishPageBoot,
 } from './editor/ui/pageTransition.js';
 import {
+  applyThemeToDocument,
+  syncThemeAcrossTabs,
+} from './editor/ui/themePreferences.js';
+import {
+  applyLayoutConfigToDom,
+  readLayoutConfig,
+  getEffectiveStudioLayoutMode,
+  LAYOUT_CONFIG_STORAGE_PREFIX,
+} from './editor/ui/layoutConfig.js';
+import {
+  getLayoutEditorMode,
+  initLayoutEditor,
+} from './editor/ui/layoutEditor.js';
+import {
   bindAnimationUI,
   syncAnimationUI,
   stepAnimationTimeline,
@@ -75,6 +89,9 @@ import {
   restoreAnimStateSnapshot,
   setAnimationHooks,
 } from './editor/animationController.js';
+
+applyThemeToDocument();
+syncThemeAcrossTabs();
 
 setAnimationHooks({
   syncTransformInputs,
@@ -257,6 +274,11 @@ if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
 }
 
 const _preload = isPreloadMode();
+const _layoutEditorMode = !_preload ? getLayoutEditorMode() : '';
+if (_layoutEditorMode) {
+  viewport.isLayoutEditor = true;
+}
+
 if (await initEngine()) {
   if (dom.renderBackend && viewport.renderer) {
     dom.renderBackend.value = viewport.renderer.backendType;
@@ -275,6 +297,22 @@ if (await initEngine()) {
       viewport.renderer?.dispose?.();
     } catch (_) {}
   } else {
+    if (_layoutEditorMode) {
+      initLayoutEditor();
+    } else {
+      const syncSavedStudioLayout = () => {
+        applyLayoutConfigToDom(readLayoutConfig(getEffectiveStudioLayoutMode()), document, {
+          isLayoutEditor: false,
+        });
+      };
+      syncSavedStudioLayout();
+      window.addEventListener('resize', syncSavedStudioLayout);
+      window.addEventListener('storage', (e) => {
+        if (!e.key || e.key.startsWith(LAYOUT_CONFIG_STORAGE_PREFIX)) {
+          syncSavedStudioLayout();
+        }
+      });
+    }
     scheduler.start();
     requestAnimationFrame(() => finishPageBoot());
   }

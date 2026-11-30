@@ -29,10 +29,33 @@
           var coarse = typeof window.matchMedia === 'function' ? Boolean(window.matchMedia('(pointer: coarse)').matches) : false;
           var shortSide = Math.min(Number(window.screen && window.screen.width) || window.innerWidth || 9999, Number(window.screen && window.screen.height) || window.innerHeight || 9999);
           var isPhone = Boolean((nav.userAgentData && nav.userAgentData.mobile) || isPhoneUA || (!isTabletUA && !isDesktop && coarse && Number(nav.maxTouchPoints || 0) > 0 && shortSide <= 600));
+          var isLayoutEditorHoriz = String(window.location.search || '').indexOf('layoutEditor=horizontal') !== -1;
           if (!isPhone) {
             localStorage.removeItem('made3d_mobile_landscape_90');
-          } else if (localStorage.getItem('made3d_mobile_landscape_90') === '1' && window.innerWidth <= window.innerHeight) {
+          } else if ((localStorage.getItem('made3d_mobile_landscape_90') === '1' || isLayoutEditorHoriz) && window.innerWidth <= window.innerHeight) {
             doc.classList.add('is-mobile-landscape-90');
+          }
+          var savedThemeRaw = localStorage.getItem('made3d_theme_config_v1');
+          if (savedThemeRaw) {
+            var parsedTheme = JSON.parse(savedThemeRaw);
+            var presets = {
+              amber: { accent: '#f59e0b', strong: '#d97706', soft: 'rgba(245, 158, 11, 0.16)', ink: '#fde68a', bg: '#0d0e12' },
+              ocean: { accent: '#38bdf8', strong: '#0284c7', soft: 'rgba(56, 189, 248, 0.16)', ink: '#bae6fd', bg: '#0a0f16' },
+              emerald: { accent: '#34d399', strong: '#059669', soft: 'rgba(52, 211, 153, 0.16)', ink: '#a7f3d0', bg: '#0a100e' },
+              violet: { accent: '#a78bfa', strong: '#7c3aed', soft: 'rgba(167, 139, 250, 0.16)', ink: '#ddd6fe', bg: '#0e0c14' },
+              crimson: { accent: '#fb7185', strong: '#e11d48', soft: 'rgba(251, 113, 133, 0.16)', ink: '#fecdd3', bg: '#120c10' },
+              graphite: { accent: '#94a3b8', strong: '#64748b', soft: 'rgba(148, 163, 184, 0.16)', ink: '#e2e8f0', bg: '#0c0d10' }
+            };
+            var p = presets[parsedTheme && parsedTheme.presetId];
+            if (p) {
+              doc.style.setProperty('--accent', p.accent);
+              doc.style.setProperty('--accent-strong', p.strong);
+              doc.style.setProperty('--accent-soft', p.soft);
+              doc.style.setProperty('--accent-ink', p.ink);
+              doc.style.setProperty('--bg', p.bg);
+            } else if (parsedTheme && parsedTheme.presetId === 'custom' && /^#([0-9a-f]{6})$/i.test(parsedTheme.customHex || '')) {
+              doc.style.setProperty('--accent', parsedTheme.customHex);
+            }
           }
         } catch (_) {}
       })();
@@ -62,7 +85,7 @@
     <div class="app-shell">
       <!-- Barra superior limpia -->
       <header class="topbar">
-        <div class="topbar-left">
+        <div id="topbar-left" class="topbar-left">
           <a
             href="./index.html"
             id="btn-nav-projects"
@@ -119,7 +142,7 @@
           </button>
         </div>
 
-        <div class="topbar-right">
+        <div id="topbar-right" class="topbar-right">
           <button
             type="button"
             id="btn-quick-save-project"
@@ -1125,26 +1148,26 @@
           <!-- ========================== BARRA INFERIOR DE GIZMO Y ACCIONES ========================== -->
           <div id="bottom-dock" class="bottom-dock" role="toolbar" aria-label="Herramientas de transformación y acciones">
             <div class="dock-group">
-              <button type="button" class="dock-btn seg-btn is-active" data-mode="select" title="Cursor / Seleccionar (Q)">
+              <button type="button" class="dock-btn seg-btn is-active" data-mode="select" data-layout-id="dock-mode-select" title="Cursor / Seleccionar (Q)">
                 <svg class="dock-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                   <path d="M5 3l14 9-6 2-3 6-5-17z" />
                 </svg>
                 <span class="dock-label">Cursor</span>
               </button>
-              <button type="button" class="dock-btn seg-btn" data-mode="translate" title="Mover (W · 2× clic para X/Y/Z)">
+              <button type="button" class="dock-btn seg-btn" data-mode="translate" data-layout-id="dock-mode-translate" title="Mover (W · 2× clic para X/Y/Z)">
                 <svg class="dock-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                   <path d="M5 9l-3 3 3 3M9 5l3-3 3 3M15 19l-3 3-3-3M19 9l3 3-3 3M2 12h20M12 2v20" />
                 </svg>
                 <span class="dock-label">Mover</span>
               </button>
-              <button type="button" class="dock-btn seg-btn" data-mode="rotate" title="Rotar (E · 2× clic para X/Y/Z)">
+              <button type="button" class="dock-btn seg-btn" data-mode="rotate" data-layout-id="dock-mode-rotate" title="Rotar (E · 2× clic para X/Y/Z)">
                 <svg class="dock-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                   <path d="M21 12a9 9 0 1 1-3-6.7L21 8" />
                   <path d="M21 3v5h-5" />
                 </svg>
                 <span class="dock-label">Rotar</span>
               </button>
-              <button type="button" class="dock-btn seg-btn" data-mode="scale" title="Escalar (R · 2× clic para X/Y/Z)">
+              <button type="button" class="dock-btn seg-btn" data-mode="scale" data-layout-id="dock-mode-scale" title="Escalar (R · 2× clic para X/Y/Z)">
                 <svg class="dock-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                   <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />
                 </svg>

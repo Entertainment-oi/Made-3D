@@ -122,14 +122,14 @@ export function setSculptMode(enabled) {
   }
 
   sculpt.active = next;
-  sculpt.sculptor.setEnabled(next);
+  sculpt.sculptor.setEnabled(next && !viewport.isLayoutEditor);
 
   if (viewport.controls) {
     viewport.controls.enabled = !(cameraView.activeSceneCam && cameraView.camViewLocked);
   }
   if (viewport.gizmo) {
     const rigHidingGizmo = rig.active && (rig.rigger.boneTool || rig.rigger.weightPaint);
-    viewport.gizmo.enabled = !next && !edit.active && !paint.active && !rigHidingGizmo;
+    viewport.gizmo.enabled = !viewport.isLayoutEditor && !next && !edit.active && !paint.active && !rigHidingGizmo;
     viewport.gizmo.visible = !next && !edit.active && !paint.active && !rigHidingGizmo && !(cameraView.activeSceneCam && sceneStore.selected === cameraView.activeSceneCam);
   }
 

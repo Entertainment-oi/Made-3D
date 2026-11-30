@@ -92,6 +92,10 @@ export function bindViewportContextMenu() {
     Boolean(dom.canvas && target === dom.canvas && wrap.contains(target));
 
   wrap.addEventListener('pointerdown', (e) => {
+    if (viewport.isLayoutEditor) {
+      clearPress();
+      return;
+    }
     const pid = e.pointerId ?? 1;
     activePointers.add(pid);
 

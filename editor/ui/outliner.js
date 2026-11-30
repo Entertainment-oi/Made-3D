@@ -18,6 +18,7 @@ import { syncAnimationUI, recordAutoKeyframeIfNeeded } from '../animationControl
 import { closeAllPopovers } from './popovers.js';
 import { syncSelectedUI } from './objectInspector.js';
 import { syncViewportContextMenu } from './viewportMenu.js';
+import { prepareVirtualKeyboardInput } from './virtualKeyboard.js';
 
 function makeEyeSvg(visible) {
   return visible
@@ -205,6 +206,7 @@ function startInlineRename(obj, nameSpan) {
   input.type = 'text';
   input.className = 'object-rename-input';
   input.value = obj.name || `Objeto #${obj.id}`;
+  prepareVirtualKeyboardInput(input);
   nameSpan.replaceWith(input);
   input.focus();
   input.select();

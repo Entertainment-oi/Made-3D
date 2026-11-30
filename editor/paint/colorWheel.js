@@ -8,6 +8,7 @@ import {
   polarPointOnColorWheel,
   sampleColorWheelPoint,
 } from '../../src/modules/paint.js';
+import { clientToLocalPoint } from '../../made3d.module.js';
 import { dom } from '../dom.js';
 import { paint } from '../store.js';
 
@@ -135,9 +136,11 @@ export function bindPaintColorControls(syncPaintUI) {
   if (dom.paintColorWheelWrap) {
     let wheelPointerId = null;
     const pickFromWheelEvent = (e) => {
-      const rect = dom.paintColorWheelWrap.getBoundingClientRect();
-      if (!rect.width || !rect.height) return;
-      const sampled = sampleColorWheelPoint(e.clientX - rect.left, e.clientY - rect.top, rect.width, rect.height, 3);
+      const w = dom.paintColorWheelWrap.clientWidth || 176;
+      const h = dom.paintColorWheelWrap.clientHeight || 176;
+      if (!w || !h) return;
+      const [lx, ly] = clientToLocalPoint(dom.paintColorWheelWrap, e, w, h);
+      const sampled = sampleColorWheelPoint(lx, ly, w, h, 3);
       _wheelHsv.h = sampled.h;
       _wheelHsv.s = sampled.s;
       if (_wheelHsv.v < 0.02) _wheelHsv.v = 1;

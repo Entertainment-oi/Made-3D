@@ -1,5 +1,10 @@
 import { Renderer, Fog, Color, SHADOW_RESOLUTIONS, SHADOW_QUALITY } from '../../made3d.module.js';
 import { createMobileLandscapeController } from './mobileLandscape.js';
+import {
+  applyLayoutConfigToDom,
+  readLayoutConfig,
+  getEffectiveStudioLayoutMode,
+} from './layoutConfig.js';
 import { dom, setStatus } from '../dom.js';
 import { viewport, sceneStore, lighting, cameraView } from '../store.js';
 import { resizeRenderer, syncShadowResolutionUI, switchRenderBackend } from '../viewport.js';
@@ -382,20 +387,10 @@ export function bindSettingsPanel() {
         setStatus('Modo horizontal móvil (90°) desactivado.');
       }
     },
-    onSyncLayout: (shouldCssRotate) => {
-      if (dom.bottomDock && dom.undoRedoBar) {
-        if (shouldCssRotate) {
-          if (dom.dockUndoSep) dom.dockUndoSep.hidden = false;
-          if (dom.undoRedoBar.parentElement !== dom.bottomDock) {
-            dom.bottomDock.appendChild(dom.undoRedoBar);
-          }
-        } else {
-          if (dom.dockUndoSep) dom.dockUndoSep.hidden = true;
-          if (dom.undoRedoBar.parentElement === dom.bottomDock && dom.bottomDock.parentElement) {
-            dom.bottomDock.parentElement.insertBefore(dom.undoRedoBar, dom.bottomDock);
-          }
-        }
-      }
+    onSyncLayout: () => {
+      applyLayoutConfigToDom(readLayoutConfig(getEffectiveStudioLayoutMode()), document, {
+        isLayoutEditor: Boolean(viewport.isLayoutEditor),
+      });
       if (viewport.gizmo) viewport.gizmo._rect = null;
       resizeRenderer();
       if (viewport.appMode === 'animacion') {

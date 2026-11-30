@@ -5,6 +5,8 @@ import {
   PAINT_MODES,
   PAINT_RESOLUTIONS,
 } from '../src/modules/paint.js';
+import { isCssLandscape90 } from '../made3d.module.js';
+import { rectToLogicalRect } from './ui/webControls.js';
 import { dom, setStatus } from './dom.js';
 import {
   viewport,
@@ -86,8 +88,15 @@ function positionPaintBrushFlyout() {
   const wrap = dom.viewportWrap;
   const btn = dom.btnPaintBrush || dom.paintBrushBar;
   if (!flyout || !wrap || !btn) return;
-  const wrapRect = wrap.getBoundingClientRect();
-  const btnRect = btn.getBoundingClientRect();
+  const isRot90 = isCssLandscape90();
+  const wrapRect = rectToLogicalRect(wrap.getBoundingClientRect(), {
+    isRot90,
+    innerWidth: window.innerWidth,
+  });
+  const btnRect = rectToLogicalRect(btn.getBoundingClientRect(), {
+    isRot90,
+    innerWidth: window.innerWidth,
+  });
   if (!wrapRect.width || !wrapRect.height || !btnRect.height) return;
   const centerY = btnRect.top + btnRect.height * 0.5 - wrapRect.top;
   const estH = flyout.offsetHeight || 240;
@@ -209,7 +218,7 @@ export function setPaintMode(enabled) {
   }
 
   paint.active = next;
-  paint.painter.setEnabled(next);
+  paint.painter.setEnabled(next && !viewport.isLayoutEditor);
   if (next) {
     paint.painter.previewHoverAtCenter?.(viewport.camera, getPaintTargets());
   } else {
@@ -221,7 +230,7 @@ export function setPaintMode(enabled) {
   }
   if (viewport.gizmo) {
     const rigHidingGizmo = rig.active && (rig.rigger.boneTool || rig.rigger.weightPaint);
-    viewport.gizmo.enabled = !next && !sculpt.active && !edit.active && !rigHidingGizmo;
+    viewport.gizmo.enabled = !viewport.isLayoutEditor && !next && !sculpt.active && !edit.active && !rigHidingGizmo;
     viewport.gizmo.visible =
       !next &&
       !sculpt.active &&

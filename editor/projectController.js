@@ -46,6 +46,7 @@ import {
   restoreProjectSceneData,
 } from './projectSerializer.js';
 import { navigateWithPreload } from './ui/pageTransition.js';
+import { getLayoutEditorMode } from './ui/layoutEditor.js';
 
 export const projectState = {
   currentProject: null,
@@ -105,11 +106,13 @@ function scheduleBackgroundAutoSave(delayMs = 4500) {
 }
 
 export function markProjectDirty() {
+  if (viewport.isLayoutEditor || getLayoutEditorMode()) return;
   projectState.dirty = true;
   scheduleBackgroundAutoSave(4500);
 }
 
 export async function saveCurrentProject({ silent = false, asNew = false, customName = '' } = {}) {
+  if (viewport.isLayoutEditor || getLayoutEditorMode()) return null;
   if (!viewport.scene || !viewport.renderer) return null;
   if (projectState.saving) return projectState.currentProject;
   projectState.saving = true;
@@ -185,6 +188,13 @@ export async function saveCurrentProject({ silent = false, asNew = false, custom
 }
 
 export async function initStudioProject({ preload = false } = {}) {
+  if (!preload && (viewport.isLayoutEditor || getLayoutEditorMode())) {
+    viewport.isLayoutEditor = true;
+    initDefaultScene();
+    syncViewportContextMenu();
+    return;
+  }
+
   let targetId = '';
   let isNewFlag = false;
   try {

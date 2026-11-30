@@ -157,6 +157,7 @@ export function bindAnimationUI() {
       closeKeyframeContextMenu();
     }
     const inside =
+      e.target.closest('#m3d-portal-layer') ||
       e.target.closest('#anim-kf-menu') ||
       e.target.closest('#anim-manager-popover') ||
       e.target.closest('#btn-anim-menu') ||

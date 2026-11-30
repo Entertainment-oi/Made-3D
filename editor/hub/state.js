@@ -48,17 +48,6 @@ export const ui = {
   btnConfirmDelete: document.getElementById('btn-confirm-delete'),
 
   btnHubSettings: document.getElementById('btn-hub-settings'),
-  hubSettingsPopover: document.getElementById('hub-settings-popover'),
-  hubPopoverBackdrop: document.getElementById('hub-popover-backdrop'),
-  btnHubSettingsClose: document.getElementById('btn-hub-settings-close'),
-  btnOrientVertical: document.getElementById('btn-hub-orient-vertical'),
-  btnOrientHorizontal: document.getElementById('btn-hub-orient-horizontal'),
-  hubOrientState: document.getElementById('hub-orient-state'),
-  hubOrientHint: document.getElementById('hub-orient-hint'),
-  mobileRotateModal: document.getElementById('mobile-rotate-modal'),
-  mobileRotateCountdown: document.getElementById('mobile-rotate-countdown'),
-  btnMobileRotateNow: document.getElementById('btn-mobile-rotate-now'),
-  btnMobileRotateCancel: document.getElementById('btn-mobile-rotate-cancel'),
 };
 
 export const state = {

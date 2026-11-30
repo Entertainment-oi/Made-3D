@@ -16,6 +16,7 @@ export default defineConfig(() => {
         input: {
           main: path.resolve(__dirname, 'index.html'),
           studio: path.resolve(__dirname, 'studio.html'),
+          settings: path.resolve(__dirname, 'settings.html'),
         },
       },
     },

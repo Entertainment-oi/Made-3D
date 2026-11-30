@@ -1,0 +1,289 @@
+import {
+  parseHexColor,
+  rgbToHex,
+  hexToHsv,
+  hsvToHex,
+  hsvToRgb,
+} from '../../src/modules/paint.js';
+
+export const THEME_STORAGE_KEY = 'made3d_theme_config_v1';
+export const EDITOR_LAYOUT_MODE_KEY = 'made3d_editor_layout_target_v1';
+
+export const THEME_PRESETS = [
+  {
+    id: 'amber',
+    name: 'Ámbar Studio',
+    description: 'Clásico cálido de Made3D',
+    accent: '#f59e0b',
+    accentStrong: '#d97706',
+    accentInk: '#fde68a',
+    bg: '#0d0e12',
+    bgElev: '#14161d',
+    panel: 'rgba(20, 22, 28, 0.94)',
+    panelSolid: '#16181f',
+    panelHover: '#1c1f29',
+    panelElev: '#1e212b',
+  },
+  {
+    id: 'ocean',
+    name: 'Océano Cian',
+    description: 'Azul frío de alto contraste',
+    accent: '#38bdf8',
+    accentStrong: '#0284c7',
+    accentInk: '#bae6fd',
+    bg: '#0a0f16',
+    bgElev: '#101723',
+    panel: 'rgba(17, 24, 36, 0.94)',
+    panelSolid: '#131b29',
+    panelHover: '#192335',
+    panelElev: '#1c273b',
+  },
+  {
+    id: 'emerald',
+    name: 'Esmeralda',
+    description: 'Verde técnico equilibrado',
+    accent: '#34d399',
+    accentStrong: '#059669',
+    accentInk: '#a7f3d0',
+    bg: '#0a100e',
+    bgElev: '#101916',
+    panel: 'rgba(17, 27, 23, 0.94)',
+    panelSolid: '#131f1b',
+    panelHover: '#192823',
+    panelElev: '#1c2d27',
+  },
+  {
+    id: 'violet',
+    name: 'Amatista',
+    description: 'Violeta creativo moderno',
+    accent: '#a78bfa',
+    accentStrong: '#7c3aed',
+    accentInk: '#ddd6fe',
+    bg: '#0e0c14',
+    bgElev: '#151220',
+    panel: 'rgba(22, 18, 34, 0.94)',
+    panelSolid: '#181425',
+    panelHover: '#201a31',
+    panelElev: '#241e38',
+  },
+  {
+    id: 'crimson',
+    name: 'Carmesí',
+    description: 'Rosa coral energético',
+    accent: '#fb7185',
+    accentStrong: '#e11d48',
+    accentInk: '#fecdd3',
+    bg: '#120c10',
+    bgElev: '#1a1217',
+    panel: 'rgba(28, 19, 24, 0.94)',
+    panelSolid: '#1f151b',
+    panelHover: '#281b23',
+    panelElev: '#2c1e27',
+  },
+  {
+    id: 'graphite',
+    name: 'Grafito Puro',
+    description: 'Neutro monocromático suave',
+    accent: '#94a3b8',
+    accentStrong: '#64748b',
+    accentInk: '#e2e8f0',
+    bg: '#0c0d10',
+    bgElev: '#13151a',
+    panel: 'rgba(20, 22, 27, 0.94)',
+    panelSolid: '#17191f',
+    panelHover: '#1e2129',
+    panelElev: '#222630',
+  },
+];
+
+export const DEFAULT_THEME_CONFIG = {
+  presetId: 'amber',
+  customHex: '#f59e0b',
+};
+
+export function normalizeHexColor(raw, fallback = DEFAULT_THEME_CONFIG.customHex) {
+  const str = String(raw || '').trim();
+  if (!str) return fallback;
+  const prefixed = str.startsWith('#') ? str : `#${str}`;
+  if (!/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(prefixed)) return fallback;
+  const [r, g, b] = parseHexColor(prefixed);
+  return rgbToHex(r, g, b).toLowerCase();
+}
+
+function mixRgbHex(baseRgb, tintRgb, amount) {
+  const t = Math.max(0, Math.min(1, Number(amount) || 0));
+  const r = Math.round(baseRgb[0] + (tintRgb[0] - baseRgb[0]) * t);
+  const g = Math.round(baseRgb[1] + (tintRgb[1] - baseRgb[1]) * t);
+  const b = Math.round(baseRgb[2] + (tintRgb[2] - baseRgb[2]) * t);
+  return rgbToHex(r, g, b);
+}
+
+function getRelativeLuminance([r, g, b]) {
+  const toLin = (c) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * toLin(r) + 0.7152 * toLin(g) + 0.0722 * toLin(b);
+}
+
+export function normalizeThemeConfig(raw) {
+  if (!raw || typeof raw !== 'object') {
+    return { ...DEFAULT_THEME_CONFIG };
+  }
+  const presetId = typeof raw.presetId === 'string' ? raw.presetId.trim() : '';
+  const preset = THEME_PRESETS.find((p) => p.id === presetId);
+  if (preset) {
+    return {
+      presetId: preset.id,
+      customHex: normalizeHexColor(raw.customHex, preset.accent),
+    };
+  }
+  if (presetId === 'custom') {
+    return {
+      presetId: 'custom',
+      customHex: normalizeHexColor(raw.customHex, DEFAULT_THEME_CONFIG.customHex),
+    };
+  }
+  return { ...DEFAULT_THEME_CONFIG };
+}
+
+export function buildThemeCssVars(rawConfig = null) {
+  const cfg = normalizeThemeConfig(rawConfig);
+  const preset = THEME_PRESETS.find((p) => p.id === cfg.presetId);
+
+  if (preset) {
+    const rgb = parseHexColor(preset.accent);
+    const contrast = getRelativeLuminance(rgb) > 0.36 ? '#111215' : '#f8fafc';
+    return {
+      presetId: preset.id,
+      accentHex: preset.accent,
+      vars: {
+        '--accent': preset.accent,
+        '--accent-strong': preset.accentStrong,
+        '--accent-soft': `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0.16)`,
+        '--accent-border': `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0.48)`,
+        '--accent-ink': preset.accentInk,
+        '--accent-contrast': contrast,
+        '--bg': preset.bg,
+        '--bg-elev': preset.bgElev,
+        '--panel': preset.panel,
+        '--panel-solid': preset.panelSolid,
+        '--panel-hover': preset.panelHover,
+        '--panel-elev': preset.panelElev,
+      },
+    };
+  }
+
+  const accentHex = normalizeHexColor(cfg.customHex, DEFAULT_THEME_CONFIG.customHex);
+  const rgb = parseHexColor(accentHex);
+  const hsv = hexToHsv(accentHex);
+  const strongHex = hsvToHex(hsv.h, Math.min(1, hsv.s * 1.05), Math.max(0.18, hsv.v * 0.8));
+  const [ir, ig, ib] = hsvToRgb(hsv.h, Math.max(0.18, hsv.s * 0.45), Math.max(0.92, hsv.v));
+  const accentInk = rgbToHex(ir, ig, ib);
+  const contrast = getRelativeLuminance(rgb) > 0.36 ? '#111215' : '#f8fafc';
+
+  const bg = mixRgbHex([13, 14, 18], rgb, 0.04);
+  const bgElev = mixRgbHex([20, 22, 29], rgb, 0.055);
+  const panelSolid = mixRgbHex([22, 24, 31], rgb, 0.06);
+  const panelHover = mixRgbHex([28, 31, 41], rgb, 0.08);
+  const panelElev = mixRgbHex([30, 33, 43], rgb, 0.085);
+  const [pr, pg, pb] = parseHexColor(panelSolid);
+
+  return {
+    presetId: 'custom',
+    accentHex,
+    vars: {
+      '--accent': accentHex,
+      '--accent-strong': strongHex,
+      '--accent-soft': `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0.16)`,
+      '--accent-border': `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0.48)`,
+      '--accent-ink': accentInk,
+      '--accent-contrast': contrast,
+      '--bg': bg,
+      '--bg-elev': bgElev,
+      '--panel': `rgba(${pr}, ${pg}, ${pb}, 0.94)`,
+      '--panel-solid': panelSolid,
+      '--panel-hover': panelHover,
+      '--panel-elev': panelElev,
+    },
+  };
+}
+
+export function readThemeConfig() {
+  try {
+    const raw = localStorage.getItem(THEME_STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_THEME_CONFIG };
+    return normalizeThemeConfig(JSON.parse(raw));
+  } catch (_) {
+    return { ...DEFAULT_THEME_CONFIG };
+  }
+}
+
+export function writeThemeConfig(config) {
+  const normalized = normalizeThemeConfig(config);
+  try {
+    localStorage.setItem(THEME_STORAGE_KEY, JSON.stringify(normalized));
+  } catch (_) {
+    /* ignore storage errors */
+  }
+  return normalized;
+}
+
+export function applyThemeToDocument(
+  config = null,
+  doc = typeof document !== 'undefined' ? document : null
+) {
+  const targetDoc = doc;
+  const resolvedConfig = config ? normalizeThemeConfig(config) : readThemeConfig();
+  const built = buildThemeCssVars(resolvedConfig);
+  if (targetDoc?.documentElement?.style) {
+    const style = targetDoc.documentElement.style;
+    for (const [key, val] of Object.entries(built.vars)) {
+      style.setProperty(key, val);
+    }
+    targetDoc.documentElement.dataset.themePreset = built.presetId;
+  }
+  return { config: resolvedConfig, ...built };
+}
+
+export function syncThemeAcrossTabs(onThemeUpdated = null) {
+  if (typeof window === 'undefined') return () => {};
+  const onStorage = (e) => {
+    if (e.key === THEME_STORAGE_KEY) {
+      const applied = applyThemeToDocument();
+      if (typeof onThemeUpdated === 'function') onThemeUpdated(applied);
+    }
+  };
+  window.addEventListener('storage', onStorage);
+  return () => window.removeEventListener('storage', onStorage);
+}
+
+export function readEditorLayoutMode(
+  isPhone = false,
+  storage = typeof localStorage !== 'undefined' ? localStorage : null
+) {
+  if (!isPhone) return 'horizontal';
+  if (!storage) return 'horizontal';
+  try {
+    const saved = storage.getItem(EDITOR_LAYOUT_MODE_KEY);
+    return saved === 'vertical' ? 'vertical' : 'horizontal';
+  } catch (_) {
+    return 'horizontal';
+  }
+}
+
+export function writeEditorLayoutMode(
+  mode,
+  isPhone = false,
+  storage = typeof localStorage !== 'undefined' ? localStorage : null
+) {
+  const next = isPhone && mode === 'vertical' ? 'vertical' : 'horizontal';
+  if (storage) {
+    try {
+      storage.setItem(EDITOR_LAYOUT_MODE_KEY, next);
+    } catch (_) {
+      /* ignore */
+    }
+  }
+  return next;
+}

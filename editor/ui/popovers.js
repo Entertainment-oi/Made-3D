@@ -22,6 +22,7 @@ import {
 import { syncGizmoXyzPanel } from './gizmoPanel.js';
 import { switchObjectSubtab } from './objectInspector.js';
 import { syncAllRanges } from './rangeControls.js';
+import { closeWebOverlays } from './webControls.js';
 
 const POPOVER_IDS = ['menu-scene', 'menu-object', 'menu-mode', 'menu-settings', 'menu-outliner'];
 const POPOVER_BTNS = {
@@ -53,6 +54,7 @@ export function closeAllPopovers() {
     }
   }
   if (dom.popoverBackdrop) dom.popoverBackdrop.hidden = true;
+  closeWebOverlays();
 }
 
 export function openPopover(id, toggle = true) {

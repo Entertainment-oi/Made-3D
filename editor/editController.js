@@ -259,14 +259,14 @@ export function setEditMode(enabled) {
 
   const wasActive = edit.active;
   edit.active = next;
-  edit.editor.setEnabled(next);
+  edit.editor.setEnabled(next && !viewport.isLayoutEditor);
 
   if (viewport.controls) {
     viewport.controls.enabled = !(cameraView.activeSceneCam && cameraView.camViewLocked);
   }
   if (viewport.gizmo) {
     const rigHidingGizmo = rig.active && (rig.rigger.boneTool || rig.rigger.weightPaint);
-    viewport.gizmo.enabled = !next && !sculpt.active && !paint.active && !rigHidingGizmo;
+    viewport.gizmo.enabled = !viewport.isLayoutEditor && !next && !sculpt.active && !paint.active && !rigHidingGizmo;
     viewport.gizmo.visible = !next && !sculpt.active && !paint.active && !rigHidingGizmo && !(cameraView.activeSceneCam && sceneStore.selected === cameraView.activeSceneCam);
     if (!next) {
       document.querySelectorAll('.seg-btn[data-mode]').forEach((btn) => {

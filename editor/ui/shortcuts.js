@@ -45,6 +45,7 @@ import { closeAllPopovers } from './popovers.js';
 import { renderObjectList } from './outliner.js';
 import { syncSelectedUI } from './objectInspector.js';
 import { closePaintFlyouts } from '../paintController.js';
+import { isVirtualKeyboardOpen } from './virtualKeyboard.js';
 
 export function bindShortcutsAndModes() {
   const SCULPT_FALLOFF_LABELS = { smooth: 'Suave', sphere: 'Esférica', tip: 'Punta fina' };
@@ -374,6 +375,7 @@ export function bindShortcutsAndModes() {
       }
     }
 
+    if (isVirtualKeyboardOpen()) return;
     const activeEl = document.activeElement;
     const tag = activeEl?.tagName;
     if (

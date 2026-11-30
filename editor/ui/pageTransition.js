@@ -15,11 +15,12 @@ export function isPreloadMode() {
   }
 }
 
-function isLayoutEditorHorizontalPreview() {
+function getLayoutEditorPreviewMode() {
   try {
-    return new URLSearchParams(window.location.search).get('layoutEditor') === 'horizontal';
+    const val = new URLSearchParams(window.location.search).get('layoutEditor');
+    return val === 'horizontal' || val === 'vertical' ? val : '';
   } catch (_) {
-    return false;
+    return '';
   }
 }
 
@@ -35,13 +36,15 @@ export function verifyOrientationBeforeSwitch() {
   } catch (_) {
     landscapeEnabled = false;
   }
-  const forcePreview = isPhone && isLayoutEditorHorizontalPreview();
+  const leMode = getLayoutEditorPreviewMode();
+  const forcePreview = isPhone && leMode === 'horizontal';
+  const forceVertical = isPhone && leMode === 'vertical';
   const isPortrait = typeof window !== 'undefined' && window.innerWidth <= window.innerHeight;
-  const shouldRotate = Boolean(isPhone && (landscapeEnabled || forcePreview) && isPortrait);
+  const shouldRotate = Boolean(isPhone && !forceVertical && (landscapeEnabled || forcePreview) && isPortrait);
   if (typeof document !== 'undefined') {
     document.documentElement.classList.toggle('is-mobile-landscape-90', shouldRotate);
   }
-  return { isPhone, landscapeEnabled: landscapeEnabled || forcePreview, shouldRotate };
+  return { isPhone, landscapeEnabled: !forceVertical && (landscapeEnabled || forcePreview), shouldRotate };
 }
 
 export function showBootLoader(message = 'Cargando...') {

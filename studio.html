@@ -30,9 +30,10 @@
           var shortSide = Math.min(Number(window.screen && window.screen.width) || window.innerWidth || 9999, Number(window.screen && window.screen.height) || window.innerHeight || 9999);
           var isPhone = Boolean((nav.userAgentData && nav.userAgentData.mobile) || isPhoneUA || (!isTabletUA && !isDesktop && coarse && Number(nav.maxTouchPoints || 0) > 0 && shortSide <= 600));
           var isLayoutEditorHoriz = String(window.location.search || '').indexOf('layoutEditor=horizontal') !== -1;
+          var isLayoutEditorVert = String(window.location.search || '').indexOf('layoutEditor=vertical') !== -1;
           if (!isPhone) {
             localStorage.removeItem('made3d_mobile_landscape_90');
-          } else if ((localStorage.getItem('made3d_mobile_landscape_90') === '1' || isLayoutEditorHoriz) && window.innerWidth <= window.innerHeight) {
+          } else if (!isLayoutEditorVert && (localStorage.getItem('made3d_mobile_landscape_90') === '1' || isLayoutEditorHoriz) && window.innerWidth <= window.innerHeight) {
             doc.classList.add('is-mobile-landscape-90');
           }
           var savedThemeRaw = localStorage.getItem('made3d_theme_config_v1');

@@ -59,11 +59,12 @@ export function createMobileLandscapeController({
     if (modal) modal.hidden = true;
   };
 
-  const isLayoutEditorHorizontalPreview = () => {
+  const getLayoutEditorPreviewMode = () => {
     try {
-      return new URLSearchParams(window.location.search).get('layoutEditor') === 'horizontal';
+      const val = new URLSearchParams(window.location.search).get('layoutEditor');
+      return val === 'horizontal' || val === 'vertical' ? val : '';
     } catch (_) {
-      return false;
+      return '';
     }
   };
 
@@ -74,9 +75,13 @@ export function createMobileLandscapeController({
       mobileLandscapeEnabled = false;
       writeSavedPreference(false);
     }
-    const forcePreview = isPhone && isLayoutEditorHorizontalPreview();
+    const leMode = getLayoutEditorPreviewMode();
+    const forceHorizontal = isPhone && leMode === 'horizontal';
+    const forceVertical = isPhone && leMode === 'vertical';
     const isPortrait = window.innerWidth <= window.innerHeight;
-    const shouldCssRotate = Boolean(isPhone && (mobileLandscapeEnabled || forcePreview) && isPortrait);
+    const shouldCssRotate = Boolean(
+      isPhone && !forceVertical && (mobileLandscapeEnabled || forceHorizontal) && isPortrait
+    );
     const hadRotate = html.classList.contains('is-mobile-landscape-90');
     html.classList.toggle('is-mobile-landscape-90', shouldCssRotate);
 

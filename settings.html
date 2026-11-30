@@ -357,7 +357,7 @@
                   </svg>
                   <div class="settings-mode-copy">
                     <strong>Modo horizontal</strong>
-                    <small>Personalizar controles (móvil horizontal y laptop)</small>
+                    <small>Ver controles de laptop y móvil horizontal</small>
                   </div>
                 </button>
 
@@ -368,14 +368,38 @@
                   </svg>
                   <div class="settings-mode-copy">
                     <strong>Modo vertical</strong>
-                    <small>Exclusivo para teléfonos en vertical</small>
+                    <small>Ver controles exclusivos de teléfonos</small>
                   </div>
                 </button>
               </div>
 
               <p id="editor-layout-hint" class="settings-hint">
-                Tu laptop usa pantalla apaisada, así que toma la configuración Horizontal (el modo vertical es exclusivo para teléfonos). Toca "Modo horizontal" para abrir el editor visual de controles.
+                Tu laptop usa pantalla apaisada, así que toma la configuración Horizontal (el modo vertical es exclusivo para teléfonos). Elige un modo para ver y administrar sus controles personalizados.
               </p>
+            </article>
+
+            <article class="settings-card editor-profiles-card">
+              <div class="settings-card-head editor-profiles-head">
+                <div>
+                  <h2 id="editor-profiles-title" class="settings-card-title">Controles personalizados · Modo horizontal</h2>
+                  <p id="editor-profiles-subtitle" class="settings-card-subtitle">
+                    Crea, renombra, exporta o edita visualmente los controles de este modo.
+                  </p>
+                </div>
+                <div class="editor-profiles-actions">
+                  <button type="button" id="btn-editor-new-profile" class="hub-btn is-primary">
+                    + Nuevo
+                  </button>
+                  <button type="button" id="btn-editor-import-profile" class="hub-btn">
+                    Importar
+                  </button>
+                  <button type="button" id="btn-editor-reset-all" class="hub-btn is-danger">
+                    Restablecer todo
+                  </button>
+                </div>
+              </div>
+
+              <div id="editor-profiles-grid" class="editor-profiles-grid" role="list"></div>
             </article>
           </section>
         </main>
@@ -400,6 +424,93 @@
         <div class="hub-modal-foot mobile-rotate-foot">
           <button type="button" id="btn-mobile-rotate-cancel" class="hub-btn">Cancelar</button>
           <button type="button" id="btn-mobile-rotate-now" class="hub-btn is-primary">Girar ahora</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal: Nuevo / Renombrar control personalizado -->
+    <div id="editor-name-modal" class="hub-modal" role="dialog" aria-modal="true" aria-labelledby="editor-name-title" hidden>
+      <div class="hub-modal-card">
+        <h2 id="editor-name-title" class="editor-modal-title">Nuevo control personalizado</h2>
+        <p id="editor-name-desc" class="editor-modal-desc">Elige un nombre para identificar esta configuración.</p>
+        <input
+          type="text"
+          id="editor-name-input"
+          class="modal-input"
+          maxlength="48"
+          placeholder="Ej. Mi diseño minimalista"
+          data-vk-label="Nombre del control"
+        />
+        <div class="hub-modal-foot">
+          <button type="button" id="btn-editor-name-cancel" class="hub-btn">Cancelar</button>
+          <button type="button" id="btn-editor-name-save" class="hub-btn">Guardar</button>
+          <button type="button" id="btn-editor-name-save-open" class="hub-btn is-primary">Crear y editar</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal: Exportar JSON -->
+    <div id="editor-export-modal" class="hub-modal" role="dialog" aria-modal="true" aria-labelledby="editor-export-title" hidden>
+      <div class="hub-modal-card editor-modal-wide">
+        <h2 id="editor-export-title" class="editor-modal-title">Exportar controles</h2>
+        <p id="editor-export-desc" class="editor-modal-desc">Comparte este JSON o descárgalo como archivo para usarlo en otro dispositivo.</p>
+        <textarea
+          id="editor-export-json"
+          class="modal-input editor-json-textarea"
+          readonly
+          rows="8"
+          spellcheck="false"
+        ></textarea>
+        <div class="hub-modal-foot">
+          <button type="button" id="btn-editor-export-close" class="hub-btn">Cerrar</button>
+          <button type="button" id="btn-editor-export-copy" class="hub-btn">Copiar JSON</button>
+          <button type="button" id="btn-editor-export-download" class="hub-btn is-primary">Descargar .json</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal: Importar JSON -->
+    <div id="editor-import-modal" class="hub-modal" role="dialog" aria-modal="true" aria-labelledby="editor-import-title" hidden>
+      <div class="hub-modal-card editor-modal-wide">
+        <h2 id="editor-import-title" class="editor-modal-title">Importar controles (JSON)</h2>
+        <p class="editor-modal-desc">Pega el JSON de controles o carga un archivo .json para añadirlo a este modo.</p>
+        <input type="file" id="editor-import-file" accept=".json,application/json" hidden />
+        <div class="editor-import-file-row">
+          <button type="button" id="btn-editor-import-pick" class="hub-btn">Elegir archivo .json</button>
+          <span id="editor-import-file-name" class="editor-import-file-name">Ningún archivo elegido</span>
+        </div>
+        <input
+          type="text"
+          id="editor-import-name"
+          class="modal-input"
+          maxlength="48"
+          placeholder="Nombre opcional (usa el del JSON si queda vacío)"
+          data-vk-label="Nombre opcional"
+        />
+        <textarea
+          id="editor-import-json"
+          class="modal-input editor-json-textarea"
+          rows="6"
+          spellcheck="false"
+          placeholder="Pega aquí el contenido JSON..."
+          data-vk-label="JSON de controles"
+        ></textarea>
+        <p id="editor-import-error" class="editor-modal-error" hidden></p>
+        <div class="hub-modal-foot">
+          <button type="button" id="btn-editor-import-cancel" class="hub-btn">Cancelar</button>
+          <button type="button" id="btn-editor-import-confirm" class="hub-btn is-primary">Importar</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal: Confirmación (borrar / restablecer) -->
+    <div id="editor-confirm-modal" class="hub-modal" role="dialog" aria-modal="true" aria-labelledby="editor-confirm-title" hidden>
+      <div class="hub-modal-card">
+        <h2 id="editor-confirm-title" class="editor-modal-title">Confirmar acción</h2>
+        <p id="editor-confirm-msg" class="editor-modal-desc"></p>
+        <div class="hub-modal-foot">
+          <button type="button" id="btn-editor-confirm-cancel" class="hub-btn">Cancelar</button>
+          <button type="button" id="btn-editor-confirm-ok" class="hub-btn is-danger">Confirmar</button>
         </div>
       </div>
     </div>

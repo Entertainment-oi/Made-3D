@@ -11,10 +11,20 @@ import {
   updateLayoutItemStyle,
   resetLayoutItem,
   serializeLayoutConfigJson,
+  serializeLayoutProfileJson,
   parseLayoutConfigJson,
   readLayoutConfig,
   writeLayoutConfig,
   resetLayoutConfig,
+  readLayoutProfiles,
+  setActiveLayoutProfile,
+  createLayoutProfile,
+  renameLayoutProfile,
+  saveLayoutProfileConfig,
+  deleteLayoutProfile,
+  resetAllLayoutProfiles,
+  importLayoutProfileJson,
+  countLayoutCustomizations,
   isDefaultLayoutStructure,
 } from '../editor/ui/layoutConfig.js';
 import {
@@ -160,4 +170,60 @@ test('laptops use horizontal layout mode while phones can switch horizontal/vert
   assert.equal(readEditorLayoutMode(true, storage), 'vertical');
   assert.equal(writeEditorLayoutMode('horizontal', true, storage), 'horizontal');
   assert.equal(readEditorLayoutMode(true, storage), 'horizontal');
+});
+
+test('custom layout profiles support create, rename, activate, export/import, delete, and reset all per mode', () => {
+  const storage = createMemoryStorage();
+
+  // Separate stores per mode
+  const hInit = readLayoutProfiles('horizontal', storage);
+  const vInit = readLayoutProfiles('vertical', storage);
+  assert.equal(hInit.profiles.length, 1);
+  assert.equal(vInit.profiles.length, 1);
+  assert.equal(hInit.profiles[0].name, 'Predeterminado');
+
+  // Create & customize profile in horizontal
+  const created = createLayoutProfile('horizontal', { name: 'Mi Estilo Pro', activate: true }, storage);
+  assert.equal(created.store.profiles.length, 2);
+  assert.equal(created.store.activeProfileId, created.profile.id);
+
+  let editedCfg = setGizmoDockPosition(created.profile.config, 'top-right');
+  editedCfg = updateLayoutItemStyle(editedCfg, 'btn-reset-camera', { hidden: true });
+  saveLayoutProfileConfig('horizontal', created.profile.id, editedCfg, storage);
+
+  // Syncs active horizontal layout config immediately
+  assert.equal(readLayoutConfig('horizontal', storage).gizmoDockPosition, 'top-right');
+  assert.equal(countLayoutCustomizations(editedCfg), 2);
+
+  // Rename profile
+  const renamed = renameLayoutProfile('horizontal', created.profile.id, 'Estilo Compacto', storage);
+  assert.equal(renamed.profiles.find((p) => p.id === created.profile.id).name, 'Estilo Compacto');
+
+  // Export profile JSON & import into vertical mode
+  const exportedJson = serializeLayoutProfileJson(
+    renamed.profiles.find((p) => p.id === created.profile.id)
+  );
+  const imported = importLayoutProfileJson('vertical', exportedJson, { activate: true }, storage);
+  assert.equal(imported.ok, true);
+  assert.equal(imported.profile.name, 'Estilo Compacto');
+  assert.equal(imported.profile.config.mode, 'vertical');
+  assert.equal(imported.profile.config.gizmoDockPosition, 'top-right');
+
+  // Switch active back to default horizontal
+  const switched = setActiveLayoutProfile('horizontal', hInit.profiles[0].id, storage);
+  assert.equal(switched.activeProfileId, hInit.profiles[0].id);
+  assert.equal(readLayoutConfig('horizontal', storage).gizmoDockPosition, 'bottom-center');
+
+  // Delete profile; deleting last remaining profile restores Predeterminado
+  let afterDel = deleteLayoutProfile('horizontal', created.profile.id, storage);
+  assert.equal(afterDel.profiles.length, 1);
+  afterDel = deleteLayoutProfile('horizontal', afterDel.profiles[0].id, storage);
+  assert.equal(afterDel.profiles.length, 1);
+  assert.equal(afterDel.profiles[0].name, 'Predeterminado');
+
+  // Reset all in vertical wipes imported preset cleanly
+  const vReset = resetAllLayoutProfiles('vertical', storage);
+  assert.equal(vReset.profiles.length, 1);
+  assert.equal(vReset.profiles[0].name, 'Predeterminado');
+  assert.equal(readLayoutConfig('vertical', storage).gizmoDockPosition, 'bottom-center');
 });

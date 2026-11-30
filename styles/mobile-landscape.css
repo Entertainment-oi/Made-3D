@@ -1,0 +1,512 @@
+/* ============================================================
+   PANTALLA DE AVISO Y AJUSTES MODO MÓVIL HORIZONTAL (90°)
+   ============================================================ */
+@keyframes phoneTilt90 {
+  0%, 18% {
+    transform: rotate(0deg);
+  }
+  58%, 85% {
+    transform: rotate(-90deg);
+  }
+  100% {
+    transform: rotate(0deg);
+  }
+}
+
+.mobile-rotate-card {
+  width: min(360px, calc(var(--app-vw) - 24px));
+  align-items: center;
+  text-align: center;
+  padding: 20px 18px 16px;
+  gap: 10px;
+}
+
+.mobile-rotate-visual {
+  position: relative;
+  width: 78px;
+  height: 78px;
+  border-radius: 18px;
+  background: var(--accent-soft);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 2px;
+}
+
+.mobile-rotate-phone {
+  width: 28px;
+  height: 46px;
+  border-radius: 6px;
+  border: 2px solid #fde68a;
+  background: rgba(16, 18, 24, 0.9);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 4px 4px;
+  animation: phoneTilt90 2.4s var(--ease-out) infinite;
+}
+
+.mobile-rotate-screen {
+  width: 100%;
+  flex: 1;
+  border-radius: 3px;
+  background: rgba(245, 158, 11, 0.25);
+  margin-bottom: 3px;
+}
+
+.mobile-rotate-dot {
+  width: 5px;
+  height: 2px;
+  border-radius: 2px;
+  background: #fde68a;
+}
+
+.mobile-rotate-deg {
+  position: absolute;
+  right: 6px;
+  bottom: 5px;
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 700;
+  color: #fde68a;
+}
+
+.mobile-rotate-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.mobile-rotate-desc {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-dim);
+}
+
+.mobile-rotate-countdown {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: #fde68a;
+}
+
+.mobile-rotate-foot {
+  width: 100%;
+  justify-content: center;
+  margin-top: 4px;
+}
+
+/* Barra unificada de Gizmo + Undo/Redo en modo móvil 90° */
+html.is-mobile-landscape-90 .bottom-dock {
+  bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+  padding: 4px 6px;
+  gap: 3px;
+  border-radius: 12px;
+}
+
+html.is-mobile-landscape-90 .bottom-dock .dock-btn {
+  height: 34px;
+  padding: 0 7px;
+}
+
+html.is-mobile-landscape-90 .bottom-dock .dock-btn.is-icon-only {
+  width: 34px;
+}
+
+html.is-mobile-landscape-90 .undo-redo-bar,
+html.is-mobile-landscape-90 .undo-redo-bar.is-top-left,
+html.is-mobile-landscape-90 .viewport-wrap.has-anim-cam-btn .undo-redo-bar.is-top-left {
+  position: static;
+  inset: auto;
+  transform: none;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  height: auto;
+  gap: 3px;
+}
+
+html.is-mobile-landscape-90 .gizmo-xyz-panel {
+  bottom: calc(56px + env(safe-area-inset-bottom, 0px));
+}
+
+html.is-mobile-landscape-90 .gizmo-readout {
+  bottom: calc(58px + env(safe-area-inset-bottom, 0px));
+}
+
+/* En modo edición 90°, pasar los 3 cubos (Cara/Arista/Vértice) al lado derecho */
+html.is-mobile-landscape-90 .edit-sel-bar {
+  left: auto;
+  right: 10px;
+  top: 10px;
+}
+
+/* Submenús, popovers y paneles laterales elevados para no chocar con la barra del Gizmo */
+html.is-mobile-landscape-90 .top-popover {
+  top: calc(var(--topbar-h) + 6px);
+  max-height: calc(var(--app-vh) - var(--topbar-h) - 66px);
+}
+
+html.is-mobile-landscape-90 .outliner-drawer {
+  top: calc(var(--topbar-h) + 6px);
+  right: 8px;
+  bottom: calc(58px + env(safe-area-inset-bottom, 0px));
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-strong);
+}
+
+html.is-mobile-landscape-90 .float-bar {
+  top: calc(50% - 22px);
+  padding: 4px;
+  gap: 3px;
+}
+
+html.is-mobile-landscape-90 .float-bar-right {
+  width: 40px;
+  padding: 4px 2px;
+  gap: 3px;
+}
+
+html.is-mobile-landscape-90 .vslider-title {
+  font-size: 6.8px;
+  letter-spacing: -0.04em;
+}
+
+html.is-mobile-landscape-90 .vslider-wrap {
+  width: 24px;
+  height: 66px;
+}
+
+html.is-mobile-landscape-90 .v-range {
+  width: 66px;
+  height: 24px;
+}
+
+html.is-mobile-landscape-90 input[type="range"] {
+  touch-action: none;
+}
+
+html.is-mobile-landscape-90 .tool-cube-btn {
+  min-height: 36px;
+  padding: 3px;
+}
+
+html.is-mobile-landscape-90 .tool-cube-btn svg {
+  width: 20px;
+  height: 20px;
+}
+
+html.is-mobile-landscape-90 .paint-uv-card {
+  top: 8px;
+  left: 8px;
+  width: 58px;
+  height: 58px;
+  padding: 3px;
+  border-radius: 10px;
+}
+
+html.is-mobile-landscape-90 .paint-uv-mini-canvas {
+  border-radius: 7px;
+}
+
+html.is-mobile-landscape-90 .paint-uv-card-badge {
+  right: 4px;
+  bottom: 4px;
+  font-size: 7.5px;
+  padding: 1px 3px;
+}
+
+html.is-mobile-landscape-90 #paint-brush-bar {
+  top: 72px;
+  transform: none;
+  max-height: calc(var(--app-vh) - var(--topbar-h) - 134px);
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+html.is-mobile-landscape-90 #sculpt-brush-bar,
+html.is-mobile-landscape-90 #rig-tool-bar {
+  max-height: calc(var(--app-vh) - 104px);
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+html.is-mobile-landscape-90 #rig-tool-bar .brush-btn {
+  min-height: 36px;
+  padding: 3px 2px;
+}
+
+html.is-mobile-landscape-90 .brush-btn.rig-right-btn {
+  width: 30px;
+  min-height: 34px;
+  padding: 2px 1px;
+}
+
+html.is-mobile-landscape-90 .brush-btn.rig-right-btn svg {
+  width: 15px;
+  height: 15px;
+}
+
+html.is-mobile-landscape-90 .brush-btn.rig-right-btn span {
+  font-size: 7.5px;
+}
+
+html.is-mobile-landscape-90 .side-flyout,
+html.is-mobile-landscape-90 .side-flyout.flyout-wide {
+  max-height: calc(var(--app-vh) - 114px);
+}
+
+html.is-mobile-landscape-90 #pop-sculpt-more,
+html.is-mobile-landscape-90 #pop-paint-more {
+  top: auto;
+  bottom: 0;
+  transform: none;
+}
+
+html.is-mobile-landscape-90 .paint-brushes-flyout {
+  left: 68px;
+  top: 72px;
+  transform: none;
+}
+
+html.is-mobile-landscape-90 .side-flyout.flyout-right.paint-color-flyout {
+  top: -10px;
+  bottom: auto;
+  max-height: calc(var(--app-vh) - 108px);
+}
+
+html.is-mobile-landscape-90 .paint-color-wheel-wrap {
+  width: 144px;
+  height: 144px;
+}
+
+/* En modo animación 90°, línea de tiempo más pequeña y elevada sobre la barra unificada */
+html.is-mobile-landscape-90 .anim-timeline {
+  width: min(640px, calc(var(--app-vw) - 20px));
+  bottom: calc(54px + env(safe-area-inset-bottom, 0px));
+  min-height: 74px;
+  max-height: calc(var(--app-vh) - 135px);
+}
+
+html.is-mobile-landscape-90 .anim-tl-resize {
+  height: 12px;
+}
+
+html.is-mobile-landscape-90 .anim-tl-header {
+  padding: 1px 8px 4px;
+}
+
+html.is-mobile-landscape-90 .tl-icon-btn {
+  width: 24px;
+  height: 24px;
+}
+
+html.is-mobile-landscape-90 .viewport-wrap.is-anim-mode .gizmo-xyz-panel {
+  bottom: calc(54px + var(--anim-tl-height, 90px) + 8px + env(safe-area-inset-bottom, 0px));
+}
+
+html.is-mobile-landscape-90 .viewport-wrap.is-anim-mode .gizmo-readout {
+  bottom: calc(54px + var(--anim-tl-height, 90px) + 10px + env(safe-area-inset-bottom, 0px));
+}
+
+html.is-mobile-landscape-90 .anim-manager-popover {
+  max-height: calc(var(--app-vh) - 120px);
+}
+
+html.is-mobile-landscape-90 .tl-popover {
+  max-height: calc(var(--app-vh) - 145px);
+  overflow-y: auto;
+}
+
+.obj-visibility-bar {
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.02);
+  flex-shrink: 0;
+}
+
+.mat-texture-block {
+  padding: 8px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.025);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.mat-texture-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(108px, 1fr));
+  gap: 6px;
+}
+
+/* Botón de Proyectos y botón de guardar en Topbar */
+.projects-nav-btn {
+  text-decoration: none;
+}
+
+.topbar-left,
+.topbar-right {
+  min-width: 0;
+}
+
+@media (max-width: 680px) {
+  .projects-nav-label {
+    display: none;
+  }
+  .projects-nav-btn {
+    width: 28px;
+    padding: 0;
+  }
+}
+
+@media (max-width: 480px) {
+  .topbar {
+    padding: 0 calc(6px + env(safe-area-inset-right, 0px)) 0 calc(6px + env(safe-area-inset-left, 0px));
+    gap: 4px;
+  }
+  .topbar-left,
+  .topbar-right {
+    gap: 4px;
+  }
+  .top-menu-btn {
+    padding: 0 6px;
+    font-size: 11.5px;
+    gap: 2px;
+  }
+  .top-icon-btn {
+    width: 27px;
+  }
+  .projects-nav-btn {
+    width: 27px;
+    padding: 0;
+  }
+  .top-menu-btn svg,
+  .top-icon-btn svg {
+    width: 14px;
+    height: 14px;
+  }
+  .chev-icon {
+    width: 11px;
+    height: 11px;
+  }
+}
+
+html.is-mobile-landscape-90 .topbar {
+  padding: 0 10px;
+  gap: 6px;
+}
+
+html.is-mobile-landscape-90 .topbar-left,
+html.is-mobile-landscape-90 .topbar-right {
+  gap: 5px;
+}
+
+html.is-mobile-landscape-90 .projects-nav-label {
+  display: inline;
+}
+
+html.is-mobile-landscape-90 .projects-nav-btn {
+  width: auto;
+  padding: 0 9px;
+}
+
+html.is-mobile-landscape-90 .top-menu-btn {
+  padding: 0 9px;
+  font-size: 12px;
+  gap: 4px;
+}
+
+html.is-mobile-landscape-90 .top-icon-btn {
+  width: 30px;
+}
+
+/* Pantalla de carga entre vistas */
+@keyframes bootSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.app-boot-loader {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background:
+    radial-gradient(640px 320px at 50% 42%, rgba(245, 158, 11, 0.1), transparent 70%),
+    #0d0e12;
+  opacity: 1;
+  transition: opacity 180ms ease;
+}
+
+.app-boot-loader.is-leaving {
+  opacity: 0;
+  pointer-events: none;
+}
+
+html.is-mobile-landscape-90 .app-boot-loader {
+  top: 0;
+  left: 0;
+  right: auto;
+  bottom: auto;
+  width: var(--app-vw);
+  height: var(--app-vh);
+  transform-origin: top left;
+  transform: translate3d(100vw, 0, 0) rotate(90deg);
+}
+
+.boot-loader-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  text-align: center;
+}
+
+.boot-loader-brand {
+  position: relative;
+  width: 56px;
+  height: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.boot-loader-logo {
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+}
+
+.boot-loader-spinner {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.12);
+  border-top-color: var(--accent);
+  animation: bootSpin 780ms linear infinite;
+}
+
+.boot-loader-title {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+
+.boot-loader-text {
+  font-size: 12.5px;
+  color: var(--text-dim);
+}

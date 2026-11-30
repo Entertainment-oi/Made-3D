@@ -15,16 +15,14 @@ import {
   LAYOUT_ITEM_META,
   ALL_LAYOUT_ITEM_IDS,
   createDefaultItemStyle,
-  readLayoutConfig,
-  writeLayoutConfig,
-  resetLayoutConfig,
+  createDefaultLayoutConfig,
+  getLayoutProfileById,
+  saveLayoutProfileConfig,
   moveLayoutItem,
   setGizmoDockPosition,
   updateLayoutItemStyle,
   resetLayoutItem,
   findItemContainer,
-  serializeLayoutConfigJson,
-  parseLayoutConfigJson,
   applyLayoutConfigToDom,
   getLayoutItemElement,
 } from './layoutConfig.js';
@@ -44,14 +42,21 @@ const SNAP_GRID_CELLS = [
   { pos: 'bottom-right', label: 'Abajo Der', arrow: '↘' },
 ];
 
-export function getLayoutEditorMode() {
-  if (typeof window === 'undefined') return '';
+export function getLayoutEditorParams() {
+  if (typeof window === 'undefined') return { mode: '', profileId: '' };
   try {
-    const val = new URLSearchParams(window.location.search).get('layoutEditor');
-    return val === 'horizontal' ? 'horizontal' : '';
+    const sp = new URLSearchParams(window.location.search);
+    const val = sp.get('layoutEditor');
+    const mode = val === 'horizontal' || val === 'vertical' ? val : '';
+    const profileId = mode ? sp.get('profileId') || '' : '';
+    return { mode, profileId };
   } catch (_) {
-    return '';
+    return { mode: '', profileId: '' };
   }
+}
+
+export function getLayoutEditorMode() {
+  return getLayoutEditorParams().mode;
 }
 
 function getLogicalPointInContainer(container, clientEvent) {
@@ -88,7 +93,7 @@ function measureLogicalRect(el) {
 }
 
 export function initLayoutEditor() {
-  const mode = getLayoutEditorMode();
+  const { mode, profileId } = getLayoutEditorParams();
   if (!mode) return null;
 
   viewport.isLayoutEditor = true;
@@ -99,7 +104,8 @@ export function initLayoutEditor() {
   document.documentElement.classList.add('is-layout-editor');
   document.documentElement.dataset.layoutEditorMode = mode;
 
-  let config = readLayoutConfig(mode);
+  let activeProfile = getLayoutProfileById(mode, profileId);
+  let config = activeProfile.config;
   let selectedItemId = null;
   let suppressClickUntil = 0;
   let lastSandboxNoticeAt = 0;
@@ -138,6 +144,7 @@ export function initLayoutEditor() {
   }
 
   // Subtle top editor hint pill
+  const modeLabel = mode === 'vertical' ? 'Vertical' : 'Horizontal';
   let editorBanner = document.getElementById('le-mode-banner');
   if (!editorBanner && workspace) {
     editorBanner = document.createElement('div');
@@ -145,7 +152,7 @@ export function initLayoutEditor() {
     editorBanner.className = 'le-mode-banner';
     editorBanner.innerHTML =
       '<span class="le-banner-dot" aria-hidden="true"></span>' +
-      '<span>Editor Horizontal · Arrastra botones · Mantén pulsado para editar</span>';
+      `<span id="le-banner-text">Editor ${modeLabel} · ${activeProfile.name} · Arrastra botones o mantén pulsado</span>`;
     workspace.appendChild(editorBanner);
   }
 
@@ -186,8 +193,8 @@ export function initLayoutEditor() {
   fabPanel.innerHTML = `
     <div class="le-fab-head" id="le-fab-head">
       <div class="le-fab-title-wrap">
-        <strong>Editor de controles</strong>
-        <small>Modo Horizontal</small>
+        <strong id="le-fab-profile-title">${activeProfile.name}</strong>
+        <small>Editor · Modo ${modeLabel}</small>
       </div>
       <button type="button" id="le-fab-close" class="xyz-panel-close" aria-label="Cerrar menú">×</button>
     </div>
@@ -254,22 +261,6 @@ export function initLayoutEditor() {
               ? `<button type="button" class="le-pos-btn" data-le-dock-pos="${cell.pos}" title="${cell.label}">${cell.arrow}</button>`
               : `<div class="le-pos-center" aria-hidden="true">${cell.arrow}</div>`
           ).join('')}
-        </div>
-      </div>
-
-      <div class="le-fab-sec">
-        <div class="le-sec-head">
-          <span>Compartir controles (JSON)</span>
-        </div>
-        <div class="le-json-actions">
-          <button type="button" id="le-json-copy" class="le-mini-btn">Copiar JSON</button>
-          <button type="button" id="le-json-download" class="le-mini-btn">Descargar .json</button>
-          <button type="button" id="le-json-upload" class="le-mini-btn">Subir .json</button>
-        </div>
-        <input type="file" id="le-json-file" class="sr-only" accept=".json,application/json" />
-        <textarea id="le-json-text" class="le-json-textarea" rows="4" spellcheck="false" placeholder="Pega aquí un JSON de controles para cargarlo..."></textarea>
-        <div class="le-json-apply-row">
-          <button type="button" id="le-json-apply" class="le-mini-btn is-accent">Aplicar JSON</button>
         </div>
       </div>
 
@@ -359,8 +350,11 @@ export function initLayoutEditor() {
   function applyAndSave(nextConfig, { skipSave = false } = {}) {
     config = applyLayoutConfigToDom(nextConfig, document, { isLayoutEditor: true });
     ensureDockHandleFirst();
+    if (editorBanner) {
+      editorBanner.classList.toggle('is-bottom', String(config.gizmoDockPosition || '').startsWith('top-'));
+    }
     if (!skipSave) {
-      writeLayoutConfig(config);
+      saveLayoutProfileConfig(mode, activeProfile.id, config);
     }
     highlightSelectedElement();
     syncFabInspectorUI();
@@ -409,7 +403,6 @@ export function initLayoutEditor() {
     const opacityVal = fabPanel.querySelector('#le-opacity-val');
     const hiddenChk = fabPanel.querySelector('#le-item-hidden');
     const dockPosBadge = fabPanel.querySelector('#le-dock-pos-badge');
-    const jsonTextarea = fabPanel.querySelector('#le-json-text');
 
     if (itemSelectEl) itemSelectEl.value = selectedItemId || '';
 
@@ -444,10 +437,6 @@ export function initLayoutEditor() {
     fabPanel.querySelectorAll('[data-le-dock-pos]').forEach((btn) => {
       btn.classList.toggle('is-active', btn.dataset.leDockPos === config.gizmoDockPosition);
     });
-
-    if (jsonTextarea && document.activeElement !== jsonTextarea) {
-      jsonTextarea.value = serializeLayoutConfigJson(config);
-    }
 
     fabScrollbar?.sync();
   }
@@ -499,80 +488,6 @@ export function initLayoutEditor() {
     });
   });
 
-  fabPanel.querySelector('#le-json-copy')?.addEventListener('click', async () => {
-    const json = serializeLayoutConfigJson(config);
-    let copied = false;
-    try {
-      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-        await navigator.clipboard.writeText(json);
-        copied = true;
-      }
-    } catch (_) {
-      copied = false;
-    }
-    if (!copied) {
-      const ta = fabPanel.querySelector('#le-json-text');
-      if (ta) {
-        ta.value = json;
-        ta.focus();
-        ta.select();
-        try {
-          copied = document.execCommand('copy');
-        } catch (_) {
-          copied = false;
-        }
-      }
-    }
-    setStatus(copied ? 'Configuración JSON copiada al portapapeles.' : 'Selecciona y copia el JSON del recuadro.');
-  });
-
-  fabPanel.querySelector('#le-json-download')?.addEventListener('click', () => {
-    const json = serializeLayoutConfigJson(config);
-    const blob = new Blob([json], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `made3d-controls-${mode}.json`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    setStatus(`Archivo made3d-controls-${mode}.json descargado.`);
-  });
-
-  const jsonFileInput = fabPanel.querySelector('#le-json-file');
-  fabPanel.querySelector('#le-json-upload')?.addEventListener('click', () => {
-    jsonFileInput?.click();
-  });
-  jsonFileInput?.addEventListener('change', async (e) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    try {
-      const text = await file.text();
-      const parsed = parseLayoutConfigJson(text, mode);
-      if (!parsed.ok) {
-        setStatus(parsed.error || 'Archivo JSON no válido.', true);
-        return;
-      }
-      applyAndSave({ ...parsed.config, mode });
-      setStatus('Configuración JSON importada y aplicada.');
-    } catch (_) {
-      setStatus('No se pudo leer el archivo JSON.', true);
-    }
-  });
-
-  fabPanel.querySelector('#le-json-apply')?.addEventListener('click', () => {
-    const ta = fabPanel.querySelector('#le-json-text');
-    const parsed = parseLayoutConfigJson(ta?.value || '', mode);
-    if (!parsed.ok) {
-      setStatus(parsed.error || 'JSON inválido.', true);
-      return;
-    }
-    applyAndSave({ ...parsed.config, mode });
-    setStatus('Configuración JSON aplicada.');
-  });
-
   const resetAllBtn = fabPanel.querySelector('#le-reset-all');
   resetAllBtn?.addEventListener('click', () => {
     if (!resetConfirmArmed) {
@@ -592,14 +507,14 @@ export function initLayoutEditor() {
     resetAllBtn.textContent = 'Restablecer todo';
     resetAllBtn.classList.remove('is-armed');
     selectedItemId = null;
-    applyAndSave(resetLayoutConfig(mode));
-    setStatus('Todos los controles fueron restablecidos a su estado original.');
+    applyAndSave(createDefaultLayoutConfig(mode));
+    setStatus('Todos los controles de este perfil fueron restablecidos.');
   });
 
   fabPanel.querySelector('#le-exit-editor')?.addEventListener('click', () => {
-    writeLayoutConfig(config);
+    saveLayoutProfileConfig(mode, activeProfile.id, config);
     setFabPanelOpen(false);
-    void navigateWithPreload('./settings.html?section=editor', {
+    void navigateWithPreload(`./settings.html?section=editor&editorMode=${encodeURIComponent(mode)}`, {
       targetKind: 'settings',
       message: 'Guardando distribución y volviendo a Configuración...',
       preloadMessage: 'Verificando orientación y cargando configuración...',

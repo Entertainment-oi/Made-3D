@@ -155,17 +155,21 @@ export async function saveCurrentProject({ silent = false, asNew = false, custom
         sceneData,
         objectCount,
         clipCount,
+        requestFolderPermission: !silent,
       });
     } else {
-      saved = await saveProject({
-        ...projectState.currentProject,
-        name: customName || projectState.currentProject.name,
-        updatedAt: Date.now(),
-        thumbnail,
-        objectCount,
-        clipCount,
-        sceneData,
-      });
+      saved = await saveProject(
+        {
+          ...projectState.currentProject,
+          name: customName || projectState.currentProject.name,
+          updatedAt: Date.now(),
+          thumbnail,
+          objectCount,
+          clipCount,
+          sceneData,
+        },
+        { requestFolderPermission: !silent }
+      );
     }
 
     projectState.currentProject = saved;

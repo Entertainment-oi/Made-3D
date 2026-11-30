@@ -1,3 +1,5 @@
+import { saveOrDownloadBlob } from './deviceStorage.js';
+
 export const el = (id) => (typeof document !== 'undefined' ? document.getElementById(id) : null);
 
 export const DEFAULT_HUD_HINT = '';
@@ -570,14 +572,13 @@ export function hideFallback() {
 }
 
 export function downloadBlob(blob, filename) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  void saveOrDownloadBlob(blob, filename, {
+    subfolder: 'exportaciones',
+    requestPermission: true,
+    onSavedToFolder: (res) => {
+      setStatus(`Guardado en carpeta (${res.path})`);
+    },
+  });
 }
 
 export function updateReadout() {

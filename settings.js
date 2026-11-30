@@ -47,6 +47,22 @@ import {
   serializeLayoutProfileJson,
   countLayoutCustomizations,
 } from './editor/ui/layoutConfig.js';
+import {
+  listProjects,
+  saveProject,
+  formatRelativeTime,
+} from './editor/projectStorage.js';
+import {
+  REQUIRED_STORAGE_FOLDERS,
+  readStoragePreferences,
+  writeStoragePreferences,
+  syncStoragePreferencesAcrossTabs,
+  isDeviceFolderSupported,
+  getDeviceStorageStatus,
+  pickDeviceFolderAndPrepare,
+  syncAllExistingToDeviceFolder,
+  saveOrDownloadBlob,
+} from './editor/deviceStorage.js';
 
 const toastEl = document.getElementById('settings-toast');
 let _toastTimer = 0;
@@ -110,8 +126,46 @@ for (const btn of navButtons) {
 }
 
 // ============================================================
-// Sección 1: Preferencias (Orientación vertical / horizontal)
+// Sección 1: Preferencias (Subsecciones: Orientación / Almacenamiento)
 // ============================================================
+const prefTabButtons = Array.from(document.querySelectorAll('[data-pref-tab]'));
+const prefPanes = Array.from(document.querySelectorAll('[data-pref-pane]'));
+let _activePrefTab = 'orientacion';
+
+function setActivePrefTab(tabId, { updateUrl = true } = {}) {
+  const valid = prefTabButtons.some((btn) => btn.dataset.prefTab === tabId)
+    ? tabId
+    : 'orientacion';
+  _activePrefTab = valid;
+
+  for (const btn of prefTabButtons) {
+    const match = btn.dataset.prefTab === valid;
+    btn.classList.toggle('is-active', match);
+    btn.setAttribute('aria-selected', match ? 'true' : 'false');
+  }
+  for (const pane of prefPanes) {
+    pane.hidden = pane.dataset.prefPane !== valid;
+  }
+
+  if (updateUrl && typeof window !== 'undefined' && window.history?.replaceState) {
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.set('pref', valid);
+      window.history.replaceState({}, '', url.toString());
+    } catch (_) {}
+  }
+
+  requestAnimationFrame(() => {
+    _syncScrollbarsFn();
+  });
+}
+
+for (const btn of prefTabButtons) {
+  btn.addEventListener('click', () => {
+    setActivePrefTab(btn.dataset.prefTab || 'orientacion');
+  });
+}
+
 const mobileOrientCtrl = createMobileLandscapeController({
   btnVertical: document.getElementById('btn-pref-orient-vertical'),
   btnHorizontal: document.getElementById('btn-pref-orient-horizontal'),
@@ -129,6 +183,309 @@ const mobileOrientCtrl = createMobileLandscapeController({
   },
   onStatus: (msg) => showToast(msg),
 });
+
+function initStorageSection() {
+  const badgeEl = document.getElementById('pref-storage-badge');
+  const btnBrowser = document.getElementById('btn-storage-mode-browser');
+  const btnFolder = document.getElementById('btn-storage-mode-folder');
+  const hintEl = document.getElementById('pref-storage-hint');
+
+  const folderCard = document.getElementById('pref-storage-folder-card');
+  const folderTitleEl = document.getElementById('pref-storage-folder-title');
+  const folderSubtitleEl = document.getElementById('pref-storage-folder-subtitle');
+  const permBadgeEl = document.getElementById('pref-storage-perm-badge');
+  const btnPickFolder = document.getElementById('btn-storage-pick-folder');
+  const btnPickLabel = document.getElementById('btn-storage-pick-label');
+  const btnReauth = document.getElementById('btn-storage-reauth');
+  const btnSync = document.getElementById('btn-storage-sync');
+  const syncNoteEl = document.getElementById('pref-storage-sync-note');
+
+  const subfolderPills = {
+    proyectos: document.getElementById('pref-sub-status-proyectos'),
+    controles: document.getElementById('pref-sub-status-controles'),
+    exportaciones: document.getElementById('pref-sub-status-exportaciones'),
+  };
+
+  let _busy = false;
+  let _lastStatus = null;
+
+  function renderSubfolderPill(el, status, hasFolder) {
+    if (!el) return;
+    el.classList.remove('is-ok', 'is-created', 'is-error');
+    if (!hasFolder) {
+      el.textContent = 'Pendiente';
+      return;
+    }
+    if (status === 'existing') {
+      el.textContent = 'Existente';
+      el.classList.add('is-ok');
+    } else if (status === 'created') {
+      el.textContent = 'Creada';
+      el.classList.add('is-created');
+    } else if (status === 'error') {
+      el.textContent = 'Error';
+      el.classList.add('is-error');
+    } else {
+      el.textContent = 'Pendiente';
+    }
+  }
+
+  function renderStorageUI(status) {
+    _lastStatus = status;
+    const prefs = status?.prefs || readStoragePreferences();
+    const isFolderMode = prefs.mode === 'folder';
+    const supported = Boolean(status?.supported ?? isDeviceFolderSupported());
+    const hasHandle = Boolean(status?.hasHandle);
+    const permission = status?.permission || 'unavailable';
+    const folderName = prefs.folderName || status?.handle?.name || '';
+
+    btnBrowser?.classList.toggle('is-active', !isFolderMode);
+    btnBrowser?.setAttribute('aria-pressed', isFolderMode ? 'false' : 'true');
+    btnFolder?.classList.toggle('is-active', isFolderMode);
+    btnFolder?.setAttribute('aria-pressed', isFolderMode ? 'true' : 'false');
+
+    if (badgeEl) {
+      badgeEl.textContent = isFolderMode
+        ? folderName
+          ? `Carpeta · ${folderName}`
+          : 'Carpeta local'
+        : 'Navegador';
+    }
+
+    if (hintEl) {
+      if (!isFolderMode) {
+        hintEl.textContent =
+          'De forma predeterminada Made3D guarda tus proyectos y controles internamente en el navegador y descarga las exportaciones de forma normal.';
+      } else if (!supported) {
+        hintEl.textContent =
+          'Este navegador no permite seleccionar carpetas locales del dispositivo. Se mantendrá el guardado seguro en el navegador hasta que uses un navegador compatible.';
+      } else {
+        hintEl.textContent =
+          'Los proyectos, controles y exportaciones se guardan en las subcarpetas proyectos/, controles/ y exportaciones/ de tu carpeta elegida.';
+      }
+    }
+
+    if (folderCard) {
+      folderCard.hidden = !isFolderMode;
+    }
+
+    if (folderTitleEl) {
+      folderTitleEl.textContent = folderName
+        ? `Carpeta: ${folderName}`
+        : 'Carpeta del dispositivo';
+    }
+    if (folderSubtitleEl) {
+      if (!supported) {
+        folderSubtitleEl.textContent =
+          'La API de acceso a carpetas del sistema no está disponible en este navegador o vista embebida.';
+      } else if (hasHandle && permission === 'granted') {
+        folderSubtitleEl.textContent =
+          'Carpeta conectada. Las subcarpetas se verifican y actualizan automáticamente al guardar o exportar.';
+      } else if (hasHandle && permission === 'prompt') {
+        folderSubtitleEl.textContent =
+          'Carpeta vinculada, pero el navegador requiere confirmar el permiso de escritura tras recargar.';
+      } else {
+        folderSubtitleEl.textContent =
+          'Elige una carpeta de tu dispositivo. Si faltan proyectos/, controles/ o exportaciones/, se crearán automáticamente.';
+      }
+    }
+
+    if (permBadgeEl) {
+      if (!supported) permBadgeEl.textContent = 'No compatible';
+      else if (!hasHandle) permBadgeEl.textContent = 'Sin carpeta';
+      else if (permission === 'granted') permBadgeEl.textContent = 'Permiso activo';
+      else if (permission === 'prompt') permBadgeEl.textContent = 'Requiere permiso';
+      else permBadgeEl.textContent = 'Permiso denegado';
+    }
+
+    if (btnPickFolder) {
+      btnPickFolder.disabled = !supported || _busy;
+    }
+    if (btnPickLabel) {
+      btnPickLabel.textContent = hasHandle ? 'Cambiar carpeta' : 'Elegir carpeta';
+    }
+    if (btnReauth) {
+      btnReauth.hidden = !supported || !hasHandle || permission === 'granted';
+      btnReauth.disabled = _busy;
+    }
+    if (btnSync) {
+      btnSync.hidden = !supported || !hasHandle || permission !== 'granted';
+      btnSync.disabled = _busy;
+    }
+
+    const readySubfolders = hasHandle && permission === 'granted';
+    for (const folder of REQUIRED_STORAGE_FOLDERS) {
+      const st = status?.inspected?.statuses?.[folder] || prefs.subfolderStatuses?.[folder] || 'pending';
+      renderSubfolderPill(subfolderPills[folder], st, readySubfolders || Boolean(folderName && prefs.subfolders?.[folder]));
+    }
+
+    if (syncNoteEl) {
+      if (prefs.lastSyncAt > 0 && isFolderMode) {
+        syncNoteEl.hidden = false;
+        syncNoteEl.textContent = `Última sincronización: ${formatRelativeTime(prefs.lastSyncAt)}.`;
+      } else {
+        syncNoteEl.hidden = true;
+      }
+    }
+
+    requestAnimationFrame(() => _syncScrollbarsFn());
+  }
+
+  async function refreshStorageStatus({ requestPermission = false } = {}) {
+    const status = await getDeviceStorageStatus({ requestPermission });
+    renderStorageUI(status);
+    return status;
+  }
+
+  async function runSyncWithHandle(handle, { requestPermission = false } = {}) {
+    return syncAllExistingToDeviceFolder({
+      rootHandle: handle,
+      requestPermission,
+      listProjectsFn: listProjects,
+      importProjectFn: (proj) => saveProject(proj, { skipDeviceSync: true }),
+      readLayoutProfilesFn: (mode) => readLayoutProfiles(mode),
+    });
+  }
+
+  async function pickFolderAndSync() {
+    if (_busy) return;
+    _busy = true;
+    renderStorageUI(_lastStatus);
+    try {
+      const picked = await pickDeviceFolderAndPrepare();
+      if (picked.unsupported) {
+        await refreshStorageStatus();
+        showToast(picked.error || 'Este navegador no soporta elegir carpetas.', true);
+        return;
+      }
+      if (picked.cancelled) {
+        await refreshStorageStatus();
+        showToast('No se seleccionó ninguna carpeta.');
+        return;
+      }
+      if (!picked.ok && picked.error) {
+        await refreshStorageStatus();
+        showToast(picked.error, true);
+        return;
+      }
+
+      const synced = await runSyncWithHandle(picked.handle, { requestPermission: false });
+      await refreshStorageStatus();
+
+      const createdNote =
+        picked.created && picked.created.length
+          ? `Carpetas creadas: ${picked.created.join(', ')}. `
+          : 'Carpetas listas. ';
+      if (synced.ok) {
+        showToast(`${createdNote}${synced.writtenProjects} proyecto(s) y controles sincronizados.`);
+      } else {
+        showToast(createdNote + 'Carpeta conectada.', false);
+      }
+    } catch (err) {
+      showToast(`Error al configurar carpeta: ${err?.message || err}`, true);
+    } finally {
+      _busy = false;
+      await refreshStorageStatus();
+    }
+  }
+
+  btnBrowser?.addEventListener('click', async () => {
+    writeStoragePreferences({ mode: 'browser' });
+    await refreshStorageStatus();
+    showToast('Almacenamiento cambiado a Navegador (predeterminado).');
+  });
+
+  btnFolder?.addEventListener('click', async () => {
+    if (_busy) return;
+    const status = await getDeviceStorageStatus({ requestPermission: false });
+    if (!status.supported) {
+      writeStoragePreferences({ mode: 'folder' });
+      await refreshStorageStatus();
+      showToast('Este navegador no permite elegir carpetas locales.', true);
+      return;
+    }
+    if (!status.hasHandle) {
+      writeStoragePreferences({ mode: 'folder' });
+      await refreshStorageStatus();
+      await pickFolderAndSync();
+      return;
+    }
+
+    writeStoragePreferences({ mode: 'folder' });
+    const granted = await getDeviceStorageStatus({ requestPermission: true });
+    if (granted.permission === 'granted' && granted.handle) {
+      const synced = await runSyncWithHandle(granted.handle, { requestPermission: false });
+      await refreshStorageStatus();
+      if (synced.ok) {
+        showToast(`Carpeta "${granted.prefs.folderName}" activa y sincronizada.`);
+        return;
+      }
+    }
+    await refreshStorageStatus();
+  });
+
+  btnPickFolder?.addEventListener('click', () => {
+    void pickFolderAndSync();
+  });
+
+  btnReauth?.addEventListener('click', async () => {
+    if (_busy) return;
+    _busy = true;
+    try {
+      const status = await getDeviceStorageStatus({ requestPermission: true });
+      if (status.permission === 'granted' && status.handle) {
+        const synced = await runSyncWithHandle(status.handle, { requestPermission: false });
+        await refreshStorageStatus();
+        showToast(
+          synced.ok
+            ? `Acceso autorizado. ${synced.writtenProjects} proyecto(s) sincronizado(s).`
+            : 'Acceso a carpeta autorizado.'
+        );
+      } else {
+        await refreshStorageStatus();
+        showToast('No se obtuvo permiso para escribir en la carpeta.', true);
+      }
+    } finally {
+      _busy = false;
+      await refreshStorageStatus();
+    }
+  });
+
+  btnSync?.addEventListener('click', async () => {
+    if (_busy) return;
+    _busy = true;
+    renderStorageUI(_lastStatus);
+    try {
+      const synced = await syncAllExistingToDeviceFolder({
+        requestPermission: true,
+        listProjectsFn: listProjects,
+        importProjectFn: (proj) => saveProject(proj, { skipDeviceSync: true }),
+        readLayoutProfilesFn: (mode) => readLayoutProfiles(mode),
+      });
+      await refreshStorageStatus();
+      if (!synced.ok) {
+        showToast(synced.error || 'No se pudo sincronizar la carpeta.', true);
+        return;
+      }
+      const createdInfo =
+        synced.created && synced.created.length
+          ? ` Se crearon: ${synced.created.join(', ')}.`
+          : '';
+      showToast(
+        `Sincronizado (${synced.writtenProjects} proyectos, ${synced.writtenControls} perfiles).${createdInfo}`
+      );
+    } finally {
+      _busy = false;
+      await refreshStorageStatus();
+    }
+  });
+
+  syncStoragePreferencesAcrossTabs(() => {
+    void refreshStorageStatus();
+  });
+
+  void refreshStorageStatus();
+}
 
 // ============================================================
 // Sección 2: Tema (Presets + Círculo cromático existente)
@@ -916,15 +1273,17 @@ function initEditorSection() {
         .replace(/[^a-z0-9_-]+/g, '-')
         .replace(/^-+|-+$/g, '') || 'controles';
     const blob = new Blob([exportJsonEl.value], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `made3d-${activeMode}-${slug}.json`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    showToast('Archivo .json descargado.');
+    const filename = `made3d-${activeMode}-${slug}.json`;
+    void saveOrDownloadBlob(blob, filename, {
+      subfolder: 'controles',
+      requestPermission: true,
+      onSavedToFolder: (res) => {
+        showToast(`Guardado en carpeta (${res.path}).`);
+      },
+      onFallbackDownload: () => {
+        showToast('Archivo .json descargado.');
+      },
+    });
   });
 
   // Eventos del modal Importar JSON
@@ -1018,6 +1377,7 @@ window.addEventListener('resize', () => {
 
 // Arranque inicial
 verifyOrientationBeforeSwitch();
+initStorageSection();
 initThemeSection();
 initEditorSection();
 bindRangeControls();
@@ -1029,9 +1389,13 @@ _syncScrollbarsFn = () => {
 };
 
 try {
-  const initialSection = new URLSearchParams(window.location.search).get('section') || 'preferencias';
+  const params = new URLSearchParams(window.location.search);
+  const initialSection = params.get('section') || 'preferencias';
+  const initialPref = params.get('pref') || 'orientacion';
+  setActivePrefTab(initialPref, { updateUrl: false });
   setActiveSection(initialSection, { updateUrl: false });
 } catch (_) {
+  setActivePrefTab('orientacion', { updateUrl: false });
   setActiveSection('preferencias', { updateUrl: false });
 }
 

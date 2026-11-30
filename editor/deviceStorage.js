@@ -1,0 +1,759 @@
+import { ensureJsonSerializableSceneData } from './project/serializer/buffers.js';
+
+export const STORAGE_PREFS_KEY = 'made3d_storage_mode_v1';
+export const REQUIRED_STORAGE_FOLDERS = Object.freeze([
+  'proyectos',
+  'controles',
+  'exportaciones',
+]);
+
+const HANDLE_DB_NAME = 'made3d_device_storage_db';
+const HANDLE_DB_VERSION = 1;
+const HANDLE_STORE_NAME = 'handles';
+const ROOT_HANDLE_KEY = 'workspace_root';
+
+let _handleDbPromise = null;
+const _pendingControlSyncTimers = new Map();
+
+export function createDefaultStoragePreferences() {
+  return {
+    mode: 'browser',
+    folderName: '',
+    lastSyncAt: 0,
+    subfolders: {
+      proyectos: false,
+      controles: false,
+      exportaciones: false,
+    },
+    subfolderStatuses: {
+      proyectos: 'pending',
+      controles: 'pending',
+      exportaciones: 'pending',
+    },
+  };
+}
+
+export function normalizeStoragePreferences(raw) {
+  const base = createDefaultStoragePreferences();
+  if (!raw || typeof raw !== 'object') return base;
+  const mode = raw.mode === 'folder' ? 'folder' : 'browser';
+  const folderName = typeof raw.folderName === 'string' ? raw.folderName.trim().slice(0, 120) : '';
+  const lastSyncAt = Number.isFinite(Number(raw.lastSyncAt)) ? Math.max(0, Number(raw.lastSyncAt)) : 0;
+
+  const subfolders = {};
+  const subfolderStatuses = {};
+  for (const name of REQUIRED_STORAGE_FOLDERS) {
+    subfolders[name] = Boolean(raw.subfolders?.[name]);
+    const st = raw.subfolderStatuses?.[name];
+    subfolderStatuses[name] =
+      st === 'existing' || st === 'created' || st === 'error' ? st : subfolders[name] ? 'existing' : 'pending';
+  }
+
+  return {
+    mode,
+    folderName,
+    lastSyncAt,
+    subfolders,
+    subfolderStatuses,
+  };
+}
+
+export function readStoragePreferences(
+  storage = typeof localStorage !== 'undefined' ? localStorage : null
+) {
+  if (!storage) return createDefaultStoragePreferences();
+  try {
+    const raw = storage.getItem(STORAGE_PREFS_KEY);
+    if (!raw) return createDefaultStoragePreferences();
+    return normalizeStoragePreferences(JSON.parse(raw));
+  } catch (_) {
+    return createDefaultStoragePreferences();
+  }
+}
+
+export function writeStoragePreferences(
+  patchOrPrefs,
+  storage = typeof localStorage !== 'undefined' ? localStorage : null
+) {
+  const current = readStoragePreferences(storage);
+  const merged = normalizeStoragePreferences({
+    ...current,
+    ...(patchOrPrefs && typeof patchOrPrefs === 'object' ? patchOrPrefs : {}),
+    subfolders: {
+      ...current.subfolders,
+      ...(patchOrPrefs?.subfolders || {}),
+    },
+    subfolderStatuses: {
+      ...current.subfolderStatuses,
+      ...(patchOrPrefs?.subfolderStatuses || {}),
+    },
+  });
+  if (storage) {
+    try {
+      storage.setItem(STORAGE_PREFS_KEY, JSON.stringify(merged));
+    } catch (_) {
+      /* ignore */
+    }
+  }
+  return merged;
+}
+
+export function syncStoragePreferencesAcrossTabs(onChange) {
+  if (typeof window === 'undefined' || typeof onChange !== 'function') {
+    return () => {};
+  }
+  const handler = (e) => {
+    if (e.key === STORAGE_PREFS_KEY) {
+      onChange(readStoragePreferences());
+    }
+  };
+  window.addEventListener('storage', handler);
+  return () => window.removeEventListener('storage', handler);
+}
+
+export function isDeviceFolderSupported(win = typeof window !== 'undefined' ? window : null) {
+  return Boolean(win && typeof win.showDirectoryPicker === 'function');
+}
+
+export function sanitizeStorageId(id) {
+  return String(id || '')
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]+/g, '_');
+}
+
+export function sanitizeStorageFilename(rawName, fallback = 'archivo') {
+  const cleaned = String(rawName || '')
+    .replace(/\0/g, '')
+    .replace(/\.\.+/g, '_')
+    .replace(/[<>:"/\\|?*\x00-\x1f]+/g, '_')
+    .replace(/\s+/g, '_')
+    .replace(/^[._]+|[._]+$/g, '');
+  if (!cleaned) return fallback;
+  return cleaned.slice(0, 140);
+}
+
+export function buildProjectStorageFilename(project) {
+  const safeId = sanitizeStorageId(project?.id) || 'sin_id';
+  const rawName = String(project?.name || 'proyecto').trim() || 'proyecto';
+  const base = sanitizeStorageFilename(rawName, 'proyecto').slice(0, 80);
+  return `${base}__${safeId}.made3d`;
+}
+
+function openHandleDatabase() {
+  if (_handleDbPromise) return _handleDbPromise;
+  _handleDbPromise = new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') {
+      reject(new Error('IndexedDB no disponible.'));
+      return;
+    }
+    const req = indexedDB.open(HANDLE_DB_NAME, HANDLE_DB_VERSION);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(HANDLE_STORE_NAME)) {
+        db.createObjectStore(HANDLE_STORE_NAME);
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error || new Error('No se pudo abrir almacenamiento de carpeta.'));
+  });
+  return _handleDbPromise;
+}
+
+export async function saveDirectoryHandle(handle) {
+  if (!handle || typeof indexedDB === 'undefined') return false;
+  try {
+    const db = await openHandleDatabase();
+    return await new Promise((resolve) => {
+      const tx = db.transaction(HANDLE_STORE_NAME, 'readwrite');
+      const store = tx.objectStore(HANDLE_STORE_NAME);
+      const req = store.put(handle, ROOT_HANDLE_KEY);
+      req.onsuccess = () => resolve(true);
+      req.onerror = () => resolve(false);
+    });
+  } catch (_) {
+    return false;
+  }
+}
+
+export async function getSavedDirectoryHandle() {
+  if (typeof indexedDB === 'undefined') return null;
+  try {
+    const db = await openHandleDatabase();
+    return await new Promise((resolve) => {
+      const tx = db.transaction(HANDLE_STORE_NAME, 'readonly');
+      const store = tx.objectStore(HANDLE_STORE_NAME);
+      const req = store.get(ROOT_HANDLE_KEY);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => resolve(null);
+    });
+  } catch (_) {
+    return null;
+  }
+}
+
+export async function clearSavedDirectoryHandle() {
+  if (typeof indexedDB === 'undefined') return false;
+  try {
+    const db = await openHandleDatabase();
+    return await new Promise((resolve) => {
+      const tx = db.transaction(HANDLE_STORE_NAME, 'readwrite');
+      const store = tx.objectStore(HANDLE_STORE_NAME);
+      const req = store.delete(ROOT_HANDLE_KEY);
+      req.onsuccess = () => resolve(true);
+      req.onerror = () => resolve(false);
+    });
+  } catch (_) {
+    return false;
+  }
+}
+
+export async function verifyDirectoryPermission(handle, { request = false } = {}) {
+  if (!handle) return 'unavailable';
+  const opts = { mode: 'readwrite' };
+  try {
+    let perm = 'granted';
+    if (typeof handle.queryPermission === 'function') {
+      perm = await handle.queryPermission(opts);
+    }
+    if (perm === 'granted') return 'granted';
+    if (request && typeof handle.requestPermission === 'function') {
+      perm = await handle.requestPermission(opts);
+    }
+    return perm || 'prompt';
+  } catch (_) {
+    return 'denied';
+  }
+}
+
+export async function inspectAndEnsureSubfolders(rootHandle, { createMissing = true, storage } = {}) {
+  if (!rootHandle || typeof rootHandle.getDirectoryHandle !== 'function') {
+    return {
+      ok: false,
+      folderName: '',
+      statuses: {
+        proyectos: 'error',
+        controles: 'error',
+        exportaciones: 'error',
+      },
+      existing: [],
+      created: [],
+      missing: [...REQUIRED_STORAGE_FOLDERS],
+      handles: {},
+    };
+  }
+
+  const statuses = {};
+  const subfolders = {};
+  const existing = [];
+  const created = [];
+  const missing = [];
+  const handles = {};
+
+  for (const folderName of REQUIRED_STORAGE_FOLDERS) {
+    try {
+      const dir = await rootHandle.getDirectoryHandle(folderName, { create: false });
+      statuses[folderName] = 'existing';
+      subfolders[folderName] = true;
+      handles[folderName] = dir;
+      existing.push(folderName);
+    } catch (err) {
+      if (!createMissing) {
+        statuses[folderName] = 'pending';
+        subfolders[folderName] = false;
+        missing.push(folderName);
+        continue;
+      }
+      try {
+        const dir = await rootHandle.getDirectoryHandle(folderName, { create: true });
+        statuses[folderName] = 'created';
+        subfolders[folderName] = true;
+        handles[folderName] = dir;
+        created.push(folderName);
+      } catch (_) {
+        statuses[folderName] = 'error';
+        subfolders[folderName] = false;
+        missing.push(folderName);
+      }
+    }
+  }
+
+  const folderName = String(rootHandle.name || '').trim() || 'Carpeta seleccionada';
+  if (storage !== null) {
+    writeStoragePreferences(
+      {
+        folderName,
+        subfolders,
+        subfolderStatuses: statuses,
+      },
+      storage
+    );
+  }
+
+  return {
+    ok: missing.length === 0,
+    folderName,
+    statuses,
+    existing,
+    created,
+    missing,
+    handles,
+  };
+}
+
+export async function pickDeviceFolderAndPrepare({
+  pickerFn = typeof window !== 'undefined' && typeof window.showDirectoryPicker === 'function'
+    ? (opts) => window.showDirectoryPicker(opts)
+    : null,
+  storage = typeof localStorage !== 'undefined' ? localStorage : null,
+  persistHandle = true,
+} = {}) {
+  if (!pickerFn) {
+    return {
+      ok: false,
+      unsupported: true,
+      cancelled: false,
+      error: 'Tu navegador actual no permite elegir carpetas locales directamente.',
+    };
+  }
+
+  let handle = null;
+  try {
+    handle = await pickerFn({ id: 'made3d_workspace', mode: 'readwrite' });
+  } catch (err) {
+    if (err?.name === 'AbortError') {
+      return { ok: false, cancelled: true, unsupported: false, error: '' };
+    }
+    return {
+      ok: false,
+      cancelled: false,
+      unsupported: false,
+      error: err?.message || 'No se pudo abrir el selector de carpetas.',
+    };
+  }
+
+  if (!handle) {
+    return { ok: false, cancelled: true, unsupported: false, error: '' };
+  }
+
+  const permission = await verifyDirectoryPermission(handle, { request: true });
+  if (permission !== 'granted') {
+    return {
+      ok: false,
+      cancelled: false,
+      permission,
+      error: 'Se necesita permiso de lectura y escritura en la carpeta.',
+    };
+  }
+
+  if (persistHandle) {
+    await saveDirectoryHandle(handle);
+  }
+
+  const inspected = await inspectAndEnsureSubfolders(handle, {
+    createMissing: true,
+    storage,
+  });
+
+  const prefs = writeStoragePreferences(
+    {
+      mode: 'folder',
+      folderName: inspected.folderName || handle.name || 'Carpeta local',
+      subfolders: {
+        proyectos: inspected.statuses.proyectos !== 'error',
+        controles: inspected.statuses.controles !== 'error',
+        exportaciones: inspected.statuses.exportaciones !== 'error',
+      },
+      subfolderStatuses: inspected.statuses,
+    },
+    storage
+  );
+
+  return {
+    ok: inspected.ok,
+    handle,
+    permission,
+    prefs,
+    ...inspected,
+  };
+}
+
+export async function getDeviceStorageStatus({
+  requestPermission = false,
+  storage = typeof localStorage !== 'undefined' ? localStorage : null,
+  handleOverride = null,
+} = {}) {
+  const prefs = readStoragePreferences(storage);
+  const supported = isDeviceFolderSupported();
+  const handle = handleOverride || (await getSavedDirectoryHandle());
+
+  if (!handle) {
+    return {
+      supported,
+      prefs,
+      hasHandle: false,
+      permission: 'unavailable',
+      handle: null,
+    };
+  }
+
+  const permission = await verifyDirectoryPermission(handle, { request: requestPermission });
+  let inspected = null;
+  if (permission === 'granted') {
+    inspected = await inspectAndEnsureSubfolders(handle, { createMissing: false, storage });
+  }
+
+  return {
+    supported,
+    prefs: readStoragePreferences(storage),
+    hasHandle: true,
+    permission,
+    handle,
+    inspected,
+  };
+}
+
+export async function writeFileInSubfolder(rootHandle, subfolderName, filename, dataOrBlob) {
+  if (!rootHandle || !REQUIRED_STORAGE_FOLDERS.includes(subfolderName)) {
+    throw new Error('Subcarpeta de almacenamiento inválida.');
+  }
+  const safeName = sanitizeStorageFilename(filename, 'archivo');
+  const subDir = await rootHandle.getDirectoryHandle(subfolderName, { create: true });
+  const fileHandle = await subDir.getFileHandle(safeName, { create: true });
+  const writable = await fileHandle.createWritable();
+  try {
+    await writable.write(dataOrBlob);
+    await writable.close();
+  } catch (err) {
+    try {
+      await writable.abort?.();
+    } catch (_) {
+      /* ignore */
+    }
+    throw err;
+  }
+  return { subfolder: subfolderName, filename: safeName };
+}
+
+export async function removeProjectFilesById(rootHandle, projectId) {
+  const safeId = sanitizeStorageId(projectId);
+  if (!rootHandle || !safeId) return 0;
+  let removed = 0;
+  try {
+    const proyectosDir = await rootHandle.getDirectoryHandle('proyectos', { create: false });
+    const suffix = `__${safeId}.made3d`;
+    const matches = [];
+    if (typeof proyectosDir.keys === 'function') {
+      for await (const entryName of proyectosDir.keys()) {
+        if (typeof entryName === 'string' && entryName.endsWith(suffix)) {
+          matches.push(entryName);
+        }
+      }
+    } else if (typeof proyectosDir.entries === 'function') {
+      for await (const [entryName] of proyectosDir.entries()) {
+        if (typeof entryName === 'string' && entryName.endsWith(suffix)) {
+          matches.push(entryName);
+        }
+      }
+    }
+    for (const name of matches) {
+      if (typeof proyectosDir.removeEntry === 'function') {
+        await proyectosDir.removeEntry(name);
+        removed++;
+      }
+    }
+  } catch (_) {
+    /* proyectos dir missing or removeEntry unsupported */
+  }
+  return removed;
+}
+
+export function serializeProjectForDeviceFile(record) {
+  const payload = {
+    format: 'made3d-project',
+    version: 1,
+    exportedAt: Date.now(),
+    project: {
+      id: String(record.id),
+      name: record.name || 'Proyecto sin título',
+      createdAt: Number(record.createdAt) || Date.now(),
+      updatedAt: Number(record.updatedAt) || Date.now(),
+      thumbnail: record.thumbnail || null,
+      objectCount: Math.max(0, Number(record.objectCount) || 0),
+      clipCount: Math.max(0, Number(record.clipCount) || 0),
+      template: record.template || null,
+      sceneData: ensureJsonSerializableSceneData(record.sceneData) || null,
+    },
+  };
+  return JSON.stringify(payload);
+}
+
+async function resolveWritableFolderHandle({
+  rootHandle = null,
+  requestPermission = false,
+  storage = typeof localStorage !== 'undefined' ? localStorage : null,
+} = {}) {
+  const prefs = readStoragePreferences(storage);
+  if (prefs.mode !== 'folder' && !rootHandle) return null;
+  const handle = rootHandle || (await getSavedDirectoryHandle());
+  if (!handle) return null;
+  const perm = await verifyDirectoryPermission(handle, { request: requestPermission });
+  if (perm !== 'granted') return null;
+  return handle;
+}
+
+export async function syncProjectToDeviceFolder(record, options = {}) {
+  if (!record || !record.id) return { ok: false, skipped: true };
+  try {
+    const handle = await resolveWritableFolderHandle(options);
+    if (!handle) return { ok: false, skipped: true };
+    await removeProjectFilesById(handle, record.id);
+    const filename = buildProjectStorageFilename(record);
+    const json = serializeProjectForDeviceFile(record);
+    const written = await writeFileInSubfolder(handle, 'proyectos', filename, json);
+    return { ok: true, ...written };
+  } catch (err) {
+    return { ok: false, error: err?.message || String(err) };
+  }
+}
+
+export async function removeProjectFromDeviceFolder(projectId, options = {}) {
+  if (!projectId) return { ok: false, skipped: true };
+  try {
+    const handle = await resolveWritableFolderHandle(options);
+    if (!handle) return { ok: false, skipped: true };
+    const removed = await removeProjectFilesById(handle, projectId);
+    return { ok: true, removed };
+  } catch (err) {
+    return { ok: false, error: err?.message || String(err) };
+  }
+}
+
+export async function syncControlsToDeviceFolder(mode, profilesStore, options = {}) {
+  const normalizedMode = mode === 'vertical' ? 'vertical' : 'horizontal';
+  if (!profilesStore || !Array.isArray(profilesStore.profiles)) {
+    return { ok: false, skipped: true };
+  }
+  try {
+    const handle = await resolveWritableFolderHandle(options);
+    if (!handle) return { ok: false, skipped: true };
+    const payload = {
+      version: 1,
+      mode: normalizedMode,
+      updatedAt: Date.now(),
+      activeProfileId: profilesStore.activeProfileId,
+      profiles: profilesStore.profiles,
+    };
+    const filename = `controles-${normalizedMode}.json`;
+    const written = await writeFileInSubfolder(
+      handle,
+      'controles',
+      filename,
+      JSON.stringify(payload, null, 2)
+    );
+    return { ok: true, ...written };
+  } catch (err) {
+    return { ok: false, error: err?.message || String(err) };
+  }
+}
+
+export function scheduleControlsSyncToDeviceFolder(mode, profilesStore) {
+  if (typeof window === 'undefined') return;
+  const prefs = readStoragePreferences();
+  if (prefs.mode !== 'folder') return;
+  const normalizedMode = mode === 'vertical' ? 'vertical' : 'horizontal';
+  const prevTimer = _pendingControlSyncTimers.get(normalizedMode);
+  if (prevTimer) clearTimeout(prevTimer);
+  const timer = setTimeout(() => {
+    _pendingControlSyncTimers.delete(normalizedMode);
+    void syncControlsToDeviceFolder(normalizedMode, profilesStore);
+  }, 320);
+  _pendingControlSyncTimers.set(normalizedMode, timer);
+}
+
+export async function saveExportToDeviceFolder(filename, dataOrBlob, options = {}) {
+  const subfolder = REQUIRED_STORAGE_FOLDERS.includes(options.subfolder)
+    ? options.subfolder
+    : 'exportaciones';
+  try {
+    const handle = await resolveWritableFolderHandle(options);
+    if (!handle) return { ok: false, skipped: true };
+    const written = await writeFileInSubfolder(handle, subfolder, filename, dataOrBlob);
+    return {
+      ok: true,
+      path: `${written.subfolder}/${written.filename}`,
+      ...written,
+    };
+  } catch (err) {
+    return { ok: false, error: err?.message || String(err) };
+  }
+}
+
+export function triggerBrowserDownload(blob, filename) {
+  if (typeof document === 'undefined' || typeof URL === 'undefined') return false;
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = sanitizeStorageFilename(filename, 'exportacion');
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+  return true;
+}
+
+export async function saveOrDownloadBlob(
+  blob,
+  filename,
+  {
+    subfolder = 'exportaciones',
+    requestPermission = true,
+    onSavedToFolder = null,
+    onFallbackDownload = null,
+  } = {}
+) {
+  const prefs = readStoragePreferences();
+  if (prefs.mode === 'folder') {
+    const res = await saveExportToDeviceFolder(filename, blob, {
+      subfolder,
+      requestPermission,
+    });
+    if (res.ok) {
+      onSavedToFolder?.(res);
+      return { savedToFolder: true, downloaded: false, ...res };
+    }
+  }
+  triggerBrowserDownload(blob, filename);
+  onFallbackDownload?.(filename);
+  return { savedToFolder: false, downloaded: true, filename };
+}
+
+export async function readProjectsFromDeviceFolder(rootHandle) {
+  if (!rootHandle) return [];
+  const imported = [];
+  try {
+    const proyectosDir = await rootHandle.getDirectoryHandle('proyectos', { create: false });
+    const entries = [];
+    if (typeof proyectosDir.values === 'function') {
+      for await (const entry of proyectosDir.values()) {
+        entries.push(entry);
+      }
+    } else if (typeof proyectosDir.entries === 'function') {
+      for await (const [, entry] of proyectosDir.entries()) {
+        entries.push(entry);
+      }
+    }
+    for (const entry of entries) {
+      if (!entry || entry.kind !== 'file') continue;
+      if (!String(entry.name || '').toLowerCase().endsWith('.made3d')) continue;
+      try {
+        const file = await entry.getFile();
+        const text = await file.text();
+        const parsed = JSON.parse(text);
+        if (parsed?.format !== 'made3d-project' || !parsed?.project) continue;
+        const p = parsed.project;
+        if (!p.id && !p.name) continue;
+        imported.push(p);
+      } catch (_) {
+        /* ignore malformed project file */
+      }
+    }
+  } catch (_) {
+    /* proyectos dir absent */
+  }
+  return imported;
+}
+
+export async function syncAllExistingToDeviceFolder({
+  rootHandle = null,
+  requestPermission = false,
+  storage = typeof localStorage !== 'undefined' ? localStorage : null,
+  projects = null,
+  listProjectsFn = null,
+  importProjectFn = null,
+  profilesByMode = null,
+  readLayoutProfilesFn = null,
+} = {}) {
+  const handle = rootHandle || (await getSavedDirectoryHandle());
+  if (!handle) {
+    return { ok: false, error: 'No hay ninguna carpeta seleccionada.' };
+  }
+  const permission = await verifyDirectoryPermission(handle, { request: requestPermission });
+  if (permission !== 'granted') {
+    return { ok: false, permission, error: 'Permiso de carpeta no concedido.' };
+  }
+
+  const inspected = await inspectAndEnsureSubfolders(handle, { createMissing: true, storage });
+
+  // 1. Leer proyectos existentes del dispositivo que falten en el navegador
+  let currentProjects = Array.isArray(projects)
+    ? [...projects]
+    : typeof listProjectsFn === 'function'
+      ? await listProjectsFn()
+      : [];
+
+  if (typeof importProjectFn === 'function') {
+    const folderProjects = await readProjectsFromDeviceFolder(handle);
+    const byId = new Map(currentProjects.map((p) => [p.id, p]));
+    let importedCount = 0;
+    for (const fp of folderProjects) {
+      if (!fp.id) continue;
+      const localMatch = byId.get(fp.id);
+      if (!localMatch) {
+        const saved = await importProjectFn(fp);
+        if (saved) {
+          byId.set(saved.id, saved);
+          importedCount++;
+        }
+      }
+    }
+    if (importedCount > 0) {
+      currentProjects = Array.from(byId.values());
+    }
+  }
+
+  // 2. Guardar todos los proyectos actuales en proyectos/
+  let writtenProjects = 0;
+  for (const proj of currentProjects) {
+    const res = await syncProjectToDeviceFolder(proj, {
+      rootHandle: handle,
+      storage,
+    });
+    if (res.ok) writtenProjects++;
+  }
+
+  // 3. Guardar perfiles de controles horizontal y vertical en controles/
+  let writtenControls = 0;
+  for (const mode of ['horizontal', 'vertical']) {
+    const store = profilesByMode?.[mode] || (readLayoutProfilesFn ? readLayoutProfilesFn(mode, storage) : null);
+    if (store) {
+      const res = await syncControlsToDeviceFolder(mode, store, {
+        rootHandle: handle,
+        storage,
+      });
+      if (res.ok) writtenControls++;
+    }
+  }
+
+  const prefs = writeStoragePreferences(
+    {
+      mode: 'folder',
+      folderName: inspected.folderName,
+      lastSyncAt: Date.now(),
+      subfolders: {
+        proyectos: inspected.statuses.proyectos !== 'error',
+        controles: inspected.statuses.controles !== 'error',
+        exportaciones: inspected.statuses.exportaciones !== 'error',
+      },
+      subfolderStatuses: inspected.statuses,
+    },
+    storage
+  );
+
+  return {
+    ok: inspected.ok,
+    prefs,
+    ...inspected,
+    writtenProjects,
+    writtenControls,
+  };
+}

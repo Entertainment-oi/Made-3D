@@ -5,6 +5,7 @@ import {
   formatRelativeTime,
 } from '../projectStorage.js';
 import { navigateWithPreload } from '../ui/pageTransition.js';
+import { saveOrDownloadBlob } from '../deviceStorage.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -139,14 +140,13 @@ export function sanitizeFileName(name, fallback = 'proyecto') {
 }
 
 export function downloadBlob(blob, filename) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 4000);
+  void saveOrDownloadBlob(blob, filename, {
+    subfolder: 'exportaciones',
+    requestPermission: true,
+    onSavedToFolder: (res) => {
+      showToast(`Guardado en carpeta (${res.path})`);
+    },
+  });
 }
 
 export function getFilteredAndSortedProjects() {

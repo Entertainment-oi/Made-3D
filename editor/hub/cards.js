@@ -1,8 +1,14 @@
 import {
   listProjects,
+  saveProject,
   getActiveProjectId,
   formatBytes,
 } from '../projectStorage.js';
+import {
+  readStoragePreferences,
+  getDeviceStorageStatus,
+  readProjectsFromDeviceFolder,
+} from '../deviceStorage.js';
 import {
   ui,
   state,
@@ -213,6 +219,24 @@ export function renderProjects() {
 export async function refreshProjects() {
   try {
     state.projects = await listProjects();
+    if (readStoragePreferences().mode === 'folder') {
+      const status = await getDeviceStorageStatus({ requestPermission: false }).catch(() => null);
+      if (status?.permission === 'granted' && status?.handle) {
+        const folderProjects = await readProjectsFromDeviceFolder(status.handle);
+        const knownIds = new Set(state.projects.map((p) => p.id));
+        let importedAny = false;
+        for (const fp of folderProjects) {
+          if (fp?.id && !knownIds.has(fp.id)) {
+            await saveProject(fp, { skipDeviceSync: true });
+            knownIds.add(fp.id);
+            importedAny = true;
+          }
+        }
+        if (importedAny) {
+          state.projects = await listProjects();
+        }
+      }
+    }
     renderProjects();
   } catch (err) {
     showToast(`Error al cargar proyectos: ${err?.message || err}`, true);

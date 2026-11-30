@@ -1,4 +1,5 @@
 import { isCssLandscape90, isMobilePhoneDevice } from '../../src/core/viewportCoords.js';
+import { scheduleControlsSyncToDeviceFolder } from '../deviceStorage.js';
 
 export const LAYOUT_CONFIG_VERSION = 1;
 export const LAYOUT_CONFIG_STORAGE_PREFIX = 'made3d_editor_layout_v1_';
@@ -559,6 +560,9 @@ export function writeLayoutProfiles(
       storage.setItem(getLayoutProfilesStorageKey(normalizedMode), JSON.stringify(nextStore));
     } catch (_) {
       /* ignore */
+    }
+    if (typeof window !== 'undefined' && typeof localStorage !== 'undefined' && storage === localStorage) {
+      scheduleControlsSyncToDeviceFolder(normalizedMode, nextStore);
     }
   }
   writeLayoutConfig(active.config, storage);

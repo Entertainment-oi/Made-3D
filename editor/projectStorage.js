@@ -1,3 +1,8 @@
+import {
+  syncProjectToDeviceFolder,
+  removeProjectFromDeviceFolder,
+} from './deviceStorage.js';
+
 const DB_NAME = 'made3d_studio_db';
 const DB_VERSION = 1;
 const STORE_NAME = 'projects';
@@ -137,7 +142,7 @@ export async function getProject(id) {
   });
 }
 
-export async function saveProject(record) {
+export async function saveProject(record, { requestFolderPermission = false, skipDeviceSync = false } = {}) {
   if (!record || !record.id) {
     throw new Error('El proyecto necesita un identificador válido.');
   }
@@ -157,13 +162,18 @@ export async function saveProject(record) {
   };
   clean.sizeBytes = estimateProjectBytes(clean);
 
-  return new Promise((resolve, reject) => {
+  const saved = await new Promise((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readwrite');
     const store = tx.objectStore(STORE_NAME);
     const req = store.put(clean);
     req.onsuccess = () => resolve(clean);
     req.onerror = () => reject(req.error || new Error('No se pudo guardar el proyecto.'));
   });
+
+  if (!skipDeviceSync) {
+    void syncProjectToDeviceFolder(saved, { requestPermission: requestFolderPermission });
+  }
+  return saved;
 }
 
 export async function createProject({
@@ -174,6 +184,7 @@ export async function createProject({
   objectCount = 0,
   clipCount = 0,
   template = null,
+  requestFolderPermission = false,
 } = {}) {
   let finalName = String(name || '').trim();
   if (!finalName) {
@@ -181,17 +192,20 @@ export async function createProject({
     finalName = `Proyecto ${existing.length + 1}`;
   }
   const now = Date.now();
-  return saveProject({
-    id,
-    name: finalName,
-    createdAt: now,
-    updatedAt: now,
-    thumbnail,
-    objectCount,
-    clipCount,
-    template,
-    sceneData,
-  });
+  return saveProject(
+    {
+      id,
+      name: finalName,
+      createdAt: now,
+      updatedAt: now,
+      thumbnail,
+      objectCount,
+      clipCount,
+      template,
+      sceneData,
+    },
+    { requestFolderPermission }
+  );
 }
 
 export async function renameProject(id, nextName) {
@@ -228,7 +242,7 @@ export async function duplicateProject(id) {
 export async function deleteProject(id) {
   if (!id) return false;
   const db = await openDatabase();
-  return new Promise((resolve, reject) => {
+  const deleted = await new Promise((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readwrite');
     const store = tx.objectStore(STORE_NAME);
     const req = store.delete(id);
@@ -240,6 +254,10 @@ export async function deleteProject(id) {
     };
     req.onerror = () => reject(req.error || new Error('No se pudo eliminar el proyecto.'));
   });
+  if (deleted) {
+    void removeProjectFromDeviceFolder(id);
+  }
+  return deleted;
 }
 
 export async function getStorageSummary() {

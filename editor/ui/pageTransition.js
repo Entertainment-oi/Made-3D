@@ -1,0 +1,188 @@
+import { isMobilePhoneDevice } from '../../made3d.module.js';
+
+const STORAGE_KEY = 'made3d_mobile_landscape_90';
+const TRANSITION_MSG_KEY = 'made3d_transition_msg';
+const PRELOAD_PARAM = 'made3d_preload';
+const READY_EVENT_TYPE = 'made3d:preload-ready';
+
+let _navigating = false;
+
+export function isPreloadMode() {
+  try {
+    return new URLSearchParams(window.location.search).get(PRELOAD_PARAM) === '1';
+  } catch (_) {
+    return false;
+  }
+}
+
+export function verifyOrientationBeforeSwitch() {
+  const isPhone = isMobilePhoneDevice();
+  let landscapeEnabled = false;
+  try {
+    if (!isPhone) {
+      localStorage.removeItem(STORAGE_KEY);
+    } else {
+      landscapeEnabled = localStorage.getItem(STORAGE_KEY) === '1';
+    }
+  } catch (_) {
+    landscapeEnabled = false;
+  }
+  const isPortrait = typeof window !== 'undefined' && window.innerWidth <= window.innerHeight;
+  const shouldRotate = Boolean(isPhone && landscapeEnabled && isPortrait);
+  if (typeof document !== 'undefined') {
+    document.documentElement.classList.toggle('is-mobile-landscape-90', shouldRotate);
+  }
+  return { isPhone, landscapeEnabled, shouldRotate };
+}
+
+export function showBootLoader(message = 'Cargando...') {
+  const loader = document.getElementById('app-boot-loader');
+  const textEl = document.getElementById('app-boot-loader-text');
+  if (textEl && message) textEl.textContent = message;
+  document.documentElement.classList.add('is-booting');
+  if (loader) {
+    loader.classList.remove('is-leaving');
+    loader.hidden = false;
+  }
+}
+
+export function finishPageBoot() {
+  try {
+    sessionStorage.removeItem(TRANSITION_MSG_KEY);
+  } catch (_) {
+    /* ignore */
+  }
+  const loader = document.getElementById('app-boot-loader');
+  document.documentElement.classList.remove('is-booting');
+  if (!loader || loader.hidden) return;
+  loader.classList.add('is-leaving');
+  setTimeout(() => {
+    loader.hidden = true;
+    loader.classList.remove('is-leaving');
+  }, 190);
+}
+
+export function notifyPreloadReady(targetKind, extra = {}) {
+  if (!isPreloadMode()) return false;
+  const isPhone = isMobilePhoneDevice();
+  let landscapeEnabled = false;
+  try {
+    landscapeEnabled = isPhone && localStorage.getItem(STORAGE_KEY) === '1';
+  } catch (_) {
+    landscapeEnabled = false;
+  }
+  const payload = {
+    type: READY_EVENT_TYPE,
+    target: targetKind,
+    isPhone,
+    landscapeEnabled,
+    isCssRotated: document.documentElement.classList.contains('is-mobile-landscape-90'),
+    ...extra,
+  };
+  try {
+    if (window.parent && window.parent !== window) {
+      window.parent.postMessage(payload, window.location.origin);
+    }
+  } catch (_) {
+    try {
+      window.parent?.postMessage(payload, '*');
+    } catch (__) {
+      /* ignore */
+    }
+  }
+  return true;
+}
+
+function buildPreloadUrl(targetUrl) {
+  const url = new URL(targetUrl, window.location.href);
+  url.searchParams.set(PRELOAD_PARAM, '1');
+  return url.toString();
+}
+
+export async function navigateWithPreload(
+  targetUrl,
+  {
+    targetKind = 'studio',
+    message = 'Preparando...',
+    preloadMessage = 'Verificando orientación y cargando...',
+    nextBootMessage = '',
+    beforePreload = null,
+    timeoutMs = 7000,
+  } = {}
+) {
+  if (_navigating) return;
+  _navigating = true;
+
+  verifyOrientationBeforeSwitch();
+  showBootLoader(message);
+
+  try {
+    if (typeof beforePreload === 'function') {
+      await beforePreload();
+    }
+  } catch (_) {
+    /* continue navigation even if pre-step reports non-fatal error */
+  }
+
+  verifyOrientationBeforeSwitch();
+  showBootLoader(preloadMessage);
+
+  const preloadUrl = buildPreloadUrl(targetUrl);
+  const resolvedBootMsg =
+    nextBootMessage ||
+    (targetKind === 'studio' ? 'Abriendo estudio 3D...' : 'Abriendo gestor de proyectos...');
+
+  try {
+    sessionStorage.setItem(TRANSITION_MSG_KEY, resolvedBootMsg);
+  } catch (_) {
+    /* ignore */
+  }
+
+  await new Promise((resolve) => {
+    let settled = false;
+    let timer = 0;
+    const iframe = document.createElement('iframe');
+
+    const cleanup = () => {
+      if (timer) {
+        clearTimeout(timer);
+        timer = 0;
+      }
+      window.removeEventListener('message', onMessage);
+      try {
+        iframe.src = 'about:blank';
+        iframe.remove();
+      } catch (_) {
+        /* ignore */
+      }
+    };
+
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve();
+    };
+
+    const onMessage = (event) => {
+      if (event.source !== iframe.contentWindow) return;
+      const data = event.data;
+      if (!data || data.type !== READY_EVENT_TYPE) return;
+      if (targetKind && data.target && data.target !== targetKind) return;
+      verifyOrientationBeforeSwitch();
+      done();
+    };
+
+    window.addEventListener('message', onMessage);
+    timer = setTimeout(done, timeoutMs);
+
+    iframe.setAttribute('aria-hidden', 'true');
+    iframe.tabIndex = -1;
+    iframe.style.cssText =
+      'position:fixed;inset:0;width:100%;height:100%;border:0;opacity:0;pointer-events:none;z-index:-1;';
+    iframe.src = preloadUrl;
+    document.body.appendChild(iframe);
+  });
+
+  window.location.href = targetUrl;
+}

@@ -776,6 +776,22 @@ test('viewportCoords detecta teléfonos móviles y transforma punteros en modo h
     }),
     false
   );
+  assert.equal(
+    isMobilePhoneDevice({
+      navigator: {
+        userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36',
+        userAgentData: { mobile: false },
+        maxTouchPoints: 10,
+      },
+      window: {
+        innerWidth: 500,
+        innerHeight: 700,
+        screen: { width: 1366, height: 768 },
+        matchMedia: () => ({ matches: true }),
+      },
+    }),
+    false
+  );
 
   // 2. Transformación de coordenadas y tamaño lógico en rotación CSS de 90°
   const fakeWin = { innerWidth: 400, innerHeight: 800 };

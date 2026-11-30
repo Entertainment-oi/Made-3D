@@ -1670,8 +1670,41 @@ html.is-mobile-landscape-90 .app-shell {
 
 .top-popover.popover-mode {
   left: min(140px, calc(var(--app-vw) - 216px));
-  width: min(204px, calc(var(--app-vw) - 24px));
-  padding: 8px;
+  width: min(210px, calc(var(--app-vw) - 24px));
+  padding: 6px;
+}
+
+.top-popover.popover-mode .menu-stack {
+  flex: 1;
+  min-height: 0;
+  max-height: calc(var(--app-vh) - var(--topbar-h) - 110px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 2px 4px 2px 2px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.34) rgba(255, 255, 255, 0.06);
+}
+
+html.is-mobile-landscape-90 .top-popover.popover-mode .menu-stack {
+  max-height: calc(var(--app-vh) - var(--topbar-h) - 80px);
+}
+
+.top-popover.popover-mode .menu-stack::-webkit-scrollbar {
+  width: 6px;
+}
+
+.top-popover.popover-mode .menu-stack::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.05);
+  border-radius: 99px;
+}
+
+.top-popover.popover-mode .menu-stack::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.3);
+  border-radius: 99px;
+}
+
+.top-popover.popover-mode .menu-stack::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.45);
 }
 
 #menu-settings {
@@ -1802,6 +1835,7 @@ html.is-mobile-landscape-90 .app-shell {
   gap: 8px;
   width: 100%;
   min-height: 38px;
+  flex-shrink: 0;
   padding: 8px 11px;
   border-radius: 10px;
   border: 1px solid var(--border);
@@ -4126,5 +4160,88 @@ html.is-mobile-landscape-90 .tl-popover {
     height: 11px;
   }
 }
+
+/* Pantalla de carga entre vistas */
+@keyframes bootSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.app-boot-loader {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background:
+    radial-gradient(640px 320px at 50% 42%, rgba(245, 158, 11, 0.1), transparent 70%),
+    #0d0e12;
+  opacity: 1;
+  transition: opacity 180ms ease;
+}
+
+.app-boot-loader.is-leaving {
+  opacity: 0;
+  pointer-events: none;
+}
+
+html.is-mobile-landscape-90 .app-boot-loader {
+  top: 0;
+  left: 0;
+  right: auto;
+  bottom: auto;
+  width: var(--app-vw);
+  height: var(--app-vh);
+  transform-origin: top left;
+  transform: translate3d(100vw, 0, 0) rotate(90deg);
+}
+
+.boot-loader-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  text-align: center;
+}
+
+.boot-loader-brand {
+  position: relative;
+  width: 56px;
+  height: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.boot-loader-logo {
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+}
+
+.boot-loader-spinner {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.12);
+  border-top-color: var(--accent);
+  animation: bootSpin 780ms linear infinite;
+}
+
+.boot-loader-title {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+
+.boot-loader-text {
+  font-size: 12.5px;
+  color: var(--text-dim);
+}
+
 
 

@@ -1,5 +1,11 @@
 import { createMobileLandscapeController } from './editor/ui/mobileLandscape.js';
 import {
+  isPreloadMode,
+  notifyPreloadReady,
+  finishPageBoot,
+  navigateWithPreload,
+} from './editor/ui/pageTransition.js';
+import {
   ui,
   state,
   showToast,
@@ -107,26 +113,57 @@ function bindEvents() {
   window.addEventListener('focus', () => void refreshProjects());
   window.addEventListener('pageshow', () => void refreshProjects());
 
+  function setSettingsPopoverOpen(open) {
+    const nextOpen = Boolean(open);
+    if (ui.hubSettingsPopover) ui.hubSettingsPopover.hidden = !nextOpen;
+    if (ui.hubPopoverBackdrop) ui.hubPopoverBackdrop.hidden = !nextOpen;
+    if (ui.btnHubSettings) ui.btnHubSettings.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
+  }
+
+  ui.btnHubSettings?.addEventListener('click', () => {
+    const currentlyOpen = Boolean(ui.hubSettingsPopover && !ui.hubSettingsPopover.hidden);
+    setSettingsPopoverOpen(!currentlyOpen);
+  });
+  ui.btnHubSettingsClose?.addEventListener('click', () => setSettingsPopoverOpen(false));
+  ui.hubPopoverBackdrop?.addEventListener('click', () => setSettingsPopoverOpen(false));
+
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && ui.hubSettingsPopover && !ui.hubSettingsPopover.hidden) {
+      setSettingsPopoverOpen(false);
+    }
+  });
+
+  ui.btnBackStudio?.addEventListener('click', (e) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    const targetHref = ui.btnBackStudio.getAttribute('href') || './studio.html';
+    void navigateWithPreload(targetHref, {
+      targetKind: 'studio',
+      message: 'Abriendo estudio 3D...',
+      preloadMessage: 'Verificando orientación y cargando escena...',
+      nextBootMessage: 'Abriendo estudio 3D...',
+    });
+  });
+
   createMobileLandscapeController({
-    btnToggle: ui.btnMobileLandscape,
-    stateLabel: ui.mobileLandscapeState,
+    btnVertical: ui.btnOrientVertical,
+    btnHorizontal: ui.btnOrientHorizontal,
+    stateLabel: ui.hubOrientState,
+    deviceHintEl: ui.hubOrientHint,
     modal: ui.mobileRotateModal,
     countdownEl: ui.mobileRotateCountdown,
     btnNow: ui.btnMobileRotateNow,
     btnCancel: ui.btnMobileRotateCancel,
+    beforeActivateNotice: () => setSettingsPopoverOpen(false),
     onStatus: (msg) => showToast(msg),
-    onSyncLayout: () => {
-      if (ui.mobileLandscapeState) {
-        const active = document.documentElement.classList.contains('is-mobile-landscape-90');
-        ui.mobileLandscapeState.textContent = active ? '90° On' : '90°';
-      }
-    },
   });
-  if (ui.mobileLandscapeState) {
-    const active = document.documentElement.classList.contains('is-mobile-landscape-90');
-    ui.mobileLandscapeState.textContent = active ? '90° On' : '90°';
-  }
 }
 
 bindEvents();
-void refreshProjects();
+const _preload = isPreloadMode();
+await refreshProjects();
+if (_preload) {
+  notifyPreloadReady('projects');
+} else {
+  requestAnimationFrame(() => finishPageBoot());
+}

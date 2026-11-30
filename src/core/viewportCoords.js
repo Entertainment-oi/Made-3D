@@ -87,6 +87,14 @@ export function isMobilePhoneDevice(env = {}) {
   const isTabletUA = /ipad|tablet|playbook|silk/i.test(ua) || (/android/i.test(ua) && !/mobile/i.test(ua));
   if (isTabletUA) return false;
 
+  if (
+    nav.userAgentData &&
+    nav.userAgentData.mobile === false &&
+    /windows nt|macintosh|cros|x11|linux x86_64/i.test(ua)
+  ) {
+    return false;
+  }
+
   const coarse = typeof win.matchMedia === 'function' ? Boolean(win.matchMedia('(pointer: coarse)')?.matches) : false;
   const touchPoints = Number(nav.maxTouchPoints || 0);
   const sw = Number(win.screen?.width || win.innerWidth || 0);

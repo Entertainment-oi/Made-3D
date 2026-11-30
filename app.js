@@ -60,6 +60,11 @@ import {
   renderObjectList,
 } from './editor/inspectorUI.js';
 import {
+  isPreloadMode,
+  notifyPreloadReady,
+  finishPageBoot,
+} from './editor/ui/pageTransition.js';
+import {
   bindAnimationUI,
   syncAnimationUI,
   stepAnimationTimeline,
@@ -251,12 +256,30 @@ if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
   }
 }
 
+const _preload = isPreloadMode();
 if (await initEngine()) {
   if (dom.renderBackend && viewport.renderer) {
     dom.renderBackend.value = viewport.renderer.backendType;
   }
   bindUI();
   bindAnimationUI();
-  await initStudioProject();
-  scheduler.start();
+  await initStudioProject({ preload: _preload });
+  if (_preload) {
+    if (viewport.renderer && viewport.scene && viewport.camera) {
+      try {
+        viewport.renderer.render(viewport.scene, viewport.camera);
+      } catch (_) {}
+    }
+    notifyPreloadReady('studio');
+    try {
+      viewport.renderer?.dispose?.();
+    } catch (_) {}
+  } else {
+    scheduler.start();
+    requestAnimationFrame(() => finishPageBoot());
+  }
+} else if (_preload) {
+  notifyPreloadReady('studio', { engineOk: false });
+} else {
+  finishPageBoot();
 }

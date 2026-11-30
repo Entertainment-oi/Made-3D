@@ -4,6 +4,7 @@ import {
   formatBytes,
   formatRelativeTime,
 } from '../projectStorage.js';
+import { navigateWithPreload } from '../ui/pageTransition.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -46,8 +47,14 @@ export const ui = {
   deleteMeta: document.getElementById('delete-preview-meta'),
   btnConfirmDelete: document.getElementById('btn-confirm-delete'),
 
-  btnMobileLandscape: document.getElementById('btn-hub-mobile-landscape'),
-  mobileLandscapeState: document.getElementById('hub-mobile-landscape-state'),
+  btnHubSettings: document.getElementById('btn-hub-settings'),
+  hubSettingsPopover: document.getElementById('hub-settings-popover'),
+  hubPopoverBackdrop: document.getElementById('hub-popover-backdrop'),
+  btnHubSettingsClose: document.getElementById('btn-hub-settings-close'),
+  btnOrientVertical: document.getElementById('btn-hub-orient-vertical'),
+  btnOrientHorizontal: document.getElementById('btn-hub-orient-horizontal'),
+  hubOrientState: document.getElementById('hub-orient-state'),
+  hubOrientHint: document.getElementById('hub-orient-hint'),
   mobileRotateModal: document.getElementById('mobile-rotate-modal'),
   mobileRotateCountdown: document.getElementById('mobile-rotate-countdown'),
   btnMobileRotateNow: document.getElementById('btn-mobile-rotate-now'),
@@ -125,7 +132,13 @@ export function closeAllModals() {
 export function openProjectInStudio(id) {
   if (!id) return;
   setActiveProjectId(id);
-  window.location.href = `./studio.html?project=${encodeURIComponent(id)}`;
+  const url = `./studio.html?project=${encodeURIComponent(id)}`;
+  void navigateWithPreload(url, {
+    targetKind: 'studio',
+    message: 'Abriendo estudio 3D...',
+    preloadMessage: 'Verificando orientación y cargando escena...',
+    nextBootMessage: 'Abriendo estudio 3D...',
+  });
 }
 
 export function sanitizeFileName(name, fallback = 'proyecto') {

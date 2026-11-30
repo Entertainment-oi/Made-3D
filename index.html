@@ -22,9 +22,49 @@
       href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
+    <script>
+      (function () {
+        var doc = document.documentElement;
+        doc.classList.add('is-booting');
+        try {
+          var nav = navigator;
+          var ua = String(nav.userAgent || '');
+          var isPhoneUA = /iphone|ipod|windows phone|iemobile|blackberry|bb10|opera mini|mobile.*firefox/i.test(ua) || (/android/i.test(ua) && /mobile/i.test(ua));
+          var isTabletUA = /ipad|tablet|playbook|silk/i.test(ua) || (/android/i.test(ua) && !/mobile/i.test(ua));
+          var isDesktop = nav.userAgentData && nav.userAgentData.mobile === false && /windows nt|macintosh|cros|x11|linux x86_64/i.test(ua);
+          var coarse = typeof window.matchMedia === 'function' ? Boolean(window.matchMedia('(pointer: coarse)').matches) : false;
+          var shortSide = Math.min(Number(window.screen && window.screen.width) || window.innerWidth || 9999, Number(window.screen && window.screen.height) || window.innerHeight || 9999);
+          var isPhone = Boolean((nav.userAgentData && nav.userAgentData.mobile) || isPhoneUA || (!isTabletUA && !isDesktop && coarse && Number(nav.maxTouchPoints || 0) > 0 && shortSide <= 600));
+          if (!isPhone) {
+            localStorage.removeItem('made3d_mobile_landscape_90');
+          } else if (localStorage.getItem('made3d_mobile_landscape_90') === '1' && window.innerWidth <= window.innerHeight) {
+            doc.classList.add('is-mobile-landscape-90');
+          }
+        } catch (_) {}
+      })();
+    </script>
     <link rel="stylesheet" href="./projects.css" />
   </head>
   <body>
+    <div id="app-boot-loader" class="app-boot-loader" role="status" aria-live="polite" aria-label="Cargando gestor de proyectos">
+      <div class="boot-loader-card">
+        <div class="boot-loader-brand">
+          <img src="/icon.svg" alt="Made3D Studio" class="boot-loader-logo" />
+          <div class="boot-loader-spinner" aria-hidden="true"></div>
+        </div>
+        <div class="boot-loader-title">Made3D Studio</div>
+        <div id="app-boot-loader-text" class="boot-loader-text">Cargando proyectos...</div>
+      </div>
+    </div>
+    <script>
+      try {
+        var msg = sessionStorage.getItem('made3d_transition_msg');
+        if (msg) {
+          var el = document.getElementById('app-boot-loader-text');
+          if (el) el.textContent = msg;
+        }
+      } catch (_) {}
+    </script>
     <div class="hub-shell">
       <header class="hub-header">
         <div class="hub-brand">
@@ -36,20 +76,6 @@
         </div>
 
         <div class="hub-header-actions">
-          <button
-            type="button"
-            id="btn-hub-mobile-landscape"
-            class="hub-btn hub-rotate-btn"
-            aria-pressed="false"
-            title="Solo disponible en teléfonos móviles"
-          >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
-              <rect x="6" y="3" width="12" height="18" rx="2.5" />
-              <path d="M12 17h.01" />
-            </svg>
-            <span id="hub-mobile-landscape-state">90°</span>
-          </button>
-
           <button type="button" id="btn-import-files" class="hub-btn" title="Importar modelo 3D o archivo .made3d">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
@@ -73,6 +99,21 @@
             <span class="hub-btn-label-hide-sm">Ir al estudio</span>
           </a>
 
+          <button
+            type="button"
+            id="btn-hub-settings"
+            class="hub-btn hub-gear-btn"
+            aria-expanded="false"
+            aria-controls="hub-settings-popover"
+            aria-label="Ajustes del gestor de proyectos"
+            title="Ajustes"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+              <circle cx="12" cy="12" r="3" />
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.02 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+            </svg>
+          </button>
+
           <input
             type="file"
             id="project-import-input"
@@ -83,7 +124,51 @@
         </div>
       </header>
 
-      <main class="hub-main">
+      <div id="hub-popover-backdrop" class="hub-popover-backdrop" hidden></div>
+
+      <section
+        id="hub-settings-popover"
+        class="hub-settings-popover"
+        role="dialog"
+        aria-label="Ajustes del gestor de proyectos"
+        hidden
+      >
+        <div class="hub-settings-head">
+          <h2>Ajustes</h2>
+          <button type="button" id="btn-hub-settings-close" class="modal-close-btn" aria-label="Cerrar ajustes">&times;</button>
+        </div>
+
+        <div class="hub-settings-section">
+          <div class="hub-settings-row-head">
+            <span class="hub-settings-label">Orientación</span>
+            <span id="hub-orient-state" class="hub-orient-state">Vertical</span>
+          </div>
+
+          <div class="hub-orient-switch" role="group" aria-label="Modo de orientación">
+            <button type="button" id="btn-hub-orient-vertical" class="hub-orient-btn is-active" aria-pressed="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+                <rect x="7" y="3" width="10" height="18" rx="2" />
+                <path d="M12 17.5h.01" />
+              </svg>
+              <span>Vertical</span>
+            </button>
+            <button type="button" id="btn-hub-orient-horizontal" class="hub-orient-btn" aria-pressed="false">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+                <rect x="3" y="7" width="18" height="10" rx="2" />
+                <path d="M17.5 12v.01" />
+              </svg>
+              <span>Horizontal (90°)</span>
+            </button>
+          </div>
+
+          <p id="hub-orient-hint" class="hub-settings-hint">
+            En laptops y escritorio la vista permanece siempre en vertical. El cambio entre horizontal y vertical solo se habilita en teléfonos móviles.
+          </p>
+        </div>
+      </section>
+
+      <div class="hub-scroll">
+        <main class="hub-main">
         <div class="hub-toolbar">
           <div class="hub-search-group">
             <div class="hub-search-wrap">
@@ -128,6 +213,7 @@
           </div>
         </section>
       </main>
+      </div>
     </div>
 
     <!-- Overlay arrastrar y soltar -->

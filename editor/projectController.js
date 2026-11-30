@@ -45,6 +45,7 @@ import {
   serializeStudioScene,
   restoreProjectSceneData,
 } from './projectSerializer.js';
+import { navigateWithPreload } from './ui/pageTransition.js';
 
 export const projectState = {
   currentProject: null,
@@ -183,7 +184,7 @@ export async function saveCurrentProject({ silent = false, asNew = false, custom
   }
 }
 
-export async function initStudioProject() {
+export async function initStudioProject({ preload = false } = {}) {
   let targetId = '';
   let isNewFlag = false;
   try {
@@ -204,7 +205,7 @@ export async function initStudioProject() {
 
   if (loaded) {
     projectState.currentProject = loaded;
-    setActiveProjectId(loaded.id);
+    if (!preload) setActiveProjectId(loaded.id);
     if (loaded.sceneData) {
       await restoreProjectSceneData(loaded.sceneData, {
         viewport,
@@ -230,7 +231,7 @@ export async function initStudioProject() {
       initDefaultScene();
     }
     syncProjectHeaderUI();
-    if (targetId) {
+    if (!preload && targetId) {
       try {
         const cleanUrl = `${window.location.pathname}?project=${encodeURIComponent(loaded.id)}`;
         window.history.replaceState(null, '', cleanUrl);
@@ -238,25 +239,29 @@ export async function initStudioProject() {
         /* ignore */
       }
     }
-    if (!loaded.thumbnail) {
+    if (!preload && !loaded.thumbnail) {
       requestAnimationFrame(() => {
         void saveCurrentProject({ silent: true });
       });
     }
   } else {
     initDefaultScene();
-    const created = await saveCurrentProject({ silent: true, asNew: true });
-    if (created) {
-      try {
-        window.history.replaceState(null, '', `${window.location.pathname}?project=${encodeURIComponent(created.id)}`);
-      } catch (_) {
-        /* ignore */
+    if (!preload) {
+      const created = await saveCurrentProject({ silent: true, asNew: true });
+      if (created) {
+        try {
+          window.history.replaceState(null, '', `${window.location.pathname}?project=${encodeURIComponent(created.id)}`);
+        } catch (_) {
+          /* ignore */
+        }
       }
     }
   }
 
   syncViewportContextMenu();
-  bindProjectUI();
+  if (!preload) {
+    bindProjectUI();
+  }
 }
 
 let _bound = false;
@@ -285,12 +290,17 @@ function bindProjectUI() {
     }
   });
 
-  const goToProjects = async (e) => {
+  const goToProjects = (e) => {
+    if (e && (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)) return;
     e?.preventDefault?.();
     closeAllPopovers();
-    setStatus('Guardando vista del proyecto...');
-    await saveCurrentProject({ silent: true });
-    window.location.href = './index.html';
+    void navigateWithPreload('./index.html', {
+      targetKind: 'projects',
+      message: 'Guardando vista del proyecto...',
+      preloadMessage: 'Verificando orientación y cargando proyectos...',
+      nextBootMessage: 'Abriendo gestor de proyectos...',
+      beforePreload: () => saveCurrentProject({ silent: true }),
+    });
   };
 
   const btnNavProjects = document.getElementById('btn-nav-projects');

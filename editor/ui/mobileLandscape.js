@@ -24,11 +24,15 @@ function writeSavedPreference(enabled) {
  */
 export function createMobileLandscapeController({
   btnToggle = null,
+  btnVertical = null,
+  btnHorizontal = null,
   stateLabel = null,
+  deviceHintEl = null,
   modal = null,
   countdownEl = null,
   btnNow = null,
   btnCancel = null,
+  beforeActivateNotice = null,
   onSyncLayout = null,
   onStatus = null,
   desktopTitle = 'Solo disponible en teléfonos móviles',
@@ -57,8 +61,13 @@ export function createMobileLandscapeController({
 
   const syncCssRotation = () => {
     const html = document.documentElement;
+    const isPhone = isMobilePhoneDevice();
+    if (!isPhone && mobileLandscapeEnabled) {
+      mobileLandscapeEnabled = false;
+      writeSavedPreference(false);
+    }
     const isPortrait = window.innerWidth <= window.innerHeight;
-    const shouldCssRotate = Boolean(mobileLandscapeEnabled && isPortrait);
+    const shouldCssRotate = Boolean(isPhone && mobileLandscapeEnabled && isPortrait);
     const hadRotate = html.classList.contains('is-mobile-landscape-90');
     html.classList.toggle('is-mobile-landscape-90', shouldCssRotate);
 
@@ -68,6 +77,7 @@ export function createMobileLandscapeController({
     if (hadRotate !== shouldCssRotate) {
       window.dispatchEvent(new Event('resize'));
     }
+    return shouldCssRotate;
   };
 
   const syncButtonAvailability = () => {
@@ -87,12 +97,33 @@ export function createMobileLandscapeController({
       btnToggle.setAttribute('aria-pressed', isPhone && mobileLandscapeEnabled ? 'true' : 'false');
       btnToggle.title = !isPhone ? desktopTitle : mobileLandscapeEnabled ? activeTitle : inactiveTitle;
     }
+    if (btnVertical) {
+      btnVertical.disabled = !isPhone;
+      const isVerticalActive = !isPhone || !mobileLandscapeEnabled;
+      btnVertical.classList.toggle('is-active', isVerticalActive);
+      btnVertical.setAttribute('aria-pressed', isVerticalActive ? 'true' : 'false');
+      btnVertical.title = !isPhone ? 'En laptops permanece siempre en vertical' : 'Usar modo vertical';
+    }
+    if (btnHorizontal) {
+      btnHorizontal.disabled = !isPhone;
+      const isHorizontalActive = isPhone && mobileLandscapeEnabled;
+      btnHorizontal.classList.toggle('is-active', isHorizontalActive);
+      btnHorizontal.setAttribute('aria-pressed', isHorizontalActive ? 'true' : 'false');
+      btnHorizontal.title = !isPhone ? desktopTitle : inactiveTitle;
+    }
     if (stateLabel) {
       stateLabel.textContent = !isPhone
         ? 'Solo teléfono'
         : mobileLandscapeEnabled
-        ? 'Activo (90°)'
-        : 'Off';
+        ? 'Horizontal (90°)'
+        : 'Vertical';
+    }
+    if (deviceHintEl) {
+      deviceHintEl.textContent = !isPhone
+        ? 'En laptops y escritorio la vista permanece siempre en vertical. El cambio entre horizontal y vertical solo se habilita en teléfonos móviles.'
+        : mobileLandscapeEnabled
+        ? 'Modo horizontal móvil (90°) activo. Puedes volver a vertical cuando quieras.'
+        : 'Teléfono detectado: elige vertical u horizontal (90°).';
     }
   };
 
@@ -143,12 +174,15 @@ export function createMobileLandscapeController({
     syncButtonAvailability();
     syncCssRotation();
     if (!silent && typeof onStatus === 'function') {
-      onStatus('Modo horizontal móvil (90°) desactivado.');
+      onStatus('Modo vertical activado.');
     }
   };
 
   const openNotice = () => {
     if (!isMobilePhoneDevice()) return;
+    if (typeof beforeActivateNotice === 'function') {
+      beforeActivateNotice();
+    }
     clearRotateNoticeTimers();
     if (!modal) {
       void activate({ fromUserClick: true });
@@ -179,6 +213,28 @@ export function createMobileLandscapeController({
     if (mobileLandscapeEnabled) {
       disable();
     } else {
+      openNotice();
+    }
+  });
+
+  btnVertical?.addEventListener('click', () => {
+    if (!isMobilePhoneDevice()) {
+      syncButtonAvailability();
+      return;
+    }
+    if (mobileLandscapeEnabled) {
+      disable();
+    } else {
+      syncButtonAvailability();
+    }
+  });
+
+  btnHorizontal?.addEventListener('click', () => {
+    if (!isMobilePhoneDevice()) {
+      syncButtonAvailability();
+      return;
+    }
+    if (!mobileLandscapeEnabled) {
       openNotice();
     }
   });
@@ -214,6 +270,11 @@ export function createMobileLandscapeController({
 
   return {
     isEnabled: () => mobileLandscapeEnabled,
+    getDeviceState: () => ({
+      isPhone: isMobilePhoneDevice(),
+      landscape90: mobileLandscapeEnabled,
+      isCssRotated: document.documentElement.classList.contains('is-mobile-landscape-90'),
+    }),
     syncCssRotation,
     syncButtonAvailability,
     activate,

@@ -27,11 +27,35 @@
   --mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --app-vw: 100vw;
   --app-vh: 100vh;
+  --safe-env-top: env(safe-area-inset-top, 0px);
+  --safe-env-right: env(safe-area-inset-right, 0px);
+  --safe-env-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-env-left: env(safe-area-inset-left, 0px);
+  --safe-top: var(--safe-env-top);
+  --safe-right: var(--safe-env-right);
+  --safe-bottom: var(--safe-env-bottom);
+  --safe-left: var(--safe-env-left);
+  --safe-bar-top: var(--safe-env-top);
+}
+
+@media (pointer: coarse) {
+  :root {
+    --safe-top: max(var(--safe-env-top), 10px);
+    --safe-right: max(var(--safe-env-right), 16px);
+    --safe-bottom: max(var(--safe-env-bottom), 16px);
+    --safe-left: max(var(--safe-env-left), 16px);
+    --safe-bar-top: max(var(--safe-env-top), 4px);
+  }
 }
 
 html.is-mobile-landscape-90 {
   --app-vw: 100vh;
   --app-vh: 100vw;
+  --safe-top: max(var(--safe-env-right), 8px);
+  --safe-right: max(var(--safe-env-bottom), 18px);
+  --safe-bottom: max(var(--safe-env-left), 16px);
+  --safe-left: max(var(--safe-env-top), 18px);
+  --safe-bar-top: max(var(--safe-env-right), 4px);
   overflow: hidden;
 }
 
@@ -168,7 +192,7 @@ html.is-mobile-landscape-90 .hub-shell {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 12px 24px;
+  padding: calc(12px + var(--safe-top)) calc(24px + var(--safe-right)) 12px calc(24px + var(--safe-left));
   background: color-mix(in srgb, var(--bg) 88%, transparent);
   border-bottom: 1px solid var(--border);
   backdrop-filter: blur(14px);
@@ -274,7 +298,7 @@ html.is-mobile-landscape-90 .hub-shell {
   width: 100%;
   max-width: 1280px;
   margin: 0 auto;
-  padding: 22px 24px 48px;
+  padding: 22px calc(24px + var(--safe-right)) calc(48px + var(--safe-bottom)) calc(24px + var(--safe-left));
   display: flex;
   flex-direction: column;
   gap: 18px;
@@ -604,7 +628,7 @@ html.is-mobile-landscape-90 .hub-shell {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 24px;
+  padding: calc(24px + var(--safe-top)) calc(24px + var(--safe-right)) calc(24px + var(--safe-bottom)) calc(24px + var(--safe-left));
 }
 
 .drop-card {
@@ -639,14 +663,14 @@ html.is-mobile-landscape-90 .hub-shell {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 16px;
+  padding: calc(16px + var(--safe-top)) calc(16px + var(--safe-right)) calc(16px + var(--safe-bottom)) calc(16px + var(--safe-left));
   overflow: hidden;
 }
 
 .hub-modal-card {
   width: 100%;
   max-width: 430px;
-  max-height: calc(var(--app-vh) - 32px);
+  max-height: calc(var(--app-vh) - 32px - var(--safe-top) - var(--safe-bottom));
   overflow-y: auto;
   background: var(--panel);
   border: 1px solid var(--border-strong);
@@ -825,11 +849,11 @@ html.is-mobile-landscape-90 .hub-shell {
 /* Toast */
 .hub-toast {
   position: fixed;
-  bottom: 20px;
+  bottom: calc(20px + var(--safe-bottom));
   left: 50%;
   transform: translateX(-50%);
   z-index: 95;
-  max-width: min(480px, calc(100vw - 32px));
+  max-width: min(480px, calc(100vw - 32px - var(--safe-left) - var(--safe-right)));
   padding: 9px 15px;
   border-radius: 10px;
   background: var(--panel);
@@ -846,10 +870,10 @@ html.is-mobile-landscape-90 .hub-shell {
 
 @media (max-width: 640px) {
   .hub-header {
-    padding: 10px 14px;
+    padding: calc(10px + var(--safe-top)) calc(14px + var(--safe-right)) 10px calc(14px + var(--safe-left));
   }
   .hub-main {
-    padding: 16px 14px 36px;
+    padding: 16px calc(14px + var(--safe-right)) calc(36px + var(--safe-bottom)) calc(14px + var(--safe-left));
   }
   .hub-btn-label-hide-sm {
     display: none;
@@ -880,7 +904,7 @@ html.is-mobile-landscape-90 .hub-shell {
 }
 
 .mobile-rotate-card {
-  width: min(360px, calc(var(--app-vw) - 24px));
+  width: min(360px, calc(var(--app-vw) - 24px - var(--safe-left) - var(--safe-right)));
   align-items: center;
   text-align: center;
   padding: 20px 18px 16px;
@@ -967,7 +991,7 @@ html.is-mobile-landscape-90 .hub-shell {
 }
 
 html.is-mobile-landscape-90 .hub-header {
-  padding: 7px 14px;
+  padding: calc(7px + var(--safe-bar-top)) calc(14px + var(--safe-right)) 7px calc(14px + var(--safe-left));
 }
 
 html.is-mobile-landscape-90 .hub-btn-label-hide-sm {
@@ -991,7 +1015,7 @@ html.is-mobile-landscape-90 .hub-gear-btn {
 }
 
 html.is-mobile-landscape-90 .hub-main {
-  padding: 12px 16px 26px;
+  padding: 12px calc(16px + var(--safe-right)) calc(26px + var(--safe-bottom)) calc(16px + var(--safe-left));
   gap: 10px;
 }
 
@@ -1042,12 +1066,12 @@ html.is-mobile-landscape-90 .drop-overlay {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  padding: 10px 16px;
+  padding: calc(10px + var(--safe-top)) calc(16px + var(--safe-right)) calc(10px + var(--safe-bottom)) calc(16px + var(--safe-left));
 }
 
 html.is-mobile-landscape-90 .hub-modal-card {
-  max-width: min(540px, calc(var(--app-vw) - 32px));
-  max-height: calc(var(--app-vh) - 20px);
+  max-width: min(540px, calc(var(--app-vw) - 32px - var(--safe-left) - var(--safe-right)));
+  max-height: calc(var(--app-vh) - 20px - var(--safe-top) - var(--safe-bottom));
   overflow-y: auto;
   padding: 12px 14px;
   gap: 9px;
@@ -1078,10 +1102,10 @@ html.is-mobile-landscape-90 .hub-toast {
   position: fixed;
   top: 50vh;
   bottom: auto;
-  left: 20px;
+  left: calc(20px + var(--safe-bottom));
   transform-origin: center center;
   transform: translateY(-50%) rotate(90deg);
-  max-width: min(460px, calc(var(--app-vw) - 32px));
+  max-width: min(460px, calc(var(--app-vw) - 32px - var(--safe-left) - var(--safe-right)));
 }
 
 @media (pointer: coarse) and (orientation: landscape) and (max-height: 520px) {
@@ -1133,11 +1157,11 @@ html.is-mobile-landscape-90 .hub-toast {
 
 .hub-settings-popover {
   position: fixed;
-  top: 56px;
-  right: 16px;
+  top: calc(56px + var(--safe-top));
+  right: calc(16px + var(--safe-right));
   z-index: 48;
-  width: min(320px, calc(var(--app-vw) - 24px));
-  max-height: calc(var(--app-vh) - 72px);
+  width: min(320px, calc(var(--app-vw) - 24px - var(--safe-left) - var(--safe-right)));
+  max-height: calc(var(--app-vh) - 72px - var(--safe-top) - var(--safe-bottom));
   overflow-y: auto;
   background: var(--panel);
   border: 1px solid var(--border-strong);
@@ -1151,9 +1175,9 @@ html.is-mobile-landscape-90 .hub-toast {
 }
 
 html.is-mobile-landscape-90 .hub-settings-popover {
-  top: 48px;
-  right: 12px;
-  max-height: calc(var(--app-vh) - 60px);
+  top: calc(48px + var(--safe-bar-top));
+  right: calc(12px + var(--safe-right));
+  max-height: calc(var(--app-vh) - 60px - var(--safe-bar-top) - var(--safe-bottom));
 }
 
 .hub-settings-head {
@@ -1566,7 +1590,7 @@ html.is-mobile-landscape-90 .m3d-portal-layer {
   left: 50%;
   bottom: 0;
   transform: translateX(-50%);
-  width: min(680px, var(--app-vw));
+  width: min(680px, calc(var(--app-vw) - var(--safe-left) - var(--safe-right)));
   background: var(--panel-solid);
   border-top: 1px solid var(--border-strong);
   border-left: 1px solid var(--border);
@@ -1574,7 +1598,7 @@ html.is-mobile-landscape-90 .m3d-portal-layer {
   border-radius: 14px 14px 0 0;
   box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.65);
   backdrop-filter: blur(18px);
-  padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
+  padding: 6px 8px calc(6px + var(--safe-bottom));
   display: flex;
   flex-direction: column;
   gap: 5px;
@@ -1753,7 +1777,7 @@ html.is-mobile-landscape-90 .m3d-portal-layer {
 }
 
 html.is-mobile-landscape-90 .m3d-vk-dock {
-  padding: 4px 6px 5px;
+  padding: 4px 6px calc(5px + var(--safe-bottom));
   gap: 3px;
 }
 

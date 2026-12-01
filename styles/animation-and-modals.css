@@ -57,17 +57,17 @@
 
 .view-camera-text-btn.is-pose {
   left: 50%;
-  bottom: calc(66px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(66px + var(--safe-bottom));
   transform: translateX(-50%);
 }
 
 .viewport-wrap.has-xyz-open .view-camera-text-btn.is-pose {
-  bottom: calc(122px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(122px + var(--safe-bottom));
 }
 
 .view-camera-text-btn.is-anim {
   top: 12px;
-  left: 58px;
+  left: calc(58px + var(--safe-left));
   height: 38px;
   display: inline-flex;
   align-items: center;
@@ -80,7 +80,7 @@
 .anim-top-left {
   position: absolute;
   top: 12px;
-  left: 12px;
+  left: calc(12px + var(--safe-left));
   z-index: 30;
 }
 
@@ -113,7 +113,7 @@
 
 .undo-redo-bar.is-top-left {
   top: 12px;
-  left: 58px;
+  left: calc(58px + var(--safe-left));
   right: auto;
   bottom: auto;
   height: 38px;
@@ -126,15 +126,15 @@
 }
 
 .viewport-wrap.has-anim-cam-btn .undo-redo-bar.is-top-left {
-  left: 146px;
+  left: calc(146px + var(--safe-left));
 }
 
 .anim-manager-popover {
   position: absolute;
   top: calc(100% + 8px);
   left: 0;
-  width: min(306px, calc(var(--app-vw) - 24px));
-  max-height: min(380px, calc(var(--app-vh) - 220px));
+  width: min(306px, calc(var(--app-vw) - 24px - var(--safe-left) - var(--safe-right)));
+  max-height: min(380px, calc(var(--app-vh) - 220px - var(--safe-bottom)));
   display: flex;
   flex-direction: column;
   background: var(--panel);
@@ -253,12 +253,12 @@
 .anim-timeline {
   position: absolute;
   left: 50%;
-  bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(64px + var(--safe-bottom));
   transform: translateX(-50%);
-  width: min(860px, calc(var(--app-vw) - 24px));
+  width: min(860px, calc(var(--app-vw) - 24px - var(--safe-left) - var(--safe-right)));
   height: var(--anim-tl-height, 148px);
   min-height: 110px;
-  max-height: calc(var(--app-vh) - 180px);
+  max-height: calc(var(--app-vh) - 180px - var(--safe-bottom));
   z-index: 26;
   display: flex;
   flex-direction: column;
@@ -271,11 +271,11 @@
 }
 
 .viewport-wrap.is-anim-mode .gizmo-xyz-panel {
-  bottom: calc(64px + var(--anim-tl-height, 148px) + 10px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(64px + var(--anim-tl-height, 148px) + 10px + var(--safe-bottom));
 }
 
 .viewport-wrap.is-anim-mode .gizmo-readout {
-  bottom: calc(64px + var(--anim-tl-height, 148px) + 12px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(64px + var(--anim-tl-height, 148px) + 12px + var(--safe-bottom));
 }
 
 .anim-tl-resize {
@@ -666,7 +666,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 16px;
+  padding: calc(16px + var(--safe-top)) calc(16px + var(--safe-right)) calc(16px + var(--safe-bottom)) calc(16px + var(--safe-left));
   background: rgba(8, 10, 14, 0.78);
   backdrop-filter: blur(8px);
 }
@@ -677,8 +677,8 @@
 }
 
 .studio-modal-card {
-  width: min(560px, calc(var(--app-vw) - 24px));
-  max-height: calc(var(--app-vh) - 32px);
+  width: min(560px, calc(var(--app-vw) - 24px - var(--safe-left) - var(--safe-right)));
+  max-height: calc(var(--app-vh) - 32px - var(--safe-top) - var(--safe-bottom));
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -690,11 +690,11 @@
 }
 
 .export-anim-card {
-  width: min(440px, calc(var(--app-vw) - 24px));
+  width: min(440px, calc(var(--app-vw) - 24px - var(--safe-left) - var(--safe-right)));
 }
 
 .paint-uv-modal-card {
-  width: min(520px, calc(var(--app-vw) - 24px));
+  width: min(520px, calc(var(--app-vw) - 24px - var(--safe-left) - var(--safe-right)));
 }
 
 .paint-uv-large-wrap {
@@ -724,7 +724,7 @@
 }
 
 .export-options-card {
-  width: min(460px, calc(var(--app-vw) - 24px));
+  width: min(460px, calc(var(--app-vw) - 24px - var(--safe-left) - var(--safe-right)));
   overflow-y: auto;
 }
 
@@ -861,8 +861,8 @@
 
 @media (max-width: 900px) {
   .anim-timeline {
-    width: calc(var(--app-vw) - 12px);
-    bottom: calc(62px + env(safe-area-inset-bottom, 0px));
+    width: calc(var(--app-vw) - 12px - var(--safe-left) - var(--safe-right));
+    bottom: calc(62px + var(--safe-bottom));
   }
 
   .vf-top-hud {
@@ -909,29 +909,29 @@
 
   .undo-redo-bar.is-top-left {
     top: 10px;
-    left: 54px;
+    left: calc(54px + var(--safe-left));
     right: auto;
     bottom: auto;
   }
 
   .view-camera-text-btn.is-anim {
     top: 10px;
-    left: 54px;
+    left: calc(54px + var(--safe-left));
     font-size: 12px;
   }
 
   .viewport-wrap.has-anim-cam-btn .undo-redo-bar.is-top-left {
-    left: 136px;
+    left: calc(136px + var(--safe-left));
   }
 
   .anim-top-left {
     top: 10px;
-    left: 10px;
+    left: calc(10px + var(--safe-left));
   }
 
   .paint-uv-card {
     top: 8px;
-    left: 8px;
+    left: calc(8px + var(--safe-left));
     width: 68px;
     height: 68px;
     padding: 3px;
@@ -953,7 +953,7 @@
 @media (max-height: 660px) {
   .paint-uv-card {
     top: 8px;
-    left: 8px;
+    left: calc(8px + var(--safe-left));
     width: 64px;
     height: 64px;
     padding: 3px;
@@ -963,11 +963,11 @@
   #paint-brush-bar {
     top: 78px;
     transform: none;
-    max-height: calc(var(--app-vh) - var(--topbar-h) - 144px);
+    max-height: calc(var(--app-vh) - var(--topbar-h) - var(--safe-bar-top) - var(--safe-bottom) - 144px);
   }
 }
 
 .viewport-wrap.is-camera-view.is-anim-mode .anim-timeline {
-  bottom: calc(10px + env(safe-area-inset-bottom, 0px));
-  max-height: calc(var(--app-vh) - 140px);
+  bottom: calc(10px + var(--safe-bottom));
+  max-height: calc(var(--app-vh) - 140px - var(--safe-bottom));
 }

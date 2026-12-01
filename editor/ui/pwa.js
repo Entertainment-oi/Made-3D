@@ -14,8 +14,9 @@ function injectPWAStyles() {
   style.textContent = `
     .pwa-offline-pill {
       position: fixed;
-      left: 14px;
-      bottom: 14px;
+      left: calc(14px + var(--safe-left, 0px));
+      bottom: calc(14px + var(--safe-bottom, 0px));
+      max-width: calc(100vw - 28px - var(--safe-left, 0px) - var(--safe-right, 0px));
       z-index: 120;
       display: inline-flex;
       align-items: center;
@@ -30,6 +31,11 @@ function injectPWAStyles() {
       font-weight: 600;
       box-shadow: var(--shadow, 0 12px 28px rgba(0, 0, 0, 0.55));
       pointer-events: none;
+    }
+    html.is-mobile-landscape-90 .pwa-offline-pill {
+      left: calc(14px + max(var(--safe-env-left, 0px), 16px));
+      bottom: calc(14px + max(var(--safe-env-bottom, 0px), 16px));
+      max-width: calc(100vw - 28px - max(var(--safe-env-left, 0px), 16px) - max(var(--safe-env-right, 0px), 16px));
     }
     .pwa-offline-dot {
       width: 8px;
@@ -49,13 +55,23 @@ function injectPWAStyles() {
       display: flex;
       align-items: center;
       justify-content: center;
-      padding: 16px;
+      padding: calc(16px + var(--safe-top, 0px)) calc(16px + var(--safe-right, 0px)) calc(16px + var(--safe-bottom, 0px)) calc(16px + var(--safe-left, 0px));
       background: rgba(0, 0, 0, 0.64);
       backdrop-filter: blur(6px);
     }
+    html.is-mobile-landscape-90 .pwa-ios-backdrop {
+      top: 0;
+      left: 0;
+      right: auto;
+      bottom: auto;
+      width: var(--app-vw, 100vh);
+      height: var(--app-vh, 100vw);
+      transform-origin: top left;
+      transform: translate3d(100vw, 0, 0) rotate(90deg);
+    }
     .pwa-ios-card {
       width: 100%;
-      max-width: 360px;
+      max-width: min(360px, calc(var(--app-vw, 100vw) - 32px - var(--safe-left, 0px) - var(--safe-right, 0px)));
       border-radius: 14px;
       border: 1px solid var(--border-strong, rgba(255, 255, 255, 0.17));
       background: var(--panel-solid, #16181f);

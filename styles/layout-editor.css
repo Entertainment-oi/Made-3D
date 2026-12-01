@@ -96,7 +96,7 @@ html #bottom-dock:not([data-dock-pos="left"]):not([data-dock-pos="right"]) {
 html .viewport-wrap > #undo-redo-bar {
   padding: calc(4px * var(--le-bar-scale, 1));
   gap: calc(4px * var(--le-bar-scale, 1));
-  max-width: calc(var(--app-vw) - 24px);
+  max-width: calc(var(--app-vw) - 24px - var(--safe-left) - var(--safe-right));
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -115,7 +115,7 @@ html [data-layout-id].is-in-dock {
   height: calc(34px * var(--le-bar-scale, 1) * var(--le-scale, 1));
   padding: 0 calc(8px * var(--le-bar-scale, 1) * var(--le-scale, 1) * var(--le-btn-len, 1));
   min-width: calc(34px * var(--le-bar-scale, 1) * var(--le-scale, 1) * var(--le-btn-len, 1));
-  max-width: min(210px, calc(var(--app-vw) - 44px));
+  max-width: min(210px, calc(var(--app-vw) - 44px - var(--safe-left) - var(--safe-right)));
   width: auto;
   justify-content: center;
   border-radius: 9px;
@@ -162,29 +162,29 @@ html #bottom-dock[data-dock-pos="bottom-center"] {
   left: 50%;
   right: auto;
   top: auto;
-  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(14px + var(--safe-bottom));
   height: auto;
   transform: translateX(-50%);
 }
 
 html.is-mobile-landscape-90 #bottom-dock[data-dock-pos="bottom-center"] {
-  bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(10px + var(--safe-bottom));
 }
 
 html #bottom-dock[data-dock-pos="bottom-left"] {
-  left: 12px;
+  left: calc(12px + var(--safe-left));
   right: auto;
   top: auto;
-  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(12px + var(--safe-bottom));
   height: auto;
   transform: none;
 }
 
 html #bottom-dock[data-dock-pos="bottom-right"] {
   left: auto;
-  right: 12px;
+  right: calc(12px + var(--safe-right));
   top: auto;
-  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(12px + var(--safe-bottom));
   height: auto;
   transform: none;
 }
@@ -202,7 +202,7 @@ html #bottom-dock[data-dock-pos="top-center"] {
 }
 
 html #bottom-dock[data-dock-pos="top-left"] {
-  left: 12px;
+  left: calc(12px + var(--safe-left));
   right: auto;
   top: 10px;
   bottom: auto;
@@ -215,7 +215,7 @@ html #bottom-dock[data-dock-pos="top-left"] {
 
 html #bottom-dock[data-dock-pos="top-right"] {
   left: auto;
-  right: 12px;
+  right: calc(12px + var(--safe-right));
   top: 10px;
   bottom: auto;
   height: auto;
@@ -226,7 +226,7 @@ html #bottom-dock[data-dock-pos="top-right"] {
 }
 
 html #bottom-dock[data-dock-pos="left"] {
-  left: 10px;
+  left: calc(10px + var(--safe-left));
   right: auto;
   top: 50%;
   bottom: auto;
@@ -234,8 +234,8 @@ html #bottom-dock[data-dock-pos="left"] {
   transform: translateY(-50%);
   flex-direction: column;
   align-items: stretch;
-  max-width: min(142px, calc(var(--app-vw) * 0.34));
-  max-height: calc(var(--app-vh) - var(--topbar-h) - 24px);
+  max-width: min(142px, calc((var(--app-vw) - var(--safe-left) - var(--safe-right)) * 0.34));
+  max-height: calc(var(--app-vh) - var(--topbar-h) - var(--safe-bar-top) - var(--safe-bottom) - 24px);
   overflow-x: hidden;
   overflow-y: auto;
   padding: calc(6px * var(--le-bar-scale, 1)) calc(5px * var(--le-bar-scale, 1));
@@ -244,15 +244,15 @@ html #bottom-dock[data-dock-pos="left"] {
 
 html #bottom-dock[data-dock-pos="right"] {
   left: auto;
-  right: 10px;
+  right: calc(10px + var(--safe-right));
   top: 50%;
   bottom: auto;
   height: auto;
   transform: translateY(-50%);
   flex-direction: column;
   align-items: stretch;
-  max-width: min(142px, calc(var(--app-vw) * 0.34));
-  max-height: calc(var(--app-vh) - var(--topbar-h) - 24px);
+  max-width: min(142px, calc((var(--app-vw) - var(--safe-left) - var(--safe-right)) * 0.34));
+  max-height: calc(var(--app-vh) - var(--topbar-h) - var(--safe-bar-top) - var(--safe-bottom) - 24px);
   overflow-x: hidden;
   overflow-y: auto;
   padding: calc(6px * var(--le-bar-scale, 1)) calc(5px * var(--le-bar-scale, 1));
@@ -466,7 +466,7 @@ html.is-layout-editor [data-layout-id].is-le-dragging-src {
   font-size: 11px;
   font-weight: 500;
   white-space: nowrap;
-  max-width: calc(var(--app-vw) - 24px);
+  max-width: calc(var(--app-vw) - 24px - var(--safe-left) - var(--safe-right));
   overflow: hidden;
   text-overflow: ellipsis;
   pointer-events: none;
@@ -475,7 +475,7 @@ html.is-layout-editor [data-layout-id].is-le-dragging-src {
 
 .le-mode-banner.is-bottom {
   top: auto;
-  bottom: 10px;
+  bottom: calc(10px + var(--safe-bottom));
 }
 
 .le-banner-dot {
@@ -520,14 +520,14 @@ html.is-layout-editor [data-layout-id].is-le-dragging-src {
   box-shadow: 0 0 0 2px var(--accent-border);
 }
 
-.le-snap-zone[data-snap-pos="top-left"] { top: 12px; left: 12px; width: 26%; height: 48px; }
+.le-snap-zone[data-snap-pos="top-left"] { top: 12px; left: calc(12px + var(--safe-left)); width: 26%; height: 48px; }
 .le-snap-zone[data-snap-pos="top-center"] { top: 12px; left: 50%; transform: translateX(-50%); width: 34%; height: 48px; }
-.le-snap-zone[data-snap-pos="top-right"] { top: 12px; right: 12px; width: 26%; height: 48px; }
-.le-snap-zone[data-snap-pos="left"] { top: 50%; left: 12px; transform: translateY(-50%); width: 92px; height: 48%; }
-.le-snap-zone[data-snap-pos="right"] { top: 50%; right: 12px; transform: translateY(-50%); width: 92px; height: 48%; }
-.le-snap-zone[data-snap-pos="bottom-left"] { bottom: 12px; left: 12px; width: 26%; height: 48px; }
-.le-snap-zone[data-snap-pos="bottom-center"] { bottom: 12px; left: 50%; transform: translateX(-50%); width: 34%; height: 48px; }
-.le-snap-zone[data-snap-pos="bottom-right"] { bottom: 12px; right: 12px; width: 26%; height: 48px; }
+.le-snap-zone[data-snap-pos="top-right"] { top: 12px; right: calc(12px + var(--safe-right)); width: 26%; height: 48px; }
+.le-snap-zone[data-snap-pos="left"] { top: 50%; left: calc(12px + var(--safe-left)); transform: translateY(-50%); width: 92px; height: 48%; }
+.le-snap-zone[data-snap-pos="right"] { top: 50%; right: calc(12px + var(--safe-right)); transform: translateY(-50%); width: 92px; height: 48%; }
+.le-snap-zone[data-snap-pos="bottom-left"] { bottom: calc(12px + var(--safe-bottom)); left: calc(12px + var(--safe-left)); width: 26%; height: 48px; }
+.le-snap-zone[data-snap-pos="bottom-center"] { bottom: calc(12px + var(--safe-bottom)); left: 50%; transform: translateX(-50%); width: 34%; height: 48px; }
+.le-snap-zone[data-snap-pos="bottom-right"] { bottom: calc(12px + var(--safe-bottom)); right: calc(12px + var(--safe-right)); width: 26%; height: 48px; }
 
 /* Botón Hamburguesa flotante arrastrable y su panel */
 .le-fab-btn {

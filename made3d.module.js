@@ -24,6 +24,7 @@ export { computeBounds, computeSceneReference, autoScaleObject, resetAutoScale }
 export {
   isCssLandscape90,
   getLogicalViewportSize,
+  getLogicalSafeAreaInsets,
   clientToViewportPoint,
   clientToLocalPointFromRect,
   clientToLocalPoint,

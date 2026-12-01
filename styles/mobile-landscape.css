@@ -14,7 +14,7 @@
 }
 
 .mobile-rotate-card {
-  width: min(360px, calc(var(--app-vw) - 24px));
+  width: min(360px, calc(var(--app-vw) - 24px - var(--safe-left) - var(--safe-right)));
   align-items: center;
   text-align: center;
   padding: 20px 18px 16px;
@@ -102,7 +102,7 @@
 
 /* Barra unificada de Gizmo + Undo/Redo en modo móvil 90° */
 html.is-mobile-landscape-90 .bottom-dock {
-  bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(10px + var(--safe-bottom));
   padding: 4px 6px;
   gap: 3px;
   border-radius: 12px;
@@ -134,13 +134,13 @@ html.is-mobile-landscape-90 .viewport-wrap.has-anim-cam-btn .bottom-dock .undo-r
 }
 
 html.is-mobile-landscape-90 .viewport-wrap > .undo-redo-bar {
-  right: 10px;
-  bottom: calc(56px + env(safe-area-inset-bottom, 0px));
+  right: calc(10px + var(--safe-right));
+  bottom: calc(56px + var(--safe-bottom));
 }
 
 html.is-mobile-landscape-90 .viewport-wrap > .undo-redo-bar.is-top-left {
   top: 10px;
-  left: 54px;
+  left: calc(54px + var(--safe-left));
   right: auto;
   bottom: auto;
   height: 36px;
@@ -148,34 +148,34 @@ html.is-mobile-landscape-90 .viewport-wrap > .undo-redo-bar.is-top-left {
 }
 
 html.is-mobile-landscape-90 .viewport-wrap.has-anim-cam-btn > .undo-redo-bar.is-top-left {
-  left: 136px;
+  left: calc(136px + var(--safe-left));
 }
 
 html.is-mobile-landscape-90 .gizmo-xyz-panel {
-  bottom: calc(56px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(56px + var(--safe-bottom));
 }
 
 html.is-mobile-landscape-90 .gizmo-readout {
-  bottom: calc(58px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(58px + var(--safe-bottom));
 }
 
 /* En modo edición 90°, pasar los 3 cubos (Cara/Arista/Vértice) al lado derecho */
 html.is-mobile-landscape-90 .edit-sel-bar {
   left: auto;
-  right: 10px;
+  right: calc(10px + var(--safe-right));
   top: 10px;
 }
 
 /* Submenús, popovers y paneles laterales elevados para no chocar con la barra del Gizmo */
 html.is-mobile-landscape-90 .top-popover {
-  top: calc(var(--topbar-h) + 6px);
-  max-height: calc(var(--app-vh) - var(--topbar-h) - 66px);
+  top: calc(var(--topbar-h) + var(--safe-bar-top) + 6px);
+  max-height: calc(var(--app-vh) - var(--topbar-h) - var(--safe-bar-top) - var(--safe-bottom) - 66px);
 }
 
 html.is-mobile-landscape-90 .outliner-drawer {
-  top: calc(var(--topbar-h) + 6px);
-  right: 8px;
-  bottom: calc(58px + env(safe-area-inset-bottom, 0px));
+  top: calc(var(--topbar-h) + var(--safe-bar-top) + 6px);
+  right: calc(8px + var(--safe-right));
+  bottom: calc(58px + var(--safe-bottom));
   border-radius: var(--radius-lg);
   border: 1px solid var(--border-strong);
 }
@@ -223,7 +223,7 @@ html.is-mobile-landscape-90 .tool-cube-btn svg {
 
 html.is-mobile-landscape-90 .paint-uv-card {
   top: 8px;
-  left: 8px;
+  left: calc(8px + var(--safe-left));
   width: 58px;
   height: 58px;
   padding: 3px;
@@ -244,14 +244,14 @@ html.is-mobile-landscape-90 .paint-uv-card-badge {
 html.is-mobile-landscape-90 #paint-brush-bar {
   top: 72px;
   transform: none;
-  max-height: calc(var(--app-vh) - var(--topbar-h) - 134px);
+  max-height: calc(var(--app-vh) - var(--topbar-h) - var(--safe-bar-top) - var(--safe-bottom) - 134px);
   overflow-y: auto;
   scrollbar-width: none;
 }
 
 html.is-mobile-landscape-90 #sculpt-brush-bar,
 html.is-mobile-landscape-90 #rig-tool-bar {
-  max-height: calc(var(--app-vh) - 104px);
+  max-height: calc(var(--app-vh) - var(--topbar-h) - var(--safe-bar-top) - var(--safe-bottom) - 68px);
   overflow-y: auto;
   scrollbar-width: none;
 }
@@ -278,7 +278,7 @@ html.is-mobile-landscape-90 .brush-btn.rig-right-btn span {
 
 html.is-mobile-landscape-90 .side-flyout,
 html.is-mobile-landscape-90 .side-flyout.flyout-wide {
-  max-height: calc(var(--app-vh) - 114px);
+  max-height: calc(var(--app-vh) - var(--topbar-h) - var(--safe-bar-top) - var(--safe-bottom) - 72px);
 }
 
 html.is-mobile-landscape-90 #pop-sculpt-more,
@@ -289,7 +289,7 @@ html.is-mobile-landscape-90 #pop-paint-more {
 }
 
 html.is-mobile-landscape-90 .paint-brushes-flyout {
-  left: 68px;
+  left: calc(68px + var(--safe-left));
   top: 72px;
   transform: none;
 }
@@ -297,7 +297,7 @@ html.is-mobile-landscape-90 .paint-brushes-flyout {
 html.is-mobile-landscape-90 .side-flyout.flyout-right.paint-color-flyout {
   top: -10px;
   bottom: auto;
-  max-height: calc(var(--app-vh) - 108px);
+  max-height: calc(var(--app-vh) - var(--topbar-h) - var(--safe-bar-top) - var(--safe-bottom) - 68px);
 }
 
 html.is-mobile-landscape-90 .paint-color-wheel-wrap {
@@ -307,10 +307,10 @@ html.is-mobile-landscape-90 .paint-color-wheel-wrap {
 
 /* En modo animación 90°, línea de tiempo más pequeña y elevada sobre la barra unificada */
 html.is-mobile-landscape-90 .anim-timeline {
-  width: min(640px, calc(var(--app-vw) - 20px));
-  bottom: calc(54px + env(safe-area-inset-bottom, 0px));
+  width: min(640px, calc(var(--app-vw) - 20px - var(--safe-left) - var(--safe-right)));
+  bottom: calc(54px + var(--safe-bottom));
   min-height: 74px;
-  max-height: calc(var(--app-vh) - 135px);
+  max-height: calc(var(--app-vh) - var(--topbar-h) - var(--safe-bar-top) - var(--safe-bottom) - 96px);
 }
 
 html.is-mobile-landscape-90 .anim-tl-resize {
@@ -327,19 +327,19 @@ html.is-mobile-landscape-90 .tl-icon-btn {
 }
 
 html.is-mobile-landscape-90 .viewport-wrap.is-anim-mode .gizmo-xyz-panel {
-  bottom: calc(54px + var(--anim-tl-height, 90px) + 8px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(54px + var(--anim-tl-height, 90px) + 8px + var(--safe-bottom));
 }
 
 html.is-mobile-landscape-90 .viewport-wrap.is-anim-mode .gizmo-readout {
-  bottom: calc(54px + var(--anim-tl-height, 90px) + 10px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(54px + var(--anim-tl-height, 90px) + 10px + var(--safe-bottom));
 }
 
 html.is-mobile-landscape-90 .anim-manager-popover {
-  max-height: calc(var(--app-vh) - 120px);
+  max-height: calc(var(--app-vh) - var(--topbar-h) - var(--safe-bar-top) - var(--safe-bottom) - 82px);
 }
 
 html.is-mobile-landscape-90 .tl-popover {
-  max-height: calc(var(--app-vh) - 145px);
+  max-height: calc(var(--app-vh) - var(--topbar-h) - var(--safe-bar-top) - var(--safe-bottom) - 105px);
   overflow-y: auto;
 }
 
@@ -388,7 +388,7 @@ html.is-mobile-landscape-90 .tl-popover {
 
 @media (max-width: 480px) {
   .topbar {
-    padding: 0 calc(6px + env(safe-area-inset-right, 0px)) 0 calc(6px + env(safe-area-inset-left, 0px));
+    padding: var(--safe-bar-top) calc(6px + var(--safe-right)) 0 calc(6px + var(--safe-left));
     gap: 4px;
   }
   .topbar-left,
@@ -419,7 +419,7 @@ html.is-mobile-landscape-90 .tl-popover {
 }
 
 html.is-mobile-landscape-90 .topbar {
-  padding: 0 10px;
+  padding: var(--safe-bar-top) calc(10px + var(--safe-right)) 0 calc(10px + var(--safe-left));
   gap: 6px;
 }
 

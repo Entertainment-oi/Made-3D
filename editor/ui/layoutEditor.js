@@ -2,6 +2,7 @@ import {
   clientToLocalPoint,
   clientToViewportPoint,
   getLogicalViewportSize,
+  getLogicalSafeAreaInsets,
 } from '../../made3d.module.js';
 import { dom, setStatus } from '../dom.js';
 import { viewport } from '../store.js';
@@ -382,17 +383,23 @@ export function initLayoutEditor() {
 
   // Floating button position in logical viewport space
   const initialSize = getLogicalViewportSize();
+  const initialSafe = getLogicalSafeAreaInsets();
   const fabPos = {
-    x: Math.max(12, initialSize.width - 66),
-    y: Math.max(58, Math.round(initialSize.height * 0.42)),
+    x: Math.max(12 + initialSafe.left, initialSize.width - 66 - initialSafe.right),
+    y: Math.max(initialSafe.topbarH + initialSafe.barTop + 16, Math.round(initialSize.height * 0.42)),
   };
 
   function clampAndPlaceFab() {
     const vp = getLogicalViewportSize();
+    const safe = getLogicalSafeAreaInsets();
     const btnW = fabBtn.offsetWidth || 46;
     const btnH = fabBtn.offsetHeight || 46;
-    fabPos.x = Math.max(8, Math.min(vp.width - btnW - 8, fabPos.x));
-    fabPos.y = Math.max(50, Math.min(vp.height - btnH - 8, fabPos.y));
+    const minX = 8 + safe.left;
+    const maxX = Math.max(minX, vp.width - btnW - 8 - safe.right);
+    const minY = safe.topbarH + safe.barTop + 8;
+    const maxY = Math.max(minY, vp.height - btnH - 8 - safe.bottom);
+    fabPos.x = Math.max(minX, Math.min(maxX, fabPos.x));
+    fabPos.y = Math.max(minY, Math.min(maxY, fabPos.y));
     fabBtn.style.left = `${Math.round(fabPos.x)}px`;
     fabBtn.style.top = `${Math.round(fabPos.y)}px`;
     positionFabPanel();
@@ -401,9 +408,14 @@ export function initLayoutEditor() {
   function positionFabPanel() {
     if (fabPanel.hidden) return;
     const vp = getLogicalViewportSize();
+    const safe = getLogicalSafeAreaInsets();
     const pad = 10;
-    const panelW = Math.min(308, Math.max(230, vp.width - pad * 2));
-    const maxPanelH = Math.max(200, vp.height - 68);
+    const padLeft = pad + safe.left;
+    const padRight = pad + safe.right;
+    const minTop = safe.topbarH + safe.barTop + 8;
+    const padBottom = pad + safe.bottom;
+    const panelW = Math.min(308, Math.max(200, vp.width - padLeft - padRight));
+    const maxPanelH = Math.max(180, vp.height - minTop - padBottom);
     fabPanel.style.width = `${panelW}px`;
     fabPanel.style.maxHeight = `${maxPanelH}px`;
 
@@ -413,11 +425,11 @@ export function initLayoutEditor() {
 
     // Prefer opening to the left of the FAB button if on right half, else to the right
     let px = fabPos.x > vp.width * 0.5 ? fabPos.x - panelW - 10 : fabPos.x + btnW + 10;
-    if (px < pad || px + panelW > vp.width - pad) {
-      px = Math.max(pad, Math.min(vp.width - panelW - pad, fabPos.x + btnW * 0.5 - panelW * 0.5));
+    if (px < padLeft || px + panelW > vp.width - padRight) {
+      px = Math.max(padLeft, Math.min(vp.width - panelW - padRight, fabPos.x + btnW * 0.5 - panelW * 0.5));
     }
     let py = fabPos.y + btnH * 0.5 - panelH * 0.45;
-    py = Math.max(50, Math.min(vp.height - panelH - pad, py));
+    py = Math.max(minTop, Math.min(vp.height - panelH - padBottom, py));
 
     fabPanel.style.left = `${Math.round(px)}px`;
     fabPanel.style.top = `${Math.round(py)}px`;

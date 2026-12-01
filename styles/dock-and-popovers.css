@@ -4,7 +4,7 @@
 .gizmo-xyz-panel {
   position: absolute;
   left: 50%;
-  bottom: calc(70px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(70px + var(--safe-bottom));
   transform: translateX(-50%);
   z-index: 28;
   display: flex;
@@ -86,8 +86,8 @@
 
 .undo-redo-bar {
   position: absolute;
-  right: 12px;
-  bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+  right: calc(12px + var(--safe-right));
+  bottom: calc(64px + var(--safe-bottom));
   z-index: 26;
   display: flex;
   align-items: center;
@@ -127,14 +127,14 @@
 .bottom-dock {
   position: absolute;
   left: 50%;
-  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(14px + var(--safe-bottom));
   transform: translateX(-50%);
   z-index: 25;
   display: flex;
   align-items: center;
   gap: 4px;
   padding: 5px 8px;
-  max-width: calc(var(--app-vw) - 20px);
+  max-width: calc(var(--app-vw) - 20px - var(--safe-left) - var(--safe-right));
   overflow-x: auto;
   scrollbar-width: none;
   border-radius: 14px;
@@ -213,18 +213,18 @@
    ============================================================ */
 .popover-backdrop {
   position: fixed;
-  inset: var(--topbar-h) 0 0 0;
+  inset: calc(var(--topbar-h) + var(--safe-bar-top)) 0 0 0;
   z-index: 36;
   background: rgba(0, 0, 0, 0.25);
 }
 
 .top-popover {
   position: fixed;
-  top: calc(var(--topbar-h) + 8px);
-  left: 12px;
+  top: calc(var(--topbar-h) + var(--safe-bar-top) + 8px);
+  left: calc(12px + var(--safe-left));
   z-index: 45;
-  width: min(334px, calc(var(--app-vw) - 24px));
-  max-height: calc(var(--app-vh) - var(--topbar-h) - 96px);
+  width: min(334px, calc(var(--app-vw) - 24px - var(--safe-left) - var(--safe-right)));
+  max-height: calc(var(--app-vh) - var(--topbar-h) - var(--safe-bar-top) - var(--safe-bottom) - 96px);
   display: flex;
   flex-direction: column;
   background: var(--panel);
@@ -240,19 +240,19 @@
 }
 
 .top-popover.popover-wide {
-  width: min(358px, calc(var(--app-vw) - 24px));
+  width: min(358px, calc(var(--app-vw) - 24px - var(--safe-left) - var(--safe-right)));
 }
 
 .top-popover.popover-mode {
-  left: min(140px, calc(var(--app-vw) - 216px));
-  width: min(210px, calc(var(--app-vw) - 24px));
+  left: min(calc(140px + var(--safe-left)), calc(var(--app-vw) - 216px - var(--safe-right)));
+  width: min(210px, calc(var(--app-vw) - 24px - var(--safe-left) - var(--safe-right)));
   padding: 6px;
 }
 
 .top-popover.popover-mode .menu-stack {
   flex: 1;
   min-height: 0;
-  max-height: calc(var(--app-vh) - var(--topbar-h) - 110px);
+  max-height: calc(var(--app-vh) - var(--topbar-h) - var(--safe-bar-top) - var(--safe-bottom) - 110px);
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 2px 4px 2px 2px;
@@ -261,7 +261,7 @@
 }
 
 html.is-mobile-landscape-90 .top-popover.popover-mode .menu-stack {
-  max-height: calc(var(--app-vh) - var(--topbar-h) - 80px);
+  max-height: calc(var(--app-vh) - var(--topbar-h) - var(--safe-bar-top) - var(--safe-bottom) - 80px);
 }
 
 .top-popover.popover-mode .menu-stack::-webkit-scrollbar {
@@ -284,7 +284,7 @@ html.is-mobile-landscape-90 .top-popover.popover-mode .menu-stack {
 
 #menu-settings {
   left: auto;
-  right: 12px;
+  right: calc(12px + var(--safe-right));
 }
 
 .popover-tabs {
@@ -893,11 +893,11 @@ input[type="range"]:disabled {
    ============================================================ */
 .outliner-drawer {
   position: fixed;
-  top: calc(var(--topbar-h) + 8px);
-  right: 12px;
-  bottom: 84px;
+  top: calc(var(--topbar-h) + var(--safe-bar-top) + 8px);
+  right: calc(12px + var(--safe-right));
+  bottom: calc(84px + var(--safe-bottom));
   z-index: 45;
-  width: min(326px, calc(var(--app-vw) - 24px));
+  width: min(326px, calc(var(--app-vw) - 24px - var(--safe-left) - var(--safe-right)));
   display: flex;
   flex-direction: column;
   background: var(--panel);
@@ -1191,7 +1191,7 @@ input[type="range"]:disabled {
   justify-content: center;
   background: rgba(10, 11, 15, 0.86);
   backdrop-filter: blur(8px);
-  padding: 20px;
+  padding: calc(20px + var(--safe-top)) calc(20px + var(--safe-right)) calc(20px + var(--safe-bottom)) calc(20px + var(--safe-left));
 }
 
 .drop-card,
@@ -1231,7 +1231,7 @@ input[type="range"]:disabled {
 @media (max-width: 900px) {
   .topbar {
     gap: 4px;
-    padding: 0 6px;
+    padding: var(--safe-bar-top) calc(6px + var(--safe-right)) 0 calc(6px + var(--safe-left));
   }
 
   .topbar-left,
@@ -1279,13 +1279,13 @@ input[type="range"]:disabled {
   }
 
   .undo-redo-bar {
-    right: 8px;
-    bottom: calc(68px + env(safe-area-inset-bottom, 0px));
+    right: calc(8px + var(--safe-right));
+    bottom: calc(68px + var(--safe-bottom));
   }
 
   .gizmo-xyz-panel {
-    bottom: calc(116px + env(safe-area-inset-bottom, 0px));
-    max-width: calc(var(--app-vw) - 16px);
+    bottom: calc(116px + var(--safe-bottom));
+    max-width: calc(var(--app-vw) - 16px - var(--safe-left) - var(--safe-right));
     padding: 6px 8px;
     gap: 6px;
   }
@@ -1295,7 +1295,7 @@ input[type="range"]:disabled {
   }
 
   .float-bar-left {
-    left: 6px;
+    left: calc(6px + var(--safe-left));
     padding: 4px;
   }
 
@@ -1306,7 +1306,7 @@ input[type="range"]:disabled {
   }
 
   .float-bar-right {
-    right: 6px;
+    right: calc(6px + var(--safe-right));
     width: 38px;
     gap: 5px;
     padding: 6px 3px;
@@ -1324,16 +1324,16 @@ input[type="range"]:disabled {
 
   .side-flyout,
   .side-flyout.flyout-wide {
-    width: min(238px, calc(var(--app-vw) - 74px));
-    max-height: calc(var(--app-vh) - 135px);
+    width: min(238px, calc(var(--app-vw) - 74px - var(--safe-left) - var(--safe-right)));
+    max-height: calc(var(--app-vh) - 135px - var(--safe-bottom));
   }
 
   .paint-brushes-flyout {
-    left: 68px;
+    left: calc(68px + var(--safe-left));
   }
 
   .side-flyout.flyout-right.paint-color-flyout {
-    width: min(220px, calc(var(--app-vw) - 64px));
+    width: min(220px, calc(var(--app-vw) - 64px - var(--safe-left) - var(--safe-right)));
   }
 
   .paint-color-wheel-wrap {
@@ -1342,12 +1342,22 @@ input[type="range"]:disabled {
   }
 
   .outliner-drawer {
-    top: var(--topbar-h);
-    right: 0;
-    bottom: 0;
-    width: min(320px, calc(var(--app-vw) * 0.88));
+    top: calc(var(--topbar-h) + var(--safe-bar-top));
+    right: var(--safe-right);
+    bottom: var(--safe-bottom);
+    width: min(320px, calc((var(--app-vw) - var(--safe-left) - var(--safe-right)) * 0.88));
     border-radius: 0;
     border-right: none;
+  }
+}
+
+@media (max-width: 900px) and (pointer: coarse) {
+  .outliner-drawer {
+    top: calc(var(--topbar-h) + var(--safe-bar-top) + 6px);
+    right: calc(6px + var(--safe-right));
+    bottom: calc(8px + var(--safe-bottom));
+    border-radius: var(--radius-lg);
+    border-right: 1px solid var(--border-strong);
   }
 }
 

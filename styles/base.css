@@ -30,11 +30,35 @@
   --mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --app-vw: 100vw;
   --app-vh: 100vh;
+  --safe-env-top: env(safe-area-inset-top, 0px);
+  --safe-env-right: env(safe-area-inset-right, 0px);
+  --safe-env-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-env-left: env(safe-area-inset-left, 0px);
+  --safe-top: var(--safe-env-top);
+  --safe-right: var(--safe-env-right);
+  --safe-bottom: var(--safe-env-bottom);
+  --safe-left: var(--safe-env-left);
+  --safe-bar-top: var(--safe-env-top);
+}
+
+@media (pointer: coarse) {
+  :root {
+    --safe-top: max(var(--safe-env-top), 10px);
+    --safe-right: max(var(--safe-env-right), 16px);
+    --safe-bottom: max(var(--safe-env-bottom), 16px);
+    --safe-left: max(var(--safe-env-left), 16px);
+    --safe-bar-top: max(var(--safe-env-top), 4px);
+  }
 }
 
 html.is-mobile-landscape-90 {
   --app-vw: 100vh;
   --app-vh: 100vw;
+  --safe-top: max(var(--safe-env-right), 8px);
+  --safe-right: max(var(--safe-env-bottom), 18px);
+  --safe-bottom: max(var(--safe-env-left), 16px);
+  --safe-left: max(var(--safe-env-top), 18px);
+  --safe-bar-top: max(var(--safe-env-right), 4px);
 }
 
 @supports (height: 100dvh) {
@@ -184,8 +208,8 @@ html.is-mobile-landscape-90 .app-shell {
 .topbar {
   position: relative;
   z-index: 40;
-  height: var(--topbar-h);
-  padding: 0 calc(10px + env(safe-area-inset-right, 0px)) 0 calc(10px + env(safe-area-inset-left, 0px));
+  height: calc(var(--topbar-h) + var(--safe-bar-top));
+  padding: var(--safe-bar-top) calc(10px + var(--safe-right)) 0 calc(10px + var(--safe-left));
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -329,7 +353,7 @@ html.is-mobile-landscape-90 .app-shell {
   left: 50%;
   transform: translateX(-50%);
   z-index: 55;
-  max-width: min(520px, calc(var(--app-vw) - 32px));
+  max-width: min(520px, calc(var(--app-vw) - 32px - var(--safe-left) - var(--safe-right)));
   padding: 7px 14px;
   border-radius: 10px;
   background: var(--panel);
@@ -342,7 +366,7 @@ html.is-mobile-landscape-90 .app-shell {
 
 .gizmo-readout {
   position: absolute;
-  bottom: calc(74px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(74px + var(--safe-bottom));
   left: 50%;
   transform: translateX(-50%);
   z-index: 28;
@@ -359,7 +383,7 @@ html.is-mobile-landscape-90 .app-shell {
 .rec-indicator {
   position: absolute;
   top: 12px;
-  right: 12px;
+  right: calc(12px + var(--safe-right));
   z-index: 32;
   display: inline-flex;
   align-items: center;
@@ -375,12 +399,12 @@ html.is-mobile-landscape-90 .app-shell {
 
 .viewport-wrap.is-camera-view .rec-indicator {
   top: auto;
-  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
-  right: 12px;
+  bottom: calc(12px + var(--safe-bottom));
+  right: calc(12px + var(--safe-right));
 }
 
 .viewport-wrap.is-camera-view.is-anim-mode .rec-indicator {
-  bottom: calc(var(--anim-tl-height, 148px) + 18px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(var(--anim-tl-height, 148px) + 18px + var(--safe-bottom));
 }
 
 .viewport-wrap.is-camera-view .bottom-dock,
@@ -456,7 +480,7 @@ html.is-mobile-landscape-90 .app-shell {
   top: 10px;
   left: 50%;
   transform: translateX(-50%);
-  max-width: calc(var(--app-vw) - 16px);
+  max-width: calc(var(--app-vw) - 16px - var(--safe-left) - var(--safe-right));
   display: flex;
   flex-direction: column;
   align-items: center;

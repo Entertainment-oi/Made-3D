@@ -4,7 +4,7 @@
 .edit-sel-bar {
   position: absolute;
   top: 12px;
-  left: 12px;
+  left: calc(12px + var(--safe-left));
   z-index: 22;
   display: flex;
   align-items: center;
@@ -60,13 +60,13 @@
 }
 
 .float-bar-left {
-  left: 12px;
+  left: calc(12px + var(--safe-left));
 }
 
 #sculpt-brush-bar,
 #paint-brush-bar,
 #rig-weights-bar {
-  max-height: calc(var(--app-vh) - 140px);
+  max-height: calc(var(--app-vh) - 140px - var(--safe-bottom));
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: none;
@@ -86,7 +86,7 @@
 }
 
 .float-bar-right {
-  right: 10px;
+  right: calc(10px + var(--safe-right));
   width: 46px;
   gap: 6px;
   padding: 8px 3px;
@@ -127,7 +127,7 @@
 .paint-uv-card {
   position: absolute;
   top: 12px;
-  left: 12px;
+  left: calc(12px + var(--safe-left));
   z-index: 23;
   width: 92px;
   height: 92px;
@@ -239,7 +239,7 @@
 }
 
 .paint-brushes-flyout {
-  left: 80px;
+  left: calc(80px + var(--safe-left));
   top: 50%;
   transform: translateY(-50%);
   width: 248px;
@@ -526,7 +526,7 @@
   top: 50%;
   transform: translateY(-50%);
   width: 236px;
-  max-height: min(440px, calc(var(--app-vh) - 130px));
+  max-height: min(440px, calc(var(--app-vh) - 130px - var(--safe-bottom)));
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 10px;

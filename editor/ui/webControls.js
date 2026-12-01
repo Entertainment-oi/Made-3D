@@ -1,6 +1,7 @@
 import {
   isCssLandscape90,
   getLogicalViewportSize,
+  getLogicalSafeAreaInsets,
   clientToLocalPoint,
 } from '../../made3d.module.js';
 import {
@@ -100,20 +101,25 @@ export function computePopoverPosition({
   viewportW = 360,
   viewportH = 640,
   margin = 8,
+  insets = null,
   preferSide = 'vertical',
 } = {}) {
   const safeVpW = Math.max(120, Number(viewportW || 360));
   const safeVpH = Math.max(120, Number(viewportH || 640));
   const m = Math.max(4, Number(margin || 8));
-  const maxW = Math.max(110, safeVpW - m * 2);
-  const maxH = Math.max(96, safeVpH - m * 2);
+  const padLeft = m + Math.max(0, Number(insets?.left || 0));
+  const padRight = m + Math.max(0, Number(insets?.right || 0));
+  const padTop = m + Math.max(0, Number(insets?.top || 0));
+  const padBottom = m + Math.max(0, Number(insets?.bottom || 0));
+  const maxW = Math.max(110, safeVpW - padLeft - padRight);
+  const maxH = Math.max(96, safeVpH - padTop - padBottom);
   const w = Math.min(maxW, Math.max(80, Number(panelW || 220)));
 
   if (!anchorLogicalRect) {
     const h = Math.min(maxH, Number(panelH || 260));
     return {
-      left: Math.round((safeVpW - w) * 0.5),
-      top: Math.round((safeVpH - h) * 0.5),
+      left: Math.round(padLeft + Math.max(0, (safeVpW - padLeft - padRight - w) * 0.5)),
+      top: Math.round(padTop + Math.max(0, (safeVpH - padTop - padBottom - h) * 0.5)),
       width: Math.round(w),
       maxHeight: Math.round(maxH),
     };
@@ -122,16 +128,16 @@ export function computePopoverPosition({
   const a = anchorLogicalRect;
 
   if (preferSide === 'horizontal') {
-    const spaceRight = safeVpW - a.right - m - 6;
-    const spaceLeft = a.left - m - 6;
+    const spaceRight = safeVpW - a.right - padRight - 6;
+    const spaceLeft = a.left - padLeft - 6;
     let left;
     if (spaceRight >= w || spaceRight >= spaceLeft) {
-      left = Math.min(safeVpW - w - m, a.right + 6);
+      left = Math.min(safeVpW - w - padRight, a.right + 6);
     } else {
-      left = Math.max(m, a.left - w - 6);
+      left = Math.max(padLeft, a.left - w - 6);
     }
     const h = Math.min(maxH, Number(panelH || 260));
-    const top = Math.max(m, Math.min(safeVpH - h - m, a.top));
+    const top = Math.max(padTop, Math.min(safeVpH - h - padBottom, a.top));
     return {
       left: Math.round(left),
       top: Math.round(top),
@@ -140,20 +146,20 @@ export function computePopoverPosition({
     };
   }
 
-  const spaceBelow = safeVpH - a.bottom - m - 4;
-  const spaceAbove = a.top - m - 4;
+  const spaceBelow = safeVpH - a.bottom - padBottom - 4;
+  const spaceAbove = a.top - padTop - 4;
   const openBelow = spaceBelow >= Math.min(panelH, 160) || spaceBelow >= spaceAbove;
   const availH = Math.max(92, Math.min(maxH, openBelow ? spaceBelow : spaceAbove));
   const usedH = Math.min(availH, Number(panelH || availH));
 
   let top = openBelow ? a.bottom + 4 : a.top - usedH - 4;
-  top = Math.max(m, Math.min(safeVpH - usedH - m, top));
+  top = Math.max(padTop, Math.min(safeVpH - usedH - padBottom, top));
 
   let left = a.left;
-  if (left + w > safeVpW - m) {
+  if (left + w > safeVpW - padRight) {
     left = a.right - w;
   }
-  left = Math.max(m, Math.min(safeVpW - w - m, left));
+  left = Math.max(padLeft, Math.min(safeVpW - w - padRight, left));
 
   return {
     left: Math.round(left),
@@ -321,6 +327,7 @@ function positionSelectMenu(select) {
 
   const desiredW = Math.max(185, Math.min(310, Math.max(logicalAnchor.width, 210)));
   const estH = Math.min(320, Math.max(120, overlay.menu.offsetHeight || 240));
+  const safe = getLogicalSafeAreaInsets();
   const pos = computePopoverPosition({
     anchorLogicalRect: logicalAnchor,
     panelW: desiredW,
@@ -328,6 +335,7 @@ function positionSelectMenu(select) {
     viewportW: vpW,
     viewportH: vpH,
     margin: 8,
+    insets: safe,
   });
 
   overlay.menu.style.width = `${pos.width}px`;
@@ -651,11 +659,18 @@ function positionColorOverlayPanel() {
 
   const cardW = overlay.panel.offsetWidth || (isRot90 ? 344 : 264);
   const cardH = overlay.panel.offsetHeight || (isRot90 ? 250 : 352);
+  const safe = getLogicalSafeAreaInsets();
 
   if (isRot90 && vpH <= 440) {
-    overlay.panel.style.left = `${Math.round(Math.max(8, (vpW - cardW) * 0.5))}px`;
-    overlay.panel.style.top = `${Math.round(Math.max(8, (vpH - cardH) * 0.5))}px`;
-    overlay.panel.style.maxHeight = `${Math.round(vpH - 16)}px`;
+    const minX = 8 + safe.left;
+    const maxX = Math.max(minX, vpW - cardW - 8 - safe.right);
+    const minY = 8 + safe.top;
+    const availH = Math.max(120, vpH - 16 - safe.top - safe.bottom);
+    const usedH = Math.min(cardH, availH);
+    const maxY = Math.max(minY, vpH - usedH - 8 - safe.bottom);
+    overlay.panel.style.left = `${Math.round(Math.min(maxX, Math.max(minX, (vpW + safe.left - safe.right - cardW) * 0.5)))}px`;
+    overlay.panel.style.top = `${Math.round(Math.min(maxY, Math.max(minY, (vpH + safe.top - safe.bottom - usedH) * 0.5)))}px`;
+    overlay.panel.style.maxHeight = `${Math.round(availH)}px`;
     return;
   }
 
@@ -666,6 +681,7 @@ function positionColorOverlayPanel() {
     viewportW: vpW,
     viewportH: vpH,
     margin: 10,
+    insets: safe,
     preferSide: vpW > 540 ? 'horizontal' : 'vertical',
   });
   overlay.panel.style.left = `${pos.left}px`;

@@ -1,4 +1,4 @@
-import { clientToLocalPoint } from '../../made3d.module.js';
+import { clientToLocalPoint, getLogicalSafeAreaInsets } from '../../made3d.module.js';
 import { dom, setStatus } from '../dom.js';
 import { viewport, sceneStore, lighting, sculpt, edit, rig, paint } from '../store.js';
 import { resetCamera, syncShadowResolutionUI } from '../viewport.js';
@@ -57,14 +57,17 @@ export function openViewportContextMenu(clientX, clientY) {
 
   const menuW = menu.offsetWidth || 228;
   const menuH = menu.offsetHeight || 240;
+  const safe = getLogicalSafeAreaInsets();
   const pad = 10;
-  const maxX = Math.max(pad, wrapW - menuW - pad);
-  const maxY = Math.max(pad, wrapH - menuH - pad);
+  const minX = pad + safe.left;
+  const maxX = Math.max(minX, wrapW - menuW - pad - safe.right);
+  const minY = pad;
+  const maxY = Math.max(minY, wrapH - menuH - pad - safe.bottom);
 
-  const left = Math.min(Math.max(pad, Math.round(lx - menuW * 0.5)), maxX);
+  const left = Math.min(Math.max(minX, Math.round(lx - menuW * 0.5)), maxX);
   const preferAbove = ly > menuH + 24;
   const rawTop = preferAbove ? ly - menuH - 12 : ly + 12;
-  const top = Math.min(Math.max(pad, Math.round(rawTop)), maxY);
+  const top = Math.min(Math.max(minY, Math.round(rawTop)), maxY);
 
   menu.style.left = `${left}px`;
   menu.style.top = `${top}px`;

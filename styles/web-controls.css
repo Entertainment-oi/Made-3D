@@ -244,7 +244,7 @@ html.is-mobile-landscape-90 .m3d-portal-layer {
 
 .m3d-color-panel {
   position: absolute;
-  width: min(272px, calc(var(--app-vw) - 20px));
+  width: min(272px, calc(var(--app-vw) - 20px - var(--safe-left) - var(--safe-right)));
   background: var(--panel);
   border: 1px solid var(--border-strong);
   border-radius: 14px;
@@ -424,7 +424,7 @@ html.is-mobile-landscape-90 .m3d-portal-layer {
 }
 
 html.is-mobile-landscape-90 .m3d-color-panel {
-  width: min(372px, calc(var(--app-vw) - 20px));
+  width: min(372px, calc(var(--app-vw) - 20px - var(--safe-left) - var(--safe-right)));
   padding: 8px 10px 9px;
   gap: 7px;
 }
@@ -453,7 +453,7 @@ html.is-mobile-landscape-90 .m3d-color-wheel-wrap {
   left: 50%;
   bottom: 0;
   transform: translateX(-50%);
-  width: min(680px, var(--app-vw));
+  width: min(680px, calc(var(--app-vw) - var(--safe-left) - var(--safe-right)));
   background: var(--panel-solid);
   border-top: 1px solid var(--border-strong);
   border-left: 1px solid var(--border);
@@ -461,7 +461,7 @@ html.is-mobile-landscape-90 .m3d-color-wheel-wrap {
   border-radius: 14px 14px 0 0;
   box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.65);
   backdrop-filter: blur(18px);
-  padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
+  padding: 6px 8px calc(6px + var(--safe-bottom));
   display: flex;
   flex-direction: column;
   gap: 5px;
@@ -640,7 +640,7 @@ html.is-mobile-landscape-90 .m3d-color-wheel-wrap {
 }
 
 html.is-mobile-landscape-90 .m3d-vk-dock {
-  padding: 4px 6px 5px;
+  padding: 4px 6px calc(5px + var(--safe-bottom));
   gap: 3px;
 }
 

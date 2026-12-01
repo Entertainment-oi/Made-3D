@@ -102,3 +102,52 @@ export function isMobilePhoneDevice(env = {}) {
   const shortSide = Math.min(sw || Infinity, sh || Infinity);
   return Boolean(coarse && touchPoints > 0 && shortSide <= 600);
 }
+
+let _safeProbe = null;
+
+export function getLogicalSafeAreaInsets(
+  doc = typeof document !== 'undefined' ? document : null,
+  win = typeof window !== 'undefined' ? window : null
+) {
+  const zero = { top: 0, right: 0, bottom: 0, left: 0, barTop: 0, topbarH: 42 };
+  if (!doc?.documentElement || typeof win?.getComputedStyle !== 'function') {
+    return zero;
+  }
+
+  const num = (v, fallback = 0) => {
+    const n = parseFloat(v);
+    return Number.isFinite(n) && n >= 0 ? n : fallback;
+  };
+
+  if (doc.body && typeof doc.createElement === 'function') {
+    if (!_safeProbe || _safeProbe.ownerDocument !== doc || !_safeProbe.isConnected) {
+      _safeProbe = doc.createElement('div');
+      _safeProbe.setAttribute('aria-hidden', 'true');
+      _safeProbe.style.cssText =
+        'position:fixed;visibility:hidden;pointer-events:none;width:0;margin:0;border:0;' +
+        'top:var(--safe-bar-top,0px);height:var(--topbar-h,42px);' +
+        'padding:var(--safe-top,0px) var(--safe-right,0px) var(--safe-bottom,0px) var(--safe-left,0px);';
+      doc.body.appendChild(_safeProbe);
+    }
+    const cs = win.getComputedStyle(_safeProbe);
+    return {
+      top: num(cs.paddingTop, 0),
+      right: num(cs.paddingRight, 0),
+      bottom: num(cs.paddingBottom, 0),
+      left: num(cs.paddingLeft, 0),
+      barTop: num(cs.top, 0),
+      topbarH: num(cs.height, 42) || 42,
+    };
+  }
+
+  const rootStyle = win.getComputedStyle(doc.documentElement);
+  return {
+    top: num(rootStyle.getPropertyValue('--safe-top'), 0),
+    right: num(rootStyle.getPropertyValue('--safe-right'), 0),
+    bottom: num(rootStyle.getPropertyValue('--safe-bottom'), 0),
+    left: num(rootStyle.getPropertyValue('--safe-left'), 0),
+    barTop: num(rootStyle.getPropertyValue('--safe-bar-top'), 0),
+    topbarH: num(rootStyle.getPropertyValue('--topbar-h'), 42) || 42,
+  };
+}
+

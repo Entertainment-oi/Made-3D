@@ -68,7 +68,19 @@ export default defineConfig(() => {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2,wasm,json}'],
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
           navigateFallback: null,
-          ignoreURLParametersMatching: [/^project$/, /^preload$/, /^layoutEditor$/],
+          skipWaiting: true,
+          clientsClaim: true,
+          ignoreURLParametersMatching: [
+            /^project$/,
+            /^preload$/,
+            /^made3d_preload$/,
+            /^layoutEditor$/,
+            /^section$/,
+            /^pref$/,
+            /^editorMode$/,
+            /^profileId$/,
+            /^new$/,
+          ],
           cleanupOutdatedCaches: true,
           runtimeCaching: [
             {
@@ -102,7 +114,7 @@ export default defineConfig(() => {
           ],
         },
         devOptions: {
-          enabled: true,
+          enabled: false,
           type: 'module',
           navigateFallback: undefined,
         },

@@ -901,20 +901,38 @@ test('safeArea syncs screen corners classes, preserves preference across non-pho
   }
 });
 
-test('service worker bumps cache version past v3, precaches safeArea assets, and uses no-store network-first', () => {
+test('service worker bumps cache version past v6, purges stale workbox caches, bypasses auth redirects cleanly, and disables dev-sw conflict', () => {
   const swCode = readRoot('sw.js');
   const cacheMatch = swCode.match(/const CACHE_NAME = 'made3d-studio-static-v(\d+)';/);
   assert.ok(cacheMatch, 'Missing static cache version in sw.js');
-  assert.ok(Number(cacheMatch[1]) >= 5, `Expected CACHE_NAME >= v5, got v${cacheMatch[1]}`);
+  assert.ok(Number(cacheMatch[1]) >= 7, `Expected CACHE_NAME >= v7, got v${cacheMatch[1]}`);
   assert.match(swCode, /'\.\/editor\/ui\/safeArea\.js'/);
   assert.match(swCode, /'\.\/editor\/ui\/pageTransition\.js'/);
   assert.match(swCode, /'\.\/styles\/base\.css'/);
   assert.match(swCode, /cache:\s*'no-store'/);
   assert.match(swCode, /caches\.delete\(key\)/);
+  assert.match(swCode, /key\.startsWith\('workbox-'\)/);
+  assert.match(swCode, /key\.startsWith\('vite-pwa-'\)/);
+  assert.match(swCode, /SKIP_WAITING/);
+  assert.match(swCode, /__aistudio_auth_token/);
+  assert.match(swCode, /__session_index/);
+  assert.match(swCode, /response\.redirected/);
+  assert.match(swCode, /url\.origin \+ url\.pathname/);
 
   const pwaCode = readRoot('editor/ui/pwa.js');
+  assert.match(pwaCode, /getRegistrations/);
+  assert.match(pwaCode, /SKIP_WAITING/);
+  assert.match(pwaCode, /__aistudio_auth_token/);
+  assert.match(pwaCode, /made3d_sw_reload_ts/);
   assert.match(pwaCode, /controllerchange/);
   assert.match(pwaCode, /window\.location\.reload\(\)/);
+
+  const viteCode = readRoot('vite.config.js');
+  assert.match(viteCode, /devOptions:\s*\{[\s\S]*enabled:\s*false/);
+  assert.match(viteCode, /skipWaiting:\s*true/);
+  assert.match(viteCode, /clientsClaim:\s*true/);
+  assert.match(viteCode, /ignoreURLParametersMatching:[\s\S]*made3d_preload/);
+  assert.match(viteCode, /ignoreURLParametersMatching:[\s\S]*\/\^new\$\//);
 });
 
 test('app.js and settings.js initialize orientation and safe-area sync before async init or early events', () => {

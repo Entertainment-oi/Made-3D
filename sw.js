@@ -1,4 +1,4 @@
-const CACHE_NAME = 'made3d-studio-static-v5';
+const CACHE_NAME = 'made3d-studio-static-v7';
 
 const CORE_PRECACHE_ASSETS = [
   './',
@@ -41,7 +41,16 @@ const CORE_PRECACHE_ASSETS = [
 function isCacheableStaticRequest(url) {
   if (url.origin !== self.location.origin) return false;
   if (
+    url.searchParams.has('__aistudio_auth_token') ||
+    url.searchParams.has('__session_index')
+  ) {
+    return false;
+  }
+  if (
+    url.pathname.startsWith('/_/') ||
+    url.pathname.startsWith('/__') ||
     url.pathname.includes('/@vite/') ||
+    url.pathname.includes('/@id/') ||
     url.pathname.includes('/@fs/') ||
     url.pathname.includes('/node_modules/')
   ) {
@@ -49,6 +58,12 @@ function isCacheableStaticRequest(url) {
   }
   return true;
 }
+
+self.addEventListener('message', (event) => {
+  if (event?.data?.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
+});
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -73,13 +88,44 @@ self.addEventListener('activate', (event) => {
       .then((keys) =>
         Promise.all(
           keys
-            .filter((key) => key.startsWith('made3d-studio-') && key !== CACHE_NAME)
+            .filter(
+              (key) =>
+                (key.startsWith('made3d-studio-') && key !== CACHE_NAME) ||
+                key.startsWith('workbox-') ||
+                key.startsWith('vite-pwa-')
+            )
             .map((key) => caches.delete(key))
         )
       )
       .then(() => self.clients.claim())
   );
 });
+
+async function cacheResponseSafely(request, response, url) {
+  if (
+    !response ||
+    !response.ok ||
+    (response.type !== 'basic' && response.type !== 'cors')
+  ) {
+    return;
+  }
+  const copy = response.clone();
+  const isHtmlNav =
+    request.mode === 'navigate' ||
+    url.pathname === '/' ||
+    url.pathname.endsWith('.html');
+  const canonicalCopy = isHtmlNav && url.search ? response.clone() : null;
+
+  try {
+    const cache = await caches.open(CACHE_NAME);
+    await cache.put(request, copy);
+    if (canonicalCopy) {
+      await cache.put(url.origin + url.pathname, canonicalCopy);
+    }
+  } catch {
+    // Ignore cache quota / opaque errors
+  }
+}
 
 self.addEventListener('fetch', (event) => {
   const { request } = event;
@@ -107,30 +153,52 @@ self.addEventListener('fetch', (event) => {
         });
 
   // Network-first sin caché HTTP obsoleta para mantener HTML, CSS y JS sincronizados,
-  // con respaldo completo desde caché cuando no hay conexión.
+  // con respaldo seguro ante redirecciones y modo sin conexión.
   event.respondWith(
-    fetch(networkRequest)
-      .then((response) => {
-        if (
-          !isPreloadReq &&
-          response &&
-          response.ok &&
-          (response.type === 'basic' || response.type === 'cors')
-        ) {
-          const copy = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(request, copy)).catch(() => {});
+    (async () => {
+      try {
+        const response = await fetch(networkRequest);
+        if (!isPreloadReq) {
+          void cacheResponseSafely(request, response, url);
         }
+
+        if (request.mode === 'navigate' && response.redirected) {
+          if (response.url && response.url !== request.url) {
+            return Response.redirect(response.url, 302);
+          }
+          return new Response(response.body, {
+            status: response.status,
+            statusText: response.statusText,
+            headers: response.headers,
+          });
+        }
+
         return response;
-      })
-      .catch(async () => {
-        const cache = await caches.open(CACHE_NAME);
+      } catch {
         if (request.mode === 'navigate') {
-          return (
-            (await cache.match(request, { ignoreSearch: true })) ||
-            (await cache.match(new URL('./index.html', self.location.href).href))
-          );
+          try {
+            return await fetch(request);
+          } catch {
+            // Fall through to offline cache
+          }
         }
-        return (await cache.match(request, { ignoreSearch: isPreloadReq })) || Response.error();
-      })
+        try {
+          const cache = await caches.open(CACHE_NAME);
+          if (request.mode === 'navigate') {
+            return (
+              (await cache.match(request, { ignoreSearch: true })) ||
+              (await cache.match(new URL('./index.html', self.location.href).href)) ||
+              Response.error()
+            );
+          }
+          return (
+            (await cache.match(request, { ignoreSearch: isPreloadReq })) ||
+            Response.error()
+          );
+        } catch {
+          return Response.error();
+        }
+      }
+    })()
   );
 });

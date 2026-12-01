@@ -229,27 +229,74 @@ export function initPWA({ onInstalled } = {}) {
     navigator.serviceWorker.addEventListener?.('controllerchange', () => {
       if (!hadController || reloadedForController) return;
       try {
-        if (new URLSearchParams(window.location.search).get('made3d_preload') === '1') return;
+        const params = new URLSearchParams(window.location.search);
+        if (
+          params.get('made3d_preload') === '1' ||
+          params.has('__aistudio_auth_token') ||
+          params.has('__session_index')
+        ) {
+          return;
+        }
+        const lastReload = Number(window.sessionStorage?.getItem('made3d_sw_reload_ts') || 0);
+        if (Date.now() - lastReload < 10000) return;
+        window.sessionStorage?.setItem('made3d_sw_reload_ts', String(Date.now()));
       } catch (_) {}
       reloadedForController = true;
       window.location.reload();
     });
 
-    navigator.serviceWorker
-      .register('./sw.js', { scope: './', updateViaCache: 'none' })
-      .then((registration) => {
-        if (!registration) return;
-        registration.update().catch(() => {});
-        window.addEventListener('pageshow', (ev) => {
-          if (ev?.persisted) {
+    const activateWaitingWorker = (registration) => {
+      if (registration?.waiting) {
+        registration.waiting.postMessage?.({ type: 'SKIP_WAITING' });
+      }
+    };
+
+    const cleanupConflictingRegistrations = async () => {
+      if (typeof navigator.serviceWorker.getRegistrations !== 'function') return;
+      const regs = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(
+        regs.map((reg) => {
+          const scriptUrl =
+            reg?.active?.scriptURL || reg?.waiting?.scriptURL || reg?.installing?.scriptURL || '';
+          if (!scriptUrl) return undefined;
+          try {
+            const parsed = new URL(scriptUrl, window.location.href);
+            if (!parsed.pathname.endsWith('/sw.js')) {
+              return reg.unregister();
+            }
+          } catch (_) {}
+          return undefined;
+        })
+      );
+    };
+
+    cleanupConflictingRegistrations()
+      .catch(() => {})
+      .finally(() => {
+        navigator.serviceWorker
+          .register('./sw.js', { scope: './', updateViaCache: 'none' })
+          .then((registration) => {
+            if (!registration) return;
+            activateWaitingWorker(registration);
+            registration.addEventListener?.('updatefound', () => {
+              const installing = registration.installing;
+              if (!installing) return;
+              installing.addEventListener?.('statechange', () => {
+                if (installing.state === 'installed' && navigator.serviceWorker.controller) {
+                  installing.postMessage?.({ type: 'SKIP_WAITING' });
+                }
+              });
+            });
             registration.update().catch(() => {});
-          }
-        });
-        setInterval(() => {
-          registration.update().catch(() => {});
-        }, 60 * 60 * 1000);
-      })
-      .catch(() => {});
+            window.addEventListener('pageshow', () => {
+              registration.update().catch(() => {});
+            });
+            setInterval(() => {
+              registration.update().catch(() => {});
+            }, 60 * 60 * 1000);
+          })
+          .catch(() => {});
+      });
   }
 
   window.addEventListener('beforeinstallprompt', (e) => {

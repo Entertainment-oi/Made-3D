@@ -1,4 +1,4 @@
-import { isMobilePhoneDevice } from '../../made3d.module.js';
+import { isMobilePhoneDevice, getVisibleViewportSize } from '../../made3d.module.js';
 
 export const SAFE_AREA_STORAGE_KEY = 'made3d_safe_area_insets_v1';
 export const SCREEN_CORNERS_STORAGE_KEY = 'made3d_screen_corners_v1';
@@ -6,6 +6,7 @@ const EDGES = ['top', 'right', 'bottom', 'left'];
 const MAX_SAFE_INSET_PX = 120;
 
 let _envProbe = null;
+let _svhProbe = null;
 let _boundCleanup = null;
 let _cornersStyleInjected = false;
 let _cornersModalEl = null;
@@ -64,10 +65,60 @@ export function writeScreenCornersPreference(
   return normalized;
 }
 
-export function getSafeAreaBucket(win = typeof window !== 'undefined' ? window : null) {
+export function getSafeAreaBucket(
+  win = typeof window !== 'undefined' ? window : null,
+  doc = typeof document !== 'undefined' ? document : null
+) {
+  const { width, height, isPortrait } = getVisibleViewportSize(win, doc);
+  if (width > 0 && height > 0) {
+    return isPortrait ? 'portrait' : 'landscape';
+  }
   const w = Number(win?.innerWidth || 0);
   const h = Number(win?.innerHeight || 0);
   return w > h ? 'landscape' : 'portrait';
+}
+
+function isStandaloneDisplayMode(
+  win = typeof window !== 'undefined' ? window : null,
+  nav = typeof navigator !== 'undefined' ? navigator : null
+) {
+  try {
+    if (nav?.standalone === true) return true;
+    return Boolean(typeof win?.matchMedia === 'function' && win.matchMedia('(display-mode: standalone)')?.matches);
+  } catch (_) {
+    return false;
+  }
+}
+
+function measureSmallViewportSize(
+  doc = typeof document !== 'undefined' ? document : null,
+  win = typeof window !== 'undefined' ? window : null
+) {
+  if (!doc || !win || typeof win.getComputedStyle !== 'function') return null;
+  const host = doc.body || doc.documentElement;
+  if (!host || typeof host.appendChild !== 'function' || typeof doc.createElement !== 'function') {
+    return null;
+  }
+
+  try {
+    if (!_svhProbe || _svhProbe.ownerDocument !== doc || !_svhProbe.isConnected) {
+      _svhProbe = doc.createElement('div');
+      _svhProbe.setAttribute?.('aria-hidden', 'true');
+      _svhProbe.style.cssText =
+        'position:fixed;left:0;top:0;width:100svw;height:100svh;margin:0;padding:0;border:0;' +
+        'visibility:hidden;pointer-events:none;z-index:-1;';
+      host.appendChild(_svhProbe);
+    }
+
+    const cs = win.getComputedStyle(_svhProbe);
+    if (!cs) return null;
+    const w = parseFloat(cs.width);
+    const h = parseFloat(cs.height);
+    if (!Number.isFinite(w) || !Number.isFinite(h) || w < 100 || h < 100) return null;
+    return { width: w, height: h };
+  } catch (_) {
+    return null;
+  }
 }
 
 function isPreloadSearch(win = typeof window !== 'undefined' ? window : null) {
@@ -173,7 +224,10 @@ export function syncSafeAreaInsets({
   storage = typeof localStorage !== 'undefined' ? localStorage : null,
   isPhoneOverride = null,
 } = {}) {
-  const bucket = getSafeAreaBucket(win);
+  const vp = getVisibleViewportSize(win, doc);
+  let vpW = vp.width;
+  let vpH = vp.height;
+  const bucket = vpW > 0 && vpH > 0 ? (vp.isPortrait ? 'portrait' : 'landscape') : getSafeAreaBucket(win, doc);
   const isPhone =
     typeof isPhoneOverride === 'boolean'
       ? isPhoneOverride
@@ -196,14 +250,33 @@ export function syncSafeAreaInsets({
         }
         style.removeProperty(prop);
       }
+      for (const vpProp of ['--app-vw', '--app-vh']) {
+        if (typeof style.getPropertyValue === 'function' && style.getPropertyValue(vpProp)) {
+          cleared = true;
+        }
+        style.removeProperty(vpProp);
+      }
     }
     return {
       isPhone: false,
       bucket,
       corners: cornersPref,
       insets: createZeroInsets(),
+      viewport: { width: vpW, height: vpH },
       changed: cleared || classChanged,
     };
+  }
+
+  if (!doc?.fullscreenElement && isStandaloneDisplayMode(win, nav)) {
+    const svh = measureSmallViewportSize(doc, win);
+    if (svh) {
+      if (svh.width >= 100 && svh.width < vpW && vpW - svh.width <= 160) {
+        vpW = Math.round(svh.width);
+      }
+      if (svh.height >= 200 && svh.height < vpH && vpH - svh.height <= 160) {
+        vpH = Math.round(svh.height);
+      }
+    }
   }
 
   classChanged =
@@ -248,6 +321,22 @@ export function syncSafeAreaInsets({
         cssChanged = true;
       }
     }
+
+    if (vpW >= 100 && vpH >= 100) {
+      const isCssRotated = Boolean(root?.classList?.contains('is-mobile-landscape-90'));
+      const targetAppVw = `${isCssRotated ? Math.round(vpH) : Math.round(vpW)}px`;
+      const targetAppVh = `${isCssRotated ? Math.round(vpW) : Math.round(vpH)}px`;
+      const prevVw = typeof style.getPropertyValue === 'function' ? style.getPropertyValue('--app-vw') : '';
+      const prevVh = typeof style.getPropertyValue === 'function' ? style.getPropertyValue('--app-vh') : '';
+      if (prevVw !== targetAppVw) {
+        style.setProperty?.('--app-vw', targetAppVw);
+        cssChanged = true;
+      }
+      if (prevVh !== targetAppVh) {
+        style.setProperty?.('--app-vh', targetAppVh);
+        cssChanged = true;
+      }
+    }
   }
 
   return {
@@ -255,6 +344,7 @@ export function syncSafeAreaInsets({
     bucket,
     corners: cornersPref,
     insets: currentBucket,
+    viewport: { width: vpW, height: vpH },
     changed: storageUpdated || cssChanged || classChanged,
   };
 }
@@ -277,6 +367,28 @@ export function bindSafeAreaSync(onChange = null) {
     return _boundCleanup;
   }
 
+  let settleTimer = 0;
+  let settleRaf = 0;
+  const runSettleSync = () => {
+    runSync();
+    if (typeof requestAnimationFrame === 'function') {
+      if (settleRaf && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(settleRaf);
+      }
+      settleRaf = requestAnimationFrame(() => {
+        settleRaf = 0;
+        runSync();
+      });
+    }
+    if (typeof setTimeout === 'function') {
+      if (settleTimer) clearTimeout(settleTimer);
+      settleTimer = setTimeout(() => {
+        settleTimer = 0;
+        runSync();
+      }, 240);
+    }
+  };
+
   runSync();
   if (typeof requestAnimationFrame === 'function') {
     requestAnimationFrame(runSync);
@@ -290,28 +402,37 @@ export function bindSafeAreaSync(onChange = null) {
   };
   const onVisibility = () => {
     if (document.visibilityState === 'visible') {
-      runSync();
+      runSettleSync();
     }
   };
 
-  window.addEventListener('load', runSync);
+  const vv = window.visualViewport;
+  window.addEventListener('load', runSettleSync);
   window.addEventListener('resize', runSync);
-  window.addEventListener('orientationchange', runSync);
-  window.addEventListener('pageshow', runSync);
-  window.addEventListener('focus', runSync);
+  window.addEventListener('orientationchange', runSettleSync);
+  window.addEventListener('pageshow', runSettleSync);
+  window.addEventListener('focus', runSettleSync);
   window.addEventListener('storage', onStorage);
-  document.addEventListener?.('fullscreenchange', runSync);
+  vv?.addEventListener?.('resize', runSync);
+  vv?.addEventListener?.('scroll', runSync);
+  document.addEventListener?.('fullscreenchange', runSettleSync);
   document.addEventListener?.('visibilitychange', onVisibility);
 
   _boundCleanup = () => {
     if (lateTimer) clearTimeout(lateTimer);
-    window.removeEventListener('load', runSync);
+    if (settleTimer) clearTimeout(settleTimer);
+    if (settleRaf && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(settleRaf);
+    }
+    window.removeEventListener('load', runSettleSync);
     window.removeEventListener('resize', runSync);
-    window.removeEventListener('orientationchange', runSync);
-    window.removeEventListener('pageshow', runSync);
-    window.removeEventListener('focus', runSync);
+    window.removeEventListener('orientationchange', runSettleSync);
+    window.removeEventListener('pageshow', runSettleSync);
+    window.removeEventListener('focus', runSettleSync);
     window.removeEventListener('storage', onStorage);
-    document.removeEventListener?.('fullscreenchange', runSync);
+    vv?.removeEventListener?.('resize', runSync);
+    vv?.removeEventListener?.('scroll', runSync);
+    document.removeEventListener?.('fullscreenchange', runSettleSync);
     document.removeEventListener?.('visibilitychange', onVisibility);
     _boundCleanup = null;
   };

@@ -2,16 +2,88 @@ export function isCssLandscape90(doc = typeof document !== 'undefined' ? documen
   return Boolean(doc?.documentElement?.classList?.contains('is-mobile-landscape-90'));
 }
 
-export function getLogicalViewportSize(
+export function getVisibleViewportSize(
   win = typeof window !== 'undefined' ? window : null,
   doc = typeof document !== 'undefined' ? document : null
 ) {
   const iw = Number(win?.innerWidth || 0);
   const ih = Number(win?.innerHeight || 0);
-  if (isCssLandscape90(doc)) {
-    return { width: ih, height: iw };
+  const docEl = doc?.documentElement;
+  const cw = Number(docEl?.clientWidth || 0);
+  const ch = Number(docEl?.clientHeight || 0);
+
+  const vv = win?.visualViewport;
+  const rawScale = Number(vv?.scale || 1);
+  const scale = Number.isFinite(rawScale) && rawScale > 0.25 && rawScale < 8 ? rawScale : 1;
+  const scaleMul = scale > 1.05 ? scale : 1;
+  const vvW = Number(vv?.width || 0) > 0 ? Number(vv.width) * scaleMul : 0;
+  const vvH = Number(vv?.height || 0) > 0 ? Number(vv.height) * scaleMul : 0;
+
+  const activeEl = doc?.activeElement;
+  const nativeTyping = Boolean(
+    activeEl &&
+      (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA') &&
+      !activeEl.readOnly
+  );
+  const useVvH = vvH >= 100 && !(nativeTyping && ih >= 240 && vvH < ih * 0.72);
+
+  const wCandidates = [vvW >= 100 ? vvW : 0, iw >= 100 ? iw : 0, cw >= 100 ? cw : 0].filter((v) => v > 0);
+  const hCandidates = [useVvH ? vvH : 0, ih >= 100 ? ih : 0, ch >= 100 ? ch : 0].filter((v) => v > 0);
+
+  let width = wCandidates.length ? Math.min(...wCandidates) : Math.max(0, iw, vvW, cw);
+  let height = hCandidates.length ? Math.min(...hCandidates) : Math.max(0, ih, vvH, ch);
+
+  const dpr = Number(win?.devicePixelRatio || 1);
+  let sw = Number(win?.screen?.width || 0);
+  let sh = Number(win?.screen?.height || 0);
+  let saw = Number(win?.screen?.availWidth || 0);
+  let sah = Number(win?.screen?.availHeight || 0);
+  if (
+    Number.isFinite(dpr) &&
+    dpr > 1 &&
+    sw > 0 &&
+    sh > 0 &&
+    iw > 0 &&
+    ih > 0 &&
+    Math.min(sw, sh) > Math.min(iw, ih) * 1.4
+  ) {
+    sw /= dpr;
+    sh /= dpr;
+    saw /= dpr;
+    sah /= dpr;
   }
-  return { width: iw, height: ih };
+
+  const isPortrait = width > 0 && height > 0 ? width <= height : sw <= sh;
+  const screenW = sw > 0 && sh > 0 ? (isPortrait ? Math.min(sw, sh) : Math.max(sw, sh)) : 0;
+  const screenH = sw > 0 && sh > 0 ? (isPortrait ? Math.max(sw, sh) : Math.min(sw, sh)) : 0;
+  const availH = saw > 0 && sah > 0 ? (isPortrait ? Math.max(saw, sah) : Math.min(saw, sah)) : 0;
+
+  if (screenW >= 200 && screenH >= 200) {
+    const looksPhoneScreen = Math.min(sw, sh) <= 600 || isMobilePhoneDevice({ window: win, navigator: win?.navigator });
+    if (looksPhoneScreen) {
+      if (width > screenW) width = screenW;
+      if (height > screenH) {
+        height = !doc?.fullscreenElement && availH >= 200 && availH < screenH ? availH : screenH;
+      }
+    }
+  }
+
+  return {
+    width: Math.round(width),
+    height: Math.round(height),
+    isPortrait: width > 0 && height > 0 ? width <= height : isPortrait,
+  };
+}
+
+export function getLogicalViewportSize(
+  win = typeof window !== 'undefined' ? window : null,
+  doc = typeof document !== 'undefined' ? document : null
+) {
+  const { width, height } = getVisibleViewportSize(win, doc);
+  if (isCssLandscape90(doc)) {
+    return { width: height, height: width };
+  }
+  return { width, height };
 }
 
 export function clientToViewportPoint(
@@ -22,7 +94,8 @@ export function clientToViewportPoint(
   const cx = Number(e?.clientX ?? 0);
   const cy = Number(e?.clientY ?? 0);
   if (isCssLandscape90(doc)) {
-    return { x: cy, y: Number(win?.innerWidth || 0) - cx };
+    const { width } = getVisibleViewportSize(win, doc);
+    return { x: cy, y: width - cx };
   }
   return { x: cx, y: cy };
 }

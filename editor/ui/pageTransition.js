@@ -1,4 +1,4 @@
-import { isMobilePhoneDevice } from '../../made3d.module.js';
+import { isMobilePhoneDevice, getVisibleViewportSize } from '../../made3d.module.js';
 import { syncSafeAreaInsets } from './safeArea.js';
 
 const STORAGE_KEY = 'made3d_mobile_landscape_90';
@@ -49,7 +49,16 @@ export function verifyOrientationBeforeSwitch() {
   const leMode = getLayoutEditorPreviewMode();
   const forcePreview = isPhone && leMode === 'horizontal';
   const forceVertical = isPhone && leMode === 'vertical';
-  const isPortrait = typeof window !== 'undefined' && window.innerWidth <= window.innerHeight;
+  const vp =
+    typeof window !== 'undefined'
+      ? getVisibleViewportSize(window, typeof document !== 'undefined' ? document : null)
+      : { width: 0, height: 0, isPortrait: false };
+  const isPortrait =
+    typeof window !== 'undefined'
+      ? vp.width > 0 && vp.height > 0
+        ? vp.isPortrait
+        : window.innerWidth <= window.innerHeight
+      : false;
   const shouldRotate = Boolean(isPhone && !forceVertical && (landscapeEnabled || forcePreview) && isPortrait);
   if (typeof document !== 'undefined') {
     document.documentElement.classList.toggle('is-mobile-landscape-90', shouldRotate);
@@ -105,17 +114,29 @@ function bindPageLifecycle() {
   if (_lifecycleBound || typeof window === 'undefined') return;
   _lifecycleBound = true;
 
+  const resyncWithSettle = () => {
+    verifyOrientationBeforeSwitch();
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => verifyOrientationBeforeSwitch());
+    }
+    if (typeof setTimeout === 'function') {
+      setTimeout(() => verifyOrientationBeforeSwitch(), 160);
+    }
+  };
+
   window.addEventListener('pagehide', () => {
     resetNavigationState();
   });
 
   window.addEventListener('pageshow', (event) => {
     resetNavigationState();
-    verifyOrientationBeforeSwitch();
+    resyncWithSettle();
     if (event && event.persisted) {
       finishPageBoot({ immediate: true });
     }
   });
+
+  window.visualViewport?.addEventListener?.('resize', verifyOrientationBeforeSwitch);
 }
 
 bindPageLifecycle();

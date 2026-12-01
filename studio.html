@@ -40,8 +40,51 @@
           var isLayoutEditorVert = String(window.location.search || '').indexOf('layoutEditor=vertical') !== -1;
           if (isPhone) {
             doc.classList.add('is-mobile-phone');
-            if (!isLayoutEditorVert && (localStorage.getItem('made3d_mobile_landscape_90') === '1' || isLayoutEditorHoriz) && window.innerWidth <= window.innerHeight) {
+            var iw = Number(window.innerWidth || 0);
+            var ih = Number(window.innerHeight || 0);
+            var cw = Number(doc.clientWidth || 0);
+            var ch = Number(doc.clientHeight || 0);
+            var vv = window.visualViewport;
+            var vvScale = vv && Number(vv.scale || 1);
+            var scaleMul = isFinite(vvScale) && vvScale > 1.05 && vvScale < 8 ? vvScale : 1;
+            var vvW = vv && Number(vv.width || 0) > 0 ? Number(vv.width) * scaleMul : 0;
+            var vvH = vv && Number(vv.height || 0) > 0 ? Number(vv.height) * scaleMul : 0;
+            var wC = [];
+            if (vvW >= 100) wC.push(vvW);
+            if (iw >= 100) wC.push(iw);
+            if (cw >= 100) wC.push(cw);
+            var hC = [];
+            if (vvH >= 100) hC.push(vvH);
+            if (ih >= 100) hC.push(ih);
+            if (ch >= 100) hC.push(ch);
+            var vpW = wC.length ? Math.min.apply(null, wC) : Math.max(0, iw, vvW, cw);
+            var vpH = hC.length ? Math.min.apply(null, hC) : Math.max(0, ih, vvH, ch);
+            var dpr = Number(window.devicePixelRatio || 1);
+            var sw = Number(window.screen && window.screen.width || 0);
+            var sh = Number(window.screen && window.screen.height || 0);
+            var saw = Number(window.screen && window.screen.availWidth || 0);
+            var sah = Number(window.screen && window.screen.availHeight || 0);
+            if (isFinite(dpr) && dpr > 1 && sw > 0 && sh > 0 && iw > 0 && ih > 0 && Math.min(sw, sh) > Math.min(iw, ih) * 1.4) {
+              sw /= dpr; sh /= dpr; saw /= dpr; sah /= dpr;
+            }
+            var vpPortrait = vpW > 0 && vpH > 0 ? vpW <= vpH : iw <= ih;
+            var scrW = sw > 0 && sh > 0 ? (vpPortrait ? Math.min(sw, sh) : Math.max(sw, sh)) : 0;
+            var scrH = sw > 0 && sh > 0 ? (vpPortrait ? Math.max(sw, sh) : Math.min(sw, sh)) : 0;
+            var avH = saw > 0 && sah > 0 ? (vpPortrait ? Math.max(saw, sah) : Math.min(saw, sah)) : 0;
+            if (scrW >= 200 && scrH >= 200) {
+              if (vpW > scrW) vpW = scrW;
+              if (vpH > scrH) vpH = (avH >= 200 && avH < scrH) ? avH : scrH;
+            }
+            vpW = Math.round(vpW);
+            vpH = Math.round(vpH);
+            vpPortrait = vpW > 0 && vpH > 0 ? vpW <= vpH : iw <= ih;
+            var isCssRot = !isLayoutEditorVert && (localStorage.getItem('made3d_mobile_landscape_90') === '1' || isLayoutEditorHoriz) && vpPortrait;
+            if (isCssRot) {
               doc.classList.add('is-mobile-landscape-90');
+            }
+            if (vpW >= 100 && vpH >= 100) {
+              doc.style.setProperty('--app-vw', (isCssRot ? vpH : vpW) + 'px');
+              doc.style.setProperty('--app-vh', (isCssRot ? vpW : vpH) + 'px');
             }
             var savedCorners = localStorage.getItem('made3d_screen_corners_v1');
             if (savedCorners === 'rounded') {
@@ -54,7 +97,7 @@
             var savedSafeRaw = localStorage.getItem('made3d_safe_area_insets_v1');
             if (savedSafeRaw) {
               var parsedSafe = JSON.parse(savedSafeRaw);
-              var safeBucket = window.innerWidth > window.innerHeight ? 'landscape' : 'portrait';
+              var safeBucket = vpPortrait ? 'portrait' : 'landscape';
               var bInsets = parsedSafe && parsedSafe[safeBucket];
               if (bInsets) {
                 var safeEdges = ['top', 'right', 'bottom', 'left'];

@@ -54,7 +54,7 @@ html [data-layout-id].is-in-topbar {
   min-height: 22px;
   padding: 0 calc(8px * var(--le-bar-scale, 1) * var(--le-scale, 1) * var(--le-btn-len, 1));
   min-width: calc(30px * var(--le-bar-scale, 1) * var(--le-scale, 1) * var(--le-btn-len, 1));
-  max-width: min(210px, 46vw);
+  max-width: min(210px, calc(var(--app-vw, 100vw) * 0.46));
   width: auto;
   justify-content: center;
   border-radius: var(--radius-sm);

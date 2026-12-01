@@ -1,4 +1,4 @@
-import { isMobilePhoneDevice } from '../../made3d.module.js';
+import { isMobilePhoneDevice, getVisibleViewportSize } from '../../made3d.module.js';
 import { syncSafeAreaInsets } from './safeArea.js';
 
 const STORAGE_KEY = 'made3d_mobile_landscape_90';
@@ -78,7 +78,8 @@ export function createMobileLandscapeController({
     const leMode = getLayoutEditorPreviewMode();
     const forceHorizontal = isPhone && leMode === 'horizontal';
     const forceVertical = isPhone && leMode === 'vertical';
-    const isPortrait = window.innerWidth <= window.innerHeight;
+    const vp = getVisibleViewportSize(window, document);
+    const isPortrait = vp.width > 0 && vp.height > 0 ? vp.isPortrait : window.innerWidth <= window.innerHeight;
     const shouldCssRotate = Boolean(
       isPhone && !forceVertical && (mobileLandscapeEnabled || forceHorizontal) && isPortrait
     );
@@ -287,6 +288,7 @@ export function createMobileLandscapeController({
   };
   window.addEventListener('resize', handleViewportChange);
   window.addEventListener('orientationchange', handleViewportChange);
+  window.visualViewport?.addEventListener?.('resize', handleViewportChange);
   window.addEventListener('pageshow', () => syncFromStorage());
   window.addEventListener('focus', () => syncFromStorage());
   window.addEventListener('pagehide', () => clearRotateNoticeTimers());

@@ -465,7 +465,15 @@ export async function initEngine(backendPref = 'auto') {
   resizeRenderer();
   syncShadowResolutionUI();
 
-  const ro = new ResizeObserver(() => resizeRenderer());
+  let resizeRaf = 0;
+  const scheduleResize = () => {
+    if (resizeRaf) return;
+    resizeRaf = requestAnimationFrame(() => {
+      resizeRaf = 0;
+      resizeRenderer();
+    });
+  };
+  const ro = new ResizeObserver(scheduleResize);
   ro.observe(dom.viewportWrap);
   window.addEventListener('resize', resizeRenderer);
 

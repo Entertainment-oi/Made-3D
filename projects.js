@@ -188,6 +188,7 @@ function bindEvents() {
   };
   window.addEventListener('resize', handleViewportSync);
   window.addEventListener('orientationchange', handleViewportSync);
+  window.visualViewport?.addEventListener?.('resize', handleViewportSync);
   window.addEventListener('storage', (e) => {
     if (
       !e ||

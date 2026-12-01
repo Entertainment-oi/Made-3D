@@ -494,8 +494,13 @@ export function bindAnimationUI() {
   }
 
   if (dom.animTlTrackWrap && typeof ResizeObserver !== 'undefined') {
+    let roRaf = 0;
     _ro = new ResizeObserver(() => {
-      if (viewport.appMode === 'animacion') drawTimelineCanvas();
+      if (viewport.appMode !== 'animacion' || roRaf) return;
+      roRaf = requestAnimationFrame(() => {
+        roRaf = 0;
+        if (viewport.appMode === 'animacion') drawTimelineCanvas();
+      });
     });
     _ro.observe(dom.animTlTrackWrap);
   }

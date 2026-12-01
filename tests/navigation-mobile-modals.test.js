@@ -1038,5 +1038,146 @@ test('safeArea persists rounded corners and live insets across index -> studio -
   }
 });
 
+test('getVisibleViewportSize and syncSafeAreaInsets clamp WebAPK +56dp height inflation across navigation and visualViewport resize', async () => {
+  const { getVisibleViewportSize, getLogicalViewportSize } = await import(`../made3d.module.js?t=${Date.now()}`);
+
+  const vvTarget = createEventTarget();
+  const env = installBrowserEnv({
+    innerWidth: 360,
+    innerHeight: 823,
+    initialStorage: { made3d_mobile_landscape_90: '1' },
+  });
+
+  const styleMap = new Map();
+  env.htmlEl.style = {
+    setProperty: (k, v) => styleMap.set(k, v),
+    getPropertyValue: (k) => styleMap.get(k) || '',
+    removeProperty: (k) => styleMap.delete(k),
+  };
+  env.windowObj.devicePixelRatio = 3;
+  env.windowObj.screen = { width: 1080, height: 2412, availWidth: 1080, availHeight: 2301 };
+  env.windowObj.visualViewport = {
+    width: 360,
+    height: 767,
+    scale: 1,
+    addEventListener: vvTarget.addEventListener,
+    removeEventListener: vvTarget.removeEventListener,
+  };
+
+  try {
+    // Clamps inflated innerHeight (823) down to visible visualViewport (767)
+    const vis = getVisibleViewportSize(env.windowObj, env.documentObj);
+    assert.deepEqual(vis, { width: 360, height: 767, isPortrait: true });
+
+    // Clamps even if visualViewport itself reports > physical screen height
+    env.windowObj.visualViewport.height = 823;
+    const clampedByScreen = getVisibleViewportSize(env.windowObj, env.documentObj);
+    assert.deepEqual(clampedByScreen, { width: 360, height: 767, isPortrait: true });
+
+    // Restore visualViewport = 767 and check typing guard skips keyboard shrinkage
+    env.windowObj.visualViewport.height = 420;
+    env.documentObj.activeElement = { tagName: 'INPUT', readOnly: false };
+    const whileTyping = getVisibleViewportSize(env.windowObj, env.documentObj);
+    assert.equal(whileTyping.height, 767);
+    env.documentObj.activeElement = null;
+    env.windowObj.visualViewport.height = 767;
+
+    const pageMod = await import(`../editor/ui/pageTransition.js?vp=${Date.now()}`);
+    const safeMod = await import(`../editor/ui/safeArea.js?vp=${Date.now()}`);
+    const cleanup = safeMod.bindSafeAreaSync();
+
+    pageMod.verifyOrientationBeforeSwitch();
+    assert.equal(env.htmlEl.classList.contains('is-mobile-landscape-90'), true);
+    assert.equal(styleMap.get('--app-vw'), '767px');
+    assert.equal(styleMap.get('--app-vh'), '360px');
+    assert.deepEqual(getLogicalViewportSize(env.windowObj, env.documentObj), { width: 767, height: 360 });
+
+    // Simulated WebAPK visualViewport resize update (e.g. 748px)
+    env.windowObj.visualViewport.height = 748;
+    vvTarget.dispatch('resize', { target: env.windowObj.visualViewport });
+    assert.equal(styleMap.get('--app-vw'), '748px');
+    assert.equal(styleMap.get('--app-vh'), '360px');
+
+    // Simulated return via pageshow with inflated innerHeight keeps clamped --app-vw
+    env.windowObj.visualViewport.height = 767;
+    env.windowObj.innerHeight = 823;
+    env.windowObj.dispatch('pageshow', { persisted: true });
+    assert.equal(styleMap.get('--app-vw'), '767px');
+    assert.equal(styleMap.get('--app-vh'), '360px');
+
+    // Non-phone clears --app-vw / --app-vh inline overrides
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', maxTouchPoints: 0 },
+    });
+    env.windowObj.innerWidth = 1280;
+    env.windowObj.innerHeight = 800;
+    env.windowObj.screen = { width: 1280, height: 800, availWidth: 1280, availHeight: 800 };
+    env.windowObj.visualViewport.width = 1280;
+    env.windowObj.visualViewport.height = 800;
+    env.windowObj.dispatch('resize');
+    assert.equal(styleMap.has('--app-vw'), false);
+    assert.equal(styleMap.has('--app-vh'), false);
+
+    cleanup();
+  } finally {
+    env.restore();
+  }
+});
+
+test('inline <head> boot scripts pre-clamp --app-vw and --app-vh when innerHeight inflates past visualViewport', () => {
+  for (const page of ['index.html', 'studio.html', 'settings.html']) {
+    const html = readRoot(page);
+    const match = html.match(/<head>[\s\S]*?<script>([\s\S]*?)<\/script>/);
+    assert.ok(match, `Missing <head> boot script in ${page}`);
+    const scriptCode = match[1];
+
+    const props = {};
+    const classes = new Set();
+    const storageMap = new Map([['made3d_mobile_landscape_90', '1']]);
+
+    vm.runInNewContext(scriptCode, {
+      document: {
+        documentElement: {
+          dataset: {},
+          classList: {
+            add: (c) => classes.add(c),
+            remove: (c) => classes.delete(c),
+            contains: (c) => classes.has(c),
+          },
+          style: {
+            setProperty: (k, v) => {
+              props[k] = v;
+            },
+          },
+        },
+      },
+      navigator: {
+        userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) Mobile Safari/537.36',
+        maxTouchPoints: 5,
+      },
+      window: {
+        devicePixelRatio: 3,
+        innerWidth: 360,
+        innerHeight: 823,
+        visualViewport: { width: 360, height: 767, scale: 1 },
+        screen: { width: 1080, height: 2412, availWidth: 1080, availHeight: 2301 },
+        location: { search: '' },
+        matchMedia: () => ({ matches: true }),
+      },
+      localStorage: {
+        getItem: (k) => (storageMap.has(k) ? storageMap.get(k) : null),
+        setItem: (k, v) => storageMap.set(k, String(v)),
+        removeItem: (k) => storageMap.delete(k),
+      },
+    });
+
+    assert.equal(classes.has('is-mobile-landscape-90'), true, `${page} must add is-mobile-landscape-90`);
+    assert.equal(props['--app-vw'], '767px', `${page} must clamp --app-vw to visible height 767px`);
+    assert.equal(props['--app-vh'], '360px', `${page} must set --app-vh to visible width 360px`);
+  }
+});
+
+
 
 

@@ -307,7 +307,8 @@ const resyncStudioOnReturn = (ev) => {
     hadRotate !== hasRotate ||
     ev?.type === 'pageshow' ||
     ev?.type === 'orientationchange' ||
-    ev?.type === 'storage'
+    ev?.type === 'storage' ||
+    (typeof window !== 'undefined' && window.visualViewport && ev?.target === window.visualViewport)
   ) {
     if (viewport.gizmo) viewport.gizmo._rect = null;
     requestAnimationFrame(() => resizeRenderer());
@@ -322,6 +323,7 @@ if (!_preload) {
   bindSafeAreaSync(handleCornerPromptChange);
   window.addEventListener('resize', resyncStudioOnReturn);
   window.addEventListener('orientationchange', resyncStudioOnReturn);
+  window.visualViewport?.addEventListener?.('resize', resyncStudioOnReturn);
   window.addEventListener('pageshow', resyncStudioOnReturn);
   window.addEventListener('focus', resyncStudioOnReturn);
   document.addEventListener('visibilitychange', () => {

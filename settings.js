@@ -1565,6 +1565,7 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 window.addEventListener('orientationchange', resyncSettingsOnReturn);
+window.visualViewport?.addEventListener?.('resize', resyncSettingsOnReturn);
 window.addEventListener('storage', (e) => {
   if (
     !e ||

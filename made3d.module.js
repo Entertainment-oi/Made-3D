@@ -23,6 +23,7 @@ export { Raycaster } from './src/core/Raycaster.js';
 export { computeBounds, computeSceneReference, autoScaleObject, resetAutoScale } from './src/core/autoScale.js';
 export {
   isCssLandscape90,
+  getVisibleViewportSize,
   getLogicalViewportSize,
   getLogicalSafeAreaInsets,
   clientToViewportPoint,

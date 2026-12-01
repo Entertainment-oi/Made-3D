@@ -239,7 +239,10 @@ html.is-mobile-landscape-90 .app-shell {
   position: fixed;
   top: 0;
   left: 0;
+  right: auto;
+  bottom: auto;
   width: var(--app-vw);
+  max-width: var(--app-vw);
   height: var(--app-vh);
   transform-origin: top left;
   transform: translate3d(100vw, 0, 0) rotate(90deg);

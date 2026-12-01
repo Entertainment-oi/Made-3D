@@ -215,7 +215,10 @@ html.is-mobile-landscape-90 .hub-shell {
   position: fixed;
   top: 0;
   left: 0;
+  right: auto;
+  bottom: auto;
   width: var(--app-vw);
+  max-width: var(--app-vw);
   height: var(--app-vh);
   min-height: 0;
   overflow: hidden;
@@ -895,7 +898,7 @@ html.is-mobile-landscape-90 .hub-shell {
   left: 50%;
   transform: translateX(-50%);
   z-index: 95;
-  max-width: min(480px, calc(100vw - 32px - var(--safe-left) - var(--safe-right)));
+  max-width: min(480px, calc(var(--app-vw) - 32px - var(--safe-left) - var(--safe-right)));
   padding: 9px 15px;
   border-radius: 10px;
   background: var(--panel);
@@ -1173,7 +1176,7 @@ html.is-mobile-landscape-90 .export-choice-btn {
 
 html.is-mobile-landscape-90 .hub-toast {
   position: fixed;
-  top: 50vh;
+  top: calc(var(--app-vw) * 0.5);
   bottom: auto;
   left: calc(20px + var(--safe-bottom));
   transform-origin: center center;

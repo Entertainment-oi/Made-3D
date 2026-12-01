@@ -1037,7 +1037,7 @@ html.is-mobile-landscape-90 .card-icon-btn svg {
 
 html.is-mobile-landscape-90 .hub-modal,
 html.is-mobile-landscape-90 .drop-overlay {
-  position: fixed;
+  position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;

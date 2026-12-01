@@ -1,4 +1,4 @@
-const CACHE_NAME = 'made3d-studio-static-v1';
+const CACHE_NAME = 'made3d-studio-static-v2';
 
 const CORE_PRECACHE_ASSETS = [
   './',
@@ -21,7 +21,11 @@ const CORE_PRECACHE_ASSETS = [
 
 function isCacheableStaticRequest(url) {
   if (url.origin !== self.location.origin) return false;
-  if (url.pathname.includes('/@vite/') || url.pathname.includes('/@fs/') || url.pathname.includes('/node_modules/')) {
+  if (
+    url.pathname.includes('/@vite/') ||
+    url.pathname.includes('/@fs/') ||
+    url.pathname.includes('/node_modules/')
+  ) {
     return false;
   }
   return true;
@@ -70,45 +74,28 @@ self.addEventListener('fetch', (event) => {
   }
 
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
+  if (!isCacheableStaticRequest(url)) return;
 
-  if (!isCacheableStaticRequest(url)) {
-    return;
-  }
-
-  if (request.mode === 'navigate') {
-    event.respondWith(
-      fetch(request)
-        .then((response) => {
-          if (response && response.ok) {
-            const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy)).catch(() => {});
-          }
-          return response;
-        })
-        .catch(async () => {
-          const cache = await caches.open(CACHE_NAME);
+  // Network-first para mantener HTML, CSS y JS sincronizados cuando hay red,
+  // con respaldo completo desde caché cuando no hay conexión.
+  event.respondWith(
+    fetch(request)
+      .then((response) => {
+        if (response && response.ok && (response.type === 'basic' || response.type === 'cors')) {
+          const copy = response.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(request, copy)).catch(() => {});
+        }
+        return response;
+      })
+      .catch(async () => {
+        const cache = await caches.open(CACHE_NAME);
+        if (request.mode === 'navigate') {
           return (
             (await cache.match(request, { ignoreSearch: true })) ||
             (await cache.match(new URL('./index.html', self.location.href).href))
           );
-        })
-    );
-    return;
-  }
-
-  event.respondWith(
-    caches.open(CACHE_NAME).then(async (cache) => {
-      const cached = await cache.match(request);
-      const networkPromise = fetch(request)
-        .then((response) => {
-          if (response && response.ok && response.type === 'basic') {
-            cache.put(request, response.clone()).catch(() => {});
-          }
-          return response;
-        })
-        .catch(() => null);
-
-      return cached || (await networkPromise) || Response.error();
-    })
+        }
+        return (await cache.match(request)) || Response.error();
+      })
   );
 });

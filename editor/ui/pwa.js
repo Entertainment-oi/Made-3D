@@ -209,9 +209,10 @@ export function initPWA({ onInstalled } = {}) {
 
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker
-      .register('./sw.js', { scope: './' })
+      .register('./sw.js', { scope: './', updateViaCache: 'none' })
       .then((registration) => {
         if (!registration) return;
+        registration.update().catch(() => {});
         setInterval(() => {
           registration.update().catch(() => {});
         }, 60 * 60 * 1000);

@@ -1,4 +1,5 @@
 import { isMobilePhoneDevice } from '../../made3d.module.js';
+import { syncSafeAreaInsets } from './safeArea.js';
 
 const STORAGE_KEY = 'made3d_mobile_landscape_90';
 const TRANSITION_MSG_KEY = 'made3d_transition_msg';
@@ -53,6 +54,7 @@ export function verifyOrientationBeforeSwitch() {
   if (typeof document !== 'undefined') {
     document.documentElement.classList.toggle('is-mobile-landscape-90', shouldRotate);
   }
+  syncSafeAreaInsets({ isPhoneOverride: isPhone });
   return { isPhone, landscapeEnabled: !forceVertical && (landscapeEnabled || forcePreview), shouldRotate };
 }
 

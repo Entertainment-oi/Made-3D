@@ -67,6 +67,10 @@ import {
   verifyOrientationBeforeSwitch,
 } from './editor/ui/pageTransition.js';
 import {
+  bindSafeAreaSync,
+  SAFE_AREA_STORAGE_KEY,
+} from './editor/ui/safeArea.js';
+import {
   applyThemeToDocument,
   syncThemeAcrossTabs,
 } from './editor/ui/themePreferences.js';
@@ -328,6 +332,12 @@ if (await initEngine()) {
       syncSavedStudioLayout();
     }
 
+    bindSafeAreaSync(() => {
+      if (!_layoutEditorMode) syncSavedStudioLayout();
+      if (viewport.gizmo) viewport.gizmo._rect = null;
+      requestAnimationFrame(() => resizeRenderer());
+    });
+
     window.addEventListener('resize', resyncStudioOnReturn);
     window.addEventListener('orientationchange', resyncStudioOnReturn);
     window.addEventListener('pageshow', resyncStudioOnReturn);
@@ -343,7 +353,8 @@ if (await initEngine()) {
         !e.key ||
         e.key.startsWith(LAYOUT_CONFIG_STORAGE_PREFIX) ||
         e.key.startsWith(LAYOUT_PROFILES_STORAGE_PREFIX) ||
-        e.key === 'made3d_mobile_landscape_90'
+        e.key === 'made3d_mobile_landscape_90' ||
+        e.key === SAFE_AREA_STORAGE_KEY
       ) {
         resyncStudioOnReturn(e);
       }

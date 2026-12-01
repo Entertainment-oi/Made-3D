@@ -33,9 +33,9 @@ function injectPWAStyles() {
       pointer-events: none;
     }
     html.is-mobile-landscape-90 .pwa-offline-pill {
-      left: calc(14px + max(var(--safe-env-left, 0px), 16px));
-      bottom: calc(14px + max(var(--safe-env-bottom, 0px), 16px));
-      max-width: calc(100vw - 28px - max(var(--safe-env-left, 0px), 16px) - max(var(--safe-env-right, 0px), 16px));
+      left: calc(14px + var(--safe-left, 24px));
+      bottom: calc(14px + var(--safe-bottom, 20px));
+      max-width: calc(100vw - 28px - var(--safe-left, 24px) - var(--safe-right, 24px));
     }
     .pwa-offline-dot {
       width: 8px;

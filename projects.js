@@ -10,6 +10,10 @@ import {
   verifyOrientationBeforeSwitch,
 } from './editor/ui/pageTransition.js';
 import {
+  bindSafeAreaSync,
+  SAFE_AREA_STORAGE_KEY,
+} from './editor/ui/safeArea.js';
+import {
   applyThemeToDocument,
   syncThemeAcrossTabs,
 } from './editor/ui/themePreferences.js';
@@ -172,6 +176,7 @@ function bindEvents() {
   });
 
   verifyOrientationBeforeSwitch();
+  bindSafeAreaSync(() => requestAnimationFrame(syncAllScrollbars));
   const handleViewportSync = () => {
     verifyOrientationBeforeSwitch();
     requestAnimationFrame(syncAllScrollbars);
@@ -179,7 +184,7 @@ function bindEvents() {
   window.addEventListener('resize', handleViewportSync);
   window.addEventListener('orientationchange', handleViewportSync);
   window.addEventListener('storage', (e) => {
-    if (!e || !e.key || e.key === 'made3d_mobile_landscape_90') {
+    if (!e || !e.key || e.key === 'made3d_mobile_landscape_90' || e.key === SAFE_AREA_STORAGE_KEY) {
       handleViewportSync();
     }
   });

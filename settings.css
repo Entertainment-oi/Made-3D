@@ -39,22 +39,30 @@
 
 @media (pointer: coarse) {
   :root {
-    --safe-top: max(var(--safe-env-top), 10px);
-    --safe-right: max(var(--safe-env-right), 16px);
-    --safe-bottom: max(var(--safe-env-bottom), 16px);
-    --safe-left: max(var(--safe-env-left), 16px);
-    --safe-bar-top: max(var(--safe-env-top), 4px);
+    --safe-top: max(var(--safe-env-top), 18px);
+    --safe-right: max(var(--safe-env-right), 22px);
+    --safe-bottom: max(var(--safe-env-bottom), 22px);
+    --safe-left: max(var(--safe-env-left), 22px);
+    --safe-bar-top: max(var(--safe-env-top), 12px);
   }
+}
+
+html.is-mobile-phone {
+  --safe-top: max(var(--safe-env-top), 18px);
+  --safe-right: max(var(--safe-env-right), 22px);
+  --safe-bottom: max(var(--safe-env-bottom), 22px);
+  --safe-left: max(var(--safe-env-left), 22px);
+  --safe-bar-top: max(var(--safe-env-top), 12px);
 }
 
 html.is-mobile-landscape-90 {
   --app-vw: 100vh;
   --app-vh: 100vw;
-  --safe-top: max(var(--safe-env-right), 8px);
-  --safe-right: max(var(--safe-env-bottom), 18px);
-  --safe-bottom: max(var(--safe-env-left), 16px);
-  --safe-left: max(var(--safe-env-top), 18px);
-  --safe-bar-top: max(var(--safe-env-right), 4px);
+  --safe-top: max(var(--safe-env-right), 16px);
+  --safe-right: max(var(--safe-env-bottom), 24px);
+  --safe-bottom: max(var(--safe-env-left), 20px);
+  --safe-left: max(var(--safe-env-top), 24px);
+  --safe-bar-top: max(var(--safe-env-right), 12px);
   overflow: hidden;
 }
 
@@ -1844,7 +1852,7 @@ html.is-mobile-landscape-90 .m3d-portal-layer {
 
 @media (max-width: 640px) {
   html:not(.is-mobile-landscape-90) .settings-header {
-    padding: calc(10px + var(--safe-top)) calc(12px + var(--safe-right)) 10px calc(12px + var(--safe-left));
+    padding: calc(10px + var(--safe-top)) calc(14px + var(--safe-right)) 10px calc(14px + var(--safe-left));
     flex-wrap: wrap;
     gap: 8px;
   }
@@ -1870,7 +1878,7 @@ html.is-mobile-landscape-90 .m3d-portal-layer {
     flex-shrink: 0;
     border-right: none;
     border-bottom: 1px solid var(--border);
-    padding: 8px calc(12px + var(--safe-right)) 8px calc(12px + var(--safe-left));
+    padding: 8px calc(14px + var(--safe-right)) 8px calc(14px + var(--safe-left));
     overflow-x: auto;
     overflow-y: hidden;
   }
@@ -1896,7 +1904,7 @@ html.is-mobile-landscape-90 .m3d-portal-layer {
     height: 14px;
   }
   html:not(.is-mobile-landscape-90) .settings-content {
-    padding: 14px calc(12px + var(--safe-right)) calc(28px + var(--safe-bottom)) calc(12px + var(--safe-left));
+    padding: 14px calc(14px + var(--safe-right)) calc(28px + var(--safe-bottom)) calc(14px + var(--safe-left));
   }
   html:not(.is-mobile-landscape-90) .settings-mode-switch {
     grid-template-columns: 1fr;
@@ -1908,7 +1916,7 @@ html.is-mobile-landscape-90 .m3d-portal-layer {
 }
 
 html.is-mobile-landscape-90 .settings-header {
-  padding: calc(7px + var(--safe-bar-top)) calc(14px + var(--safe-right)) 7px calc(14px + var(--safe-left));
+  padding: calc(8px + var(--safe-bar-top)) calc(16px + var(--safe-right)) 8px calc(16px + var(--safe-left));
 }
 
 html.is-mobile-landscape-90 .hub-btn-label-hide-sm {
@@ -1928,7 +1936,7 @@ html.is-mobile-landscape-90 .hub-btn {
 
 html.is-mobile-landscape-90 .settings-sidebar {
   width: calc(158px + var(--safe-left));
-  padding: 10px 8px calc(14px + var(--safe-bottom)) calc(8px + var(--safe-left));
+  padding: 10px 8px calc(14px + var(--safe-bottom)) calc(10px + var(--safe-left));
 }
 
 html.is-mobile-landscape-90 .settings-sidebar-label {

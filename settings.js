@@ -25,6 +25,10 @@ import {
   verifyOrientationBeforeSwitch,
 } from './editor/ui/pageTransition.js';
 import {
+  bindSafeAreaSync,
+  SAFE_AREA_STORAGE_KEY,
+} from './editor/ui/safeArea.js';
+import {
   DEFAULT_THEME_CONFIG,
   THEME_PRESETS,
   readThemeConfig,
@@ -1447,6 +1451,7 @@ const _scrollbarHandles = bindScrollbars(['.settings-sidebar', '.settings-conten
 _syncScrollbarsFn = () => {
   for (const h of _scrollbarHandles) h.sync();
 };
+bindSafeAreaSync(() => requestAnimationFrame(() => _syncScrollbarsFn()));
 
 const resyncSettingsOnReturn = (ev) => {
   verifyOrientationBeforeSwitch();
@@ -1474,6 +1479,7 @@ window.addEventListener('storage', (e) => {
     !e ||
     !e.key ||
     e.key === 'made3d_mobile_landscape_90' ||
+    e.key === SAFE_AREA_STORAGE_KEY ||
     e.key.startsWith('made3d_editor_')
   ) {
     resyncSettingsOnReturn(e);

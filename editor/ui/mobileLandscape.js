@@ -1,4 +1,5 @@
 import { isMobilePhoneDevice } from '../../made3d.module.js';
+import { syncSafeAreaInsets } from './safeArea.js';
 
 const STORAGE_KEY = 'made3d_mobile_landscape_90';
 
@@ -83,6 +84,7 @@ export function createMobileLandscapeController({
     );
     const hadRotate = html.classList.contains('is-mobile-landscape-90');
     html.classList.toggle('is-mobile-landscape-90', shouldCssRotate);
+    syncSafeAreaInsets({ isPhoneOverride: isPhone });
 
     if (notifyLayout && typeof onSyncLayout === 'function') {
       onSyncLayout(shouldCssRotate, hadRotate);
@@ -164,6 +166,14 @@ export function createMobileLandscapeController({
     }
 
     syncCssRotation();
+    if (fromUserClick && typeof window !== 'undefined') {
+      if (typeof window.requestAnimationFrame === 'function') {
+        window.requestAnimationFrame(() => syncSafeAreaInsets({ isPhoneOverride: true }));
+      }
+      if (typeof setTimeout === 'function') {
+        setTimeout(() => syncSafeAreaInsets({ isPhoneOverride: true }), 250);
+      }
+    }
     if (!silent && typeof onStatus === 'function') {
       onStatus('Modo horizontal móvil (90°) activado.');
     }

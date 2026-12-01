@@ -43,22 +43,30 @@
 
 @media (pointer: coarse) {
   :root {
-    --safe-top: max(var(--safe-env-top), 10px);
-    --safe-right: max(var(--safe-env-right), 16px);
-    --safe-bottom: max(var(--safe-env-bottom), 16px);
-    --safe-left: max(var(--safe-env-left), 16px);
-    --safe-bar-top: max(var(--safe-env-top), 4px);
+    --safe-top: max(var(--safe-env-top), 18px);
+    --safe-right: max(var(--safe-env-right), 22px);
+    --safe-bottom: max(var(--safe-env-bottom), 22px);
+    --safe-left: max(var(--safe-env-left), 22px);
+    --safe-bar-top: max(var(--safe-env-top), 12px);
   }
+}
+
+html.is-mobile-phone {
+  --safe-top: max(var(--safe-env-top), 18px);
+  --safe-right: max(var(--safe-env-right), 22px);
+  --safe-bottom: max(var(--safe-env-bottom), 22px);
+  --safe-left: max(var(--safe-env-left), 22px);
+  --safe-bar-top: max(var(--safe-env-top), 12px);
 }
 
 html.is-mobile-landscape-90 {
   --app-vw: 100vh;
   --app-vh: 100vw;
-  --safe-top: max(var(--safe-env-right), 8px);
-  --safe-right: max(var(--safe-env-bottom), 18px);
-  --safe-bottom: max(var(--safe-env-left), 16px);
-  --safe-left: max(var(--safe-env-top), 18px);
-  --safe-bar-top: max(var(--safe-env-right), 4px);
+  --safe-top: max(var(--safe-env-right), 16px);
+  --safe-right: max(var(--safe-env-bottom), 24px);
+  --safe-bottom: max(var(--safe-env-left), 20px);
+  --safe-left: max(var(--safe-env-top), 24px);
+  --safe-bar-top: max(var(--safe-env-right), 12px);
 }
 
 @supports (height: 100dvh) {

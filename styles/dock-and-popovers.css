@@ -1231,7 +1231,7 @@ input[type="range"]:disabled {
 @media (max-width: 900px) {
   .topbar {
     gap: 4px;
-    padding: var(--safe-bar-top) calc(6px + var(--safe-right)) 0 calc(6px + var(--safe-left));
+    padding: var(--safe-bar-top) calc(10px + var(--safe-right)) 0 calc(10px + var(--safe-left));
   }
 
   .topbar-left,
@@ -1279,7 +1279,7 @@ input[type="range"]:disabled {
   }
 
   .undo-redo-bar {
-    right: calc(8px + var(--safe-right));
+    right: calc(10px + var(--safe-right));
     bottom: calc(68px + var(--safe-bottom));
   }
 
@@ -1295,7 +1295,7 @@ input[type="range"]:disabled {
   }
 
   .float-bar-left {
-    left: calc(6px + var(--safe-left));
+    left: calc(8px + var(--safe-left));
     padding: 4px;
   }
 
@@ -1306,7 +1306,7 @@ input[type="range"]:disabled {
   }
 
   .float-bar-right {
-    right: calc(6px + var(--safe-right));
+    right: calc(8px + var(--safe-right));
     width: 38px;
     gap: 5px;
     padding: 6px 3px;

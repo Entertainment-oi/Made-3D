@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -584,3 +585,158 @@ test('CSS rotated modals, topbar flex layout, and portrait media scoping prevent
   assert.equal(layoutEditorCss.includes('max-width: 56%'), false);
   assert.match(layoutEditorCss, /#topbar-left,\s*#topbar-right\s*\{[^}]*flex:\s*0 1 auto;/s);
 });
+
+test('safeArea persists live env() insets across navigation, fullscreen exit, preload iframes, and pageshow', async () => {
+  const env = installBrowserEnv({
+    innerWidth: 390,
+    innerHeight: 844,
+  });
+
+  const styleMap = new Map();
+  env.htmlEl.style = {
+    setProperty: (k, v) => styleMap.set(k, v),
+    getPropertyValue: (k) => styleMap.get(k) || '',
+    removeProperty: (k) => styleMap.delete(k),
+  };
+
+  let liveInsets = { top: 34, right: 0, bottom: 28, left: 0 };
+  env.windowObj.getComputedStyle = () => ({
+    paddingTop: `${liveInsets.top}px`,
+    paddingRight: `${liveInsets.right}px`,
+    paddingBottom: `${liveInsets.bottom}px`,
+    paddingLeft: `${liveInsets.left}px`,
+  });
+
+  try {
+    const safeMod = await import(`../editor/ui/safeArea.js?t=${Date.now()}`);
+    const cleanup = safeMod.bindSafeAreaSync();
+
+    // Step 1: Initial load / fullscreen captures non-zero rounded-corner insets
+    assert.equal(env.htmlEl.classList.contains('is-mobile-phone'), true);
+    assert.equal(styleMap.get('--safe-env-top'), 'max(env(safe-area-inset-top, 0px), 34px)');
+    assert.equal(styleMap.get('--safe-env-bottom'), 'max(env(safe-area-inset-bottom, 0px), 28px)');
+    const stored1 = safeMod.readSavedSafeAreaInsets();
+    assert.deepEqual(stored1.portrait, { top: 34, right: 0, bottom: 28, left: 0 });
+
+    // Step 2: Navigating to studio / back causes Chrome to drop env() to 0px and preload iframe opens
+    liveInsets = { top: 0, right: 0, bottom: 0, left: 0 };
+    env.windowObj.location.search = '?made3d_preload=1';
+    const preloadRes = safeMod.syncSafeAreaInsets();
+    assert.equal(preloadRes.insets.top, 34);
+    assert.equal(preloadRes.insets.bottom, 28);
+
+    // Step 3: Main page navigation / pageshow bfcache restore with env() still 0px MUST keep 34px / 28px
+    env.windowObj.location.search = '';
+    env.windowObj.dispatch('pageshow', { persisted: true });
+    assert.equal(styleMap.get('--safe-env-top'), 'max(env(safe-area-inset-top, 0px), 34px)');
+    assert.equal(styleMap.get('--safe-env-bottom'), 'max(env(safe-area-inset-bottom, 0px), 28px)');
+
+    // Step 4: Fullscreen exit fires fullscreenchange -> still retains peak insets
+    env.documentObj.dispatch('fullscreenchange');
+    assert.equal(styleMap.get('--safe-env-top'), 'max(env(safe-area-inset-top, 0px), 34px)');
+
+    // Step 5: Transient non-phone check clears inline overrides WITHOUT deleting stored phone insets
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', maxTouchPoints: 0 },
+    });
+    env.windowObj.innerWidth = 1280;
+    env.windowObj.innerHeight = 800;
+    env.windowObj.screen = { width: 1280, height: 800 };
+    env.windowObj.dispatch('resize');
+    assert.equal(env.htmlEl.classList.contains('is-mobile-phone'), false);
+    assert.equal(styleMap.has('--safe-env-top'), false);
+    assert.equal(safeMod.readSavedSafeAreaInsets().portrait.top, 34);
+
+    // Step 6: Restoring phone profile on pageshow restores persisted insets immediately
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: {
+        userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) Mobile Safari/537.36',
+        maxTouchPoints: 5,
+      },
+    });
+    env.windowObj.innerWidth = 390;
+    env.windowObj.innerHeight = 844;
+    env.windowObj.screen = { width: 390, height: 844 };
+    env.windowObj.dispatch('pageshow', { persisted: true });
+    assert.equal(env.htmlEl.classList.contains('is-mobile-phone'), true);
+    assert.equal(styleMap.get('--safe-env-top'), 'max(env(safe-area-inset-top, 0px), 34px)');
+
+    cleanup();
+  } finally {
+    env.restore();
+  }
+});
+
+test('inline <head> boot scripts restore rounded-corner safe-area vars on phone across index, studio, and settings', () => {
+  const pages = ['index.html', 'studio.html', 'settings.html'];
+  const savedInsets = JSON.stringify({
+    portrait: { top: 32, right: 12, bottom: 26, left: 12 },
+    landscape: { top: 0, right: 36, bottom: 22, left: 36 },
+  });
+
+  for (const page of pages) {
+    const html = readRoot(page);
+    const match = html.match(/<head>[\s\S]*?<script>([\s\S]*?)<\/script>/);
+    assert.ok(match, `Missing <head> boot script in ${page}`);
+    const scriptCode = match[1];
+
+    const props = {};
+    const classes = new Set();
+    const storageMap = new Map([
+      ['made3d_mobile_landscape_90', '1'],
+      ['made3d_safe_area_insets_v1', savedInsets],
+    ]);
+
+    vm.runInNewContext(scriptCode, {
+      document: {
+        documentElement: {
+          dataset: {},
+          classList: {
+            add: (c) => classes.add(c),
+            remove: (c) => classes.delete(c),
+            contains: (c) => classes.has(c),
+          },
+          style: {
+            setProperty: (k, v) => {
+              props[k] = v;
+            },
+          },
+        },
+      },
+      navigator: {
+        userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) Mobile Safari/537.36',
+        maxTouchPoints: 5,
+      },
+      window: {
+        innerWidth: 390,
+        innerHeight: 844,
+        screen: { width: 390, height: 844 },
+        location: { search: '' },
+        matchMedia: () => ({ matches: true }),
+      },
+      localStorage: {
+        getItem: (k) => (storageMap.has(k) ? storageMap.get(k) : null),
+        setItem: (k, v) => storageMap.set(k, String(v)),
+        removeItem: (k) => storageMap.delete(k),
+      },
+    });
+
+    assert.equal(classes.has('is-mobile-phone'), true, `${page} must add is-mobile-phone`);
+    assert.equal(classes.has('is-mobile-landscape-90'), true, `${page} must add is-mobile-landscape-90`);
+    assert.equal(props['--safe-env-top'], 'max(env(safe-area-inset-top, 0px), 32px)');
+    assert.equal(props['--safe-env-right'], 'max(env(safe-area-inset-right, 0px), 12px)');
+    assert.equal(props['--safe-env-bottom'], 'max(env(safe-area-inset-bottom, 0px), 26px)');
+    assert.equal(props['--safe-env-left'], 'max(env(safe-area-inset-left, 0px), 12px)');
+  }
+});
+
+test('CSS safe-area rounded-corner minimums protect corner buttons on all pages', () => {
+  for (const cssPath of ['projects.css', 'settings.css', 'styles/base.css']) {
+    const css = readRoot(cssPath);
+    assert.match(css, /html\.is-mobile-phone\s*\{[\s\S]*--safe-bar-top:\s*max\(var\(--safe-env-top\),\s*12px\);/);
+    assert.match(css, /html\.is-mobile-landscape-90\s*\{[\s\S]*--safe-bar-top:\s*max\(var\(--safe-env-right\),\s*12px\);/);
+  }
+});
+

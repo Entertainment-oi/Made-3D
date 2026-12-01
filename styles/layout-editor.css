@@ -33,8 +33,9 @@ html.is-layout-editor [data-layout-id][data-le-hidden="true"] {
 
 #topbar-left,
 #topbar-right {
+  flex: 0 1 auto;
   min-width: 0;
-  max-width: 56%;
+  max-width: none;
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;

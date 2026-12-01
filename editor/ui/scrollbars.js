@@ -260,7 +260,14 @@ export function bindScrollbar(
 
   const scheduleSync = () => {
     if (!rail || rafId) return;
-    rafId = requestAnimationFrame(sync);
+    let ranSync = false;
+    const id = requestAnimationFrame(() => {
+      ranSync = true;
+      sync();
+    });
+    if (!ranSync) {
+      rafId = id;
+    }
   };
 
   const applyPointerPosition = (e) => {
@@ -484,6 +491,8 @@ export function bindScrollbar(
   if (rail) {
     container.addEventListener('scroll', scheduleSync, { passive: true });
     window.addEventListener('resize', scheduleSync);
+    window.addEventListener('orientationchange', scheduleSync);
+    window.addEventListener('pageshow', scheduleSync);
   }
 
   let resizeObs = null;
@@ -509,6 +518,24 @@ export function bindScrollbar(
       childList: true,
       subtree: true,
     });
+    let ancestor = container.parentElement;
+    while (ancestor && ancestor !== document.documentElement) {
+      try {
+        mutationObs.observe(ancestor, {
+          attributes: true,
+          attributeFilter: ['hidden', 'class', 'style'],
+        });
+      } catch (_) {}
+      ancestor = ancestor.parentElement;
+    }
+    if (document.documentElement) {
+      try {
+        mutationObs.observe(document.documentElement, {
+          attributes: true,
+          attributeFilter: ['class'],
+        });
+      } catch (_) {}
+    }
   }
 
   const handle = {
@@ -527,6 +554,8 @@ export function bindScrollbar(
       if (rail) {
         container.removeEventListener('scroll', scheduleSync);
         window.removeEventListener('resize', scheduleSync);
+        window.removeEventListener('orientationchange', scheduleSync);
+        window.removeEventListener('pageshow', scheduleSync);
         rail.removeEventListener('pointerdown', onRailPointerDown);
         rail.removeEventListener('pointermove', onRailPointerMove);
         rail.removeEventListener('pointerup', endRailDrag);

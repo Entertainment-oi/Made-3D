@@ -1,0 +1,586 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+function readRoot(relPath) {
+  return fs.readFileSync(path.join(ROOT_DIR, relPath), 'utf8');
+}
+
+function createEventTarget() {
+  const listeners = new Map();
+  return {
+    addEventListener(type, fn) {
+      if (!listeners.has(type)) listeners.set(type, new Set());
+      listeners.get(type).add(fn);
+    },
+    removeEventListener(type, fn) {
+      listeners.get(type)?.delete(fn);
+    },
+    dispatch(type, event = {}) {
+      const ev = { type, ...event };
+      for (const fn of [...(listeners.get(type) || [])]) {
+        fn(ev);
+      }
+      return ev;
+    },
+    listenerCount(type) {
+      return listeners.get(type)?.size || 0;
+    },
+  };
+}
+
+function createMockClassList(initial = []) {
+  const set = new Set(initial);
+  return {
+    add: (...names) => names.forEach((n) => set.add(n)),
+    remove: (...names) => names.forEach((n) => set.delete(n)),
+    toggle: (name, force) => {
+      if (force === undefined) {
+        if (set.has(name)) {
+          set.delete(name);
+          return false;
+        }
+        set.add(name);
+        return true;
+      }
+      if (force) set.add(name);
+      else set.delete(name);
+      return Boolean(force);
+    },
+    contains: (name) => set.has(name),
+  };
+}
+
+function installBrowserEnv({
+  userAgent = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) Mobile Safari/537.36',
+  innerWidth = 390,
+  innerHeight = 844,
+  coarse = true,
+  maxTouchPoints = 5,
+  initialStorage = {},
+} = {}) {
+  const store = new Map(Object.entries(initialStorage));
+  const winTarget = createEventTarget();
+  const docTarget = createEventTarget();
+
+  const htmlEl = {
+    classList: createMockClassList(['is-booting']),
+    style: {},
+    parentElement: null,
+  };
+
+  const loaderText = { textContent: '' };
+  const loaderEl = {
+    hidden: false,
+    classList: createMockClassList(),
+  };
+
+  const createdIframes = [];
+  const bodyChildren = [];
+  const bodyEl = {
+    appendChild(node) {
+      bodyChildren.push(node);
+      if (node.tagName === 'IFRAME') {
+        createdIframes.push(node);
+      }
+      return node;
+    },
+  };
+
+  let currentHref = 'https://made3d.local/index.html';
+
+  const windowObj = {
+    location: {
+      origin: 'https://made3d.local',
+      search: '',
+      get href() {
+        return currentHref;
+      },
+      set href(v) {
+        currentHref = new URL(v, currentHref).toString();
+      },
+    },
+    screen: { width: innerWidth, height: innerHeight },
+    innerWidth,
+    innerHeight,
+    matchMedia: (q) => ({
+      matches: q.includes('pointer: coarse') ? coarse : false,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }),
+    addEventListener: winTarget.addEventListener,
+    removeEventListener: winTarget.removeEventListener,
+    dispatchEvent: (ev) => winTarget.dispatch(ev.type, ev),
+    dispatch: winTarget.dispatch,
+    Event: class MockEvent {
+      constructor(type) {
+        this.type = type;
+      }
+    },
+    getComputedStyle: () => ({ position: 'relative', display: 'block', visibility: 'visible', transform: 'none' }),
+  };
+
+  const documentObj = {
+    visibilityState: 'visible',
+    documentElement: htmlEl,
+    body: bodyEl,
+    addEventListener: docTarget.addEventListener,
+    removeEventListener: docTarget.removeEventListener,
+    dispatch: docTarget.dispatch,
+    getElementById(id) {
+      if (id === 'app-boot-loader') return loaderEl;
+      if (id === 'app-boot-loader-text') return loaderText;
+      return null;
+    },
+    createElement(tag) {
+      const upper = String(tag).toUpperCase();
+      const cls = createMockClassList();
+      const listeners = new Map();
+      return {
+        tagName: upper,
+        className: '',
+        hidden: false,
+        style: {},
+        children: [],
+        contentWindow: { id: createdIframes.length + 1 },
+        classList: cls,
+        setAttribute() {},
+        appendChild(ch) {
+          this.children.push(ch);
+          ch.parentElement = this;
+          return ch;
+        },
+        remove() {},
+        addEventListener: (t, fn) => {
+          if (!listeners.has(t)) listeners.set(t, new Set());
+          listeners.get(t).add(fn);
+        },
+        removeEventListener: (t, fn) => listeners.get(t)?.delete(fn),
+      };
+    },
+  };
+
+  const localStorageObj = {
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => store.set(String(k), String(v)),
+    removeItem: (k) => store.delete(k),
+  };
+
+  const sessionStorageObj = {
+    _m: new Map(),
+    getItem(k) {
+      return this._m.has(k) ? this._m.get(k) : null;
+    },
+    setItem(k, v) {
+      this._m.set(String(k), String(v));
+    },
+    removeItem(k) {
+      this._m.delete(k);
+    },
+  };
+
+  const prev = {
+    window: globalThis.window,
+    document: globalThis.document,
+    navigator: globalThis.navigator,
+    localStorage: globalThis.localStorage,
+    sessionStorage: globalThis.sessionStorage,
+    requestAnimationFrame: globalThis.requestAnimationFrame,
+    cancelAnimationFrame: globalThis.cancelAnimationFrame,
+  };
+
+  globalThis.window = windowObj;
+  globalThis.document = documentObj;
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: { userAgent, maxTouchPoints },
+  });
+  globalThis.localStorage = localStorageObj;
+  globalThis.sessionStorage = sessionStorageObj;
+  globalThis.requestAnimationFrame = (fn) => {
+    fn(16);
+    return 1;
+  };
+  globalThis.cancelAnimationFrame = () => {};
+
+  return {
+    windowObj,
+    documentObj,
+    htmlEl,
+    loaderEl,
+    loaderText,
+    createdIframes,
+    localStorageObj,
+    restore() {
+      globalThis.window = prev.window;
+      globalThis.document = prev.document;
+      Object.defineProperty(globalThis, 'navigator', {
+        configurable: true,
+        value: prev.navigator,
+      });
+      globalThis.localStorage = prev.localStorage;
+      globalThis.sessionStorage = prev.sessionStorage;
+      globalThis.requestAnimationFrame = prev.requestAnimationFrame;
+      globalThis.cancelAnimationFrame = prev.cancelAnimationFrame;
+    },
+  };
+}
+
+test('pageTransition unlocks navigation on pageshow (bfcache), hides boot loader immediately, and preserves mobile 90° preference', async () => {
+  const env = installBrowserEnv({
+    initialStorage: { made3d_mobile_landscape_90: '1' },
+  });
+
+  try {
+    const mod = await import(`../editor/ui/pageTransition.js?t=${Date.now()}`);
+
+    // First check: phone with landscape_90='1' applies is-mobile-landscape-90
+    const initOrient = mod.verifyOrientationBeforeSwitch();
+    assert.equal(initOrient.isPhone, true);
+    assert.equal(initOrient.shouldRotate, true);
+    assert.equal(env.htmlEl.classList.contains('is-mobile-landscape-90'), true);
+
+    // Transient desktop/non-phone check must NOT wipe localStorage preference
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', maxTouchPoints: 0 },
+    });
+    env.windowObj.innerWidth = 1280;
+    env.windowObj.innerHeight = 800;
+    env.windowObj.screen = { width: 1280, height: 800 };
+    const desktopOrient = mod.verifyOrientationBeforeSwitch();
+    assert.equal(desktopOrient.isPhone, false);
+    assert.equal(env.localStorageObj.getItem('made3d_mobile_landscape_90'), '1');
+
+    // Restore phone profile for navigation round-trip tests
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: {
+        userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) Mobile Safari/537.36',
+        maxTouchPoints: 5,
+      },
+    });
+    env.windowObj.innerWidth = 390;
+    env.windowObj.innerHeight = 844;
+    env.windowObj.screen = { width: 390, height: 844 };
+
+    // Trip 1: navigateWithPreload -> preload ready message -> redirects
+    const nav1 = mod.navigateWithPreload('./studio.html', { targetKind: 'studio', timeoutMs: 200 });
+    await Promise.resolve();
+    await Promise.resolve();
+    const iframe1 = env.createdIframes[env.createdIframes.length - 1];
+    assert.ok(iframe1);
+    env.windowObj.dispatch('message', {
+      source: iframe1.contentWindow,
+      data: { type: 'made3d:preload-ready', target: 'studio' },
+    });
+    await nav1;
+    assert.match(env.windowObj.location.href, /\/studio\.html$/);
+    assert.equal(env.loaderEl.hidden, false);
+    assert.equal(env.htmlEl.classList.contains('is-booting'), true);
+
+    // Return via bfcache (pageshow persisted: true) -> must immediately unlock nav, hide loader, keep rotation
+    env.windowObj.dispatch('pageshow', { persisted: true });
+    assert.equal(env.loaderEl.hidden, true);
+    assert.equal(env.htmlEl.classList.contains('is-booting'), false);
+    assert.equal(env.htmlEl.classList.contains('is-mobile-landscape-90'), true);
+    assert.equal(env.localStorageObj.getItem('made3d_mobile_landscape_90'), '1');
+
+    // Trip 2: clicking another nav button MUST work again (not permanently locked)
+    const nav2 = mod.navigateWithPreload('./settings.html', { targetKind: 'settings', timeoutMs: 200 });
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.equal(env.createdIframes.length, 2);
+    const iframe2 = env.createdIframes[env.createdIframes.length - 1];
+    env.windowObj.dispatch('message', {
+      source: iframe2.contentWindow,
+      data: { type: 'made3d:preload-ready', target: 'settings' },
+    });
+    await nav2;
+    assert.match(env.windowObj.location.href, /\/settings\.html$/);
+    env.windowObj.dispatch('pagehide');
+  } finally {
+    env.restore();
+  }
+});
+
+test('createMobileLandscapeController keeps preference on non-phone resize and resyncs from storage on pageshow/storage', async () => {
+  const env = installBrowserEnv({
+    initialStorage: { made3d_mobile_landscape_90: '1' },
+  });
+
+  try {
+    const { createMobileLandscapeController } = await import(
+      `../editor/ui/mobileLandscape.js?t=${Date.now()}`
+    );
+
+    const makeBtn = () => ({
+      disabled: false,
+      title: '',
+      attrs: {},
+      classList: createMockClassList(),
+      setAttribute(k, v) {
+        this.attrs[k] = v;
+      },
+      addEventListener() {},
+    });
+
+    const btnVertical = makeBtn();
+    const btnHorizontal = makeBtn();
+    const stateLabel = { textContent: '' };
+
+    const ctrl = createMobileLandscapeController({
+      btnVertical,
+      btnHorizontal,
+      stateLabel,
+    });
+
+    assert.equal(ctrl.isEnabled(), true);
+    assert.equal(env.htmlEl.classList.contains('is-mobile-landscape-90'), true);
+    assert.equal(btnHorizontal.classList.contains('is-active'), true);
+
+    // Transient non-phone state must NOT delete saved preference
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', maxTouchPoints: 0 },
+    });
+    env.windowObj.innerWidth = 1280;
+    env.windowObj.innerHeight = 800;
+    env.windowObj.screen = { width: 1280, height: 800 };
+    env.windowObj.dispatch('resize');
+    assert.equal(env.localStorageObj.getItem('made3d_mobile_landscape_90'), '1');
+    assert.equal(env.htmlEl.classList.contains('is-mobile-landscape-90'), false);
+
+    // Back to phone + pageshow -> resyncs from localStorage
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: {
+        userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) Mobile Safari/537.36',
+        maxTouchPoints: 5,
+      },
+    });
+    env.windowObj.innerWidth = 390;
+    env.windowObj.innerHeight = 844;
+    env.windowObj.screen = { width: 390, height: 844 };
+    env.windowObj.dispatch('pageshow', { persisted: true });
+    assert.equal(ctrl.isEnabled(), true);
+    assert.equal(env.htmlEl.classList.contains('is-mobile-landscape-90'), true);
+
+    // External storage toggle off + storage event clears rotation cleanly
+    env.localStorageObj.removeItem('made3d_mobile_landscape_90');
+    env.windowObj.dispatch('storage', { key: 'made3d_mobile_landscape_90' });
+    assert.equal(ctrl.isEnabled(), false);
+    assert.equal(env.htmlEl.classList.contains('is-mobile-landscape-90'), false);
+    assert.equal(btnVertical.classList.contains('is-active'), true);
+  } finally {
+    env.restore();
+  }
+});
+
+test('bindScrollbar resyncs rail visibility on pageshow, orientationchange, and ancestor reveal', async () => {
+  const prevWin = globalThis.window;
+  const prevDoc = globalThis.document;
+  const prevMutObs = globalThis.MutationObserver;
+  const prevRaf = globalThis.requestAnimationFrame;
+  const prevCaf = globalThis.cancelAnimationFrame;
+
+  const winTarget = createEventTarget();
+  const observed = [];
+
+  globalThis.MutationObserver = class MockMutationObserver {
+    constructor(cb) {
+      this._cb = cb;
+      observed.push(this);
+    }
+    observe(target, opts) {
+      this.targets = this.targets || [];
+      this.targets.push({ target, opts });
+    }
+    trigger() {
+      this._cb([]);
+    }
+    disconnect() {}
+  };
+
+  const makeNode = (extras = {}) => ({
+    style: {},
+    children: [],
+    isConnected: true,
+    hidden: false,
+    offsetLeft: 0,
+    offsetTop: 0,
+    clientWidth: 300,
+    clientHeight: 200,
+    scrollWidth: 300,
+    scrollHeight: 600,
+    scrollTop: 0,
+    scrollLeft: 0,
+    classList: createMockClassList(),
+    addEventListener() {},
+    removeEventListener() {},
+    setAttribute() {},
+    appendChild(ch) {
+      this.children.push(ch);
+      ch.isConnected = true;
+      ch.parentElement = this;
+      return ch;
+    },
+    remove() {
+      this.isConnected = false;
+    },
+    ...extras,
+  });
+
+  const docRoot = makeNode({ clientWidth: 0, clientHeight: 0 });
+  const modalBackdrop = makeNode({ hidden: true, parentElement: docRoot });
+  const container = makeNode({ parentElement: modalBackdrop, offsetParent: modalBackdrop });
+  // While modal is hidden, container reports 0x0 clientHeight
+  container.clientHeight = 0;
+
+  globalThis.window = {
+    addEventListener: winTarget.addEventListener,
+    removeEventListener: winTarget.removeEventListener,
+    getComputedStyle: (el) => ({
+      position: 'relative',
+      display: el.hidden ? 'none' : 'flex',
+      visibility: 'visible',
+      transform: 'none',
+    }),
+  };
+  globalThis.document = {
+    documentElement: docRoot,
+    body: docRoot,
+    createElement: () => makeNode(),
+  };
+  globalThis.requestAnimationFrame = (fn) => {
+    fn(16);
+    return 1;
+  };
+  globalThis.cancelAnimationFrame = () => {};
+
+  try {
+    const { bindScrollbar } = await import(`../editor/ui/scrollbars.js?t=${Date.now()}`);
+    const handle = bindScrollbar(container, { axis: 'y' });
+    const rail = modalBackdrop.children.find((ch) => String(ch.className).includes('m3d-scrollbar-rail'));
+    assert.ok(rail);
+    assert.equal(rail.hidden, true);
+
+    // Reveal modal ancestor and trigger MutationObserver + pageshow
+    modalBackdrop.hidden = false;
+    container.clientHeight = 240;
+    assert.ok(observed[0].targets.some((entry) => entry.target === modalBackdrop));
+    assert.ok(observed[0].targets.some((entry) => entry.target === docRoot));
+    observed[0].trigger();
+    assert.equal(rail.hidden, false);
+
+    // Collapse then restore on pageshow & orientationchange
+    container.clientHeight = 0;
+    handle.sync();
+    assert.equal(rail.hidden, true);
+    container.clientHeight = 240;
+    winTarget.dispatch('pageshow', { persisted: true });
+    assert.equal(rail.hidden, false);
+
+    container.clientHeight = 0;
+    handle.sync();
+    container.clientHeight = 240;
+    winTarget.dispatch('orientationchange');
+    assert.equal(rail.hidden, false);
+
+    handle.destroy();
+  } finally {
+    globalThis.window = prevWin;
+    globalThis.document = prevDoc;
+    globalThis.MutationObserver = prevMutObs;
+    globalThis.requestAnimationFrame = prevRaf;
+    globalThis.cancelAnimationFrame = prevCaf;
+  }
+});
+
+test('HTML pages hoist all modals/overlays out of rotated shells and do not delete mobile orientation key', () => {
+  for (const page of ['index.html', 'settings.html', 'studio.html']) {
+    const html = readRoot(page);
+    assert.equal(
+      html.includes("localStorage.removeItem('made3d_mobile_landscape_90')"),
+      false,
+      `${page} must not delete made3d_mobile_landscape_90 on transient !isPhone checks`
+    );
+  }
+
+  const indexHtml = readRoot('index.html');
+  const indexHubEnd = indexHtml.indexOf('<!-- Overlay arrastrar y soltar -->');
+  assert.ok(indexHubEnd > 0);
+  // Expect closing </div> for .hub-scroll and </div> for .hub-shell right before drop-overlay
+  assert.match(indexHtml.slice(0, indexHubEnd), /<\/main>\s*<\/div>\s*<\/div>\s*$/);
+  for (const id of [
+    'id="drop-overlay"',
+    'id="modal-new-project"',
+    'id="modal-rename-project"',
+    'id="modal-export-project"',
+    'id="modal-delete-project"',
+  ]) {
+    assert.ok(indexHtml.indexOf(id) > indexHubEnd, `index.html ${id} must be outside .hub-shell`);
+  }
+
+  const settingsHtml = readRoot('settings.html');
+  const settingsShellEnd = settingsHtml.indexOf('<!-- Modal: Giro 90° en móvil -->');
+  assert.ok(settingsShellEnd > 0);
+  assert.match(settingsHtml.slice(0, settingsShellEnd), /<\/main>\s*<\/div>\s*<\/div>\s*$/);
+  for (const id of [
+    'id="mobile-rotate-modal"',
+    'id="editor-name-modal"',
+    'id="editor-export-modal"',
+    'id="editor-import-modal"',
+    'id="editor-confirm-modal"',
+  ]) {
+    assert.ok(settingsHtml.indexOf(id) > settingsShellEnd, `settings.html ${id} must be outside .settings-shell`);
+  }
+
+  const studioHtml = readRoot('studio.html');
+  const studioShellEnd = studioHtml.indexOf('<!-- Modal de Vista Previa de Render');
+  assert.ok(studioShellEnd > 0);
+  assert.match(studioHtml.slice(0, studioShellEnd), /<\/section>\s*<\/main>\s*<\/div>\s*$/);
+  for (const id of [
+    'id="render-preview-modal"',
+    'id="paint-uv-modal"',
+    'id="export-options-modal"',
+    'id="mobile-rotate-modal"',
+    'id="drop-overlay"',
+    'id="webgl-fallback"',
+  ]) {
+    assert.ok(studioHtml.indexOf(id) > studioShellEnd, `studio.html ${id} must be outside .app-shell`);
+  }
+});
+
+test('CSS rotated modals, topbar flex layout, and portrait media scoping prevent clipping and 180° flips', () => {
+  const projectsCss = readRoot('projects.css');
+  assert.match(
+    projectsCss,
+    /html\.is-mobile-landscape-90 \.hub-modal,\s*html\.is-mobile-landscape-90 \.drop-overlay\s*\{[^}]*position:\s*fixed;[^}]*transform:\s*translate3d\(100vw,\s*0,\s*0\)\s*rotate\(90deg\);[^}]*backdrop-filter:\s*none;/s
+  );
+  assert.match(projectsCss, /html:not\(\.is-mobile-landscape-90\) \.hub-header-actions/);
+
+  const settingsCss = readRoot('settings.css');
+  assert.match(
+    settingsCss,
+    /html\.is-mobile-landscape-90 \.hub-modal\s*\{[^}]*position:\s*fixed;[^}]*transform:\s*translate3d\(100vw,\s*0,\s*0\)\s*rotate\(90deg\);[^}]*backdrop-filter:\s*none;/s
+  );
+  assert.match(settingsCss, /html:not\(\.is-mobile-landscape-90\) \.settings-workspace/);
+
+  const mobileCss = readRoot('styles/mobile-landscape.css');
+  assert.match(
+    mobileCss,
+    /html\.is-mobile-landscape-90 \.studio-modal,\s*html\.is-mobile-landscape-90 \.drop-overlay,\s*html\.is-mobile-landscape-90 \.webgl-fallback\s*\{[^}]*position:\s*fixed;[^}]*transform:\s*translate3d\(100vw,\s*0,\s*0\)\s*rotate\(90deg\);[^}]*backdrop-filter:\s*none;/s
+  );
+
+  const webControlsCss = readRoot('styles/web-controls.css');
+  assert.match(webControlsCss, /html\.is-mobile-landscape-90 \.m3d-select-menu[\s\S]*backdrop-filter:\s*none;/);
+
+  const layoutEditorCss = readRoot('styles/layout-editor.css');
+  assert.equal(layoutEditorCss.includes('max-width: 56%'), false);
+  assert.match(layoutEditorCss, /#topbar-left,\s*#topbar-right\s*\{[^}]*flex:\s*0 1 auto;/s);
+});

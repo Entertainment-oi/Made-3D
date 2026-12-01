@@ -21,6 +21,7 @@ import {
   initEngine,
   selectObject,
   syncCameraHelperSelection,
+  resizeRenderer,
 } from './editor/viewport.js';
 import {
   updateViewfinderOverlay,
@@ -63,6 +64,7 @@ import {
   isPreloadMode,
   notifyPreloadReady,
   finishPageBoot,
+  verifyOrientationBeforeSwitch,
 } from './editor/ui/pageTransition.js';
 import {
   applyThemeToDocument,
@@ -74,6 +76,7 @@ import {
   readLayoutConfig,
   getEffectiveStudioLayoutMode,
   LAYOUT_CONFIG_STORAGE_PREFIX,
+  LAYOUT_PROFILES_STORAGE_PREFIX,
 } from './editor/ui/layoutConfig.js';
 import {
   getLayoutEditorMode,
@@ -290,22 +293,70 @@ if (await initEngine()) {
       viewport.renderer?.dispose?.();
     } catch (_) {}
   } else {
+    const syncSavedStudioLayout = () => {
+      if (_layoutEditorMode) return;
+      applyLayoutConfigToDom(readLayoutConfig(getEffectiveStudioLayoutMode()), document, {
+        isLayoutEditor: false,
+      });
+    };
+
+    const resyncStudioOnReturn = (ev) => {
+      const hadRotate = document.documentElement.classList.contains('is-mobile-landscape-90');
+      verifyOrientationBeforeSwitch();
+      const hasRotate = document.documentElement.classList.contains('is-mobile-landscape-90');
+      applyThemeToDocument();
+      if (!_layoutEditorMode) {
+        syncSavedStudioLayout();
+      }
+      if (
+        hadRotate !== hasRotate ||
+        ev?.type === 'pageshow' ||
+        ev?.type === 'orientationchange' ||
+        ev?.type === 'storage'
+      ) {
+        if (viewport.gizmo) viewport.gizmo._rect = null;
+        requestAnimationFrame(() => resizeRenderer());
+      }
+      if (ev && ev.persisted) {
+        finishPageBoot({ immediate: true });
+      }
+    };
+
     if (_layoutEditorMode) {
       initLayoutEditor();
     } else {
-      const syncSavedStudioLayout = () => {
-        applyLayoutConfigToDom(readLayoutConfig(getEffectiveStudioLayoutMode()), document, {
-          isLayoutEditor: false,
-        });
-      };
       syncSavedStudioLayout();
-      window.addEventListener('resize', syncSavedStudioLayout);
-      window.addEventListener('storage', (e) => {
-        if (!e.key || e.key.startsWith(LAYOUT_CONFIG_STORAGE_PREFIX)) {
-          syncSavedStudioLayout();
-        }
-      });
     }
+
+    window.addEventListener('resize', resyncStudioOnReturn);
+    window.addEventListener('orientationchange', resyncStudioOnReturn);
+    window.addEventListener('pageshow', resyncStudioOnReturn);
+    window.addEventListener('focus', resyncStudioOnReturn);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        resyncStudioOnReturn();
+      }
+    });
+    window.addEventListener('storage', (e) => {
+      if (
+        !e ||
+        !e.key ||
+        e.key.startsWith(LAYOUT_CONFIG_STORAGE_PREFIX) ||
+        e.key.startsWith(LAYOUT_PROFILES_STORAGE_PREFIX) ||
+        e.key === 'made3d_mobile_landscape_90'
+      ) {
+        resyncStudioOnReturn(e);
+      }
+    });
+    if (typeof MutationObserver === 'function' && document.documentElement) {
+      const docObs = new MutationObserver(() => {
+        if (!_layoutEditorMode) syncSavedStudioLayout();
+        if (viewport.gizmo) viewport.gizmo._rect = null;
+        requestAnimationFrame(() => resizeRenderer());
+      });
+      docObs.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+    }
+
     scheduler.start();
     requestAnimationFrame(() => finishPageBoot());
   }

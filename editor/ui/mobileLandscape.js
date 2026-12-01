@@ -68,12 +68,11 @@ export function createMobileLandscapeController({
     }
   };
 
-  const syncCssRotation = () => {
+  const syncCssRotation = ({ notifyLayout = true } = {}) => {
     const html = document.documentElement;
     const isPhone = isMobilePhoneDevice();
     if (!isPhone && mobileLandscapeEnabled) {
       mobileLandscapeEnabled = false;
-      writeSavedPreference(false);
     }
     const leMode = getLayoutEditorPreviewMode();
     const forceHorizontal = isPhone && leMode === 'horizontal';
@@ -85,7 +84,7 @@ export function createMobileLandscapeController({
     const hadRotate = html.classList.contains('is-mobile-landscape-90');
     html.classList.toggle('is-mobile-landscape-90', shouldCssRotate);
 
-    if (typeof onSyncLayout === 'function') {
+    if (notifyLayout && typeof onSyncLayout === 'function') {
       onSyncLayout(shouldCssRotate, hadRotate);
     }
     if (hadRotate !== shouldCssRotate) {
@@ -98,7 +97,6 @@ export function createMobileLandscapeController({
     const isPhone = isMobilePhoneDevice();
     if (!isPhone && mobileLandscapeEnabled) {
       mobileLandscapeEnabled = false;
-      writeSavedPreference(false);
       closeNotice();
       document.documentElement.classList.remove('is-mobile-landscape-90');
       if (typeof onSyncLayout === 'function') {
@@ -266,21 +264,39 @@ export function createMobileLandscapeController({
     }
   });
 
+  const syncFromStorage = ({ syncLayout = true } = {}) => {
+    const nextEnabled = isMobilePhoneDevice() && readSavedPreference();
+    mobileLandscapeEnabled = nextEnabled;
+    syncButtonAvailability();
+    return syncCssRotation({ notifyLayout: syncLayout });
+  };
+
   const handleViewportChange = () => {
     syncButtonAvailability();
-    if (mobileLandscapeEnabled) syncCssRotation();
+    syncCssRotation();
   };
   window.addEventListener('resize', handleViewportChange);
   window.addEventListener('orientationchange', handleViewportChange);
+  window.addEventListener('pageshow', () => syncFromStorage());
+  window.addEventListener('focus', () => syncFromStorage());
+  window.addEventListener('pagehide', () => clearRotateNoticeTimers());
+  document.addEventListener?.('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      syncFromStorage();
+    }
+  });
+  window.addEventListener('storage', (e) => {
+    if (!e || !e.key || e.key === STORAGE_KEY) {
+      syncFromStorage();
+    }
+  });
   if (typeof window.matchMedia === 'function') {
     const coarseMq = window.matchMedia('(pointer: coarse)');
     coarseMq.addEventListener?.('change', handleViewportChange);
   }
 
   syncButtonAvailability();
-  if (mobileLandscapeEnabled) {
-    syncCssRotation();
-  }
+  syncCssRotation();
 
   return {
     isEnabled: () => mobileLandscapeEnabled,
@@ -291,6 +307,7 @@ export function createMobileLandscapeController({
     }),
     syncCssRotation,
     syncButtonAvailability,
+    syncFromStorage,
     activate,
     disable,
     openNotice,

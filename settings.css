@@ -1371,12 +1371,26 @@ input[type='range'].paint-value-range::-moz-range-thumb {
   backdrop-filter: blur(8px);
 }
 
+html.is-mobile-landscape-90 .settings-header,
+html.is-mobile-landscape-90 .m3d-overlay-backdrop,
+html.is-mobile-landscape-90 .m3d-select-menu,
+html.is-mobile-landscape-90 .m3d-vk-dock {
+  backdrop-filter: none;
+}
+
 html.is-mobile-landscape-90 .hub-modal {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: auto;
+  bottom: auto;
+  width: var(--app-vw);
+  height: var(--app-vh);
+  transform-origin: top left;
+  transform: translate3d(100vw, 0, 0) rotate(90deg);
   overflow: hidden;
+  backdrop-filter: none;
+  background: rgba(8, 10, 14, 0.86);
   padding: calc(10px + var(--safe-top)) calc(16px + var(--safe-right)) calc(10px + var(--safe-bottom)) calc(16px + var(--safe-left));
 }
 
@@ -1404,6 +1418,8 @@ html.is-mobile-landscape-90 .hub-modal-card {
   display: flex;
   align-items: center;
   justify-content: flex-end;
+  flex-wrap: wrap;
+  flex-shrink: 0;
   gap: 8px;
 }
 
@@ -1827,34 +1843,67 @@ html.is-mobile-landscape-90 .m3d-portal-layer {
 }
 
 @media (max-width: 640px) {
-  .settings-header {
-    padding: calc(10px + var(--safe-top)) calc(14px + var(--safe-right)) 10px calc(14px + var(--safe-left));
+  html:not(.is-mobile-landscape-90) .settings-header {
+    padding: calc(10px + var(--safe-top)) calc(12px + var(--safe-right)) 10px calc(12px + var(--safe-left));
+    flex-wrap: wrap;
+    gap: 8px;
   }
-  .hub-btn-label-hide-sm {
-    display: none;
+  html:not(.is-mobile-landscape-90) .settings-header-actions {
+    width: 100%;
+    justify-content: flex-end;
+    gap: 6px;
   }
-  .settings-sidebar {
-    width: calc(122px + var(--safe-left));
-    padding: 12px 8px calc(16px + var(--safe-bottom)) calc(8px + var(--safe-left));
-  }
-  .settings-sidebar-label {
-    padding: 0 6px 2px;
-    font-size: 9.5px;
-  }
-  .settings-nav-item {
-    padding: 8px 9px;
-    gap: 7px;
+  html:not(.is-mobile-landscape-90) .hub-btn {
+    height: 32px;
+    padding: 0 10px;
     font-size: 12px;
   }
-  .settings-nav-item svg {
+  html:not(.is-mobile-landscape-90) .hub-btn-label-hide-sm {
+    display: none;
+  }
+  html:not(.is-mobile-landscape-90) .settings-workspace {
+    flex-direction: column;
+  }
+  html:not(.is-mobile-landscape-90) .settings-sidebar {
+    width: 100%;
+    height: auto;
+    flex-shrink: 0;
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+    padding: 8px calc(12px + var(--safe-right)) 8px calc(12px + var(--safe-left));
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+  html:not(.is-mobile-landscape-90) .settings-sidebar-label {
+    display: none;
+  }
+  html:not(.is-mobile-landscape-90) .settings-nav {
+    flex-direction: row;
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+  html:not(.is-mobile-landscape-90) .settings-nav-item {
+    width: auto;
+    flex: 1 0 auto;
+    justify-content: center;
+    padding: 8px 11px;
+    gap: 6px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  html:not(.is-mobile-landscape-90) .settings-nav-item svg {
     width: 14px;
     height: 14px;
   }
-  .settings-content {
-    padding: 14px calc(14px + var(--safe-right)) calc(28px + var(--safe-bottom)) 14px;
+  html:not(.is-mobile-landscape-90) .settings-content {
+    padding: 14px calc(12px + var(--safe-right)) calc(28px + var(--safe-bottom)) calc(12px + var(--safe-left));
   }
-  .settings-mode-switch {
+  html:not(.is-mobile-landscape-90) .settings-mode-switch {
     grid-template-columns: 1fr;
+  }
+  html:not(.is-mobile-landscape-90) .editor-profiles-actions {
+    width: 100%;
+    flex-wrap: wrap;
   }
 }
 

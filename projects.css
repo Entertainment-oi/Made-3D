@@ -833,6 +833,8 @@ html.is-mobile-landscape-90 .hub-shell {
   display: flex;
   align-items: center;
   justify-content: flex-end;
+  flex-wrap: wrap;
+  flex-shrink: 0;
   gap: 8px;
   margin-top: 2px;
 }
@@ -869,13 +871,29 @@ html.is-mobile-landscape-90 .hub-shell {
 }
 
 @media (max-width: 640px) {
-  .hub-header {
-    padding: calc(10px + var(--safe-top)) calc(14px + var(--safe-right)) 10px calc(14px + var(--safe-left));
+  html:not(.is-mobile-landscape-90) .hub-header {
+    padding: calc(10px + var(--safe-top)) calc(12px + var(--safe-right)) 10px calc(12px + var(--safe-left));
+    flex-wrap: wrap;
+    gap: 8px;
   }
-  .hub-main {
-    padding: 16px calc(14px + var(--safe-right)) calc(36px + var(--safe-bottom)) calc(14px + var(--safe-left));
+  html:not(.is-mobile-landscape-90) .hub-header-actions {
+    width: 100%;
+    justify-content: flex-end;
+    gap: 6px;
   }
-  .hub-btn-label-hide-sm {
+  html:not(.is-mobile-landscape-90) .hub-btn {
+    height: 32px;
+    padding: 0 10px;
+    font-size: 12px;
+  }
+  html:not(.is-mobile-landscape-90) .hub-gear-btn {
+    width: 32px;
+    padding: 0;
+  }
+  html:not(.is-mobile-landscape-90) .hub-main {
+    padding: 14px calc(12px + var(--safe-right)) calc(32px + var(--safe-bottom)) calc(12px + var(--safe-left));
+  }
+  html:not(.is-mobile-landscape-90) .hub-btn-label-hide-sm {
     display: none;
   }
 }
@@ -1059,13 +1077,28 @@ html.is-mobile-landscape-90 .card-icon-btn svg {
   height: 12px;
 }
 
+html.is-mobile-landscape-90 .hub-header,
+html.is-mobile-landscape-90 .hub-settings-popover,
+html.is-mobile-landscape-90 .m3d-overlay-backdrop,
+html.is-mobile-landscape-90 .m3d-select-menu,
+html.is-mobile-landscape-90 .m3d-vk-dock {
+  backdrop-filter: none;
+}
+
 html.is-mobile-landscape-90 .hub-modal,
 html.is-mobile-landscape-90 .drop-overlay {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: auto;
+  bottom: auto;
+  width: var(--app-vw);
+  height: var(--app-vh);
+  transform-origin: top left;
+  transform: translate3d(100vw, 0, 0) rotate(90deg);
   overflow: hidden;
+  backdrop-filter: none;
+  background: rgba(8, 10, 14, 0.86);
   padding: calc(10px + var(--safe-top)) calc(16px + var(--safe-right)) calc(10px + var(--safe-bottom)) calc(16px + var(--safe-left));
 }
 

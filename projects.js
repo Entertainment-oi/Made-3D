@@ -54,8 +54,9 @@ function bindEvents() {
   ui.btnEmptyImport?.addEventListener('click', triggerImport);
 
   ui.importInput?.addEventListener('change', (e) => {
-    const files = e.target?.files;
-    if (files && files.length) void handleImportFiles(files);
+    const files = e.target?.files ? Array.from(e.target.files) : [];
+    if (e.target) e.target.value = '';
+    if (files.length) void handleImportFiles(files);
   });
 
   ui.templateGrid?.addEventListener('click', (e) => {
@@ -121,8 +122,30 @@ function bindEvents() {
     if (files && files.length) void handleImportFiles(files);
   });
 
-  window.addEventListener('focus', () => void refreshProjects());
-  window.addEventListener('pageshow', () => void refreshProjects());
+  let _scrollbarHandles = [];
+  const syncAllScrollbars = () => {
+    for (const h of _scrollbarHandles) h?.sync?.();
+  };
+
+  const resyncOnReturn = (ev) => {
+    dragDepth = 0;
+    if (ui.dropOverlay) ui.dropOverlay.hidden = true;
+    verifyOrientationBeforeSwitch();
+    applyThemeToDocument();
+    if (ev && ev.persisted) {
+      finishPageBoot({ immediate: true });
+    }
+    void refreshProjects();
+    requestAnimationFrame(syncAllScrollbars);
+  };
+
+  window.addEventListener('focus', resyncOnReturn);
+  window.addEventListener('pageshow', resyncOnReturn);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      resyncOnReturn();
+    }
+  });
 
   ui.btnHubSettings?.addEventListener('click', (e) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
@@ -149,8 +172,21 @@ function bindEvents() {
   });
 
   verifyOrientationBeforeSwitch();
-  window.addEventListener('resize', verifyOrientationBeforeSwitch);
-  window.addEventListener('orientationchange', verifyOrientationBeforeSwitch);
+  const handleViewportSync = () => {
+    verifyOrientationBeforeSwitch();
+    requestAnimationFrame(syncAllScrollbars);
+  };
+  window.addEventListener('resize', handleViewportSync);
+  window.addEventListener('orientationchange', handleViewportSync);
+  window.addEventListener('storage', (e) => {
+    if (!e || !e.key || e.key === 'made3d_mobile_landscape_90') {
+      handleViewportSync();
+    }
+  });
+  if (typeof MutationObserver === 'function' && document.documentElement) {
+    const docObs = new MutationObserver(() => requestAnimationFrame(syncAllScrollbars));
+    docObs.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+  }
 
   applyThemeToDocument();
   syncThemeAcrossTabs();
@@ -158,7 +194,7 @@ function bindEvents() {
   bindRangeControls();
   bindWebControls();
   bindVirtualKeyboard();
-  bindScrollbars(['.hub-scroll', '.hub-modal-card'], { axis: 'y' });
+  _scrollbarHandles = bindScrollbars(['.hub-scroll', '.hub-modal-card'], { axis: 'y' });
 }
 
 bindEvents();

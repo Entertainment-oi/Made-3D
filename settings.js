@@ -91,6 +91,8 @@ const panelSections = Array.from(document.querySelectorAll('[data-settings-panel
 let _activeSection = 'preferencias';
 let _renderThemeWheelFn = () => {};
 let _syncScrollbarsFn = () => {};
+let _syncEditorLayoutFn = () => {};
+let _refreshStorageStatusFn = () => {};
 
 function setActiveSection(sectionId, { updateUrl = true } = {}) {
   const valid = navButtons.some((btn) => btn.dataset.settingsSection === sectionId)
@@ -533,6 +535,10 @@ function initStorageSection() {
       await refreshStorageStatus();
     }
   });
+
+  _refreshStorageStatusFn = () => {
+    void refreshStorageStatus();
+  };
 
   syncStoragePreferencesAcrossTabs(() => {
     void refreshStorageStatus();
@@ -1163,7 +1169,6 @@ function initEditorSection() {
     const isPhone = isMobilePhoneDevice();
     if (!isPhone) {
       activeMode = 'horizontal';
-      writeEditorLayoutMode('horizontal', false);
     }
 
     if (btnHorizontal) {
@@ -1395,6 +1400,7 @@ function initEditorSection() {
     window.matchMedia('(pointer: coarse)').addEventListener?.('change', syncEditorLayoutUI);
   }
 
+  _syncEditorLayoutFn = syncEditorLayoutUI;
   syncEditorLayoutUI();
 }
 
@@ -1441,6 +1447,45 @@ const _scrollbarHandles = bindScrollbars(['.settings-sidebar', '.settings-conten
 _syncScrollbarsFn = () => {
   for (const h of _scrollbarHandles) h.sync();
 };
+
+const resyncSettingsOnReturn = (ev) => {
+  verifyOrientationBeforeSwitch();
+  mobileOrientCtrl.syncFromStorage?.();
+  applyThemeToDocument();
+  if (_activeSection === 'tema') _renderThemeWheelFn();
+  _syncEditorLayoutFn();
+  _refreshStorageStatusFn();
+  if (ev && ev.persisted) {
+    finishPageBoot({ immediate: true });
+  }
+  requestAnimationFrame(() => _syncScrollbarsFn());
+};
+
+window.addEventListener('pageshow', resyncSettingsOnReturn);
+window.addEventListener('focus', resyncSettingsOnReturn);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') {
+    resyncSettingsOnReturn();
+  }
+});
+window.addEventListener('orientationchange', resyncSettingsOnReturn);
+window.addEventListener('storage', (e) => {
+  if (
+    !e ||
+    !e.key ||
+    e.key === 'made3d_mobile_landscape_90' ||
+    e.key.startsWith('made3d_editor_')
+  ) {
+    resyncSettingsOnReturn(e);
+  }
+});
+if (typeof MutationObserver === 'function' && document.documentElement) {
+  const docObs = new MutationObserver(() => {
+    if (_activeSection === 'tema') _renderThemeWheelFn();
+    requestAnimationFrame(() => _syncScrollbarsFn());
+  });
+  docObs.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+}
 
 try {
   const params = new URLSearchParams(window.location.search);

@@ -1437,7 +1437,7 @@ initEditorSection();
 bindRangeControls();
 bindWebControls();
 bindVirtualKeyboard();
-const _scrollbarHandles = bindScrollbars(['.settings-sidebar', '.settings-content'], { axis: 'y' });
+const _scrollbarHandles = bindScrollbars(['.settings-sidebar', '.settings-content', '.hub-modal-card'], { axis: 'y' });
 _syncScrollbarsFn = () => {
   for (const h of _scrollbarHandles) h.sync();
 };

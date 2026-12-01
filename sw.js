@@ -1,4 +1,4 @@
-const CACHE_NAME = 'made3d-studio-static-v3';
+const CACHE_NAME = 'made3d-studio-static-v5';
 
 const CORE_PRECACHE_ASSETS = [
   './',
@@ -14,9 +14,28 @@ const CORE_PRECACHE_ASSETS = [
   './projects.css',
   './settings.css',
   './style.css',
+  './styles/base.css',
+  './styles/tools-bars.css',
+  './styles/dock-and-popovers.css',
+  './styles/animation-and-modals.css',
+  './styles/layout-editor.css',
+  './styles/mobile-landscape.css',
+  './styles/web-controls.css',
   './projects.js',
   './app.js',
   './settings.js',
+  './made3d.module.js',
+  './src/core/viewportCoords.js',
+  './editor/ui/safeArea.js',
+  './editor/ui/pageTransition.js',
+  './editor/ui/mobileLandscape.js',
+  './editor/ui/pwa.js',
+  './editor/ui/themePreferences.js',
+  './editor/ui/layoutConfig.js',
+  './editor/ui/scrollbars.js',
+  './editor/ui/rangeControls.js',
+  './editor/ui/webControls.js',
+  './editor/ui/virtualKeyboard.js',
 ];
 
 function isCacheableStaticRequest(url) {
@@ -76,12 +95,28 @@ self.addEventListener('fetch', (event) => {
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
   if (!isCacheableStaticRequest(url)) return;
 
-  // Network-first para mantener HTML, CSS y JS sincronizados cuando hay red,
+  const isPreloadReq = url.searchParams.get('made3d_preload') === '1';
+  const networkRequest =
+    request.cache === 'only-if-cached'
+      ? request
+      : new Request(url.href, {
+          method: 'GET',
+          cache: 'no-store',
+          credentials: 'same-origin',
+          redirect: 'follow',
+        });
+
+  // Network-first sin caché HTTP obsoleta para mantener HTML, CSS y JS sincronizados,
   // con respaldo completo desde caché cuando no hay conexión.
   event.respondWith(
-    fetch(request)
+    fetch(networkRequest)
       .then((response) => {
-        if (response && response.ok && (response.type === 'basic' || response.type === 'cors')) {
+        if (
+          !isPreloadReq &&
+          response &&
+          response.ok &&
+          (response.type === 'basic' || response.type === 'cors')
+        ) {
           const copy = response.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(request, copy)).catch(() => {});
         }
@@ -95,7 +130,7 @@ self.addEventListener('fetch', (event) => {
             (await cache.match(new URL('./index.html', self.location.href).href))
           );
         }
-        return (await cache.match(request)) || Response.error();
+        return (await cache.match(request, { ignoreSearch: isPreloadReq })) || Response.error();
       })
   );
 });

@@ -281,6 +281,77 @@ if (_layoutEditorMode) {
   viewport.isLayoutEditor = true;
 }
 
+const syncSavedStudioLayout = () => {
+  if (_preload || _layoutEditorMode) return;
+  applyLayoutConfigToDom(readLayoutConfig(getEffectiveStudioLayoutMode()), document, {
+    isLayoutEditor: false,
+  });
+};
+
+const handleCornerPromptChange = () => {
+  syncSavedStudioLayout();
+  if (viewport.gizmo) viewport.gizmo._rect = null;
+  requestAnimationFrame(() => resizeRenderer());
+};
+
+const resyncStudioOnReturn = (ev) => {
+  const hadRotate = document.documentElement.classList.contains('is-mobile-landscape-90');
+  verifyOrientationBeforeSwitch();
+  const hasRotate = document.documentElement.classList.contains('is-mobile-landscape-90');
+  applyThemeToDocument();
+  if (!_preload) {
+    ensureScreenCornersPrompt({ onChange: handleCornerPromptChange });
+  }
+  syncSavedStudioLayout();
+  if (
+    hadRotate !== hasRotate ||
+    ev?.type === 'pageshow' ||
+    ev?.type === 'orientationchange' ||
+    ev?.type === 'storage'
+  ) {
+    if (viewport.gizmo) viewport.gizmo._rect = null;
+    requestAnimationFrame(() => resizeRenderer());
+  }
+  if (ev && ev.persisted) {
+    finishPageBoot({ immediate: true });
+  }
+};
+
+verifyOrientationBeforeSwitch();
+if (!_preload) {
+  bindSafeAreaSync(handleCornerPromptChange);
+  window.addEventListener('resize', resyncStudioOnReturn);
+  window.addEventListener('orientationchange', resyncStudioOnReturn);
+  window.addEventListener('pageshow', resyncStudioOnReturn);
+  window.addEventListener('focus', resyncStudioOnReturn);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      resyncStudioOnReturn();
+    }
+  });
+  window.addEventListener('storage', (e) => {
+    if (
+      !e ||
+      !e.key ||
+      e.key.startsWith(LAYOUT_CONFIG_STORAGE_PREFIX) ||
+      e.key.startsWith(LAYOUT_PROFILES_STORAGE_PREFIX) ||
+      e.key === 'made3d_mobile_landscape_90' ||
+      e.key === SAFE_AREA_STORAGE_KEY ||
+      e.key === SCREEN_CORNERS_STORAGE_KEY
+    ) {
+      resyncStudioOnReturn(e);
+    }
+  });
+  if (typeof MutationObserver === 'function' && document.documentElement) {
+    const docObs = new MutationObserver(() => {
+      syncSavedStudioLayout();
+      if (viewport.gizmo) viewport.gizmo._rect = null;
+      requestAnimationFrame(() => resizeRenderer());
+    });
+    docObs.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+  }
+}
+
 if (await initEngine()) {
   if (dom.renderBackend && viewport.renderer) {
     dom.renderBackend.value = viewport.renderer.backendType;
@@ -299,97 +370,19 @@ if (await initEngine()) {
       viewport.renderer?.dispose?.();
     } catch (_) {}
   } else {
-    const syncSavedStudioLayout = () => {
-      if (_layoutEditorMode) return;
-      applyLayoutConfigToDom(readLayoutConfig(getEffectiveStudioLayoutMode()), document, {
-        isLayoutEditor: false,
-      });
-    };
-
-    const resyncStudioOnReturn = (ev) => {
-      const hadRotate = document.documentElement.classList.contains('is-mobile-landscape-90');
-      verifyOrientationBeforeSwitch();
-      const hasRotate = document.documentElement.classList.contains('is-mobile-landscape-90');
-      applyThemeToDocument();
-      ensureScreenCornersPrompt({
-        onChange: () => {
-          if (!_layoutEditorMode) syncSavedStudioLayout();
-          if (viewport.gizmo) viewport.gizmo._rect = null;
-          requestAnimationFrame(() => resizeRenderer());
-        },
-      });
-      if (!_layoutEditorMode) {
-        syncSavedStudioLayout();
-      }
-      if (
-        hadRotate !== hasRotate ||
-        ev?.type === 'pageshow' ||
-        ev?.type === 'orientationchange' ||
-        ev?.type === 'storage'
-      ) {
-        if (viewport.gizmo) viewport.gizmo._rect = null;
-        requestAnimationFrame(() => resizeRenderer());
-      }
-      if (ev && ev.persisted) {
-        finishPageBoot({ immediate: true });
-      }
-    };
-
     if (_layoutEditorMode) {
       initLayoutEditor();
     } else {
       syncSavedStudioLayout();
     }
 
-    bindSafeAreaSync(() => {
-      if (!_layoutEditorMode) syncSavedStudioLayout();
-      if (viewport.gizmo) viewport.gizmo._rect = null;
-      requestAnimationFrame(() => resizeRenderer());
-    });
-
-    window.addEventListener('resize', resyncStudioOnReturn);
-    window.addEventListener('orientationchange', resyncStudioOnReturn);
-    window.addEventListener('pageshow', resyncStudioOnReturn);
-    window.addEventListener('focus', resyncStudioOnReturn);
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') {
-        resyncStudioOnReturn();
-      }
-    });
-    window.addEventListener('storage', (e) => {
-      if (
-        !e ||
-        !e.key ||
-        e.key.startsWith(LAYOUT_CONFIG_STORAGE_PREFIX) ||
-        e.key.startsWith(LAYOUT_PROFILES_STORAGE_PREFIX) ||
-        e.key === 'made3d_mobile_landscape_90' ||
-        e.key === SAFE_AREA_STORAGE_KEY ||
-        e.key === SCREEN_CORNERS_STORAGE_KEY
-      ) {
-        resyncStudioOnReturn(e);
-      }
-    });
-    if (typeof MutationObserver === 'function' && document.documentElement) {
-      const docObs = new MutationObserver(() => {
-        if (!_layoutEditorMode) syncSavedStudioLayout();
-        if (viewport.gizmo) viewport.gizmo._rect = null;
-        requestAnimationFrame(() => resizeRenderer());
-      });
-      docObs.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
-    }
-
     scheduler.start();
-    ensureScreenCornersPrompt({
-      onChange: () => {
-        if (!_layoutEditorMode) syncSavedStudioLayout();
-        if (viewport.gizmo) viewport.gizmo._rect = null;
-        requestAnimationFrame(() => resizeRenderer());
-      },
-    });
+    ensureScreenCornersPrompt({ onChange: handleCornerPromptChange });
     requestAnimationFrame(() => finishPageBoot());
   }
 } else if (_preload) {
   notifyPreloadReady('studio', { engineOk: false });
 } else {
+  ensureScreenCornersPrompt({ onChange: handleCornerPromptChange });
   finishPageBoot();
 }

@@ -224,11 +224,27 @@ export function initPWA({ onInstalled } = {}) {
   _isIOS = detectIOS();
 
   if ('serviceWorker' in navigator) {
+    const hadController = Boolean(navigator.serviceWorker.controller);
+    let reloadedForController = false;
+    navigator.serviceWorker.addEventListener?.('controllerchange', () => {
+      if (!hadController || reloadedForController) return;
+      try {
+        if (new URLSearchParams(window.location.search).get('made3d_preload') === '1') return;
+      } catch (_) {}
+      reloadedForController = true;
+      window.location.reload();
+    });
+
     navigator.serviceWorker
       .register('./sw.js', { scope: './', updateViaCache: 'none' })
       .then((registration) => {
         if (!registration) return;
         registration.update().catch(() => {});
+        window.addEventListener('pageshow', (ev) => {
+          if (ev?.persisted) {
+            registration.update().catch(() => {});
+          }
+        });
         setInterval(() => {
           registration.update().catch(() => {});
         }, 60 * 60 * 1000);

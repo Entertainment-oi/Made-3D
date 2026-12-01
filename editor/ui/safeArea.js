@@ -281,6 +281,7 @@ export function bindSafeAreaSync(onChange = null) {
   if (typeof requestAnimationFrame === 'function') {
     requestAnimationFrame(runSync);
   }
+  const lateTimer = typeof setTimeout === 'function' ? setTimeout(runSync, 180) : 0;
 
   const onStorage = (e) => {
     if (!e || !e.key || e.key === SAFE_AREA_STORAGE_KEY || e.key === SCREEN_CORNERS_STORAGE_KEY) {
@@ -293,6 +294,7 @@ export function bindSafeAreaSync(onChange = null) {
     }
   };
 
+  window.addEventListener('load', runSync);
   window.addEventListener('resize', runSync);
   window.addEventListener('orientationchange', runSync);
   window.addEventListener('pageshow', runSync);
@@ -302,6 +304,8 @@ export function bindSafeAreaSync(onChange = null) {
   document.addEventListener?.('visibilitychange', onVisibility);
 
   _boundCleanup = () => {
+    if (lateTimer) clearTimeout(lateTimer);
+    window.removeEventListener('load', runSync);
     window.removeEventListener('resize', runSync);
     window.removeEventListener('orientationchange', runSync);
     window.removeEventListener('pageshow', runSync);
@@ -328,7 +332,7 @@ function injectScreenCornersPromptStyles(doc = document) {
     .m3d-corners-modal {
       position: fixed;
       inset: 0;
-      z-index: 150;
+      z-index: 220;
       display: flex;
       align-items: center;
       justify-content: center;

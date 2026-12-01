@@ -1521,6 +1521,7 @@ window.addEventListener('resize', () => {
 });
 
 // Arranque inicial
+const _preload = isPreloadMode();
 verifyOrientationBeforeSwitch();
 initStorageSection();
 initThemeSection();
@@ -1595,7 +1596,6 @@ try {
   setActiveSection('preferencias', { updateUrl: false });
 }
 
-const _preload = isPreloadMode();
 if (_preload) {
   notifyPreloadReady('settings', {
     section: _activeSection,

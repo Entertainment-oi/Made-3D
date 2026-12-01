@@ -901,4 +901,124 @@ test('safeArea syncs screen corners classes, preserves preference across non-pho
   }
 });
 
+test('service worker bumps cache version past v3, precaches safeArea assets, and uses no-store network-first', () => {
+  const swCode = readRoot('sw.js');
+  const cacheMatch = swCode.match(/const CACHE_NAME = 'made3d-studio-static-v(\d+)';/);
+  assert.ok(cacheMatch, 'Missing static cache version in sw.js');
+  assert.ok(Number(cacheMatch[1]) >= 5, `Expected CACHE_NAME >= v5, got v${cacheMatch[1]}`);
+  assert.match(swCode, /'\.\/editor\/ui\/safeArea\.js'/);
+  assert.match(swCode, /'\.\/editor\/ui\/pageTransition\.js'/);
+  assert.match(swCode, /'\.\/styles\/base\.css'/);
+  assert.match(swCode, /cache:\s*'no-store'/);
+  assert.match(swCode, /caches\.delete\(key\)/);
+
+  const pwaCode = readRoot('editor/ui/pwa.js');
+  assert.match(pwaCode, /controllerchange/);
+  assert.match(pwaCode, /window\.location\.reload\(\)/);
+});
+
+test('app.js and settings.js initialize orientation and safe-area sync before async init or early events', () => {
+  const appCode = readRoot('app.js');
+  const verifyIdx = appCode.indexOf('verifyOrientationBeforeSwitch();');
+  const initEngineIdx = appCode.indexOf('await initEngine()');
+  assert.ok(verifyIdx !== -1 && initEngineIdx !== -1 && verifyIdx < initEngineIdx);
+  assert.ok(appCode.indexOf('bindSafeAreaSync(') < initEngineIdx);
+
+  const settingsCode = readRoot('settings.js');
+  const preloadDeclIdx = settingsCode.indexOf('const _preload = isPreloadMode();');
+  const resyncUseIdx = settingsCode.indexOf('const resyncSettingsOnReturn');
+  assert.ok(preloadDeclIdx !== -1 && resyncUseIdx !== -1 && preloadDeclIdx < resyncUseIdx);
+});
+
+test('safeArea persists rounded corners and live insets across index -> studio -> settings -> index transitions even when env drops to 0px', async () => {
+  const sharedStorage = new Map();
+  let liveInsets = { top: 28, right: 0, bottom: 20, left: 0 };
+
+  for (const [step, pageUrl, envZero] of [
+    ['initial index.html', 'https://made3d.local/index.html', false],
+    ['navigate studio.html', 'https://made3d.local/studio.html', true],
+    ['navigate settings.html', 'https://made3d.local/settings.html', true],
+    ['return index.html (bfcache)', 'https://made3d.local/index.html', true],
+  ]) {
+    if (envZero) {
+      liveInsets = { top: 0, right: 0, bottom: 0, left: 0 };
+    }
+
+    const env = installBrowserEnv({
+      innerWidth: 390,
+      innerHeight: 844,
+      initialStorage: Object.fromEntries(sharedStorage),
+    });
+
+    // Replace installBrowserEnv's storage with sharedStorage-backed object
+    env.windowObj.location.href = pageUrl;
+    const styleProps = new Map();
+    env.htmlEl.style = {
+      setProperty: (k, v) => styleProps.set(k, v),
+      getPropertyValue: (k) => styleProps.get(k) || '',
+      removeProperty: (k) => styleProps.delete(k),
+    };
+    env.documentObj.body = {
+      children: [],
+      appendChild(node) {
+        this.children.push(node);
+        node.isConnected = true;
+        return node;
+      },
+    };
+    env.documentObj.createElement = () => ({
+      style: {},
+      setAttribute() {},
+      ownerDocument: env.documentObj,
+      isConnected: false,
+    });
+    env.windowObj.getComputedStyle = () => ({
+      paddingTop: `${liveInsets.top}px`,
+      paddingRight: `${liveInsets.right}px`,
+      paddingBottom: `${liveInsets.bottom}px`,
+      paddingLeft: `${liveInsets.left}px`,
+    });
+
+    const storageProxy = {
+      getItem: (k) => (sharedStorage.has(k) ? sharedStorage.get(k) : null),
+      setItem: (k, v) => sharedStorage.set(k, String(v)),
+      removeItem: (k) => sharedStorage.delete(k),
+    };
+    globalThis.localStorage = storageProxy;
+
+    try {
+      const pageMod = await import(`../editor/ui/pageTransition.js?step=${encodeURIComponent(step)}&t=${Date.now()}`);
+      const safeMod = await import(`../editor/ui/safeArea.js?step=${encodeURIComponent(step)}&t=${Date.now()}`);
+
+      if (step === 'initial index.html') {
+        safeMod.writeScreenCornersPreference('rounded', storageProxy);
+      }
+
+      const cleanup = safeMod.bindSafeAreaSync();
+      pageMod.verifyOrientationBeforeSwitch();
+
+      if (step.includes('bfcache')) {
+        env.windowObj.dispatch('pageshow', { persisted: true });
+      }
+
+      assert.equal(env.htmlEl.classList.contains('is-mobile-phone'), true, `${step}: is-mobile-phone`);
+      assert.equal(env.htmlEl.classList.contains('is-rounded-corners'), true, `${step}: is-rounded-corners`);
+      assert.equal(
+        styleProps.get('--safe-env-top'),
+        'max(env(safe-area-inset-top, 0px), 28px)',
+        `${step}: --safe-env-top retained`
+      );
+      assert.equal(
+        styleProps.get('--safe-env-bottom'),
+        'max(env(safe-area-inset-bottom, 0px), 20px)',
+        `${step}: --safe-env-bottom retained`
+      );
+      cleanup();
+    } finally {
+      env.restore();
+    }
+  }
+});
+
+
 

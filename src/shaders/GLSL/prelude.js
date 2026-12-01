@@ -58,7 +58,8 @@ layout(location = 9) in vec4 aSkinWeight;
 uniform highp sampler2D uBoneTexture;   // 4 texels por hueso (las 4 columnas de su matriz), una fila por hueso
 uniform mat4 uBindMatrix;
 mat4 m3dBone(float i) {
-  int id = int(i + 0.5);
+  int maxBone = max(0, textureSize(uBoneTexture, 0).y - 1);
+  int id = clamp(int(floor(i + 0.5)), 0, maxBone);
   return mat4(texelFetch(uBoneTexture, ivec2(0, id), 0), texelFetch(uBoneTexture, ivec2(1, id), 0),
               texelFetch(uBoneTexture, ivec2(2, id), 0), texelFetch(uBoneTexture, ivec2(3, id), 0));
 }

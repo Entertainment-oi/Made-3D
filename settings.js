@@ -57,6 +57,7 @@ import {
   readStoragePreferences,
   writeStoragePreferences,
   syncStoragePreferencesAcrossTabs,
+  getDeviceFolderCapability,
   isDeviceFolderSupported,
   getDeviceStorageStatus,
   pickDeviceFolderAndPrepare,
@@ -197,6 +198,7 @@ function initStorageSection() {
   const btnPickFolder = document.getElementById('btn-storage-pick-folder');
   const btnPickLabel = document.getElementById('btn-storage-pick-label');
   const btnOpenStandalone = document.getElementById('btn-storage-open-standalone');
+  const btnCopyUrl = document.getElementById('btn-storage-copy-url');
   const btnReauth = document.getElementById('btn-storage-reauth');
   const btnSync = document.getElementById('btn-storage-sync');
   const syncNoteEl = document.getElementById('pref-storage-sync-note');
@@ -330,6 +332,9 @@ function initStorageSection() {
     if (btnOpenStandalone) {
       btnOpenStandalone.hidden = !canOpenStandaloneForPicker;
     }
+    if (btnCopyUrl) {
+      btnCopyUrl.hidden = !canOpenStandaloneForPicker;
+    }
     if (btnReauth) {
       btnReauth.hidden = !supported || !hasHandle || permission === 'granted';
       btnReauth.disabled = _busy;
@@ -427,12 +432,12 @@ function initStorageSection() {
 
   btnFolder?.addEventListener('click', async () => {
     if (_busy) return;
-    const status = await getDeviceStorageStatus({ requestPermission: false });
-    if (!status.supported) {
+    const capability = getDeviceFolderCapability();
+    if (!capability.supported) {
       writeStoragePreferences({ mode: 'folder' });
       await refreshStorageStatus();
       showToast(
-        status.blockedByIframe && status.hasPickerApi
+        capability.blockedByIframe && capability.hasPickerApi
           ? 'Las vistas embebidas bloquean elegir carpetas. Pulsa "Abrir en pestaña nueva".'
           : 'Este navegador no permite elegir carpetas locales.',
         true,
@@ -440,9 +445,9 @@ function initStorageSection() {
       );
       return;
     }
-    if (!status.hasHandle) {
+
+    if (!_lastStatus?.hasHandle) {
       writeStoragePreferences({ mode: 'folder' });
-      await refreshStorageStatus();
       await pickFolderAndSync();
       return;
     }
@@ -462,6 +467,18 @@ function initStorageSection() {
 
   btnPickFolder?.addEventListener('click', () => {
     void pickFolderAndSync();
+  });
+
+  btnCopyUrl?.addEventListener('click', async () => {
+    const url = btnOpenStandalone?.href || window.location.href;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(url);
+        showToast('Enlace copiado. Ábrelo en una pestaña nueva del navegador.');
+        return;
+      }
+    } catch (_) {}
+    showToast(`Abre este enlace en tu navegador: ${url}`, false, 6000);
   });
 
   btnReauth?.addEventListener('click', async () => {

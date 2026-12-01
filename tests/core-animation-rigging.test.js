@@ -2670,4 +2670,333 @@ test('GizmoMade3d/GizmoClassic interceptan flechas, cajas, anillos ortográficos
   }
 });
 
+test('Weight Paint restablece pose de unión al entrar sin deformar vértices, protege borrado con 1 hueso, sanitiza índices y restaura la pose al salir', async () => {
+  const { Bone, Skeleton, SkinnedMesh, Rigger, applyWeightBrushAt } = await loadRigging();
+
+  // 1. Malla con esqueleto posado (incluyendo escala estilo glTF auto-escalado con bindMatrix = I)
+  const geo = new BoxGeometry(1, 2, 1, 2, 4, 2);
+  const vCount = geo.attributes.position.count;
+  const posArr = geo.attributes.position.array;
+  const si = new Float32Array(vCount * 4);
+  const sw = new Float32Array(vCount * 4);
+  for (let v = 0; v < vCount; v++) {
+    const y = posArr[v * 3 + 1];
+    si[v * 4] = y > 0 ? 1 : 0;
+    sw[v * 4] = 1;
+  }
+  geo.setAttribute('skinIndex', si, 4);
+  geo.setAttribute('skinWeight', sw, 4);
+
+  const bBase = new Bone();
+  bBase.name = 'Base';
+  const bTop = new Bone();
+  bTop.name = 'Top';
+  bTop.position.set(0, 1, 0);
+  bBase.add(bTop);
+
+  const rigRoot = new Object3D();
+  rigRoot.name = 'AutoScaledGLTF';
+  rigRoot.scale.set(0.5, 0.5, 0.5);
+  rigRoot.position.set(1, 0, 0);
+
+  const skinned = new SkinnedMesh(geo, new StandardMaterial({ color: 0xffffff }));
+  rigRoot.add(skinned, bBase);
+  const scene = new Scene();
+  scene.add(rigRoot);
+  rigRoot.updateMatrixWorld(true, true);
+
+  // Construir boneInverses antes de posar (simulando bindMatrix = I con inversas de reposo)
+  const sk = new Skeleton([bBase, bTop]);
+  sk.bones.forEach((b, idx) => {
+    sk.boneInverses[idx] = b.matrixWorld.clone().invert();
+  });
+  skinned.bind(sk);
+
+  // Posar bTop 90° antes de abrir Pesos
+  bTop.quaternion.setFromAxisAngle(new Vec3(0, 0, 1), Math.PI / 2);
+  rigRoot.updateMatrixWorld(true, true);
+  sk.update();
+  const posedWorldBefore = new Float32Array(vCount * 3);
+  skinned.computeSkinnedWorld(posedWorldBefore, vCount);
+
+  const rigger = new Rigger({ enabled: true });
+  const ctx = Rigger.collectContext(rigRoot);
+  const wp = rigger.setWeightPaint(true, ctx, scene);
+  assert.equal(wp.ok, true);
+
+  // Al entrar a Pesos los huesos deben estar en pose de reposo para que pintar NO deforme el modelo
+  assert.ok(Math.abs(bTop.quaternion.z) < 1e-4, 'bTop debe pasar temporalmente a pose de reposo');
+  const restWorld = new Float32Array(vCount * 3);
+  skinned.computeSkinnedWorld(restWorld, vCount);
+
+  // Pintar pesos sobre un vértice en reposo NO debe desplazar su posición mundial
+  rigger.selectWeightBone(bTop, ctx);
+  rigger.setWeightBrushMode('paint');
+  rigger.setBrushSize(0.6);
+  rigger.setBrushStrength(0.8);
+  const painted = rigger.applyWeightBrushStrokeAt(skinned, new Vec3(1, -0.5, 0), bTop, rigRoot);
+  assert.equal(painted, true);
+  const afterPaintWorld = new Float32Array(vCount * 3);
+  skinned.computeSkinnedWorld(afterPaintWorld, vCount);
+  for (let i = 0; i < restWorld.length; i++) {
+    assert.ok(Math.abs(afterPaintWorld[i] - restWorld[i]) < 1e-4, `pintar en reposo no debe deformar vértices (${i})`);
+  }
+
+  // Al salir de Pesos se restaura la pose previa del hueso
+  rigger.setWeightPaint(false, ctx, scene);
+  assert.ok(Math.abs(bTop.quaternion.z - Math.sin(Math.PI / 4)) < 1e-3, 'bTop debe recuperar su rotación posada al salir');
+
+  // 2. Con un solo hueso, borrar pesos nunca debe dejar skinWeight = [0,0,0,0] ni corromper vértices
+  const singleGeo = new BoxGeometry(1, 1, 1, 2, 2, 2);
+  const svCount = singleGeo.attributes.position.count;
+  const sIdx = new Float32Array(svCount * 4);
+  const sWt = new Float32Array(svCount * 4);
+  for (let v = 0; v < svCount; v++) {
+    sIdx[v * 4] = 0;
+    sWt[v * 4] = 1;
+  }
+  singleGeo.setAttribute('skinIndex', sIdx, 4);
+  singleGeo.setAttribute('skinWeight', sWt, 4);
+
+  const soleBone = new Bone();
+  const singleMesh = new SkinnedMesh(singleGeo, new StandardMaterial());
+  singleMesh.add(soleBone);
+  singleMesh.updateWorldMatrix(true, true);
+  singleMesh.bind(new Skeleton([soleBone]), singleMesh.matrixWorld.clone());
+
+  const erasedSole = applyWeightBrushAt(singleMesh, new Vec3(0, 0, 0), soleBone, 0.8, 0.9, 'erase');
+  assert.equal(erasedSole, false, 'con un solo hueso no debe vaciar los pesos a cero');
+  for (let v = 0; v < svCount; v++) {
+    const sum = sWt[v * 4] + sWt[v * 4 + 1] + sWt[v * 4 + 2] + sWt[v * 4 + 3];
+    assert.ok(Math.abs(sum - 1) < 1e-4, 'cada vértice debe seguir sumando 1.0');
+  }
+
+  // 3. Sanitización ante índices fuera de rango o NaN durante pintar/suavizar
+  sIdx[0] = 99;
+  sWt[0] = Number.NaN;
+  sIdx[1] = 0;
+  sWt[1] = 0.5;
+  applyWeightBrushAt(singleMesh, new Vec3(0, 0, 0), soleBone, 2.0, 0.5, 'paint');
+  assert.equal(Math.round(sIdx[0]), 0);
+  assert.ok(Math.abs(sWt[0] - 1) < 1e-4);
+
+  // 4. Shaders GLSL y WGSL deben acotar los índices de hueso dentro de los límites
+  const { readFileSync } = await import('node:fs');
+  const glslPrelude = readFileSync(new URL('../src/shaders/GLSL/prelude.js', import.meta.url), 'utf8');
+  const wgslPrelude = readFileSync(new URL('../src/shaders/WGSL/prelude.js', import.meta.url), 'utf8');
+  assert.ok(glslPrelude.includes('clamp(int(floor(i + 0.5)), 0, maxBone)'), 'GLSL debe acotar m3dBone');
+  assert.ok(wgslPrelude.includes('arrayLength(&uBoneMatrices)'), 'WGSL debe acotar uBoneMatrices');
+
+  // 5. Ajuste fino de fuerza de pesos: curva no lineal con alta resolución en valores bajos
+  const {
+    rigSliderToStrength,
+    rigStrengthToSlider,
+    formatRigStrength,
+  } = await loadRigging();
+  assert.equal(rigSliderToStrength(0), 0.005);
+  assert.equal(rigSliderToStrength(1), 1.0);
+  assert.ok(rigSliderToStrength(0.2) < 0.05, 'el primer 20% del slider debe dedicarse a fuerzas suaves (< 0.05)');
+  assert.equal(formatRigStrength(0.005), '0.005');
+  assert.equal(formatRigStrength(0.2), '0.20');
+  const roundTrip = rigSliderToStrength(rigStrengthToSlider(0.045));
+  assert.ok(Math.abs(roundTrip - 0.045) <= 0.001, `ida y vuelta del slider debe conservar precisión (${roundTrip})`);
+  assert.equal(rigger.setBrushStrength(0.005), 0.005, 'Rigger.setBrushStrength debe aceptar fuerzas finas hasta 0.005');
+});
+
+test('Guardar y recargar escena tras editar pesos mantiene modelo y huesos alineados (sin mandar la malla a 0,0,0)', async () => {
+  const { Bone, Rigger, bindMeshesToSkeleton } = await loadRigging();
+  const { serializeStudioScene, restoreProjectSceneData } = await import('../editor/projectSerializer.js');
+
+  const scene = new Scene();
+  const perspCam = new PerspectiveCamera(50, 16 / 9, 0.05, 800);
+
+  // 1. Crear malla en (0, 0, 0), colocar huesos y fijar el esqueleto
+  const baseMesh = new Mesh(new BoxGeometry(1, 2, 1, 2, 4, 2), new StandardMaterial({ color: 0xe63946 }));
+  baseMesh.name = 'Personaje';
+  const bRoot = new Bone();
+  bRoot.name = 'Raiz';
+  bRoot.position.set(0, -0.6, 0);
+  const bTop = new Bone();
+  bTop.name = 'Cabeza';
+  bTop.position.set(0, 1.2, 0);
+  bRoot.add(bTop);
+  baseMesh.add(bRoot);
+  scene.add(baseMesh);
+
+  const bound = bindMeshesToSkeleton([baseMesh], [bRoot, bTop], { scene });
+  assert.equal(bound.ok, true);
+  const skinned = bound.primarySkinned;
+  assert.equal(skinned.skeleton.autoInverses, false, 'bind() debe fijar autoInverses en false tras calcular las inversas');
+
+  // 2. Mover la malla lejos del origen y posar un hueso (flujo común antes de editar pesos)
+  skinned.position.set(4.5, 1.25, -3.0);
+  bTop.quaternion.setFromAxisAngle(new Vec3(0, 0, 1), Math.PI / 3);
+  scene.updateMatrixWorld(true, true);
+  skinned.skeleton.update();
+
+  // 3. Entrar a Weight Paint y luego restaurar antes de serializar (como al salir/guardar)
+  const rigger = new Rigger({ enabled: true });
+  const ctx = Rigger.collectContext(skinned);
+  assert.equal(rigger.setWeightPaint(true, ctx, scene).ok, true);
+  assert.ok(Math.abs(bTop.quaternion.z) < 1e-4, 'Weight Paint debe poner temporalmente el hueso en reposo');
+
+  rigger.setWeightPaint(false, ctx, scene);
+  assert.ok(Math.abs(bTop.quaternion.z - Math.sin(Math.PI / 6)) < 1e-3, 'Al salir de Weight Paint se debe restaurar la pose');
+
+  skinned.updateWorldMatrix(true, true);
+  skinned.skeleton.update();
+  const expectedBonePos = bTop.getWorldPosition(new Vec3());
+  const vCount = skinned.geometry.attributes.position.count;
+  const expectedWorld = new Float32Array(vCount * 3);
+  skinned.computeSkinnedWorld(expectedWorld, vCount);
+
+  const sceneData = serializeStudioScene({
+    viewport: {
+      scene,
+      camera: perspCam,
+      perspCam,
+      controls: { target: { x: 0, y: 0, z: 0 } },
+      orthoHalfH: 5.5,
+    },
+    sceneStore: {
+      userObjects: [skinned],
+      spinObjects: new Set(),
+      objectCounter: 1,
+      folderCounter: 0,
+      cameraCounter: 0,
+      lightCounter: 0,
+      grid: { visible: true },
+      floor: { visible: true },
+      animations: [],
+    },
+    lighting: { fogColorHex: '#000000', fogEnabled: false, fogFar: 38, neutralMode: true },
+    cameraView: { activeSceneCam: null },
+    timeline: null,
+    getCameraMeta: null,
+  });
+
+  // 4. Restaurar en escena nueva y verificar que el modelo NO vuelva a (0,0,0) y conserve material/colores/pose
+  const scene2 = new Scene();
+  const perspCam2 = new PerspectiveCamera(50, 16 / 9, 0.05, 800);
+  const store2 = {
+    userObjects: [],
+    spinObjects: new Set(),
+    objectCounter: 0,
+    folderCounter: 0,
+    cameraCounter: 0,
+    lightCounter: 0,
+    grid: { visible: true },
+    floor: { visible: true },
+    animations: [],
+  };
+
+  await restoreProjectSceneData(sceneData, {
+    viewport: {
+      scene: scene2,
+      perspCam: perspCam2,
+      orthoCam: null,
+      camera: perspCam2,
+      controls: { camera: perspCam2, target: { set() {} }, syncFromCamera() {} },
+    },
+    sceneStore: store2,
+    lighting: { fogColorHex: '#000000', fogEnabled: false, fogFar: 38, neutralMode: true },
+    cameraView: {},
+    timeline: null,
+  });
+
+  const restored = store2.userObjects[0];
+  assert.ok(restored && restored.isSkinnedMesh);
+  assert.equal(restored.geometry.attributes.color, undefined, 'No debe persistir el atributo temporal de mapa de calor');
+  assert.equal(restored.material.color.getHex(), 0xe63946, 'Debe conservar el material original');
+
+  restored.updateWorldMatrix(true, true);
+  restored.skeleton.update();
+  const restoredBone = restored.skeleton.bones[1];
+  const actualBonePos = restoredBone.getWorldPosition(new Vec3());
+  assert.ok(actualBonePos.distanceTo(expectedBonePos) < 1e-3, 'Los huesos deben conservar su posición mundial');
+
+  const actualWorld = new Float32Array(vCount * 3);
+  restored.computeSkinnedWorld(actualWorld, vCount);
+  let maxErr = 0;
+  for (let i = 0; i < expectedWorld.length; i++) {
+    maxErr = Math.max(maxErr, Math.abs(actualWorld[i] - expectedWorld[i]));
+  }
+  assert.ok(maxErr < 1e-3, `Los vértices deformados deben permanecer junto a los huesos en lugar de ir a (0,0,0) (error=${maxErr})`);
+
+  // 5. Compatibilidad con proyectos antiguos sin bindMatrix explícito y autoInverses=true
+  const legacyMesh = Rigger.createSampleRig({ position: [3.2, 0.5, 2.4] });
+  const legacyScene = new Scene();
+  legacyScene.add(legacyMesh);
+  legacyScene.updateMatrixWorld(true, true);
+  legacyMesh.skeleton.update();
+  const legCount = legacyMesh.geometry.attributes.position.count;
+  const legExpected = new Float32Array(legCount * 3);
+  legacyMesh.computeSkinnedWorld(legExpected, legCount);
+
+  const legacyData = serializeStudioScene({
+    viewport: {
+      scene: legacyScene,
+      camera: perspCam,
+      perspCam,
+      controls: { target: { x: 0, y: 0, z: 0 } },
+      orthoHalfH: 5.5,
+    },
+    sceneStore: {
+      userObjects: [legacyMesh],
+      spinObjects: new Set(),
+      objectCounter: 1,
+      folderCounter: 0,
+      cameraCounter: 0,
+      lightCounter: 0,
+      grid: { visible: true },
+      floor: { visible: true },
+      animations: [],
+    },
+    lighting: { fogColorHex: '#000000', fogEnabled: false, fogFar: 38, neutralMode: true },
+    cameraView: { activeSceneCam: null },
+    timeline: null,
+    getCameraMeta: null,
+  });
+  delete legacyData.nodes[0].skeleton.bindMatrix;
+  legacyData.nodes[0].skeleton.autoInverses = true;
+
+  const scene3 = new Scene();
+  const store3 = {
+    userObjects: [],
+    spinObjects: new Set(),
+    objectCounter: 0,
+    folderCounter: 0,
+    cameraCounter: 0,
+    lightCounter: 0,
+    grid: { visible: true },
+    floor: { visible: true },
+    animations: [],
+  };
+  await restoreProjectSceneData(legacyData, {
+    viewport: {
+      scene: scene3,
+      perspCam: perspCam2,
+      orthoCam: null,
+      camera: perspCam2,
+      controls: { camera: perspCam2, target: { set() {} }, syncFromCamera() {} },
+    },
+    sceneStore: store3,
+    lighting: { fogColorHex: '#000000', fogEnabled: false, fogFar: 38, neutralMode: true },
+    cameraView: {},
+    timeline: null,
+  });
+  const legRestored = store3.userObjects[0];
+  legRestored.updateWorldMatrix(true, true);
+  legRestored.skeleton.update();
+  const legActual = new Float32Array(legCount * 3);
+  legRestored.computeSkinnedWorld(legActual, legCount);
+  let legErr = 0;
+  for (let i = 0; i < legExpected.length; i++) {
+    legErr = Math.max(legErr, Math.abs(legActual[i] - legExpected[i]));
+  }
+  assert.ok(legErr < 1e-3, `Guardado antiguo sin bindMatrix debe restaurar la malla sobre sus huesos (error=${legErr})`);
+});
+
+
+
 

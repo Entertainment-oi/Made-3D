@@ -7,11 +7,17 @@ import {
   timeline,
   sculpt,
   edit,
+  rig,
   paint,
   getCameraMeta,
   setCameraMeta,
   markUserNode,
 } from './store.js';
+import {
+  suspendRigWeightPaintForSave,
+  resumeRigWeightPaintAfterSave,
+  exitRigWeightPaintOnLeave,
+} from './rigController.js';
 import { history } from './history.js';
 import {
   selectObject,
@@ -71,6 +77,7 @@ function isUserActivelyInteracting() {
     viewport.gizmo?.drag ||
       sculpt.sculptor?.isStroking ||
       paint.painter?.isStroking ||
+      rig.rigger?.isPainting ||
       edit.editor?.drag
   );
 }
@@ -116,6 +123,7 @@ export async function saveCurrentProject({ silent = false, asNew = false, custom
   if (!viewport.scene || !viewport.renderer) return null;
   if (projectState.saving) return projectState.currentProject;
   projectState.saving = true;
+  const restoreWeightPaintAfterSave = suspendRigWeightPaintForSave();
 
   try {
     if (projectState.saveTimer) {
@@ -187,6 +195,7 @@ export async function saveCurrentProject({ silent = false, asNew = false, custom
     }
     return null;
   } finally {
+    resumeRigWeightPaintAfterSave(restoreWeightPaintAfterSave);
     projectState.saving = false;
   }
 }
@@ -308,6 +317,7 @@ function bindProjectUI() {
     if (e && (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)) return;
     e?.preventDefault?.();
     closeAllPopovers();
+    exitRigWeightPaintOnLeave();
     void navigateWithPreload('./index.html', {
       targetKind: 'projects',
       message: 'Guardando vista del proyecto...',

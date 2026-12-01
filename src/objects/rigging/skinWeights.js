@@ -203,7 +203,8 @@ function getBoneWeightForVertex(si, sw, vertexIndex, boneIndex) {
   let total = 0;
   for (let j = 0; j < 4; j++) {
     const w = sw[b4 + j];
-    if (w > 0 && (Math.round(si[b4 + j]) | 0) === boneIndex) {
+    const bi = Math.round(si[b4 + j]) | 0;
+    if (Number.isFinite(w) && w > 0 && bi === boneIndex) {
       total += w;
     }
   }
@@ -237,6 +238,32 @@ export function updateMeshWeightHeatmap(skMesh, bone) {
   }
   colorAttr.needsUpdate = true;
   return true;
+}
+
+export const RIG_STRENGTH_MIN = 0.005;
+export const RIG_STRENGTH_MAX = 1.0;
+
+export function rigSliderToStrength(sliderValue) {
+  const num = Number(sliderValue);
+  const t = Number.isFinite(num) ? Math.max(0, Math.min(1, num)) : 0;
+  const raw = RIG_STRENGTH_MIN + (RIG_STRENGTH_MAX - RIG_STRENGTH_MIN) * (t * t);
+  return Math.round(raw * 1000) / 1000;
+}
+
+export function rigStrengthToSlider(strength) {
+  const num = Number(strength);
+  if (!Number.isFinite(num)) return 0.443;
+  const clamped = Math.max(RIG_STRENGTH_MIN, Math.min(RIG_STRENGTH_MAX, num));
+  const norm = (clamped - RIG_STRENGTH_MIN) / (RIG_STRENGTH_MAX - RIG_STRENGTH_MIN);
+  return Math.sqrt(norm);
+}
+
+export function formatRigStrength(strength) {
+  const num = Number(strength);
+  const clamped = Number.isFinite(num)
+    ? Math.max(0.001, Math.min(RIG_STRENGTH_MAX, num))
+    : RIG_STRENGTH_MIN;
+  return clamped < 0.1 ? clamped.toFixed(3) : clamped.toFixed(2);
 }
 
 /**
@@ -327,8 +354,10 @@ export function applyWeightBrushAt(skMesh, hitPoint, bone, radius, strength = 0.
       const rb4 = rep * 4;
       for (let j = 0; j < 4; j++) {
         const cw = prevSw[rb4 + j];
-        if (cw <= 1e-6) continue;
-        addWeightEntry(Math.round(prevSi[rb4 + j]) | 0, cw, 0);
+        if (!Number.isFinite(cw) || cw <= 1e-6) continue;
+        const bi = Math.round(prevSi[rb4 + j]) | 0;
+        if (bi < 0 || bi >= bones.length) continue;
+        addWeightEntry(bi, cw, 0);
       }
 
       let avgSum = 0;
@@ -339,9 +368,11 @@ export function applyWeightBrushAt(skMesh, hitPoint, bone, radius, strength = 0.
         const nb4 = nRep * 4;
         for (let j = 0; j < 4; j++) {
           const nwVal = prevSw[nb4 + j];
-          if (nwVal <= 1e-6) continue;
+          if (!Number.isFinite(nwVal) || nwVal <= 1e-6) continue;
+          const bi = Math.round(prevSi[nb4 + j]) | 0;
+          if (bi < 0 || bi >= bones.length) continue;
           const contrib = nwVal * invDeg;
-          addWeightEntry(Math.round(prevSi[nb4 + j]) | 0, 0, contrib);
+          addWeightEntry(bi, 0, contrib);
           avgSum += contrib;
         }
       }
@@ -434,7 +465,7 @@ export function applyWeightBrushAt(skMesh, hitPoint, bone, radius, strength = 0.
       for (let j = 0; j < 4; j++) {
         const w = sw[b4 + j];
         const bi = Math.round(si[b4 + j]) | 0;
-        if (w <= 1e-6) continue;
+        if (!Number.isFinite(w) || w <= 1e-6 || bi < 0 || bi >= bones.length) continue;
         if (bi === boneIndex) {
           curW += w;
         } else {
@@ -469,8 +500,7 @@ export function applyWeightBrushAt(skMesh, hitPoint, bone, radius, strength = 0.
           count = 1;
           sumOther = wts[0];
         } else {
-          nextW = curW - amount * 1.4 <= 0.35 ? 0 : curW;
-          if (amount >= 0.12) nextW = 0;
+          return false;
         }
       } else {
         nextW = Math.min(1, curW + amount);
@@ -512,6 +542,14 @@ export function applyWeightBrushAt(skMesh, hitPoint, bone, radius, strength = 0.
               outWt.push(wScaled);
             }
           }
+        }
+      }
+
+      if (outIdx.length === 0) {
+        const safeBone = fallbackBoneIndex >= 0 ? fallbackBoneIndex : boneIndex;
+        if (safeBone >= 0 && safeBone < bones.length) {
+          outIdx.push(safeBone);
+          outWt.push(1);
         }
       }
 

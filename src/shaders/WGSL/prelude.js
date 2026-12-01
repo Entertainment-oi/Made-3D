@@ -271,10 +271,12 @@ fn m3dResolveVertex(vin: VertexInput) -> M3dVertex {
   let ws = vin.skinWeight.x + vin.skinWeight.y + vin.skinWeight.z + vin.skinWeight.w;
   var skinMat = uObject.bindMatrix;
   if (ws >= 1e-4) {
-    let b0 = uBoneMatrices[u32(vin.skinIndex.x + 0.5)];
-    let b1 = uBoneMatrices[u32(vin.skinIndex.y + 0.5)];
-    let b2 = uBoneMatrices[u32(vin.skinIndex.z + 0.5)];
-    let b3 = uBoneMatrices[u32(vin.skinIndex.w + 0.5)];
+    let boneCount = arrayLength(&uBoneMatrices);
+    let maxBone = select(0u, boneCount - 1u, boneCount > 0u);
+    let b0 = uBoneMatrices[min(u32(max(0.0, floor(vin.skinIndex.x + 0.5))), maxBone)];
+    let b1 = uBoneMatrices[min(u32(max(0.0, floor(vin.skinIndex.y + 0.5))), maxBone)];
+    let b2 = uBoneMatrices[min(u32(max(0.0, floor(vin.skinIndex.z + 0.5))), maxBone)];
+    let b3 = uBoneMatrices[min(u32(max(0.0, floor(vin.skinIndex.w + 0.5))), maxBone)];
     skinMat = (
       b0 * vin.skinWeight.x +
       b1 * vin.skinWeight.y +

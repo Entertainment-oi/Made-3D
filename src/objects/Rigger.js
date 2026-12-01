@@ -1,4 +1,5 @@
 import { Vec3 } from '../math/Vec3.js';
+import { Mat4 } from '../math/Mat4.js';
 import { clientToLocalPoint } from '../core/viewportCoords.js';
 import { BufferAttribute } from '../geometry/BufferAttribute.js';
 import { SphereGeometry } from '../geometry/primitives.js';
@@ -28,9 +29,14 @@ import {
   worldToRootLocal,
 } from './rigging/rigMath.js';
 import {
+  RIG_STRENGTH_MIN,
+  RIG_STRENGTH_MAX,
   applyWeightBrushAt,
   bindMeshesToSkeleton,
   computeAutoSkinWeights,
+  formatRigStrength,
+  rigSliderToStrength,
+  rigStrengthToSlider,
   updateMeshWeightHeatmap,
   weightToHeatRgb,
 } from './rigging/skinWeights.js';
@@ -45,11 +51,16 @@ import {
 } from './rigging/rigOverlay.js';
 
 export {
+  RIG_STRENGTH_MIN,
+  RIG_STRENGTH_MAX,
   computeAutoSkinWeights,
   weightToHeatRgb,
   updateMeshWeightHeatmap,
   applyWeightBrushAt,
   bindMeshesToSkeleton,
+  rigSliderToStrength,
+  rigStrengthToSlider,
+  formatRigStrength,
 };
 
 /**
@@ -72,7 +83,7 @@ export class Rigger {
       ? opts.weightBrushMode
       : (opts.eraser ? 'erase' : 'paint');
     this.brushSize = opts.brushSize ?? 0.4;
-    this.brushStrength = opts.brushStrength ?? 0.42;
+    this.brushStrength = opts.brushStrength ?? 0.2;
 
     this.activeTipBone = null;
     this.activeTipAttach = 'head';
@@ -82,6 +93,8 @@ export class Rigger {
 
     this._mirrorPairs = new WeakMap();
     this._savedWeightState = new WeakMap();
+    this._savedBonePoses = new Map();
+    this._weightPaintMeshes = new Set();
     this._pointers = new Set();
     this._pointerState = null;
     this._attached = null;
@@ -224,7 +237,7 @@ export class Rigger {
   setBrushStrength(v) {
     const num = Number(v);
     if (!Number.isFinite(num)) return this.brushStrength;
-    this.brushStrength = clamp(num, 0.01, 1.0);
+    this.brushStrength = clamp(num, 0.001, 1.0);
     return this.brushStrength;
   }
 
@@ -422,8 +435,157 @@ export class Rigger {
     return { ok: true, message: 'Editor de pesos cerrado.' };
   }
 
+  _getNodeDepth(node) {
+    let depth = 0;
+    let p = node?.parent || null;
+    while (p) {
+      depth++;
+      p = p.parent;
+    }
+    return depth;
+  }
+
+  _captureAndResetBindPose(context) {
+    const meshes = context?.skinnedMeshes;
+    if (!meshes || !meshes.length) return false;
+
+    const meshWorld = new Mat4();
+    const bindInv = new Mat4();
+    const invBoneInv = new Mat4();
+    const curSkin = new Mat4();
+    const targetWorld = new Mat4();
+    const parentInv = new Mat4();
+    const localMat = new Mat4();
+
+    const boneTargets = new Map();
+    let needsReset = false;
+
+    for (const sm of meshes) {
+      const sk = sm?.skeleton;
+      if (!sk || !Array.isArray(sk.bones) || !sk.bones.length) continue;
+      this._weightPaintMeshes.add(sm);
+
+      sm.updateWorldMatrix(true, false);
+      meshWorld.copy(sm.matrixWorld);
+      bindInv.copyInverse(sm.bindMatrix);
+
+      for (let i = 0; i < sk.bones.length; i++) {
+        const bone = sk.bones[i];
+        const inv = sk.boneInverses?.[i];
+        if (!bone || !inv) continue;
+
+        const ie = inv.elements;
+        const det3 =
+          ie[0] * (ie[5] * ie[10] - ie[9] * ie[6]) -
+          ie[4] * (ie[1] * ie[10] - ie[9] * ie[2]) +
+          ie[8] * (ie[1] * ie[6] - ie[5] * ie[2]);
+        if (!Number.isFinite(det3) || Math.abs(det3) <= 1e-12) continue;
+
+        bone.updateWorldMatrix(true, false);
+        curSkin.multiplyMatrices(bone.matrixWorld, inv).multiply(sm.bindMatrix);
+
+        let maxDiff = 0;
+        const ce = curSkin.elements;
+        const me = meshWorld.elements;
+        for (let k = 0; k < 16; k++) {
+          const d = Math.abs(ce[k] - me[k]);
+          if (d > maxDiff) maxDiff = d;
+        }
+        if (maxDiff > 1e-3) needsReset = true;
+
+        if (!boneTargets.has(bone)) {
+          invBoneInv.copyInverse(inv);
+          const tw = new Mat4().multiplyMatrices(meshWorld, bindInv).multiply(invBoneInv);
+          boneTargets.set(bone, tw);
+        }
+      }
+    }
+
+    if (!needsReset || !boneTargets.size) return false;
+
+    for (const bone of boneTargets.keys()) {
+      if (!this._savedBonePoses.has(bone)) {
+        this._savedBonePoses.set(bone, {
+          position: bone.position.clone(),
+          quaternion: bone.quaternion.clone(),
+          scale: bone.scale.clone(),
+        });
+      }
+    }
+
+    const sortedBones = Array.from(boneTargets.keys()).sort(
+      (a, b) => this._getNodeDepth(a) - this._getNodeDepth(b)
+    );
+
+    for (const bone of sortedBones) {
+      targetWorld.copy(boneTargets.get(bone));
+      if (bone.parent) {
+        bone.parent.updateWorldMatrix(true, false);
+        parentInv.copyInverse(bone.parent.matrixWorld);
+        localMat.multiplyMatrices(parentInv, targetWorld);
+      } else {
+        localMat.copy(targetWorld);
+      }
+      localMat.decompose(bone.position, bone.quaternion, bone.scale);
+      bone.updateMatrixWorld(true, false);
+    }
+
+    for (const sm of meshes) {
+      if (sm?.skeleton) {
+        sm.skeleton.update();
+        sm.refreshSkinning();
+      }
+    }
+    return true;
+  }
+
+  _restoreBonePoses(target = null) {
+    if (!this._savedBonePoses.size) {
+      this._weightPaintMeshes.clear();
+      return false;
+    }
+
+    const sortedBones = Array.from(this._savedBonePoses.keys()).sort(
+      (a, b) => this._getNodeDepth(a) - this._getNodeDepth(b)
+    );
+
+    for (const bone of sortedBones) {
+      const pose = this._savedBonePoses.get(bone);
+      if (!bone || !pose) continue;
+      bone.position.copy(pose.position);
+      bone.quaternion.copy(pose.quaternion);
+      bone.scale.copy(pose.scale);
+      bone.updateMatrixWorld(true, false);
+    }
+    this._savedBonePoses.clear();
+
+    const refreshed = new Set();
+    const refreshMesh = (sm) => {
+      if (!sm || !sm.isSkinnedMesh || !sm.skeleton || refreshed.has(sm)) return;
+      refreshed.add(sm);
+      sm.skeleton.update();
+      sm.refreshSkinning();
+    };
+
+    for (const sm of this._weightPaintMeshes) {
+      refreshMesh(sm);
+    }
+    this._weightPaintMeshes.clear();
+
+    if (Array.isArray(target)) {
+      for (const m of target) refreshMesh(m);
+    } else if (target && typeof target.traverse === 'function') {
+      target.traverse(refreshMesh);
+    } else if (target) {
+      refreshMesh(target);
+    }
+    return true;
+  }
+
   enterWeightPaint(context) {
     if (!context || !context.hasSkinnedWeights) return false;
+
+    this._captureAndResetBindPose(context);
 
     if (!this.selectedBone || !context.skinnedMeshes.some((sm) => sm.skeleton.bones.includes(this.selectedBone))) {
       this.selectedBone = context.skinnedMeshes[0]?.skeleton?.bones?.[0] || null;
@@ -476,14 +638,16 @@ export class Rigger {
 
     const target = sceneOrMeshes
       || (this._attached && (typeof this._attached.getScene === 'function' ? this._attached.getScene() : this._attached.scene));
-    if (!target) return;
-    if (Array.isArray(target)) {
-      for (const m of target) restoreNode(m);
-    } else if (typeof target.traverse === 'function') {
-      target.traverse(restoreNode);
-    } else {
-      restoreNode(target);
+    if (target) {
+      if (Array.isArray(target)) {
+        for (const m of target) restoreNode(m);
+      } else if (typeof target.traverse === 'function') {
+        target.traverse(restoreNode);
+      } else {
+        restoreNode(target);
+      }
     }
+    this._restoreBonePoses(target);
   }
 
   refreshHeatmaps(context) {
@@ -1262,7 +1426,11 @@ export class Rigger {
     } else {
       skinned.position.set(0, 0, 0);
     }
-    skinned.bind(new Skeleton([boneRaiz, boneCadera, boneBaseFK, boneTorso, boneCabeza]));
+    skinned.updateWorldMatrix(true, true);
+    skinned.bind(
+      new Skeleton([boneRaiz, boneCadera, boneBaseFK, boneTorso, boneCabeza]),
+      skinned.matrixWorld.clone()
+    );
     return skinned;
   }
 }

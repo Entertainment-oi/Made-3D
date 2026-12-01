@@ -64,10 +64,10 @@ export function bindUI() {
       '#sculpt-brush-bar',
       '#paint-brush-bar',
       '#rig-tool-bar',
-      '#rig-weights-bar',
     ],
     { axis: 'y' }
   );
+  bindScrollbars('#rig-weights-bar', { axis: 'y', showRail: false, touchPanAlways: true });
   bindScrollbars(['.bottom-dock', '.popover-subtabs'], { axis: 'x', edgeOffset: 1 });
   bindRigControls();
   bindPaintControls();

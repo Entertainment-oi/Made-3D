@@ -81,3 +81,108 @@ test('computePanScrollOffset scrolls down when dragging finger up and clamps to 
     500
   );
 });
+
+test('bindScrollbar with showRail: false and touchPanAlways: true omits rail and pans via touch drag in 0-deg mode', async () => {
+  const { bindScrollbar } = await import('../editor/ui/scrollbars.js');
+  const prevDoc = globalThis.document;
+  const prevWin = globalThis.window;
+  const prevRaf = globalThis.requestAnimationFrame;
+  const prevCaf = globalThis.cancelAnimationFrame;
+
+  const makeEl = () => {
+    const listeners = new Map();
+    const classes = new Set();
+    return {
+      style: {},
+      children: [],
+      isConnected: true,
+      clientWidth: 46,
+      clientHeight: 160,
+      scrollWidth: 46,
+      scrollHeight: 360,
+      scrollTop: 0,
+      scrollLeft: 0,
+      classList: {
+        add: (...names) => names.forEach((n) => classes.add(n)),
+        remove: (...names) => names.forEach((n) => classes.delete(n)),
+        contains: (n) => classes.has(n),
+      },
+      addEventListener: (t, fn) => {
+        if (!listeners.has(t)) listeners.set(t, new Set());
+        listeners.get(t).add(fn);
+      },
+      removeEventListener: (t, fn) => listeners.get(t)?.delete(fn),
+      setPointerCapture: () => {},
+      releasePointerCapture: () => {},
+      hasPointerCapture: () => false,
+      dispatch: (t, ev) => {
+        for (const fn of listeners.get(t) || []) fn(ev);
+      },
+    };
+  };
+
+  const appended = [];
+  const host = makeEl();
+  host.appendChild = (el) => appended.push(el);
+  const container = makeEl();
+  container.parentElement = host;
+
+  globalThis.document = {
+    documentElement: {
+      classList: { contains: () => false },
+    },
+    createElement: () => makeEl(),
+  };
+  globalThis.window = {
+    innerWidth: 390,
+    innerHeight: 844,
+    getComputedStyle: () => ({ position: 'relative' }),
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  };
+  globalThis.requestAnimationFrame = () => 1;
+  globalThis.cancelAnimationFrame = () => {};
+
+  try {
+    const handle = bindScrollbar(container, {
+      axis: 'y',
+      showRail: false,
+      touchPanAlways: true,
+    });
+    assert.equal(appended.length, 0, 'showRail: false no debe crear ni insertar barra visual');
+    assert.equal(container.classList.contains('m3d-no-scrollbar-rail'), true);
+    assert.equal(container.classList.contains('m3d-touch-pan'), true);
+
+    container.dispatch('pointerdown', {
+      pointerId: 1,
+      pointerType: 'touch',
+      clientX: 20,
+      clientY: 120,
+      target: container,
+    });
+    container.dispatch('pointermove', {
+      pointerId: 1,
+      pointerType: 'touch',
+      clientX: 20,
+      clientY: 40,
+      preventDefault: () => {},
+      stopPropagation: () => {},
+    });
+    container.dispatch('pointerup', {
+      type: 'pointerup',
+      pointerId: 1,
+      pointerType: 'touch',
+      clientX: 20,
+      clientY: 40,
+    });
+
+    assert.equal(container.scrollTop, 80, 'arrastrar con el dedo hacia arriba debe desplazar scrollTop');
+    handle.destroy();
+  } finally {
+    globalThis.document = prevDoc;
+    globalThis.window = prevWin;
+    globalThis.requestAnimationFrame = prevRaf;
+    globalThis.cancelAnimationFrame = prevCaf;
+  }
+});
+

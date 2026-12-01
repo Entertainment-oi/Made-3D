@@ -10,9 +10,14 @@ export { SkinnedMesh } from '../objects/SkinnedMesh.js';
 export { cloneSkinned, cloneObject } from '../objects/cloneSkinned.js';
 export {
   Rigger,
+  RIG_STRENGTH_MIN,
+  RIG_STRENGTH_MAX,
   computeAutoSkinWeights,
   weightToHeatRgb,
   updateMeshWeightHeatmap,
   applyWeightBrushAt,
   bindMeshesToSkeleton,
+  rigSliderToStrength,
+  rigStrengthToSlider,
+  formatRigStrength,
 } from '../objects/Rigger.js';

@@ -189,6 +189,7 @@ export function serializeStudioScene({
           boneUids: node.skeleton.bones.map((b) => getUid(b)),
           boneInverses: node.skeleton.boneInverses.map((m) => Array.from(m.elements)),
           autoInverses: Boolean(node.skeleton.autoInverses),
+          bindMatrix: node.bindMatrix ? Array.from(node.bindMatrix.elements) : null,
         };
       }
     }
@@ -517,14 +518,37 @@ export async function restoreProjectSceneData(sceneData, {
   viewport.scene.updateMatrixWorld(true);
   for (const { mesh, skeletonData } of skinnedBindings) {
     const bones = (skeletonData.boneUids || []).map((uid) => uidToNode.get(uid) || null);
-    const inverses = (skeletonData.boneInverses || []).map((arr) => {
-      const m = new Mat4();
-      if (Array.isArray(arr) && arr.length === 16) m.elements.set(arr);
-      return m;
-    });
+    const hasSavedInverses =
+      Array.isArray(skeletonData.boneInverses) &&
+      skeletonData.boneInverses.length === bones.length &&
+      bones.length > 0;
+    const inverses = hasSavedInverses
+      ? skeletonData.boneInverses.map((arr) => {
+          const m = new Mat4();
+          if (Array.isArray(arr) && arr.length === 16) m.elements.set(arr);
+          return m;
+        })
+      : null;
     const sk = new Skeleton(bones, inverses);
-    sk.autoInverses = Boolean(skeletonData.autoInverses);
-    mesh.bind(sk);
+    // Si ya existen inversas guardadas, no recalcularlas al ligar para mantener alineación tras mover o posar.
+    sk.autoInverses = hasSavedInverses ? false : Boolean(skeletonData.autoInverses);
+    let bindMat = null;
+    if (Array.isArray(skeletonData.bindMatrix) && skeletonData.bindMatrix.length === 16) {
+      bindMat = new Mat4();
+      bindMat.elements.set(skeletonData.bindMatrix);
+    } else if (skeletonData.autoInverses) {
+      mesh.updateWorldMatrix(true, false);
+      if (hasSavedInverses && bones[0] && inverses[0]) {
+        bones[0].updateWorldMatrix(true, false);
+        const relBone = new Mat4().copyInverse(mesh.matrixWorld).multiply(bones[0].matrixWorld);
+        const relInv = new Mat4().copyInverse(relBone);
+        const bone0BindWorld = new Mat4().copyInverse(inverses[0]);
+        bindMat = new Mat4().multiplyMatrices(bone0BindWorld, relInv);
+      } else {
+        bindMat = mesh.matrixWorld.clone();
+      }
+    }
+    mesh.bind(sk, bindMat);
   }
   SkeletonHelper.invalidateScene(viewport.scene, {
     gizmo: viewport.gizmo,

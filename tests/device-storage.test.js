@@ -360,5 +360,36 @@ test('cross-origin iframe blocks showDirectoryPicker cleanly without throwing Se
   assert.equal(statusInIframe.supported, false);
   assert.equal(statusInIframe.hasPickerApi, true);
   assert.equal(statusInIframe.blockedByIframe, true);
+
+  const gestureErrRes = await pickDeviceFolderAndPrepare({
+    pickerFn: async () => {
+      const err = new Error(
+        "Failed to execute 'showDirectoryPicker' on 'Window': Must be handling a user gesture to show a file picker."
+      );
+      err.name = 'SecurityError';
+      throw err;
+    },
+    storage: mem,
+    persistHandle: false,
+  });
+  assert.equal(gestureErrRes.ok, false);
+  assert.equal(gestureErrRes.blockedByIframe, false);
+  assert.match(gestureErrRes.error, /Elegir carpeta/i);
+
+  let fallbackCalls = 0;
+  const fallbackRes = await pickDeviceFolderAndPrepare({
+    pickerFn: async (opts) => {
+      fallbackCalls++;
+      if (opts && 'id' in opts) {
+        throw new TypeError('Invalid option id');
+      }
+      return createMockDirectoryHandle('AndroidDocs');
+    },
+    storage: mem,
+    persistHandle: false,
+  });
+  assert.equal(fallbackCalls, 2);
+  assert.equal(fallbackRes.ok, true);
+  assert.equal(fallbackRes.folderName, 'AndroidDocs');
 });
 

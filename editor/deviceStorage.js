@@ -369,7 +369,15 @@ export async function pickDeviceFolderAndPrepare({
 
   let handle = null;
   try {
-    handle = await resolvedPickerFn({ id: 'made3d_workspace', mode: 'readwrite' });
+    try {
+      handle = await resolvedPickerFn({ id: 'made3d_workspace', mode: 'readwrite' });
+    } catch (firstErr) {
+      if (firstErr?.name === 'TypeError') {
+        handle = await resolvedPickerFn({ mode: 'readwrite' });
+      } else {
+        throw firstErr;
+      }
+    }
   } catch (err) {
     if (err?.name === 'AbortError') {
       return {
@@ -381,8 +389,7 @@ export async function pickDeviceFolderAndPrepare({
       };
     }
     const msg = String(err?.message || '');
-    const isIframeSecurityErr =
-      err?.name === 'SecurityError' || /cross[- ]origin|sub[- ]?frames|file picker/i.test(msg);
+    const isIframeSecurityErr = /cross[- ]origin|sub[- ]?frames/i.test(msg);
     if (isIframeSecurityErr) {
       return {
         ok: false,
@@ -391,6 +398,25 @@ export async function pickDeviceFolderAndPrepare({
         blockedByIframe: true,
         error:
           'El navegador bloquea elegir carpetas dentro de una vista embebida. Ábrelo en una pestaña nueva.',
+      };
+    }
+    if (/user gesture|user activation/i.test(msg)) {
+      return {
+        ok: false,
+        cancelled: false,
+        unsupported: false,
+        blockedByIframe: false,
+        error: 'Pulsa directamente el botón "Elegir carpeta" para abrir el selector del dispositivo.',
+      };
+    }
+    if (err?.name === 'SecurityError' || err?.name === 'NotAllowedError') {
+      return {
+        ok: false,
+        cancelled: false,
+        unsupported: false,
+        blockedByIframe: false,
+        error:
+          'El navegador no permitió acceder a esa carpeta. Prueba eligiendo o creando una subcarpeta dentro de Documentos.',
       };
     }
     return {

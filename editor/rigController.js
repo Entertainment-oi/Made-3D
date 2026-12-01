@@ -1,4 +1,9 @@
-import { Rigger } from '../src/modules/rigging.js';
+import {
+  Rigger,
+  formatRigStrength,
+  rigSliderToStrength,
+  rigStrengthToSlider,
+} from '../src/modules/rigging.js';
 import { dom, setStatus } from './dom.js';
 import {
   viewport,
@@ -8,15 +13,27 @@ import {
   edit,
   rig,
   paint,
+  timeline,
   isInScene,
   findOwningUserRoot,
 } from './store.js';
 import { history } from './history.js';
 import { exitCameraView } from './cameraView.js';
+import { setTimelinePlaying } from './animationController.js';
 import { setSculptMode, syncSculptUI } from './sculptController.js';
 import { setEditMode, syncEditUI } from './editController.js';
 import { syncSelectedUI, syncAppModeUI, syncGizmoXyzPanel, renderObjectList } from './inspectorUI.js';
 import { syncRangeVisual } from './ui/rangeControls.js';
+
+function pauseAnimationsForRig() {
+  if (timeline.playing) {
+    setTimelinePlaying(false);
+  }
+  if (sceneStore.animPlaying) {
+    sceneStore.animPlaying = false;
+    if (dom.btnAnimPlay) dom.btnAnimPlay.textContent = 'Reproducir';
+  }
+}
 
 let _bound = false;
 
@@ -67,6 +84,33 @@ function handleReplaceMeshInStore(oldObj, newObj) {
 
 export function ensureRigWeightPaintRestored() {
   rig.rigger.restoreWeightPaint(viewport.scene);
+}
+
+export function suspendRigWeightPaintForSave() {
+  if (!rig.active || !rig.rigger.weightPaint) return false;
+  rig.rigger.restoreWeightPaint(viewport.scene);
+  return true;
+}
+
+export function resumeRigWeightPaintAfterSave(wasWeightPaint) {
+  if (!wasWeightPaint || !rig.active || !rig.rigger.weightPaint) return false;
+  const ctx = getRigContext();
+  if (!ctx.hasSkinnedWeights) return false;
+  rig.rigger.enterWeightPaint(ctx);
+  return true;
+}
+
+export function exitRigWeightPaintOnLeave() {
+  if (!rig.rigger.weightPaint && !rig.rigger.boneTool) return false;
+  const ctx = getRigContext();
+  if (rig.rigger.weightPaint) {
+    rig.rigger.setWeightPaint(false, ctx, viewport.scene);
+  }
+  if (rig.rigger.boneTool) {
+    rig.rigger.setBoneTool(false, viewport.scene);
+  }
+  syncRigUI();
+  return true;
 }
 
 export function bindRigToMesh() {
@@ -192,11 +236,11 @@ export function syncRigUI() {
     dom.rigBrushSizeVal.textContent = ed.brushSize.toFixed(2);
   }
   if (dom.rigBrushStrength) {
-    dom.rigBrushStrength.value = String(ed.brushStrength);
+    dom.rigBrushStrength.value = rigStrengthToSlider(ed.brushStrength).toFixed(3);
     syncRangeVisual(dom.rigBrushStrength);
   }
   if (dom.rigBrushStrengthVal) {
-    dom.rigBrushStrengthVal.textContent = ed.brushStrength.toFixed(2);
+    dom.rigBrushStrengthVal.textContent = formatRigStrength(ed.brushStrength);
   }
 
   const interactiveOverlay = active && (ed.boneTool || ed.weightPaint);
@@ -221,6 +265,9 @@ export function setRigMode(enabled) {
   const next = Boolean(enabled);
   const wasActive = rig.active;
 
+  if (next) {
+    pauseAnimationsForRig();
+  }
   if (next && cameraView.activeSceneCam) exitCameraView();
   if (next && edit.active) setEditMode(false);
   if (next && sculpt.active) setSculptMode(false);
@@ -323,8 +370,10 @@ export function bindRigControls() {
   });
 
   dom.btnRigWeights?.addEventListener('click', () => {
+    const nextWeights = !ed.weightPaint;
+    if (nextWeights) pauseAnimationsForRig();
     const ctx = getRigContext();
-    const res = ed.setWeightPaint(!ed.weightPaint, ctx, viewport.scene);
+    const res = ed.setWeightPaint(nextWeights, ctx, viewport.scene);
     setStatus(res.message, !res.ok);
     syncRigUI();
   });
@@ -335,8 +384,8 @@ export function bindRigControls() {
   });
 
   dom.rigBrushStrength?.addEventListener('input', (e) => {
-    const v = ed.setBrushStrength(e.target.value);
-    if (dom.rigBrushStrengthVal) dom.rigBrushStrengthVal.textContent = v.toFixed(2);
+    const v = ed.setBrushStrength(rigSliderToStrength(e.target.value));
+    if (dom.rigBrushStrengthVal) dom.rigBrushStrengthVal.textContent = formatRigStrength(v);
   });
 
   dom.btnRigSmoothWeights?.addEventListener('click', () => {

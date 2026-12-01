@@ -663,7 +663,8 @@ html.is-mobile-landscape-90 .m3d-vk-row.is-hex .m3d-vk-key {
   touch-action: pan-x;
 }
 
-html.is-mobile-landscape-90 .m3d-has-scrollbar {
+html.is-mobile-landscape-90 .m3d-has-scrollbar,
+.m3d-has-scrollbar.m3d-touch-pan {
   touch-action: none;
 }
 

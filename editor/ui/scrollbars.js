@@ -97,7 +97,14 @@ function getTranslateOffset(el) {
 
 export function bindScrollbar(
   container,
-  { axis = 'y', inset = 3, edgeOffset = 2, minThumbSize = 28 } = {}
+  {
+    axis = 'y',
+    inset = 3,
+    edgeOffset = 2,
+    minThumbSize = 28,
+    showRail = true,
+    touchPanAlways = false,
+  } = {}
 ) {
   if (typeof document === 'undefined' || !container) {
     return { sync: () => {}, destroy: () => {} };
@@ -110,49 +117,72 @@ export function bindScrollbar(
   }
 
   const isHorizontal = axis === 'x';
-  const host = container.offsetParent || container.parentElement;
-  if (!host) {
+  const hasRail = showRail !== false;
+  const panAlways = Boolean(touchPanAlways);
+  const host = hasRail ? (container.offsetParent || container.parentElement) : null;
+  if (hasRail && !host) {
     return { sync: () => {}, destroy: () => {} };
   }
 
-  try {
-    if (window.getComputedStyle(host).position === 'static') {
-      host.style.position = 'relative';
-    }
-  } catch (_) {}
+  if (hasRail && host) {
+    try {
+      if (window.getComputedStyle(host).position === 'static') {
+        host.style.position = 'relative';
+      }
+    } catch (_) {}
+  }
 
   container.classList.add('m3d-has-scrollbar');
   if (isHorizontal) container.classList.add('m3d-has-scrollbar-x');
+  if (!hasRail) container.classList.add('m3d-no-scrollbar-rail');
+  if (panAlways) container.classList.add('m3d-touch-pan');
 
-  const rail = document.createElement('div');
-  rail.className = `m3d-scrollbar-rail ${isHorizontal ? 'is-x' : 'is-y'}`;
-  rail.setAttribute('aria-hidden', 'true');
-  rail.hidden = true;
+  let rail = null;
+  let thumb = null;
+  if (hasRail) {
+    rail = document.createElement('div');
+    rail.className = `m3d-scrollbar-rail ${isHorizontal ? 'is-x' : 'is-y'}`;
+    rail.setAttribute('aria-hidden', 'true');
+    rail.hidden = true;
 
-  const thumb = document.createElement('div');
-  thumb.className = 'm3d-scrollbar-thumb';
-  rail.appendChild(thumb);
-  host.appendChild(rail);
+    thumb = document.createElement('div');
+    thumb.className = 'm3d-scrollbar-thumb';
+    rail.appendChild(thumb);
+    host.appendChild(rail);
+  }
 
   let rafId = 0;
   let pointerId = null;
   let dragStartOffset = null;
   let lastMetrics = null;
 
-  // Estado de arrastre táctil para modo horizontal girado (90°)
+  // Estado de arrastre táctil para modo horizontal girado (90°) o barras sin rail
   let panState = null;
   let momentumRaf = 0;
+  let clickSuppressTimer = 0;
+  let clickSuppressHandler = null;
+
+  const clearClickSuppress = () => {
+    if (clickSuppressTimer) {
+      clearTimeout(clickSuppressTimer);
+      clickSuppressTimer = 0;
+    }
+    if (clickSuppressHandler && typeof window !== 'undefined') {
+      window.removeEventListener('click', clickSuppressHandler, { capture: true });
+    }
+    clickSuppressHandler = null;
+  };
 
   const stopMomentum = () => {
     if (momentumRaf) {
-      cancelAnimationFrame(momentumRaf);
+      if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(momentumRaf);
       momentumRaf = 0;
     }
   };
 
   const sync = () => {
     rafId = 0;
-    if (!container.isConnected || !rail.isConnected) return;
+    if (!rail || !container.isConnected || !rail.isConnected) return;
 
     const currentHost = container.offsetParent || container.parentElement;
     if (
@@ -229,12 +259,12 @@ export function bindScrollbar(
   };
 
   const scheduleSync = () => {
-    if (rafId) return;
+    if (!rail || rafId) return;
     rafId = requestAnimationFrame(sync);
   };
 
   const applyPointerPosition = (e) => {
-    if (!lastMetrics || !lastMetrics.visible) return;
+    if (!rail || !lastMetrics || !lastMetrics.visible) return;
     const rw = rail.clientWidth || 11;
     const rh = rail.clientHeight || 11;
     const [lx, ly] = clientToLocalPoint(rail, e, rw, rh);
@@ -302,6 +332,7 @@ export function bindScrollbar(
   // Soporte de desplazamiento táctil con el dedo en modo horizontal girado (90°)
   const startMomentum = (initialVelocity, maxScroll) => {
     stopMomentum();
+    if (typeof requestAnimationFrame !== 'function') return;
     let v = Number(initialVelocity) || 0;
     if (Math.abs(v) < 0.6 || maxScroll <= 0) return;
     let lastTs = performance.now();
@@ -328,18 +359,20 @@ export function bindScrollbar(
   };
 
   const suppressNextClick = () => {
-    const cancelClick = (ev) => {
+    clearClickSuppress();
+    if (typeof window === 'undefined') return;
+    clickSuppressHandler = (ev) => {
       ev.preventDefault();
       ev.stopPropagation();
     };
-    window.addEventListener('click', cancelClick, { capture: true, once: true });
-    setTimeout(() => {
-      window.removeEventListener('click', cancelClick, { capture: true });
+    window.addEventListener('click', clickSuppressHandler, { capture: true, once: true });
+    clickSuppressTimer = setTimeout(() => {
+      clearClickSuppress();
     }, 160);
   };
 
   const onContainerPointerDown = (e) => {
-    if (!isCssLandscape90()) return;
+    if (!panAlways && !isCssLandscape90()) return;
     if (e.pointerType !== 'touch' && e.pointerType !== 'pen') return;
     if (panState) return;
     const target = e.target;
@@ -436,28 +469,32 @@ export function bindScrollbar(
     }
   };
 
-  rail.addEventListener('pointerdown', onRailPointerDown);
-  rail.addEventListener('pointermove', onRailPointerMove);
-  rail.addEventListener('pointerup', endRailDrag);
-  rail.addEventListener('pointercancel', endRailDrag);
+  if (rail) {
+    rail.addEventListener('pointerdown', onRailPointerDown);
+    rail.addEventListener('pointermove', onRailPointerMove);
+    rail.addEventListener('pointerup', endRailDrag);
+    rail.addEventListener('pointercancel', endRailDrag);
+  }
 
   container.addEventListener('pointerdown', onContainerPointerDown);
   container.addEventListener('pointermove', onContainerPointerMove);
   container.addEventListener('pointerup', endContainerPan);
   container.addEventListener('pointercancel', endContainerPan);
 
-  container.addEventListener('scroll', scheduleSync, { passive: true });
-  window.addEventListener('resize', scheduleSync);
+  if (rail) {
+    container.addEventListener('scroll', scheduleSync, { passive: true });
+    window.addEventListener('resize', scheduleSync);
+  }
 
   let resizeObs = null;
-  if (typeof ResizeObserver === 'function') {
+  if (rail && typeof ResizeObserver === 'function') {
     resizeObs = new ResizeObserver(scheduleSync);
     resizeObs.observe(container);
     Array.from(container.children).forEach((ch) => resizeObs.observe(ch));
   }
 
   let mutationObs = null;
-  if (typeof MutationObserver === 'function') {
+  if (rail && typeof MutationObserver === 'function') {
     mutationObs = new MutationObserver(() => {
       if (resizeObs) {
         Array.from(container.children).forEach((ch) => {
@@ -478,30 +515,38 @@ export function bindScrollbar(
     sync,
     destroy: () => {
       if (rafId) {
-        cancelAnimationFrame(rafId);
+        if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId);
         rafId = 0;
       }
       stopMomentum();
+      clearClickSuppress();
       container.removeEventListener('pointerdown', onContainerPointerDown);
       container.removeEventListener('pointermove', onContainerPointerMove);
       container.removeEventListener('pointerup', endContainerPan);
       container.removeEventListener('pointercancel', endContainerPan);
-      container.removeEventListener('scroll', scheduleSync);
-      window.removeEventListener('resize', scheduleSync);
-      rail.removeEventListener('pointerdown', onRailPointerDown);
-      rail.removeEventListener('pointermove', onRailPointerMove);
-      rail.removeEventListener('pointerup', endRailDrag);
-      rail.removeEventListener('pointercancel', endRailDrag);
+      if (rail) {
+        container.removeEventListener('scroll', scheduleSync);
+        window.removeEventListener('resize', scheduleSync);
+        rail.removeEventListener('pointerdown', onRailPointerDown);
+        rail.removeEventListener('pointermove', onRailPointerMove);
+        rail.removeEventListener('pointerup', endRailDrag);
+        rail.removeEventListener('pointercancel', endRailDrag);
+        rail.remove();
+      }
       resizeObs?.disconnect();
       mutationObs?.disconnect();
-      rail.remove();
-      container.classList.remove('m3d-has-scrollbar', 'm3d-has-scrollbar-x');
+      container.classList.remove(
+        'm3d-has-scrollbar',
+        'm3d-has-scrollbar-x',
+        'm3d-no-scrollbar-rail',
+        'm3d-touch-pan'
+      );
       _boundContainers.delete(container);
     },
   };
 
   _boundContainers.set(container, handle);
-  scheduleSync();
+  if (rail) scheduleSync();
   return handle;
 }
 

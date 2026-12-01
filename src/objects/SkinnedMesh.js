@@ -66,7 +66,10 @@ export class SkinnedMesh extends Mesh {
     // La pose de unión se captura con la posición actual de los huesos: hay que tener sus
     // matrices al día (por eso se actualizan aquí).
     for (const b of skeleton.bones) b.updateWorldMatrix(true, false);
-    if (skeleton.autoInverses || !skeleton.boneInverses.length) skeleton.calculateInverses();
+    if (skeleton.autoInverses || !skeleton.boneInverses.length) {
+      skeleton.calculateInverses();
+      skeleton.autoInverses = false;
+    }
     const p = this.geometry && this.geometry.attributes ? this.geometry.attributes.position : null;
     const n = this.geometry && this.geometry.attributes ? this.geometry.attributes.normal : null;
     if (p && !this._gpu) this._bind = Float32Array.from(p.array);   // se guarda la pose de unión (solo la CPU la necesita)

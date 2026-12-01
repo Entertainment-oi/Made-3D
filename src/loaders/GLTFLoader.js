@@ -485,11 +485,16 @@ class GLTFParser {
         }
         if (at.JOINTS_0 !== undefined && at.WEIGHTS_0 !== undefined) {
           const j = await this.accessor(at.JOINTS_0), w = this.toFloat(await this.accessor(at.WEIGHTS_0)).slice();
+          const ji = Float32Array.from(j.array, (val) => (Number.isFinite(val) && val >= 0 ? Math.round(val) : 0));
           for (let k = 0; k < w.length; k += 4) {   // los pesos deben sumar 1
+            for (let c = 0; c < 4; c++) {
+              const v = w[k + c];
+              w[k + c] = Number.isFinite(v) && v > 0 ? v : 0;
+            }
             const sum = w[k] + w[k + 1] + w[k + 2] + w[k + 3];
             if (sum > 0 && Math.abs(sum - 1) > 1e-4) { w[k] /= sum; w[k + 1] /= sum; w[k + 2] /= sum; w[k + 3] /= sum; }
           }
-          g.setAttribute('skinIndex', Float32Array.from(j.array), 4); g.setAttribute('skinWeight', w, 4);
+          g.setAttribute('skinIndex', ji, 4); g.setAttribute('skinWeight', w, 4);
           if (at.JOINTS_1 !== undefined) this.warn('solo se usan 4 influencias de hueso por vértice.');
         }
         let idx = prim.indices !== undefined ? (await this.accessor(prim.indices)).array : null;
@@ -718,7 +723,58 @@ class GLTFParser {
         } else {
           const skin = d.skin !== undefined ? skeletons[d.skin] : null;
           const skinned = !!(skin && skin.bones.length && geo.attributes.skinIndex && geo.attributes.skinWeight);
-          mesh = skinned ? new SkinnedMesh(geo, mat).bind(skin) : new Mesh(geo, mat);
+          let targetGeo = geo;
+          if (skinned) {
+            if (targetGeo._boundSkin && targetGeo._boundSkin !== skin && typeof targetGeo.clone === 'function') {
+              targetGeo = targetGeo.clone();
+            }
+            targetGeo._boundSkin = skin;
+            const siAttr = targetGeo.attributes.skinIndex;
+            const swAttr = targetGeo.attributes.skinWeight;
+            const siArr = siAttr.array;
+            const swArr = swAttr.array;
+            const maxBone = skin.bones.length - 1;
+            const nV = Math.min((siArr.length / 4) | 0, (swArr.length / 4) | 0);
+            let sanitized = false;
+            for (let v = 0; v < nV; v++) {
+              const b4 = v * 4;
+              let sum = 0;
+              for (let c = 0; c < 4; c++) {
+                let bi = Math.round(siArr[b4 + c]);
+                if (!Number.isFinite(bi) || bi < 0 || bi > maxBone) {
+                  bi = Math.max(0, Math.min(maxBone, Number.isFinite(bi) ? bi : 0));
+                  siArr[b4 + c] = bi;
+                  swArr[b4 + c] = 0;
+                  sanitized = true;
+                }
+                const wt = swArr[b4 + c];
+                if (!Number.isFinite(wt) || wt <= 0) {
+                  if (wt !== 0) { swArr[b4 + c] = 0; sanitized = true; }
+                } else {
+                  sum += wt;
+                }
+              }
+              if (sum <= 1e-5) {
+                siArr[b4] = 0;
+                swArr[b4] = 1;
+                siArr[b4 + 1] = siArr[b4 + 2] = siArr[b4 + 3] = 0;
+                swArr[b4 + 1] = swArr[b4 + 2] = swArr[b4 + 3] = 0;
+                sanitized = true;
+              } else if (Math.abs(sum - 1) > 1e-4) {
+                const invSum = 1 / sum;
+                swArr[b4] *= invSum;
+                swArr[b4 + 1] *= invSum;
+                swArr[b4 + 2] *= invSum;
+                swArr[b4 + 3] *= invSum;
+                sanitized = true;
+              }
+            }
+            if (sanitized) {
+              siAttr.needsUpdate = true;
+              swAttr.needsUpdate = true;
+            }
+          }
+          mesh = skinned ? new SkinnedMesh(targetGeo, mat).bind(skin) : new Mesh(targetGeo, mat);
         }
 
         const morphCount = geo.morphAttributes.position ? geo.morphAttributes.position.length : 0;

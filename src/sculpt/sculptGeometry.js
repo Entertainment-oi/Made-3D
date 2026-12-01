@@ -39,7 +39,13 @@ export function prepareSculptGeometry(geo) {
   const idxVer = idxAttr ? idxAttr.version : -1;
 
   let topo = _topoCache.get(geo);
-  if (topo && topo.vCount === vCount && topo.idxVer === idxVer) {
+  if (
+    topo &&
+    topo.vCount === vCount &&
+    topo.idxVer === idxVer &&
+    topo.posAttr === posAttr &&
+    topo.posVer === posAttr.version
+  ) {
     return topo;
   }
 
@@ -121,6 +127,8 @@ export function prepareSculptGeometry(geo) {
   topo = {
     vCount,
     idxVer,
+    posAttr,
+    posVer: posAttr.version,
     W,
     tris,
     weldOf,

@@ -9,6 +9,16 @@ export default defineConfig(() => {
   return {
     base: './',
     plugins: [
+      {
+        name: 'made3d-vite-manifest-dedupe',
+        enforce: 'pre',
+        transformIndexHtml: {
+          order: 'pre',
+          handler(html) {
+            return html.replace(/^\s*<link\s+rel=["']manifest["'][^>]*>\s*\r?\n?/gim, '');
+          },
+        },
+      },
       VitePWA({
         registerType: 'autoUpdate',
         injectRegister: false,
@@ -58,6 +68,7 @@ export default defineConfig(() => {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2,wasm,json}'],
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
           navigateFallback: null,
+          ignoreURLParametersMatching: [/^project$/, /^preload$/, /^layoutEditor$/],
           cleanupOutdatedCaches: true,
           runtimeCaching: [
             {

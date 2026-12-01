@@ -1,5 +1,3 @@
-import { registerSW } from 'virtual:pwa-register';
-
 let _initialized = false;
 let _deferredPrompt = null;
 let _isInstalled = false;
@@ -210,24 +208,15 @@ export function initPWA({ onInstalled } = {}) {
   _isIOS = detectIOS();
 
   if ('serviceWorker' in navigator) {
-    try {
-      registerSW({
-        immediate: true,
-        onRegisteredSW(_swUrl, registration) {
-          if (registration) {
-            setInterval(() => {
-              registration.update().catch(() => {});
-            }, 60 * 60 * 1000);
-          }
-        },
-        onRegisterError() {
-          // Fallback to relative SW path if needed in static hosting
-          navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {});
-        },
-      });
-    } catch (_) {
-      navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {});
-    }
+    navigator.serviceWorker
+      .register('./sw.js', { scope: './' })
+      .then((registration) => {
+        if (!registration) return;
+        setInterval(() => {
+          registration.update().catch(() => {});
+        }, 60 * 60 * 1000);
+      })
+      .catch(() => {});
   }
 
   window.addEventListener('beforeinstallprompt', (e) => {

@@ -1,11 +1,14 @@
 import { isMobilePhoneDevice } from '../../made3d.module.js';
 
 export const SAFE_AREA_STORAGE_KEY = 'made3d_safe_area_insets_v1';
+export const SCREEN_CORNERS_STORAGE_KEY = 'made3d_screen_corners_v1';
 const EDGES = ['top', 'right', 'bottom', 'left'];
 const MAX_SAFE_INSET_PX = 120;
 
 let _envProbe = null;
 let _boundCleanup = null;
+let _cornersStyleInjected = false;
+let _cornersModalEl = null;
 
 function createZeroInsets() {
   return { top: 0, right: 0, bottom: 0, left: 0 };
@@ -24,6 +27,41 @@ function normalizeEdgeGroup(raw) {
     out[edge] = clampInsetPx(raw[edge]);
   }
   return out;
+}
+
+export function normalizeScreenCorners(value) {
+  if (value === 'rounded' || value === 'square') return value;
+  return null;
+}
+
+export function readScreenCornersPreference(
+  storage = typeof localStorage !== 'undefined' ? localStorage : null
+) {
+  if (!storage || typeof storage.getItem !== 'function') return null;
+  try {
+    return normalizeScreenCorners(storage.getItem(SCREEN_CORNERS_STORAGE_KEY));
+  } catch (_) {
+    return null;
+  }
+}
+
+export function writeScreenCornersPreference(
+  value,
+  storage = typeof localStorage !== 'undefined' ? localStorage : null
+) {
+  const normalized = normalizeScreenCorners(value);
+  if (storage) {
+    try {
+      if (normalized) {
+        storage.setItem?.(SCREEN_CORNERS_STORAGE_KEY, normalized);
+      } else {
+        storage.removeItem?.(SCREEN_CORNERS_STORAGE_KEY);
+      }
+    } catch (_) {
+      /* ignore quota / privacy errors */
+    }
+  }
+  return normalized;
 }
 
 export function getSafeAreaBucket(win = typeof window !== 'undefined' ? window : null) {
@@ -115,6 +153,19 @@ export function measureLiveSafeAreaInsets(
   }
 }
 
+function syncClassToggle(classList, className, active) {
+  if (!classList) return false;
+  const had = typeof classList.contains === 'function' ? classList.contains(className) : false;
+  if (typeof classList.toggle === 'function') {
+    classList.toggle(className, Boolean(active));
+  } else if (active) {
+    classList.add?.(className);
+  } else {
+    classList.remove?.(className);
+  }
+  return had !== Boolean(active);
+}
+
 export function syncSafeAreaInsets({
   doc = typeof document !== 'undefined' ? document : null,
   win = typeof window !== 'undefined' ? window : null,
@@ -129,9 +180,12 @@ export function syncSafeAreaInsets({
       : isMobilePhoneDevice({ navigator: nav, window: win });
 
   const root = doc?.documentElement;
-  root?.classList?.toggle?.('is-mobile-phone', isPhone);
+  const cornersPref = readScreenCornersPreference(storage);
+  let classChanged = syncClassToggle(root?.classList, 'is-mobile-phone', isPhone);
 
   if (!isPhone) {
+    classChanged = syncClassToggle(root?.classList, 'is-rounded-corners', false) || classChanged;
+    classChanged = syncClassToggle(root?.classList, 'is-square-corners', false) || classChanged;
     let cleared = false;
     const style = root?.style;
     if (style && typeof style.removeProperty === 'function') {
@@ -143,8 +197,19 @@ export function syncSafeAreaInsets({
         style.removeProperty(prop);
       }
     }
-    return { isPhone: false, bucket, insets: createZeroInsets(), changed: cleared };
+    return {
+      isPhone: false,
+      bucket,
+      corners: cornersPref,
+      insets: createZeroInsets(),
+      changed: cleared || classChanged,
+    };
   }
+
+  classChanged =
+    syncClassToggle(root?.classList, 'is-rounded-corners', cornersPref === 'rounded') || classChanged;
+  classChanged =
+    syncClassToggle(root?.classList, 'is-square-corners', cornersPref === 'square') || classChanged;
 
   const saved = readSavedSafeAreaInsets(storage);
   const currentBucket = { ...saved[bucket] };
@@ -188,8 +253,9 @@ export function syncSafeAreaInsets({
   return {
     isPhone: true,
     bucket,
+    corners: cornersPref,
     insets: currentBucket,
-    changed: storageUpdated || cssChanged,
+    changed: storageUpdated || cssChanged || classChanged,
   };
 }
 
@@ -217,7 +283,7 @@ export function bindSafeAreaSync(onChange = null) {
   }
 
   const onStorage = (e) => {
-    if (!e || !e.key || e.key === SAFE_AREA_STORAGE_KEY) {
+    if (!e || !e.key || e.key === SAFE_AREA_STORAGE_KEY || e.key === SCREEN_CORNERS_STORAGE_KEY) {
       runSync();
     }
   };
@@ -248,3 +314,258 @@ export function bindSafeAreaSync(onChange = null) {
 
   return _boundCleanup;
 }
+
+function injectScreenCornersPromptStyles(doc = document) {
+  if (_cornersStyleInjected || !doc?.head || typeof doc.createElement !== 'function') return;
+  if (doc.getElementById?.('made3d-corners-prompt-styles')) {
+    _cornersStyleInjected = true;
+    return;
+  }
+  _cornersStyleInjected = true;
+  const style = doc.createElement('style');
+  style.id = 'made3d-corners-prompt-styles';
+  style.textContent = `
+    .m3d-corners-modal {
+      position: fixed;
+      inset: 0;
+      z-index: 150;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: calc(16px + var(--safe-top, 0px)) calc(16px + var(--safe-right, 0px)) calc(16px + var(--safe-bottom, 0px)) calc(16px + var(--safe-left, 0px));
+      background: rgba(8, 10, 14, 0.72);
+      backdrop-filter: blur(8px);
+      font-family: var(--font, -apple-system, BlinkMacSystemFont, sans-serif);
+    }
+    .m3d-corners-modal[hidden] {
+      display: none;
+    }
+    html.is-mobile-landscape-90 .m3d-corners-modal {
+      top: 0;
+      left: 0;
+      right: auto;
+      bottom: auto;
+      width: var(--app-vw, 100vh);
+      height: var(--app-vh, 100vw);
+      transform-origin: top left;
+      transform: translate3d(100vw, 0, 0) rotate(90deg);
+      overflow: hidden;
+      backdrop-filter: none;
+      background: rgba(8, 10, 14, 0.86);
+    }
+    .m3d-corners-card {
+      width: 100%;
+      max-width: min(420px, calc(var(--app-vw, 100vw) - 28px - var(--safe-left, 0px) - var(--safe-right, 0px)));
+      max-height: calc(var(--app-vh, 100vh) - 24px - var(--safe-top, 0px) - var(--safe-bottom, 0px));
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      padding: 18px 18px 16px;
+      border-radius: var(--radius-lg, 15px);
+      background: var(--panel-solid, #16181f);
+      border: 1px solid var(--border-strong, rgba(255, 255, 255, 0.17));
+      box-shadow: var(--shadow, 0 16px 40px rgba(0, 0, 0, 0.58));
+      color: var(--text, #eef0f4);
+      text-align: center;
+    }
+    .m3d-corners-title {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--text, #eef0f4);
+      line-height: 1.25;
+    }
+    .m3d-corners-desc {
+      margin: 0;
+      font-size: 12.5px;
+      line-height: 1.45;
+      color: var(--text-dim, #a0a7b5);
+    }
+    .m3d-corners-options {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+      margin-top: 2px;
+    }
+    .m3d-corners-btn {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-start;
+      gap: 8px;
+      padding: 13px 10px;
+      border-radius: var(--radius-md, 12px);
+      border: 1px solid var(--border-strong, rgba(255, 255, 255, 0.17));
+      background: var(--panel-hover, #1c1f29);
+      color: var(--text, #eef0f4);
+      cursor: pointer;
+      text-align: center;
+      transition: background 140ms ease, border-color 140ms ease, transform 120ms ease;
+    }
+    .m3d-corners-btn:hover,
+    .m3d-corners-btn:focus-visible {
+      background: var(--accent-soft, rgba(255, 255, 255, 0.12));
+      border-color: var(--accent-border, var(--accent, #f59e0b));
+    }
+    .m3d-corners-btn:active {
+      transform: scale(0.985);
+    }
+    .m3d-corners-icon {
+      width: 44px;
+      height: 44px;
+      border-radius: 11px;
+      background: var(--accent-soft, rgba(255, 255, 255, 0.08));
+      border: 1px solid var(--accent-border, rgba(255, 255, 255, 0.2));
+      color: var(--accent-ink, var(--text, #eef0f4));
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .m3d-corners-icon svg {
+      width: 24px;
+      height: 24px;
+    }
+    .m3d-corners-btn strong {
+      font-size: 13px;
+      font-weight: 700;
+      line-height: 1.2;
+    }
+    .m3d-corners-btn small {
+      font-size: 11px;
+      line-height: 1.35;
+      color: var(--text-dim, #a0a7b5);
+    }
+    .m3d-corners-note {
+      margin: 0;
+      font-size: 11px;
+      line-height: 1.4;
+      color: var(--text-muted, #6c7385);
+    }
+    @media (max-width: 360px) {
+      .m3d-corners-options {
+        grid-template-columns: 1fr;
+      }
+    }
+  `;
+  doc.head.appendChild(style);
+}
+
+export function ensureScreenCornersPrompt({
+  doc = typeof document !== 'undefined' ? document : null,
+  win = typeof window !== 'undefined' ? window : null,
+  nav = typeof navigator !== 'undefined' ? navigator : null,
+  storage = typeof localStorage !== 'undefined' ? localStorage : null,
+  isPhoneOverride = null,
+  onSelect = null,
+  onChange = null,
+} = {}) {
+  if (!doc || !win || isPreloadSearch(win)) return null;
+  const isPhone =
+    typeof isPhoneOverride === 'boolean'
+      ? isPhoneOverride
+      : isMobilePhoneDevice({ navigator: nav, window: win });
+
+  if (!isPhone || readScreenCornersPreference(storage) !== null) {
+    if (_cornersModalEl) _cornersModalEl.hidden = true;
+    return null;
+  }
+
+  const host = doc.body;
+  if (!host || typeof host.appendChild !== 'function' || typeof doc.createElement !== 'function') {
+    return null;
+  }
+
+  injectScreenCornersPromptStyles(doc);
+
+  let modal = _cornersModalEl && _cornersModalEl.ownerDocument === doc
+    ? _cornersModalEl
+    : doc.getElementById?.('m3d-screen-corners-modal');
+
+  if (!modal) {
+    modal = doc.createElement('div');
+    modal.id = 'm3d-screen-corners-modal';
+    modal.className = 'm3d-corners-modal';
+    modal.setAttribute?.('role', 'dialog');
+    modal.setAttribute?.('aria-modal', 'true');
+    modal.setAttribute?.('aria-labelledby', 'm3d-corners-title');
+    modal.innerHTML = `
+      <div class="m3d-corners-card">
+        <h2 id="m3d-corners-title" class="m3d-corners-title">¿Cómo son las esquinas de tu pantalla?</h2>
+        <p class="m3d-corners-desc">
+          Detectamos que usas un teléfono. Si tu pantalla tiene esquinas redondeadas, activaremos un margen de seguridad para que alcances los botones de las esquinas sin problema.
+        </p>
+        <div class="m3d-corners-options">
+          <button type="button" class="m3d-corners-btn" data-corners-choice="rounded">
+            <span class="m3d-corners-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+                <rect x="4" y="3" width="16" height="18" rx="5" />
+                <path d="M9 7.5h6M9 16.5h6" stroke-linecap="round" />
+              </svg>
+            </span>
+            <strong>Esquinas redondeadas</strong>
+            <small>Activa el margen de seguridad en las esquinas</small>
+          </button>
+          <button type="button" class="m3d-corners-btn" data-corners-choice="square">
+            <span class="m3d-corners-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+                <rect x="4" y="3" width="16" height="18" rx="0.5" />
+                <path d="M9 7.5h6M9 16.5h6" stroke-linecap="round" />
+              </svg>
+            </span>
+            <strong>Esquinas cuadradas</strong>
+            <small>Usa el borde estándar sin margen extra</small>
+          </button>
+        </div>
+        <p class="m3d-corners-note">
+          Tu elección se guarda automáticamente y puedes cambiarla cuando quieras en Configuración → Preferencias.
+        </p>
+      </div>
+    `;
+
+    const handleChoice = (choice) => {
+      const saved = writeScreenCornersPreference(choice, storage);
+      const res = syncSafeAreaInsets({ doc, win, nav, storage, isPhoneOverride: true });
+      modal.hidden = true;
+      onSelect?.(saved, res);
+      onChange?.(res);
+    };
+
+    const buttons = modal.querySelectorAll?.('[data-corners-choice]') || [];
+    for (const btn of buttons) {
+      btn.addEventListener?.('click', () => {
+        const choice = btn.dataset?.cornersChoice || btn.getAttribute?.('data-corners-choice');
+        if (choice === 'rounded' || choice === 'square') {
+          handleChoice(choice);
+        }
+      });
+    }
+
+    const syncModalVisibility = () => {
+      const current = readScreenCornersPreference(storage);
+      const phoneNow =
+        typeof isPhoneOverride === 'boolean'
+          ? isPhoneOverride
+          : isMobilePhoneDevice({ navigator: nav, window: win });
+      if (!phoneNow || current !== null) {
+        modal.hidden = true;
+      }
+    };
+
+    win.addEventListener?.('storage', (e) => {
+      if (!e || !e.key || e.key === SCREEN_CORNERS_STORAGE_KEY) {
+        syncModalVisibility();
+      }
+    });
+    win.addEventListener?.('pageshow', syncModalVisibility);
+    win.addEventListener?.('focus', syncModalVisibility);
+
+    host.appendChild(modal);
+    _cornersModalEl = modal;
+  }
+
+  modal.hidden = false;
+  return modal;
+}
+

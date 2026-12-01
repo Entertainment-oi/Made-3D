@@ -67,6 +67,38 @@ html.is-mobile-landscape-90 {
   overflow: hidden;
 }
 
+html.is-mobile-phone.is-rounded-corners {
+  --safe-top: max(var(--safe-env-top), 24px);
+  --safe-right: max(var(--safe-env-right), 26px);
+  --safe-bottom: max(var(--safe-env-bottom), 26px);
+  --safe-left: max(var(--safe-env-left), 26px);
+  --safe-bar-top: max(var(--safe-env-top), 20px);
+}
+
+html.is-mobile-landscape-90.is-rounded-corners {
+  --safe-top: max(var(--safe-env-right), 22px);
+  --safe-right: max(var(--safe-env-bottom), 30px);
+  --safe-bottom: max(var(--safe-env-left), 24px);
+  --safe-left: max(var(--safe-env-top), 30px);
+  --safe-bar-top: max(var(--safe-env-right), 20px);
+}
+
+html.is-mobile-phone.is-square-corners {
+  --safe-top: var(--safe-env-top);
+  --safe-right: var(--safe-env-right);
+  --safe-bottom: var(--safe-env-bottom);
+  --safe-left: var(--safe-env-left);
+  --safe-bar-top: var(--safe-env-top);
+}
+
+html.is-mobile-landscape-90.is-square-corners {
+  --safe-top: var(--safe-env-right);
+  --safe-right: var(--safe-env-bottom);
+  --safe-bottom: var(--safe-env-left);
+  --safe-left: var(--safe-env-top);
+  --safe-bar-top: var(--safe-env-right);
+}
+
 @supports (height: 100dvh) {
   :root {
     --app-vh: 100dvh;

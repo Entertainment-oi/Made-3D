@@ -12,6 +12,8 @@ import {
 import {
   bindSafeAreaSync,
   SAFE_AREA_STORAGE_KEY,
+  SCREEN_CORNERS_STORAGE_KEY,
+  ensureScreenCornersPrompt,
 } from './editor/ui/safeArea.js';
 import {
   applyThemeToDocument,
@@ -136,6 +138,9 @@ function bindEvents() {
     if (ui.dropOverlay) ui.dropOverlay.hidden = true;
     verifyOrientationBeforeSwitch();
     applyThemeToDocument();
+    if (!isPreloadMode()) {
+      ensureScreenCornersPrompt({ onChange: () => requestAnimationFrame(syncAllScrollbars) });
+    }
     if (ev && ev.persisted) {
       finishPageBoot({ immediate: true });
     }
@@ -184,7 +189,13 @@ function bindEvents() {
   window.addEventListener('resize', handleViewportSync);
   window.addEventListener('orientationchange', handleViewportSync);
   window.addEventListener('storage', (e) => {
-    if (!e || !e.key || e.key === 'made3d_mobile_landscape_90' || e.key === SAFE_AREA_STORAGE_KEY) {
+    if (
+      !e ||
+      !e.key ||
+      e.key === 'made3d_mobile_landscape_90' ||
+      e.key === SAFE_AREA_STORAGE_KEY ||
+      e.key === SCREEN_CORNERS_STORAGE_KEY
+    ) {
       handleViewportSync();
     }
   });
@@ -211,5 +222,6 @@ await refreshProjects();
 if (_preload) {
   notifyPreloadReady('projects');
 } else {
+  ensureScreenCornersPrompt({ onChange: () => requestAnimationFrame(syncAllScrollbars) });
   requestAnimationFrame(() => finishPageBoot());
 }

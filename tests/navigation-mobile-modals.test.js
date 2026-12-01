@@ -737,6 +737,168 @@ test('CSS safe-area rounded-corner minimums protect corner buttons on all pages'
     const css = readRoot(cssPath);
     assert.match(css, /html\.is-mobile-phone\s*\{[\s\S]*--safe-bar-top:\s*max\(var\(--safe-env-top\),\s*12px\);/);
     assert.match(css, /html\.is-mobile-landscape-90\s*\{[\s\S]*--safe-bar-top:\s*max\(var\(--safe-env-right\),\s*12px\);/);
+    assert.match(css, /html\.is-mobile-phone\.is-rounded-corners\s*\{[\s\S]*--safe-top:\s*max\(var\(--safe-env-top\),\s*24px\);/);
+    assert.match(css, /html\.is-mobile-landscape-90\.is-rounded-corners\s*\{[\s\S]*--safe-right:\s*max\(var\(--safe-env-bottom\),\s*30px\);/);
+    assert.match(css, /html\.is-mobile-phone\.is-square-corners\s*\{[\s\S]*--safe-top:\s*var\(--safe-env-top(?:,\s*0px)?\);/);
   }
 });
+
+test('inline <head> boot scripts apply is-rounded-corners and is-square-corners on phone', () => {
+  const pages = ['index.html', 'studio.html', 'settings.html'];
+
+  for (const page of pages) {
+    const html = readRoot(page);
+    const match = html.match(/<head>[\s\S]*?<script>([\s\S]*?)<\/script>/);
+    assert.ok(match, `Missing <head> boot script in ${page}`);
+    const scriptCode = match[1];
+
+    for (const [pref, expectedClass, unexpectedClass] of [
+      ['rounded', 'is-rounded-corners', 'is-square-corners'],
+      ['square', 'is-square-corners', 'is-rounded-corners'],
+    ]) {
+      const classes = new Set();
+      const storageMap = new Map([['made3d_screen_corners_v1', pref]]);
+      vm.runInNewContext(scriptCode, {
+        document: {
+          documentElement: {
+            dataset: {},
+            classList: {
+              add: (c) => classes.add(c),
+              remove: (c) => classes.delete(c),
+              contains: (c) => classes.has(c),
+            },
+            style: { setProperty: () => {} },
+          },
+        },
+        navigator: {
+          userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) Mobile Safari/537.36',
+          maxTouchPoints: 5,
+        },
+        window: {
+          innerWidth: 390,
+          innerHeight: 844,
+          screen: { width: 390, height: 844 },
+          location: { search: '' },
+          matchMedia: () => ({ matches: true }),
+        },
+        localStorage: {
+          getItem: (k) => (storageMap.has(k) ? storageMap.get(k) : null),
+          setItem: (k, v) => storageMap.set(k, String(v)),
+          removeItem: (k) => storageMap.delete(k),
+        },
+      });
+      assert.equal(classes.has(expectedClass), true, `${page} (${pref}) must add ${expectedClass}`);
+      assert.equal(classes.has(unexpectedClass), false, `${page} (${pref}) must not add ${unexpectedClass}`);
+    }
+  }
+});
+
+test('safeArea syncs screen corners classes, preserves preference across non-phone checks, and prompts only once on phones', async () => {
+  const env = installBrowserEnv({
+    innerWidth: 390,
+    innerHeight: 844,
+  });
+
+  const makeMockEl = (tagName = 'div') => {
+    const attrs = new Map();
+    const listeners = new Map();
+    const el = {
+      tagName: tagName.toUpperCase(),
+      id: '',
+      className: '',
+      hidden: false,
+      style: {},
+      children: [],
+      dataset: {},
+      ownerDocument: env.documentObj,
+      isConnected: true,
+      _innerHTML: '',
+      setAttribute: (k, v) => attrs.set(k, String(v)),
+      getAttribute: (k) => attrs.get(k) ?? null,
+      appendChild: (child) => {
+        el.children.push(child);
+        return child;
+      },
+      addEventListener: (type, fn) => {
+        if (!listeners.has(type)) listeners.set(type, new Set());
+        listeners.get(type).add(fn);
+      },
+      dispatch: (type) => {
+        for (const fn of listeners.get(type) || []) fn({ type, target: el });
+      },
+      querySelectorAll: () => [],
+      set innerHTML(val) {
+        el._innerHTML = String(val);
+        if (el.id === 'm3d-screen-corners-modal') {
+          const btnRounded = makeMockEl('button');
+          btnRounded.dataset.cornersChoice = 'rounded';
+          const btnSquare = makeMockEl('button');
+          btnSquare.dataset.cornersChoice = 'square';
+          el._choiceButtons = [btnRounded, btnSquare];
+          el.querySelectorAll = (sel) => (sel === '[data-corners-choice]' ? el._choiceButtons : []);
+        }
+      },
+      get innerHTML() {
+        return el._innerHTML;
+      },
+    };
+    return el;
+  };
+
+  env.documentObj.head = makeMockEl('head');
+  env.documentObj.body = makeMockEl('body');
+  env.documentObj.createElement = (tag) => makeMockEl(tag);
+  env.documentObj.getElementById = (id) =>
+    env.documentObj.body.children.find((c) => c.id === id) ||
+    env.documentObj.head.children.find((c) => c.id === id) ||
+    null;
+
+  try {
+    const safeMod = await import(`../editor/ui/safeArea.js?t=${Date.now()}`);
+
+    // Preload iframe must NEVER show the prompt
+    env.windowObj.location.search = '?made3d_preload=1';
+    assert.equal(safeMod.ensureScreenCornersPrompt(), null);
+    env.windowObj.location.search = '';
+
+    // Desktop / non-phone must NEVER show the prompt
+    assert.equal(safeMod.ensureScreenCornersPrompt({ isPhoneOverride: false }), null);
+
+    // Phone with no saved preference shows the prompt
+    let selectedChoice = null;
+    const modal = safeMod.ensureScreenCornersPrompt({
+      isPhoneOverride: true,
+      onSelect: (choice) => {
+        selectedChoice = choice;
+      },
+    });
+    assert.ok(modal, 'Phone without screen corners preference should display prompt');
+    assert.equal(modal.hidden, false);
+
+    // Clicking rounded persists preference, adds is-rounded-corners, and hides modal
+    modal._choiceButtons[0].dispatch('click');
+    assert.equal(selectedChoice, 'rounded');
+    assert.equal(safeMod.readScreenCornersPreference(), 'rounded');
+    assert.equal(env.htmlEl.classList.contains('is-rounded-corners'), true);
+    assert.equal(env.htmlEl.classList.contains('is-square-corners'), false);
+    assert.equal(modal.hidden, true);
+
+    // Calling ensureScreenCornersPrompt again does not reopen modal once saved
+    assert.equal(safeMod.ensureScreenCornersPrompt({ isPhoneOverride: true }), null);
+
+    // Transient non-phone check removes classes WITHOUT deleting localStorage preference
+    safeMod.syncSafeAreaInsets({ isPhoneOverride: false });
+    assert.equal(env.htmlEl.classList.contains('is-rounded-corners'), false);
+    assert.equal(safeMod.readScreenCornersPreference(), 'rounded');
+
+    // Switching to square on phone updates class cleanly
+    safeMod.writeScreenCornersPreference('square');
+    safeMod.syncSafeAreaInsets({ isPhoneOverride: true });
+    assert.equal(env.htmlEl.classList.contains('is-square-corners'), true);
+    assert.equal(env.htmlEl.classList.contains('is-rounded-corners'), false);
+  } finally {
+    env.restore();
+  }
+});
+
 

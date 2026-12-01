@@ -47,6 +47,14 @@
             if (localStorage.getItem('made3d_mobile_landscape_90') === '1' && window.innerWidth <= window.innerHeight) {
               doc.classList.add('is-mobile-landscape-90');
             }
+            var savedCorners = localStorage.getItem('made3d_screen_corners_v1');
+            if (savedCorners === 'rounded') {
+              doc.classList.add('is-rounded-corners');
+              doc.classList.remove('is-square-corners');
+            } else if (savedCorners === 'square') {
+              doc.classList.add('is-square-corners');
+              doc.classList.remove('is-rounded-corners');
+            }
             var savedSafeRaw = localStorage.getItem('made3d_safe_area_insets_v1');
             if (savedSafeRaw) {
               var parsedSafe = JSON.parse(savedSafeRaw);

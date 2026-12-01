@@ -47,6 +47,14 @@
             if (localStorage.getItem('made3d_mobile_landscape_90') === '1' && window.innerWidth <= window.innerHeight) {
               doc.classList.add('is-mobile-landscape-90');
             }
+            var savedCorners = localStorage.getItem('made3d_screen_corners_v1');
+            if (savedCorners === 'rounded') {
+              doc.classList.add('is-rounded-corners');
+              doc.classList.remove('is-square-corners');
+            } else if (savedCorners === 'square') {
+              doc.classList.add('is-square-corners');
+              doc.classList.remove('is-rounded-corners');
+            }
             var savedSafeRaw = localStorage.getItem('made3d_safe_area_insets_v1');
             if (savedSafeRaw) {
               var parsedSafe = JSON.parse(savedSafeRaw);
@@ -377,6 +385,46 @@
 
                 <p id="pref-orient-hint" class="settings-hint">
                   En laptops y escritorio la vista permanece siempre en vertical. El cambio entre horizontal y vertical solo se habilita en teléfonos móviles.
+                </p>
+              </article>
+
+              <article class="settings-card">
+                <div class="settings-card-head">
+                  <div>
+                    <h2 class="settings-card-title">Esquinas de la pantalla</h2>
+                    <p class="settings-card-subtitle">
+                      Activa márgenes de seguridad en los bordes si tu teléfono tiene esquinas redondeadas.
+                    </p>
+                  </div>
+                  <span id="pref-corners-state" class="settings-badge">Sin definir</span>
+                </div>
+
+                <div class="settings-mode-switch" role="group" aria-label="Tipo de esquinas de la pantalla">
+                  <button type="button" id="btn-pref-corners-rounded" class="settings-mode-btn" aria-pressed="false">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+                      <rect x="4" y="3" width="16" height="18" rx="5" />
+                      <path d="M9 7.5h6M9 16.5h6" stroke-linecap="round" />
+                    </svg>
+                    <div class="settings-mode-copy">
+                      <strong>Redondeadas</strong>
+                      <small>Margen extra para alcanzar botones en esquinas</small>
+                    </div>
+                  </button>
+
+                  <button type="button" id="btn-pref-corners-square" class="settings-mode-btn" aria-pressed="false">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+                      <rect x="4" y="3" width="16" height="18" rx="0.5" />
+                      <path d="M9 7.5h6M9 16.5h6" stroke-linecap="round" />
+                    </svg>
+                    <div class="settings-mode-copy">
+                      <strong>Cuadradas</strong>
+                      <small>Sin margen extra en las esquinas</small>
+                    </div>
+                  </button>
+                </div>
+
+                <p id="pref-corners-hint" class="settings-hint">
+                  Esta opción se recuerda automáticamente en el Gestor, el Estudio y Configuración.
                 </p>
               </article>
             </div>

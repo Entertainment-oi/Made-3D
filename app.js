@@ -69,6 +69,8 @@ import {
 import {
   bindSafeAreaSync,
   SAFE_AREA_STORAGE_KEY,
+  SCREEN_CORNERS_STORAGE_KEY,
+  ensureScreenCornersPrompt,
 } from './editor/ui/safeArea.js';
 import {
   applyThemeToDocument,
@@ -309,6 +311,13 @@ if (await initEngine()) {
       verifyOrientationBeforeSwitch();
       const hasRotate = document.documentElement.classList.contains('is-mobile-landscape-90');
       applyThemeToDocument();
+      ensureScreenCornersPrompt({
+        onChange: () => {
+          if (!_layoutEditorMode) syncSavedStudioLayout();
+          if (viewport.gizmo) viewport.gizmo._rect = null;
+          requestAnimationFrame(() => resizeRenderer());
+        },
+      });
       if (!_layoutEditorMode) {
         syncSavedStudioLayout();
       }
@@ -354,7 +363,8 @@ if (await initEngine()) {
         e.key.startsWith(LAYOUT_CONFIG_STORAGE_PREFIX) ||
         e.key.startsWith(LAYOUT_PROFILES_STORAGE_PREFIX) ||
         e.key === 'made3d_mobile_landscape_90' ||
-        e.key === SAFE_AREA_STORAGE_KEY
+        e.key === SAFE_AREA_STORAGE_KEY ||
+        e.key === SCREEN_CORNERS_STORAGE_KEY
       ) {
         resyncStudioOnReturn(e);
       }
@@ -369,6 +379,13 @@ if (await initEngine()) {
     }
 
     scheduler.start();
+    ensureScreenCornersPrompt({
+      onChange: () => {
+        if (!_layoutEditorMode) syncSavedStudioLayout();
+        if (viewport.gizmo) viewport.gizmo._rect = null;
+        requestAnimationFrame(() => resizeRenderer());
+      },
+    });
     requestAnimationFrame(() => finishPageBoot());
   }
 } else if (_preload) {

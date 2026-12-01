@@ -27,6 +27,11 @@ import {
 import {
   bindSafeAreaSync,
   SAFE_AREA_STORAGE_KEY,
+  SCREEN_CORNERS_STORAGE_KEY,
+  readScreenCornersPreference,
+  writeScreenCornersPreference,
+  syncSafeAreaInsets,
+  ensureScreenCornersPrompt,
 } from './editor/ui/safeArea.js';
 import {
   DEFAULT_THEME_CONFIG,
@@ -191,6 +196,82 @@ const mobileOrientCtrl = createMobileLandscapeController({
   },
   onStatus: (msg) => showToast(msg),
 });
+
+function initScreenCornersSection() {
+  const stateBadge = document.getElementById('pref-corners-state');
+  const btnRounded = document.getElementById('btn-pref-corners-rounded');
+  const btnSquare = document.getElementById('btn-pref-corners-square');
+  const hintEl = document.getElementById('pref-corners-hint');
+
+  const syncUI = () => {
+    const isPhone = isMobilePhoneDevice();
+    const pref = readScreenCornersPreference();
+
+    if (btnRounded) {
+      btnRounded.disabled = !isPhone;
+      btnRounded.classList.toggle('is-active', isPhone && pref === 'rounded');
+      btnRounded.setAttribute('aria-pressed', isPhone && pref === 'rounded' ? 'true' : 'false');
+    }
+    if (btnSquare) {
+      btnSquare.disabled = !isPhone;
+      btnSquare.classList.toggle('is-active', isPhone && pref === 'square');
+      btnSquare.setAttribute('aria-pressed', isPhone && pref === 'square' ? 'true' : 'false');
+    }
+    if (stateBadge) {
+      if (!isPhone) {
+        stateBadge.textContent = 'Solo teléfono';
+      } else if (pref === 'rounded') {
+        stateBadge.textContent = 'Redondeadas';
+      } else if (pref === 'square') {
+        stateBadge.textContent = 'Cuadradas';
+      } else {
+        stateBadge.textContent = 'Sin definir';
+      }
+    }
+    if (hintEl) {
+      if (!isPhone) {
+        hintEl.textContent =
+          'Esta opción aplica únicamente en teléfonos móviles con pantalla redondeada o cuadrada.';
+      } else if (pref === 'rounded') {
+        hintEl.textContent =
+          'Seguro activo: se aplican márgenes extra en las esquinas en el Gestor, el Estudio y Configuración.';
+      } else if (pref === 'square') {
+        hintEl.textContent =
+          'Sin margen extra: la interfaz aprovecha hasta el borde estándar de la pantalla.';
+      } else {
+        hintEl.textContent =
+          'Elige si tu teléfono tiene esquinas redondeadas o cuadradas para guardar esta preferencia en toda la app.';
+      }
+    }
+  };
+
+  const handleSelect = (choice) => {
+    if (!isMobilePhoneDevice()) return;
+    const saved = writeScreenCornersPreference(choice);
+    syncSafeAreaInsets({ isPhoneOverride: true });
+    syncUI();
+    showToast(
+      saved === 'rounded'
+        ? 'Esquinas redondeadas guardadas: margen de seguridad activado.'
+        : 'Esquinas cuadradas guardadas: margen estándar activado.'
+    );
+    requestAnimationFrame(() => _syncScrollbarsFn());
+  };
+
+  btnRounded?.addEventListener('click', () => handleSelect('rounded'));
+  btnSquare?.addEventListener('click', () => handleSelect('square'));
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('resize', syncUI);
+    window.addEventListener('orientationchange', syncUI);
+    window.matchMedia?.('(pointer: coarse)')?.addEventListener?.('change', syncUI);
+  }
+
+  syncUI();
+  return { syncUI };
+}
+
+const screenCornersCtrl = initScreenCornersSection();
 
 function initStorageSection() {
   const badgeEl = document.getElementById('pref-storage-badge');
@@ -1456,6 +1537,15 @@ bindSafeAreaSync(() => requestAnimationFrame(() => _syncScrollbarsFn()));
 const resyncSettingsOnReturn = (ev) => {
   verifyOrientationBeforeSwitch();
   mobileOrientCtrl.syncFromStorage?.();
+  screenCornersCtrl.syncUI();
+  if (!_preload) {
+    ensureScreenCornersPrompt({
+      onChange: () => {
+        screenCornersCtrl.syncUI();
+        requestAnimationFrame(() => _syncScrollbarsFn());
+      },
+    });
+  }
   applyThemeToDocument();
   if (_activeSection === 'tema') _renderThemeWheelFn();
   _syncEditorLayoutFn();
@@ -1480,6 +1570,7 @@ window.addEventListener('storage', (e) => {
     !e.key ||
     e.key === 'made3d_mobile_landscape_90' ||
     e.key === SAFE_AREA_STORAGE_KEY ||
+    e.key === SCREEN_CORNERS_STORAGE_KEY ||
     e.key.startsWith('made3d_editor_')
   ) {
     resyncSettingsOnReturn(e);
@@ -1513,6 +1604,12 @@ if (_preload) {
 } else {
   initPWA({
     onInstalled: () => showToast('Made3D Studio instalada correctamente.'),
+  });
+  ensureScreenCornersPrompt({
+    onChange: () => {
+      screenCornersCtrl.syncUI();
+      requestAnimationFrame(() => _syncScrollbarsFn());
+    },
   });
   requestAnimationFrame(() => finishPageBoot());
 }

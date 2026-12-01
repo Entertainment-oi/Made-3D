@@ -68,6 +68,7 @@ import {
   applyThemeToDocument,
   syncThemeAcrossTabs,
 } from './editor/ui/themePreferences.js';
+import { initPWA } from './editor/ui/pwa.js';
 import {
   applyLayoutConfigToDom,
   readLayoutConfig,
@@ -262,18 +263,10 @@ scheduler.register('rigOverlay', (_dt, ctx) => {
   renderRigOverlay(ctx.activeViewportCam);
 });
 
-if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
-  navigator.serviceWorker.getRegistrations().then((regs) => {
-    for (const reg of regs) reg.unregister();
-  }).catch(() => {});
-  if (typeof caches !== 'undefined') {
-    caches.keys().then((keys) => {
-      for (const k of keys) caches.delete(k);
-    }).catch(() => {});
-  }
-}
-
 const _preload = isPreloadMode();
+if (!_preload) {
+  initPWA();
+}
 const _layoutEditorMode = !_preload ? getLayoutEditorMode() : '';
 if (_layoutEditorMode) {
   viewport.isLayoutEditor = true;

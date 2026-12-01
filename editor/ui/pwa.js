@@ -1,0 +1,258 @@
+import { registerSW } from 'virtual:pwa-register';
+
+let _initialized = false;
+let _deferredPrompt = null;
+let _isInstalled = false;
+let _isIOS = false;
+let _iosModalEl = null;
+let _offlineEl = null;
+let _styleInjected = false;
+
+function injectPWAStyles() {
+  if (_styleInjected || typeof document === 'undefined') return;
+  _styleInjected = true;
+  const style = document.createElement('style');
+  style.id = 'made3d-pwa-styles';
+  style.textContent = `
+    .pwa-offline-pill {
+      position: fixed;
+      left: 14px;
+      bottom: 14px;
+      z-index: 120;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--accent-border, rgba(255, 255, 255, 0.22));
+      background: var(--panel-solid, #16181f);
+      color: var(--text, #eef0f4);
+      font-family: var(--font, sans-serif);
+      font-size: 12px;
+      font-weight: 600;
+      box-shadow: var(--shadow, 0 12px 28px rgba(0, 0, 0, 0.55));
+      pointer-events: none;
+    }
+    .pwa-offline-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--accent, #f59e0b);
+      animation: pwaPulse 1.6s ease-in-out infinite;
+    }
+    @keyframes pwaPulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.82); }
+    }
+    .pwa-ios-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 200;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      background: rgba(0, 0, 0, 0.64);
+      backdrop-filter: blur(6px);
+    }
+    .pwa-ios-card {
+      width: 100%;
+      max-width: 360px;
+      border-radius: 14px;
+      border: 1px solid var(--border-strong, rgba(255, 255, 255, 0.17));
+      background: var(--panel-solid, #16181f);
+      color: var(--text, #eef0f4);
+      padding: 18px 20px;
+      box-shadow: var(--shadow, 0 16px 40px rgba(0, 0, 0, 0.58));
+      font-family: var(--font, sans-serif);
+    }
+    .pwa-ios-card h3 {
+      margin: 0 0 8px;
+      font-size: 15px;
+      font-weight: 700;
+    }
+    .pwa-ios-card p {
+      margin: 0;
+      font-size: 13px;
+      line-height: 1.5;
+      color: var(--text-dim, #a0a7b5);
+    }
+    .pwa-ios-close {
+      margin-top: 14px;
+      width: 100%;
+      height: 36px;
+      border-radius: 8px;
+      border: 1px solid var(--accent, #f59e0b);
+      background: var(--accent, #f59e0b);
+      color: var(--accent-contrast, #111215);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+  `;
+  document.head?.appendChild(style);
+}
+
+function detectStandalone() {
+  if (typeof window === 'undefined') return false;
+  return (
+    Boolean(window.matchMedia?.('(display-mode: standalone)').matches) ||
+    window.navigator?.standalone === true
+  );
+}
+
+function detectIOS() {
+  if (typeof navigator === 'undefined') return false;
+  const ua = String(navigator.userAgent || '').toLowerCase();
+  const isTouchMac = ua.includes('macintosh') && Number(navigator.maxTouchPoints || 0) > 1;
+  return /iphone|ipad|ipod/.test(ua) || isTouchMac;
+}
+
+function syncInstallButtons() {
+  if (typeof document === 'undefined') return;
+  const buttons = document.querySelectorAll('#btn-pwa-install, [data-pwa-install]');
+  const visible = !_isInstalled && (Boolean(_deferredPrompt) || _isIOS);
+  for (const btn of buttons) {
+    btn.hidden = !visible;
+    const labelEl = btn.querySelector('[data-pwa-install-label]');
+    if (labelEl) {
+      labelEl.textContent = _isIOS && !_deferredPrompt ? 'Instalar en iOS' : 'Instalar app';
+    }
+  }
+}
+
+function showIOSInstallModal() {
+  if (typeof document === 'undefined') return;
+  injectPWAStyles();
+  if (!_iosModalEl) {
+    const backdrop = document.createElement('div');
+    backdrop.id = 'pwa-ios-modal';
+    backdrop.className = 'pwa-ios-backdrop';
+    backdrop.setAttribute('role', 'dialog');
+    backdrop.setAttribute('aria-modal', 'true');
+    backdrop.setAttribute('aria-labelledby', 'pwa-ios-title');
+    backdrop.innerHTML = `
+      <div class="pwa-ios-card">
+        <h3 id="pwa-ios-title">Instalar Made3D Studio en iPhone / iPad</h3>
+        <p>
+          1. Toca el botón <strong>Compartir</strong> en la barra de Safari.<br />
+          2. Desliza y pulsa <strong>Añadir a pantalla de inicio</strong>.
+        </p>
+        <button type="button" class="pwa-ios-close" id="btn-pwa-ios-close">Entendido</button>
+      </div>
+    `;
+    backdrop.addEventListener('click', (e) => {
+      if (e.target === backdrop || e.target?.id === 'btn-pwa-ios-close') {
+        backdrop.hidden = true;
+      }
+    });
+    document.body.appendChild(backdrop);
+    _iosModalEl = backdrop;
+  }
+  _iosModalEl.hidden = false;
+}
+
+function syncOfflineBanner() {
+  if (typeof document === 'undefined' || typeof navigator === 'undefined') return;
+  const online = navigator.onLine !== false;
+  if (online) {
+    if (_offlineEl) _offlineEl.hidden = true;
+    return;
+  }
+  injectPWAStyles();
+  if (!_offlineEl) {
+    const pill = document.createElement('div');
+    pill.id = 'pwa-offline-indicator';
+    pill.className = 'pwa-offline-pill';
+    pill.setAttribute('role', 'status');
+    pill.setAttribute('aria-live', 'polite');
+    pill.innerHTML = `
+      <span class="pwa-offline-dot" aria-hidden="true"></span>
+      <span>Modo sin conexión · Caché local activa</span>
+    `;
+    document.body.appendChild(pill);
+    _offlineEl = pill;
+  }
+  _offlineEl.hidden = false;
+}
+
+export async function triggerPWAInstall({ onInstalled } = {}) {
+  if (_isInstalled) return false;
+  if (_deferredPrompt) {
+    await _deferredPrompt.prompt();
+    const choice = await _deferredPrompt.userChoice;
+    if (choice?.outcome === 'accepted') {
+      _isInstalled = true;
+      _deferredPrompt = null;
+      syncInstallButtons();
+      onInstalled?.();
+      return true;
+    }
+    return false;
+  }
+  if (_isIOS) {
+    showIOSInstallModal();
+    return false;
+  }
+  return false;
+}
+
+export function initPWA({ onInstalled } = {}) {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  if (_initialized) {
+    syncInstallButtons();
+    syncOfflineBanner();
+    return;
+  }
+  _initialized = true;
+
+  _isInstalled = detectStandalone();
+  _isIOS = detectIOS();
+
+  if ('serviceWorker' in navigator) {
+    try {
+      registerSW({
+        immediate: true,
+        onRegisteredSW(_swUrl, registration) {
+          if (registration) {
+            setInterval(() => {
+              registration.update().catch(() => {});
+            }, 60 * 60 * 1000);
+          }
+        },
+        onRegisterError() {
+          // Fallback to relative SW path if needed in static hosting
+          navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {});
+        },
+      });
+    } catch (_) {
+      navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {});
+    }
+  }
+
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    _deferredPrompt = e;
+    syncInstallButtons();
+  });
+
+  window.addEventListener('appinstalled', () => {
+    _isInstalled = true;
+    _deferredPrompt = null;
+    syncInstallButtons();
+    onInstalled?.();
+  });
+
+  document.addEventListener('click', (e) => {
+    const btn = e.target?.closest?.('#btn-pwa-install, [data-pwa-install]');
+    if (!btn) return;
+    e.preventDefault();
+    void triggerPWAInstall({ onInstalled });
+  });
+
+  window.addEventListener('online', syncOfflineBanner);
+  window.addEventListener('offline', syncOfflineBanner);
+
+  syncInstallButtons();
+  syncOfflineBanner();
+}

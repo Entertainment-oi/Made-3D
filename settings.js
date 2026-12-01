@@ -34,6 +34,7 @@ import {
   readEditorLayoutMode,
   writeEditorLayoutMode,
 } from './editor/ui/themePreferences.js';
+import { initPWA } from './editor/ui/pwa.js';
 import {
   LAYOUT_DOCK_POSITION_LABELS,
   ALL_LAYOUT_ITEM_IDS,
@@ -1459,5 +1460,8 @@ if (_preload) {
     orientState: mobileOrientCtrl.getDeviceState(),
   });
 } else {
+  initPWA({
+    onInstalled: () => showToast('Made3D Studio instalada correctamente.'),
+  });
   requestAnimationFrame(() => finishPageBoot());
 }

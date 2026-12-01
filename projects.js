@@ -13,6 +13,7 @@ import {
   applyThemeToDocument,
   syncThemeAcrossTabs,
 } from './editor/ui/themePreferences.js';
+import { initPWA } from './editor/ui/pwa.js';
 import {
   ui,
   state,
@@ -162,6 +163,9 @@ function bindEvents() {
 
 bindEvents();
 const _preload = isPreloadMode();
+if (!_preload) {
+  initPWA();
+}
 await refreshProjects();
 if (_preload) {
   notifyPreloadReady('projects');

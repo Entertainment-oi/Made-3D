@@ -358,4 +358,25 @@ export class GL2Outline {
     gl.activeTexture(gl.TEXTURE0);
     backend.resetState();
   }
+
+  dispose(backend) {
+    const st = _gpu.get(backend);
+    if (!st) return;
+    _gpu.delete(backend);
+    const gl = backend.gl;
+    if (!gl) return;
+    try { if (st.fboMask) gl.deleteFramebuffer(st.fboMask); } catch (_) {}
+    try { if (st.texMask) gl.deleteTexture(st.texMask); } catch (_) {}
+    try { if (st.fboHoriz) gl.deleteFramebuffer(st.fboHoriz); } catch (_) {}
+    try { if (st.texHoriz) gl.deleteTexture(st.texHoriz); } catch (_) {}
+    try { if (st.quadVao) gl.deleteVertexArray(st.quadVao); } catch (_) {}
+    try { if (st.horizProg && st.horizProg.program) gl.deleteProgram(st.horizProg.program); } catch (_) {}
+    try { if (st.vertProg && st.vertProg.program) gl.deleteProgram(st.vertProg.program); } catch (_) {}
+    if (st.maskProgs) {
+      for (const p of st.maskProgs.values()) {
+        try { if (p && p.program) gl.deleteProgram(p.program); } catch (_) {}
+      }
+      st.maskProgs.clear();
+    }
+  }
 }

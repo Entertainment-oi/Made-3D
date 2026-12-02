@@ -202,6 +202,7 @@ export class GPUBackend {
 
   endOffscreenCapture() {
     this._offscreenCapture = null;
+    this.currentSwapView = null;
   }
 
   getCaptureCanvas() {
@@ -705,6 +706,7 @@ export class GPUBackend {
       colorFormat = t.format;
       depthFormat = rt.depthBuffer ? 'depth24plus' : null;
       w = t.w; h = t.h;
+      this.currentSwapView = null;
     } else {
       const off = this._offscreenCapture;
       if (off && off.pixelReadback && this._recTexView) {
@@ -714,11 +716,13 @@ export class GPUBackend {
         depthView = res.getRecDepthView(w, h);
         colorFormat = 'rgba8unorm';
         depthFormat = 'depth24plus';
+        this.currentSwapView = null;
       } else {
         const targetCtx = off && this._recContext ? this._recContext : this.context;
         const swapTex = targetCtx.getCurrentTexture();
-        this.currentSwapView = swapTex.createView();
-        colorView = this.currentSwapView;
+        const swapView = swapTex.createView();
+        this.currentSwapView = off ? null : swapView;
+        colorView = swapView;
         w = Math.max(1, swapTex.width || (off ? off.w : r.domElement.width));
         h = Math.max(1, swapTex.height || (off ? off.h : r.domElement.height));
         depthView = off ? res.getRecDepthView(w, h) : res.getMainDepthView(w, h);
@@ -868,6 +872,7 @@ export class GPUBackend {
 
   dispose() {
     this._offscreenCapture = null;
+    this.currentSwapView = null;
     this._recContext = null;
     this._recCanvas = null;
     if (this._recTex) { try { this._recTex.destroy(); } catch (_) {} this._recTex = null; }

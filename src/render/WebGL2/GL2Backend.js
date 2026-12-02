@@ -242,7 +242,7 @@ export class GL2Backend {
     if (rt) {
       const t = this.res.getTarget(rt);
       gl.bindFramebuffer(gl.FRAMEBUFFER, t.fbo);
-      gl.viewport(0, 0, rt.width, rt.height);
+      gl.viewport(0, 0, t.w, t.h);
     } else {
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.viewport(0, 0, gl.drawingBufferWidth || r.domElement.width, gl.drawingBufferHeight || r.domElement.height);
@@ -608,6 +608,7 @@ export class GL2Backend {
     for (const p of this._skyProgs.values()) gl.deleteProgram(p.program);
     this._skyProgs.clear();
     if (this._skyVao) { gl.deleteVertexArray(this._skyVao); this._skyVao = null; }
+    if (this.outline && typeof this.outline.dispose === 'function') this.outline.dispose(this);
     this.res.disposeAll();
     const ext = gl.getExtension('WEBGL_lose_context');
     if (ext) ext.loseContext();

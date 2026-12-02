@@ -513,6 +513,7 @@ export class Renderer {
         prevShadow.light === this._shadowLight &&
         prevShadow.frame === this._frame - 1 &&
         Boolean(prevShadow.isPoint) === Boolean(isPointShadow) &&
+        prevShadow.size === this.getShadowMapSize(this._shadowLight) &&
         typeof this.backend.reuseShadowMap === 'function'
       ) {
         this._shadowRange.near = prevShadow.near;
@@ -531,6 +532,7 @@ export class Renderer {
               light: this._shadowLight,
               frame: this._frame,
               isPoint: false,
+              size: 0,
               near: 0.15,
               far: 35,
               lightVP: new Mat4(),
@@ -541,6 +543,7 @@ export class Renderer {
           this._lastShadowInfo.light = this._shadowLight;
           this._lastShadowInfo.frame = this._frame;
           this._lastShadowInfo.isPoint = Boolean(isPointShadow);
+          this._lastShadowInfo.size = sm.size || this.getShadowMapSize(this._shadowLight);
           this._lastShadowInfo.near = this._shadowRange.near;
           this._lastShadowInfo.far = this._shadowRange.far;
           if (Array.isArray(sm.matrix)) {
@@ -844,6 +847,9 @@ export class Renderer {
     const hasNeutralOverride = opts.neutralLighting !== undefined;
     const prevNeutralLighting = this.neutralLighting;
 
+    const out = opts.targetCanvas || (typeof document !== 'undefined' ? document.createElement('canvas') : null);
+    if (!out) return null;
+
     const hideHelpers = opts.hideHelpers !== false;
     const includeGrid = opts.includeGrid === true;
     const hidden = [];
@@ -859,9 +865,6 @@ export class Renderer {
         }
       });
     }
-
-    const out = opts.targetCanvas || (typeof document !== 'undefined' ? document.createElement('canvas') : null);
-    if (!out) return null;
 
     let usedOffscreen = false;
     let restoreCapture = null;
@@ -1091,6 +1094,18 @@ export class Renderer {
 
   dispose() {
     this._rt = null;
+    this._cam = null;
+    this._skyEnv = null;
+    this._shadowLight = null;
+    this._lastShadowInfo = null;
+    this._globals.uShadowMap = null;
+    this._globals.uEnvMap = null;
+    this._globals.uView = null;
+    this._globals.uProjection = null;
+    if (this._dummyBlackTex) {
+      this._dummyBlackTex.dispose();
+      this._dummyBlackTex = null;
+    }
     if (this.backend) {
       this.backend.dispose();
       this.backend = null;

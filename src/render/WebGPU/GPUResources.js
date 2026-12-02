@@ -705,14 +705,16 @@ export class GPUResources {
       }
       if (!isCompressed && tex.compressed && !t._fallbackMip0 && tex._decodeRgbaLevel0 && !t._fallbackRequested) {
         t._fallbackRequested = true;
+        const targetVer = tex.version;
         tex._decodeRgbaLevel0().then((mip0) => {
+          if (this.b._lost || this._tex.get(tex) !== t || tex.version !== targetVer) return;
           if (!mip0) return;
           t._fallbackMip0 = mip0;
           t._fallbackVersion = tex.version;
           t._fallbackDirty = true;
           this._group2Cache.clear();
         }).catch(() => {
-          t._fallbackRequested = false;
+          if (!this.b._lost && this._tex.get(tex) === t) t._fallbackRequested = false;
         });
         return;
       }
@@ -835,11 +837,16 @@ export class GPUResources {
       const targetVer = tex.version;
       createImageBitmap(img, { imageOrientation: tex.flipY ? 'flipY' : 'from-image' })
         .then((bmp) => {
-          if (tex.version !== targetVer) { bmp.close(); t.uploading = false; return; }
+          if (this.b._lost || this._tex.get(tex) !== t || tex.version !== targetVer) {
+            if (bmp && typeof bmp.close === 'function') bmp.close();
+            t.uploading = false;
+            return;
+          }
           uploadSource(bmp, bmp);
         })
         .catch(() => {
           t.uploading = false;
+          if (this.b._lost || this._tex.get(tex) !== t || tex.version !== targetVer) return;
           if (typeof document !== 'undefined') {
             const cv = document.createElement('canvas');
             cv.width = w; cv.height = h;

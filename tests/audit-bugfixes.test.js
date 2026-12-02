@@ -7,11 +7,18 @@ import {
   SphereGeometry,
   StandardMaterial,
   PointLight,
+  DirectionalLight,
   PerspectiveCamera,
   HistoryManager,
   OrbitControls,
+  Renderer,
+  RenderTarget,
+  Texture,
 } from '../made3d.module.js';
+import { GL2Backend } from '../src/render/WebGL2/GL2Backend.js';
+import { GL2Outline } from '../src/render/WebGL2/GL2Outline.js';
 import { GPUBackend } from '../src/render/WebGPU/GPUBackend.js';
+import { GPUResources } from '../src/render/WebGPU/GPUResources.js';
 import { createProceduralEnvironment } from '../src/modules/environment.js';
 import {
   serializeStudioScene,
@@ -508,5 +515,258 @@ test('HistoryManager.clear emite action clear y OrbitControls solo emite end tra
   ctrl._onWheel({ deltaY: 120, deltaMode: 0, preventDefault() {} });
   assert.equal(endCount, 2);
 });
+
+test('GPUResources ignora decodificaciones asíncronas si la textura o el backend fueron desechados', async () => {
+  const prevCreateImageBitmap = globalThis.createImageBitmap;
+  const prevGPUTextureUsage = globalThis.GPUTextureUsage;
+  globalThis.GPUTextureUsage = { TEXTURE_BINDING: 1, COPY_DST: 2, RENDER_ATTACHMENT: 4 };
+
+  const res = Object.create(GPUResources.prototype);
+  res.b = {
+    _lost: false,
+    renderer: { _colorSpace: 'srgb', info: { memory: { textures: 0 } } },
+    _group0Cache: new Map(),
+  };
+  let createTextureCalls = 0;
+  res.device = {
+    features: new Set(),
+    createTexture() {
+      createTextureCalls++;
+      return { createView: () => ({}), destroy() {} };
+    },
+    queue: { copyExternalImageToTexture() {}, writeTexture() {} },
+  };
+  res._tex = new WeakMap();
+  res._group2Cache = new Map([['keep', {}]]);
+  res._resolveKtx2Format = () => null;
+  res.getSampler = () => ({});
+  res.getWhiteTexture = () => ({ view: { white: true }, sampler: {} });
+
+  // 1) _decodeRgbaLevel0 resuelve después de tex.dispose()
+  let resolveMip0;
+  const ktxTex = new Texture(null, {
+    mipmaps: [{ data: new Uint8Array(16), width: 2, height: 2 }],
+    width: 2,
+    height: 2,
+  });
+  ktxTex.compressed = true;
+  ktxTex.formatId = 'etc1s';
+  ktxTex._decodeRgbaLevel0 = () => new Promise((r) => { resolveMip0 = r; });
+
+  res.getTextureResource(ktxTex);
+  ktxTex.dispose();
+  res._group2Cache.set('afterDispose', {});
+  resolveMip0({ data: new Uint8Array(16), width: 2, height: 2 });
+  await Promise.resolve();
+  assert.equal(createTextureCalls, 0);
+  assert.equal(res._group2Cache.has('afterDispose'), true);
+
+  // 2) createImageBitmap resuelve después de dispose y debe cerrar el ImageBitmap
+  let resolveBmp;
+  let closed = false;
+  globalThis.createImageBitmap = () => new Promise((r) => { resolveBmp = r; });
+  const imgTex = new Texture({ width: 16, height: 16, complete: true });
+  res.getTextureResource(imgTex);
+  res.b._lost = true;
+  resolveBmp({ close() { closed = true; } });
+  await Promise.resolve();
+  assert.equal(closed, true);
+  assert.equal(createTextureCalls, 0);
+
+  // 3) createImageBitmap falla después de tex.dispose()
+  res.b._lost = false;
+  let rejectBmp;
+  globalThis.createImageBitmap = () => new Promise((_r, rej) => { rejectBmp = rej; });
+  const failTex = new Texture({ width: 8, height: 8, complete: true });
+  res.getTextureResource(failTex);
+  failTex.dispose();
+  rejectBmp(new Error('decode failed'));
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(createTextureCalls, 0);
+
+  if (prevCreateImageBitmap === undefined) delete globalThis.createImageBitmap;
+  else globalThis.createImageBitmap = prevCreateImageBitmap;
+  if (prevGPUTextureUsage === undefined) delete globalThis.GPUTextureUsage;
+  else globalThis.GPUTextureUsage = prevGPUTextureUsage;
+});
+
+test('GL2Backend usa dimensiones recortadas de RenderTarget en beginMainPass y limpia GL2Outline en dispose', () => {
+  const viewportCalls = [];
+  const deleted = { fbo: 0, tex: 0, vao: 0, prog: 0 };
+  const backend = Object.create(GL2Backend.prototype);
+  backend.renderer = { _colorSpace: 'srgb', domElement: { width: 800, height: 600 }, _epoch: 1 };
+  backend.gl = {
+    FRAMEBUFFER: 0x8d40,
+    COLOR_BUFFER_BIT: 0x4000,
+    DEPTH_BUFFER_BIT: 0x0100,
+    clearColor() {},
+    bindFramebuffer() {},
+    viewport(x, y, w, h) { viewportCalls.push([x, y, w, h]); },
+    depthMask() {},
+    clear() {},
+    deleteProgram() { deleted.prog++; },
+    deleteVertexArray() { deleted.vao++; },
+    deleteFramebuffer() { deleted.fbo++; },
+    deleteTexture() { deleted.tex++; },
+    getExtension() { return null; },
+  };
+  backend._st = { depthWrite: true };
+  backend._programs = new Map();
+  backend._shadowProgs = new Map();
+  backend._skyProgs = new Map();
+  backend._skyVao = null;
+  backend.res = {
+    getTarget: () => ({ fbo: { id: 1 }, w: 1024, h: 512 }),
+    disposeAll() {},
+  };
+
+  const rt = new RenderTarget(4096, 2048);
+  backend.beginMainPass([0, 0, 0], rt);
+  assert.deepEqual(viewportCalls, [[0, 0, 1024, 512]]);
+
+  const outline = new GL2Outline();
+  let disposeCalled = 0;
+  outline.dispose = () => { disposeCalled++; };
+  backend.outline = outline;
+  backend.dispose();
+  assert.equal(disposeCalled, 1);
+});
+
+test('GPUBackend no contamina currentSwapView durante captura offscreen ni RenderTarget', () => {
+  const makePass = () => ({
+    setViewport() {},
+    setBindGroup() {},
+    setPipeline() {},
+    draw() {},
+    end() {},
+  });
+  const mainView = { tag: 'mainSwapView' };
+  const recView = { tag: 'recSwapView' };
+  const rtView = { tag: 'rtView' };
+
+  const backend = Object.create(GPUBackend.prototype);
+  backend.renderer = {
+    _colorSpace: 'srgb',
+    _fogOn: false,
+    _shadowOn: false,
+    _skyOn: false,
+    _globals: { uEnvHasMap: 0, uEnvMap: null },
+    _frame: 1,
+    info: { calls: 0, triangles: 0, lines: 0, points: 0 },
+    domElement: { width: 128, height: 128 },
+  };
+  backend.device = {
+    createCommandEncoder: () => ({
+      beginRenderPass: () => makePass(),
+      finish: () => ({}),
+    }),
+    queue: { submit() {} },
+  };
+  backend.presentationFormat = 'bgra8unorm';
+  backend.context = { getCurrentTexture: () => ({ width: 128, height: 128, createView: () => mainView }) };
+  backend._recContext = { getCurrentTexture: () => ({ width: 256, height: 256, createView: () => recView }) };
+  backend.res = {
+    getMainDepthView: () => ({}),
+    getRecDepthView: () => ({}),
+    getTarget: () => ({ view: rtView, depthView: {}, format: 'rgba8unorm', w: 64, h: 64 }),
+    beginFrame() {},
+    flushArenas() {},
+  };
+  backend._uploadGlobals = () => {};
+  backend._createGroup0 = () => ({});
+  backend._pendingDraws = [];
+  backend._shadowDraws = [];
+  backend._clearRGB = [0, 0, 0];
+
+  // Normal viewport pass sets currentSwapView to mainView
+  backend.beginMainPass([0, 0, 0], null);
+  backend.endMainPass();
+  assert.equal(backend.currentSwapView, mainView);
+
+  // Offscreen canvas capture must not overwrite currentSwapView with recView
+  backend._offscreenCapture = { w: 256, h: 256, pixelReadback: false };
+  backend.beginMainPass([0, 0, 0], null);
+  backend.endMainPass();
+  assert.equal(backend.currentSwapView, null);
+  backend.endOffscreenCapture();
+
+  // RenderTarget pass must keep currentSwapView cleared
+  backend.currentSwapView = mainView;
+  backend.beginMainPass([0, 0, 0], new RenderTarget(64, 64));
+  backend.endMainPass();
+  assert.equal(backend.currentSwapView, null);
+});
+
+test('Renderer.renderToCanvas conserva visibilidad si no hay canvas, invalida reuseShadowMap si cambia el tamaño y limpia dispose()', () => {
+  const prevDoc = globalThis.document;
+  delete globalThis.document;
+
+  let backendDisposed = 0;
+  let shadowRenders = 0;
+  let shadowReuses = 0;
+  let mapSize = 1024;
+
+  const renderer = new Renderer({
+    _deferBackend: true,
+    canvas: { width: 320, height: 240, clientWidth: 320, clientHeight: 240, style: {} },
+  });
+  renderer.backend = {
+    type: 'webgl2',
+    isContextLost: () => false,
+    getCapabilities: () => ({ maxTextureSize: 4096, maxRenderbufferSize: 4096, maxRenderWidth: 4096, maxRenderHeight: 4096 }),
+    getShadowMapSize: () => mapSize,
+    renderShadowMap: () => { shadowRenders++; return { texture: {}, matrix: renderer._globals.uShadowMatrix, size: mapSize }; },
+    reuseShadowMap: () => { shadowReuses++; return { texture: {}, matrix: renderer._globals.uShadowMatrix, size: mapSize }; },
+    beginMainPass() {},
+    drawItem() {},
+    endMainPass() {},
+    dispose() { backendDisposed++; },
+  };
+
+  try {
+    const scene = new Scene();
+    const cam = new PerspectiveCamera(50, 1, 0.1, 100);
+    const helper = new Mesh(new BoxGeometry(1, 1, 1), new StandardMaterial());
+    helper.isCameraHelper = true;
+    helper.visible = true;
+    scene.add(helper);
+
+    // Sin document ni targetCanvas: retorna null sin dejar helpers ocultos
+    const res = renderer.renderToCanvas(scene, cam, 320, 240);
+    assert.equal(res, null);
+    assert.equal(helper.visible, true);
+
+    // reuseShadowMap invalida si cambia el tamaño del shadow map entre frames
+    const dir = new DirectionalLight(0xffffff, 1);
+    dir.castShadow = true;
+    scene.add(dir);
+
+    renderer.render(scene, cam, { skipAdapt: true });
+    assert.equal(shadowRenders, 1);
+    assert.equal(shadowReuses, 0);
+
+    renderer.render(scene, cam, { skipAdapt: true, reuseShadowMap: true });
+    assert.equal(shadowRenders, 1);
+    assert.equal(shadowReuses, 1);
+
+    mapSize = 2048;
+    renderer.render(scene, cam, { skipAdapt: true, reuseShadowMap: true });
+    assert.equal(shadowRenders, 2);
+    assert.equal(shadowReuses, 1);
+
+    // dispose limpia referencias internas y dummy texture
+    renderer.dispose();
+    assert.equal(backendDisposed, 1);
+    assert.equal(renderer.backend, null);
+    assert.equal(renderer._lastShadowInfo, null);
+    assert.equal(renderer._shadowLight, null);
+    assert.equal(renderer._dummyBlackTex, null);
+    assert.equal(renderer._globals.uEnvMap, null);
+  } finally {
+    if (prevDoc !== undefined) globalThis.document = prevDoc;
+  }
+});
+
 
 

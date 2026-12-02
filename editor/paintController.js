@@ -4,6 +4,7 @@ import {
   PAINT_SYMMETRIES,
   PAINT_MODES,
   PAINT_RESOLUTIONS,
+  rgbToHex,
 } from '../src/modules/paint.js';
 import { isCssLandscape90 } from '../made3d.module.js';
 import { rectToLogicalRect } from './ui/webControls.js';
@@ -40,6 +41,104 @@ import {
 } from './paint/uvPreview.js';
 
 let _bound = false;
+let _pendingTexSetupMesh = null;
+let _pendingTexSetupCallback = null;
+let _lastTexBgChoice = 'uv-only';
+let _declinedSetupMeshes = new WeakSet();
+
+export function hasMeshTexture(mesh) {
+  return Boolean(mesh?.material?.map);
+}
+
+function getMeshBaseColorHex(mesh) {
+  const c = mesh?.material?.color;
+  if (!c) return '#ffffff';
+  return rgbToHex(c.r * 255, c.g * 255, c.b * 255);
+}
+
+export function closePaintTextureSetupModal({ markDeclined = false } = {}) {
+  if (markDeclined && _pendingTexSetupMesh) {
+    _declinedSetupMeshes.add(_pendingTexSetupMesh);
+  }
+  _pendingTexSetupMesh = null;
+  _pendingTexSetupCallback = null;
+  if (dom.paintTexSetupModal) {
+    dom.paintTexSetupModal.hidden = true;
+  }
+}
+
+export function openPaintTextureSetupModal(mesh, { onCreated = null } = {}) {
+  if (!mesh || !Painter.isPaintable(mesh) || !dom.paintTexSetupModal) return false;
+  if (hasMeshTexture(mesh)) {
+    onCreated?.(mesh.material.map, mesh);
+    return false;
+  }
+  _pendingTexSetupMesh = mesh;
+  _pendingTexSetupCallback = typeof onCreated === 'function' ? onCreated : null;
+
+  const meshLabel = mesh.name || `Malla #${mesh.id}`;
+  if (dom.paintTexSetupMesh) {
+    dom.paintTexSetupMesh.textContent = `"${meshLabel}" no tiene textura aún. Elige medidas y fondo antes de pintar.`;
+  }
+
+  const defRes = Math.max(64, Math.min(4096, Number(paint.painter.resolution) || 1024));
+  const presetVal = `${defRes}x${defRes}`;
+  if (dom.paintTexSetupPreset) {
+    const hasOpt = Array.from(dom.paintTexSetupPreset.options).some((o) => o.value === presetVal);
+    dom.paintTexSetupPreset.value = hasOpt ? presetVal : 'custom';
+  }
+  if (dom.paintTexSetupWidth) dom.paintTexSetupWidth.value = String(defRes);
+  if (dom.paintTexSetupHeight) dom.paintTexSetupHeight.value = String(defRes);
+
+  const baseHex = getMeshBaseColorHex(mesh);
+  if (dom.paintTexSetupSwatch) dom.paintTexSetupSwatch.style.background = baseHex;
+  if (dom.paintTexSetupBaseLabel) {
+    dom.paintTexSetupBaseLabel.textContent = `Color base actual: ${baseHex.toUpperCase()}`;
+  }
+
+  const useUvOnly = _lastTexBgChoice !== 'solid';
+  if (dom.paintTexBgUv) dom.paintTexBgUv.checked = useUvOnly;
+  if (dom.paintTexBgSolid) dom.paintTexBgSolid.checked = !useUvOnly;
+
+  dom.paintTexSetupModal.hidden = false;
+  return true;
+}
+
+function confirmPaintTextureSetup() {
+  const mesh = _pendingTexSetupMesh;
+  const cb = _pendingTexSetupCallback;
+  if (!mesh || !Painter.isPaintable(mesh)) {
+    closePaintTextureSetupModal();
+    return;
+  }
+  const width = Math.max(64, Math.min(4096, Math.round(Number(dom.paintTexSetupWidth?.value) || 1024)));
+  const height = Math.max(64, Math.min(4096, Math.round(Number(dom.paintTexSetupHeight?.value) || 1024)));
+  const backgroundMode = dom.paintTexBgSolid?.checked ? 'solid' : 'uv-only';
+  _lastTexBgChoice = backgroundMode;
+  _declinedSetupMeshes.delete(mesh);
+
+  const tex = Painter.ensurePaintTexture(mesh, {
+    width,
+    height,
+    backgroundMode,
+    scene: viewport.scene,
+  });
+
+  if (width === height && PAINT_RESOLUTIONS.includes(width)) {
+    paint.painter.resolution = width;
+  }
+
+  closePaintTextureSetupModal();
+
+  if (tex) {
+    syncSelectedUI();
+    syncPaintUI();
+    updatePaintUvPreview(mesh);
+    const bgLabel = backgroundMode === 'uv-only' ? 'solo UVs (fondo transparente)' : 'fondo completo con color base';
+    setStatus(`Textura ${width}×${height} px creada (${bgLabel}).`);
+    cb?.(tex, mesh);
+  }
+}
 
 const SYMMETRY_LABELS = { none: 'Ninguna', x: 'Eje X', y: 'Eje Y', z: 'Eje Z' };
 const MODE_LABELS = { texture: 'Textura (UV)', vertex: 'Vértices' };
@@ -183,19 +282,24 @@ export function syncPaintUI() {
   const paintTargets = getPaintTargets();
   const targetMesh = getPaintPrimaryMesh();
   syncMeshTargetSelect(dom.paintTargetMesh, paintTargets, targetMesh, 'Sin mallas');
+  const needsTexSetup = Boolean(targetMesh && painter.paintMode === 'texture' && !hasMeshTexture(targetMesh));
   if (dom.btnPaintFillAll) dom.btnPaintFillAll.disabled = !targetMesh;
   if (dom.btnPaintClear) dom.btnPaintClear.disabled = !targetMesh;
+  if (dom.btnPaintCreateTex) dom.btnPaintCreateTex.hidden = !needsTexSetup;
 
   if (dom.paintMeshInfo) {
     if (targetMesh) {
       const tex = targetMesh.material?.map;
       const isPaintTex = Boolean(tex?.userData?.isPaintTexture && tex?.mipmaps?.[0]);
+      const bgHint = tex?.userData?.backgroundMode === 'uv-only' ? ' · Solo UVs' : '';
       const detail =
         painter.paintMode === 'vertex'
           ? `${(targetMesh.geometry?.attributes?.position?.count || 0).toLocaleString('es-ES')} vértices`
           : isPaintTex
-          ? `Textura ${tex.mipmaps[0].width}×${tex.mipmaps[0].height} px`
-          : `Textura lista (${painter.resolution} px)`;
+          ? `Textura ${tex.mipmaps[0].width}×${tex.mipmaps[0].height} px${bgHint}`
+          : tex?.image?.width
+          ? `Textura ${tex.image.width}×${tex.image.height} px${bgHint}`
+          : 'Sin textura asignada';
       const multiSuffix = paintTargets.length > 1 ? `<br>${paintTargets.length} mallas pintables` : '';
       dom.paintMeshInfo.innerHTML =
         `<strong>${targetMesh.name || `Malla #${targetMesh.id}`}</strong><br>${detail}${multiSuffix}`;
@@ -240,6 +344,8 @@ export function setPaintMode(enabled) {
     paint.painter.previewHoverAtCenter?.(viewport.camera, getPaintTargets());
   } else {
     clearPendingUvPreviewTimers();
+    closePaintTextureSetupModal();
+    _declinedSetupMeshes = new WeakSet();
   }
 
   if (viewport.controls) {
@@ -280,6 +386,13 @@ export function setPaintMode(enabled) {
   syncAppModeUI(nextMode);
   syncPaintUI();
   syncGizmoXyzPanel();
+
+  if (next && paint.painter.paintMode === 'texture' && !viewport.isLayoutEditor) {
+    const primary = getPaintPrimaryMesh();
+    if (primary && !hasMeshTexture(primary) && !_declinedSetupMeshes.has(primary)) {
+      openPaintTextureSetupModal(primary);
+    }
+  }
 }
 
 export function renderPaintOverlay(camera) {
@@ -291,6 +404,12 @@ export function fillPaintTargetAll() {
   const mesh = getPaintPrimaryMesh();
   if (!mesh) {
     setStatus('Selecciona una malla para rellenar.', true);
+    return;
+  }
+  if (paint.painter.paintMode === 'texture' && !hasMeshTexture(mesh)) {
+    openPaintTextureSetupModal(mesh, {
+      onCreated: () => fillPaintTargetAll(),
+    });
     return;
   }
   if (paint.painter.isStroking) paint.painter.commitStroke();
@@ -482,6 +601,12 @@ export function bindPaintControls() {
     paint.painter.paintMode = e.target.value;
     syncPaintUI();
     syncSelectedUI();
+    if (paint.active && paint.painter.paintMode === 'texture') {
+      const primary = getPaintPrimaryMesh();
+      if (primary && !hasMeshTexture(primary) && !_declinedSetupMeshes.has(primary)) {
+        openPaintTextureSetupModal(primary);
+      }
+    }
   });
 
   dom.paintResolution?.addEventListener('change', (e) => {
@@ -508,10 +633,42 @@ export function bindPaintControls() {
     selectObject(nextMesh);
     paint.painter.previewHoverAtCenter?.(viewport.camera, [nextMesh]);
     setStatus(`Pintando: ${nextMesh.name || `Malla #${nextMesh.id}`}`);
+    if (paint.active && paint.painter.paintMode === 'texture' && !hasMeshTexture(nextMesh)) {
+      openPaintTextureSetupModal(nextMesh);
+    }
   });
 
   dom.btnPaintFillAll?.addEventListener('click', fillPaintTargetAll);
   dom.btnPaintClear?.addEventListener('click', clearPaintTarget);
+  dom.btnPaintCreateTex?.addEventListener('click', () => {
+    closePaintFlyouts();
+    const mesh = getPaintPrimaryMesh();
+    if (mesh) openPaintTextureSetupModal(mesh);
+  });
+
+  dom.paintTexSetupPreset?.addEventListener('change', () => {
+    const val = dom.paintTexSetupPreset.value;
+    if (val === 'custom') {
+      dom.paintTexSetupWidth?.focus();
+      return;
+    }
+    const [pw, ph] = val.split('x').map(Number);
+    if (pw > 0 && ph > 0) {
+      if (dom.paintTexSetupWidth) dom.paintTexSetupWidth.value = String(pw);
+      if (dom.paintTexSetupHeight) dom.paintTexSetupHeight.value = String(ph);
+    }
+  });
+  const onTexSetupDimInput = () => {
+    if (dom.paintTexSetupPreset) dom.paintTexSetupPreset.value = 'custom';
+  };
+  dom.paintTexSetupWidth?.addEventListener('input', onTexSetupDimInput);
+  dom.paintTexSetupHeight?.addEventListener('input', onTexSetupDimInput);
+  dom.btnPaintTexSetupX?.addEventListener('click', () => closePaintTextureSetupModal({ markDeclined: true }));
+  dom.btnPaintTexSetupCancel?.addEventListener('click', () => closePaintTextureSetupModal({ markDeclined: true }));
+  dom.paintTexSetupModal?.addEventListener('click', (e) => {
+    if (e.target === dom.paintTexSetupModal) closePaintTextureSetupModal({ markDeclined: true });
+  });
+  dom.btnPaintTexSetupConfirm?.addEventListener('click', confirmPaintTextureSetup);
 
   bindPaintUvControls(getPaintPrimaryMesh);
 
@@ -533,6 +690,13 @@ export function bindPaintControls() {
         renderObjectList();
         syncPaintUI();
       }
+    },
+    beforeBeginStroke: (mesh) => {
+      if (paint.painter.paintMode === 'texture' && paint.painter.tool !== 'picker' && !hasMeshTexture(mesh)) {
+        openPaintTextureSetupModal(mesh);
+        return false;
+      }
+      return true;
     },
     onColorPick: (pickedHex) => {
       updateColorControls(pickedHex);
@@ -566,6 +730,16 @@ export function bindPaintControls() {
       setStatus('Trazo cancelado.');
     },
     onRadiusChange: () => syncPaintUI(),
-    onExit: () => setPaintMode(false),
+    onExit: () => {
+      if (dom.paintTexSetupModal && !dom.paintTexSetupModal.hidden) {
+        closePaintTextureSetupModal({ markDeclined: true });
+        return;
+      }
+      if (dom.paintUvModal && !dom.paintUvModal.hidden) {
+        closePaintUvModal();
+        return;
+      }
+      setPaintMode(false);
+    },
   });
 }

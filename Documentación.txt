@@ -167,6 +167,80 @@ El selector superior (#menu-mode) organiza el estudio en 6 modos:
        selectores HTML, colección multimalla filtrada por visibilidad y cambio de malla
        en `MeshEditor`.
 
+[2026-12-02 · Sesión 3 — Mejora de mapeo UV y eliminación de líneas del cubo al alisar y pintar]
+  Archivos modificados:
+    - src/modeling/subsurf/catmullClark.js
+    - src/paint/uvAtlas.js
+    - src/paint/brushKernels.js
+    - src/paint/Painter.js
+    - src/modules/paint.js
+    - editor/project/serializer/sceneGraph.js
+    - tests/paint.test.js
+    - tests/modeling.test.js
+
+  Correcciones y mejoras realizadas:
+    1. `catmullClark.js`: Corregido `catmullClarkStep` para interpolar UVs medias de arista
+       independientemente por esquina de cada cara (`nextMidUv`, `prevMidUv`) en lugar de
+       compartir un único `edgeMidUvs[ei]` tomado solo de `e.faces[0]`. Evita desgarros y
+       pliegues UV al subdividir o alisar mallas con costuras (como cubos y cilindros).
+    2. `uvAtlas.js`: Reemplazado el atlas rígido de 6 cajas por `unwrapSmartAtlas` (mantiene
+       alias `unwrapBoxAtlas`):
+       - Para superficies suaves cerradas estrellado-convexas (como un cubo alisado en esfera,
+         esferas esculpidas o icosaedros), aplica un atlas bi-hemisférico Lambert de áreas
+         iguales sin trazas ni esquinas del cubo original y con densidad de texels uniforme.
+       - Para mallas con aristas duras, extrusiones o formas complejas, agrupa islas conectadas
+         por normales compatibles verificando que no existan auto-solapamientos 2D, aplica
+         relajación laplaciana interior segura y empaqueta por estantes conservando escala 3D.
+       - Mejorado `hasOverlappingOrMissingUVs` para detectar también UVs fuera de rango (`[-0.02,1.02]`),
+         caras UV colapsadas y solapamiento estricto en cuadrícula 128×128.
+    3. `brushKernels.js` y `uvAtlas.js`:
+       - Añadida dilatación automática de márgenes (gutter de 4 px) mediante `gutterSource` y
+         `dilateDirtyGutter` en trazos, segmentos y relleno para eliminar líneas por filtrado de
+         mipmaps y anisotropía en cualquier costura UV.
+       - Filtrado el pincel `blur` para ignorar texels fuera de isla (`pixelTriOwner === -1`).
+       - Actualizado `applyBucketFillImpl` con `ensurePaintSeamLinks` para que el bote de pintura
+         cruce costuras UV en aristas 3D compartidas.
+    4. `sceneGraph.js`: Marcado `geo._customUnwrappedUvs` para que al guardar y recargar un proyecto
+       con malla alisada y pintada se conserven sus UVs personalizadas y textura sin regenerar
+       el atlas base encima.
+
+[2026-12-02 · Sesión 4 — Diálogo interactivo de creación de textura (tamaño y fondo UV)]
+  Archivos modificados:
+    - src/paint/Painter.js
+    - src/paint/paintEvents.js
+    - src/paint/uvPreview.js
+    - studio.html
+    - styles/animation-and-modals.css
+    - editor/dom.js
+    - editor/paint/uvPreview.js
+    - editor/paintController.js
+    - tests/paint.test.js
+    - tests/audit-bugfixes.test.js
+
+  Cambios realizados:
+    1. Modal `#paint-tex-setup-modal` al entrar a Pintar o intentar pintar un modelo sin textura:
+       - Pregunta las medidas exactas de la textura (`Ancho × Alto`, presets `256×256` a `2048×2048`
+         o `Personalizado` de `64` a `4096` px).
+       - Muestra el color base actual del modelo y permite elegir el fondo inicial:
+         * "Solo UVs (fondo transparente)" (`backgroundMode: 'uv-only'`): mapea las UVs primero
+           con `unwrapSmartAtlas`, pinta el color base únicamente dentro de las islas UV (+ 4 px
+           de dilatación anti-costura) y deja el resto de la textura completamente transparente.
+         * "Todo el fondo con el color base" (`backgroundMode: 'solid'`): mapea las UVs y rellena
+           toda la textura con el color base actual.
+    2. `Painter.ensurePaintTexture` y `Painter.resizePaintTexture`:
+       - Soporte completo para dimensiones rectangulares (`width`, `height`) y `backgroundMode`.
+       - `fillAll` y `clearPaint` respetan `uv-only` manteniendo transparente el área fuera de UVs.
+       - `_sampleColorAtHit` (gotero) ya no crea texturas automáticamente si la malla no tiene mapa.
+    3. `paintEvents.js` y `paintController.js`:
+       - Nuevo hook `beforeBeginStroke` en `attachPainterEvents` para interceptar trazos sobre
+         mallas sin textura en modo Textura y abrir el diálogo antes de crear la textura.
+       - Botón `#btn-paint-create-tex` en opciones (⋯) y activación automática al entrar a Pintar,
+         cambiar al modo Textura, cambiar de malla activa o pulsar "Rellenar" sin textura previa.
+    4. `uvPreview.js`:
+       - Si la malla aún no tiene textura, la vista previa UV muestra el tablero transparente bajo
+         la retícula en lugar de simular un fondo sólido, y en el modal grande adapta la proporción
+         para texturas rectangulares.
+
 --------------------------------------------------------------------------------
 4. TEMAS PENDIENTES Y HOJA DE RUTA (PRÓXIMAS SESIONES)
 --------------------------------------------------------------------------------

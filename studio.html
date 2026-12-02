@@ -1091,6 +1091,7 @@
                   <button type="button" id="btn-paint-fill-all" class="mini-accent-btn">Rellenar</button>
                   <button type="button" id="btn-paint-clear" class="mini-btn is-danger">Limpiar</button>
                 </div>
+                <button type="button" id="btn-paint-create-tex" class="mini-accent-btn" hidden>Crear textura...</button>
                 <div id="paint-mesh-info" class="flyout-info"></div>
               </div>
             </div>
@@ -2050,6 +2051,64 @@
               <div class="studio-modal-foot">
                 <button type="button" id="btn-paint-uv-close" class="action-btn">Cerrar</button>
                 <button type="button" id="btn-paint-uv-download" class="action-btn is-accent">Descargar PNG</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Modal de Configuración Inicial de Textura (si el modelo aún no tiene textura) -->
+          <div id="paint-tex-setup-modal" class="studio-modal" role="dialog" aria-modal="true" aria-labelledby="paint-tex-setup-title" hidden>
+            <div class="studio-modal-card paint-tex-setup-card">
+              <div class="studio-modal-head">
+                <div>
+                  <h2 id="paint-tex-setup-title" class="group-title">Crear textura del modelo</h2>
+                  <p id="paint-tex-setup-mesh" class="paint-tex-setup-sub">Este modelo aún no tiene textura asignada.</p>
+                </div>
+                <button type="button" id="btn-paint-tex-setup-x" class="xyz-panel-close" aria-label="Cancelar creación de textura">×</button>
+              </div>
+
+              <div class="export-opt-section">
+                <div class="export-opt-subtitle">¿De cuánto por cuánto quieres la textura?</div>
+                <div class="field-row">
+                  <label class="field-label" for="paint-tex-setup-preset">Resolución</label>
+                  <select id="paint-tex-setup-preset" class="input-select">
+                    <option value="256x256">256 × 256 px</option>
+                    <option value="512x512">512 × 512 px</option>
+                    <option value="1024x1024" selected>1024 × 1024 px</option>
+                    <option value="2048x2048">2048 × 2048 px</option>
+                    <option value="custom">Personalizado</option>
+                  </select>
+                </div>
+                <div class="res-inputs">
+                  <label class="num-field">Ancho <input type="number" id="paint-tex-setup-width" min="64" max="4096" step="1" value="1024" /></label>
+                  <label class="num-field">Alto <input type="number" id="paint-tex-setup-height" min="64" max="4096" step="1" value="1024" /></label>
+                </div>
+              </div>
+
+              <div class="export-opt-section">
+                <div class="export-opt-subtitle">Fondo y color base</div>
+                <div class="paint-tex-setup-base-row">
+                  <span id="paint-tex-setup-swatch" class="paint-tex-setup-swatch" aria-hidden="true"></span>
+                  <span id="paint-tex-setup-base-label" class="paint-tex-setup-base-label">Color base del modelo</span>
+                </div>
+                <label class="tex-bg-choice">
+                  <input type="radio" name="paint-tex-bg-mode" id="paint-tex-bg-uv" value="uv-only" checked />
+                  <div class="tex-bg-choice-text">
+                    <strong>Solo UVs (fondo transparente)</strong>
+                    <small>Mapea las UVs primero, aplica el color base solo donde hay UVs del modelo y deja el resto sin fondo.</small>
+                  </div>
+                </label>
+                <label class="tex-bg-choice">
+                  <input type="radio" name="paint-tex-bg-mode" id="paint-tex-bg-solid" value="solid" />
+                  <div class="tex-bg-choice-text">
+                    <strong>Todo el fondo con el color base</strong>
+                    <small>Mapea las UVs y rellena toda la textura con el color base actual del modelo.</small>
+                  </div>
+                </label>
+              </div>
+
+              <div class="studio-modal-foot">
+                <button type="button" id="btn-paint-tex-setup-cancel" class="action-btn">Cancelar</button>
+                <button type="button" id="btn-paint-tex-setup-confirm" class="action-btn is-accent">Crear textura</button>
               </div>
             </div>
           </div>

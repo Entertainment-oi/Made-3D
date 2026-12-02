@@ -1,5 +1,49 @@
 import { wrapUnit } from './colorUtils.js';
-import { getPaintTriData } from './uvAtlas.js';
+import { getPaintTriData, ensurePaintSeamLinks } from './uvAtlas.js';
+
+function dilateDirtyGutter(painter, st, gutterSource, w, h, dirtyMinX, dirtyMinY, dirtyMaxX, dirtyMaxY, pad = 4) {
+  if (!gutterSource || dirtyMaxX < dirtyMinX || dirtyMaxY < dirtyMinY) {
+    return { minX: dirtyMinX, minY: dirtyMinY, maxX: dirtyMaxX, maxY: dirtyMaxY };
+  }
+  const data = st.data;
+  const acc = st.accumData;
+  const touchedStamp = st.touchedStamp;
+  const stampId = st.stampId;
+  const gx0 = Math.max(0, dirtyMinX - pad);
+  const gx1 = Math.min(w - 1, dirtyMaxX + pad);
+  const gy0 = Math.max(0, dirtyMinY - pad);
+  const gy1 = Math.min(h - 1, dirtyMaxY + pad);
+
+  let outMinX = dirtyMinX, outMaxX = dirtyMaxX, outMinY = dirtyMinY, outMaxY = dirtyMaxY;
+  for (let py = gy0; py <= gy1; py++) {
+    const row = py * w;
+    for (let px = gx0; px <= gx1; px++) {
+      const gIdx = row + px;
+      const srcIdx = gutterSource[gIdx];
+      if (srcIdx < 0 || touchedStamp[srcIdx] !== stampId) continue;
+      if (touchedStamp[gIdx] !== stampId) {
+        painter._touchTexel(st, gIdx);
+      }
+      const so = srcIdx * 4;
+      const go = gIdx * 4;
+      data[go] = data[so];
+      data[go + 1] = data[so + 1];
+      data[go + 2] = data[so + 2];
+      data[go + 3] = data[so + 3];
+      if (acc) {
+        acc[go] = acc[so];
+        acc[go + 1] = acc[so + 1];
+        acc[go + 2] = acc[so + 2];
+        acc[go + 3] = acc[so + 3];
+      }
+      if (px < outMinX) outMinX = px;
+      if (px > outMaxX) outMaxX = px;
+      if (py < outMinY) outMinY = py;
+      if (py > outMaxY) outMaxY = py;
+    }
+  }
+  return { minX: outMinX, minY: outMinY, maxX: outMaxX, maxY: outMaxY };
+}
 
 export function hash2Seed(ix, iy, seed) {
   let n = (Math.imul(ix | 0, 374761393) + Math.imul(iy | 0, 668265263) + Math.imul(seed | 0, 1442695041)) | 0;
@@ -138,6 +182,8 @@ export function applyBucketFillImpl(painter, hit) {
   const data = st.data;
   const triData = getPaintTriData(st.mesh, w, h, true);
   const owner = triData?.pixelTriOwner || null;
+  const gutterSource = triData?.gutterSource || null;
+  const seamLinks = triData ? ensurePaintSeamLinks(triData, w, h) : null;
 
   const uv = hit.uv || { x: 0.5, y: 0.5 };
   const sx = Math.max(0, Math.min(w - 1, Math.floor(wrapUnit(uv.x) * w)));
@@ -152,6 +198,7 @@ export function applyBucketFillImpl(painter, hit) {
   const queue = [seed];
   visited[seed] = 1;
   let qHead = 0;
+  let dirtyMinX = w, dirtyMinY = h, dirtyMaxX = -1, dirtyMaxY = -1;
 
   while (qHead < queue.length) {
     const cur = queue[qHead++];
@@ -168,6 +215,11 @@ export function applyBucketFillImpl(painter, hit) {
 
     const x = cur % w;
     const y = (cur - x) / w;
+    if (x < dirtyMinX) dirtyMinX = x;
+    if (x > dirtyMaxX) dirtyMaxX = x;
+    if (y < dirtyMinY) dirtyMinY = y;
+    if (y > dirtyMaxY) dirtyMaxY = y;
+
     if (x > 0) {
       const nb = cur - 1;
       if (!visited[nb] && (!owner || owner[nb] !== -1)) { visited[nb] = 1; queue.push(nb); }
@@ -184,6 +236,19 @@ export function applyBucketFillImpl(painter, hit) {
       const nb = cur + w;
       if (!visited[nb] && (!owner || owner[nb] !== -1)) { visited[nb] = 1; queue.push(nb); }
     }
+    if (seamLinks) {
+      const cross = seamLinks.get(cur);
+      if (cross) {
+        for (let ci = 0; ci < cross.length; ci++) {
+          const nb = cross[ci];
+          if (!visited[nb]) { visited[nb] = 1; queue.push(nb); }
+        }
+      }
+    }
+  }
+
+  if (gutterSource && dirtyMaxX >= dirtyMinX) {
+    dilateDirtyGutter(painter, st, gutterSource, w, h, dirtyMinX, dirtyMinY, dirtyMaxX, dirtyMaxY, 4);
   }
 
   st.texture.needsUpdate = true;
@@ -288,10 +353,10 @@ export function applyVertexSegmentsImpl(painter, st, segs, segCount, localR, r2,
 export function applyTextureSegmentsImpl(painter, st, segs, segCount, localR, r2, strength, hardness, flowScale = 1) {
   const w = st.width;
   const h = st.height;
-  const triData = getPaintTriData(st.mesh, 0, 0, false);
+  const triData = getPaintTriData(st.mesh, w, h, true);
   if (!triData || !triData.uvArr) return;
 
-  const { tris, idx, posArr, triAabb, triFaceNormal, triUvData, triUvValid, grid } = triData;
+  const { tris, idx, posArr, triAabb, triFaceNormal, triUvData, triUvValid, grid, gutterSource } = triData;
   const data = st.data;
   const startSnap = st.startSnap;
   const baseSnap = st.baseSnap;
@@ -573,7 +638,8 @@ export function applyTextureSegmentsImpl(painter, st, segs, segCount, localR, r2
   }
 
   if (dirtyMaxX >= dirtyMinX) {
-    st.texture.markRegionDirty(dirtyMinX, dirtyMinY, dirtyMaxX, dirtyMaxY, true);
+    const dilated = dilateDirtyGutter(painter, st, gutterSource, w, h, dirtyMinX, dirtyMinY, dirtyMaxX, dirtyMaxY, 4);
+    st.texture.markRegionDirty(dilated.minX, dilated.minY, dilated.maxX, dilated.maxY, true);
   }
 }
 
@@ -702,10 +768,10 @@ export function applyVertexDabImpl(painter, st, symDabs, symCount, localR, r2, s
 export function applyTextureDabImpl(painter, st, symDabs, symCount, localR, r2, strength, hardness, flowScale = 1) {
   const w = st.width;
   const h = st.height;
-  const triData = getPaintTriData(st.mesh, 0, 0, false);
+  const triData = getPaintTriData(st.mesh, w, h, true);
   if (!triData || !triData.uvArr) return;
 
-  const { tris, idx, posArr, uvArr, triAabb, triFaceNormal, triUvData, triUvValid, grid } = triData;
+  const { tris, idx, posArr, uvArr, triAabb, triFaceNormal, triUvData, triUvValid, grid, pixelTriOwner, gutterSource } = triData;
   const data = st.data;
   const startSnap = st.startSnap;
   const baseSnap = st.baseSnap;
@@ -923,6 +989,7 @@ export function applyTextureDabImpl(painter, st, symDabs, symCount, localR, r2, 
               if (nx < 0 || nx >= w) continue;
               const kw = wy2 * (ox === 0 ? 2 : 1);
               const nIdx = nRow + nx;
+              if (pixelTriOwner && pixelTriOwner[nIdx] === -1) continue;
               const no = nIdx * 4;
               const srcBuf = touchedStamp[nIdx] === stampId ? acc : data;
               sr += srcBuf[no] * kw;
@@ -1024,6 +1091,7 @@ export function applyTextureDabImpl(painter, st, symDabs, symCount, localR, r2, 
   }
 
   if (dirtyMaxX >= dirtyMinX) {
-    st.texture.markRegionDirty(dirtyMinX, dirtyMinY, dirtyMaxX, dirtyMaxY, true);
+    const dilated = dilateDirtyGutter(painter, st, gutterSource, w, h, dirtyMinX, dirtyMinY, dirtyMaxX, dirtyMaxY, 4);
+    st.texture.markRegionDirty(dilated.minX, dilated.minY, dilated.maxX, dilated.maxY, true);
   }
 }

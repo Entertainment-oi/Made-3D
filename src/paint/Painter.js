@@ -26,6 +26,7 @@ import {
   _triCache,
   hasOverlappingOrMissingUVs,
   unwrapBoxAtlas,
+  unwrapSmartAtlas,
   getPaintTriData,
   readTextureRgbaBytes,
 } from './uvAtlas.js';
@@ -63,6 +64,7 @@ export {
   sampleColorWheelPoint,
   hasOverlappingOrMissingUVs,
   unwrapBoxAtlas,
+  unwrapSmartAtlas,
 };
 
 const _invMat = new Mat4();
@@ -232,7 +234,11 @@ export class Painter {
     if (!Painter.isPaintable(mesh) || !mesh.material) return null;
     Painter.ensureUniqueResources(mesh, opts.scene || null);
     const mat = mesh.material;
-    const desiredRes = Math.max(128, Math.min(2048, Number(opts.resolution) || 1024));
+    const clampDim = (val, fallback) => Math.max(64, Math.min(4096, Math.round(Number(val) || fallback)));
+    const fallbackRes = clampDim(opts.resolution, 1024);
+    const desiredW = clampDim(opts.width, fallbackRes);
+    const desiredH = clampDim(opts.height, fallbackRes);
+    const backgroundMode = opts.backgroundMode === 'uv-only' ? 'uv-only' : 'solid';
 
     if (mat.map && mat.map.userData?.isPaintTexture && Array.isArray(mat.map.mipmaps) && mat.map.mipmaps[0]?.data) {
       return mat.map;
@@ -243,6 +249,10 @@ export class Painter {
 
     if (existingBytes) {
       const { width: w, height: h, data } = existingBytes;
+      const prevBgMode = mat.map.userData?.backgroundMode === 'uv-only' ? 'uv-only' : 'solid';
+      const prevExternal = mat.map.userData?.isPaintTexture
+        ? Boolean(mat.map.userData?.hadExternalMap)
+        : true;
       if (baseColor.r < 0.996 || baseColor.g < 0.996 || baseColor.b < 0.996) {
         for (let i = 0; i < data.length; i += 4) {
           data[i] = Math.round(data[i] * baseColor.r);
@@ -264,7 +274,8 @@ export class Painter {
         userData: {
           isPaintTexture: true,
           basePixels: new Uint8Array(data),
-          hadExternalMap: true,
+          hadExternalMap: prevExternal,
+          backgroundMode: prevBgMode,
         },
       });
       tex.needsUpdate = true;
@@ -274,22 +285,45 @@ export class Painter {
     }
 
     if (hasOverlappingOrMissingUVs(mesh.geometry)) {
-      unwrapBoxAtlas(mesh.geometry);
+      unwrapSmartAtlas(mesh.geometry);
     }
 
-    const size = desiredRes;
-    const totalPixels = size * size;
+    const totalPixels = desiredW * desiredH;
     const data = new Uint8Array(totalPixels * 4);
     const br = Math.max(0, Math.min(255, Math.round(baseColor.r * 255)));
     const bg = Math.max(0, Math.min(255, Math.round(baseColor.g * 255)));
     const bb = Math.max(0, Math.min(255, Math.round(baseColor.b * 255)));
 
-    for (let i = 0; i < totalPixels; i++) {
-      const o = i * 4;
-      data[o] = br;
-      data[o + 1] = bg;
-      data[o + 2] = bb;
-      data[o + 3] = 255;
+    if (backgroundMode === 'uv-only') {
+      const td = getPaintTriData(mesh, desiredW, desiredH, true);
+      const owner = td?.pixelTriOwner || null;
+      const gutter = td?.gutterSource || null;
+      if (owner) {
+        for (let i = 0; i < totalPixels; i++) {
+          if (owner[i] === -1 && (!gutter || gutter[i] < 0)) continue;
+          const o = i * 4;
+          data[o] = br;
+          data[o + 1] = bg;
+          data[o + 2] = bb;
+          data[o + 3] = 255;
+        }
+      } else {
+        for (let i = 0; i < totalPixels; i++) {
+          const o = i * 4;
+          data[o] = br;
+          data[o + 1] = bg;
+          data[o + 2] = bb;
+          data[o + 3] = 255;
+        }
+      }
+    } else {
+      for (let i = 0; i < totalPixels; i++) {
+        const o = i * 4;
+        data[o] = br;
+        data[o + 1] = bg;
+        data[o + 2] = bb;
+        data[o + 3] = 255;
+      }
     }
 
     if (mat.color && typeof mat.color.setHex === 'function') {
@@ -297,9 +331,9 @@ export class Painter {
     }
 
     const tex = new Texture(null, {
-      mipmaps: [{ data, width: size, height: size }],
-      width: size,
-      height: size,
+      mipmaps: [{ data, width: desiredW, height: desiredH }],
+      width: desiredW,
+      height: desiredH,
       wrapS: 'clamp',
       wrapT: 'clamp',
       minFilter: 'linear-mipmap',
@@ -310,6 +344,7 @@ export class Painter {
         isPaintTexture: true,
         basePixels: new Uint8Array(data),
         hadExternalMap: false,
+        backgroundMode,
       },
     });
     tex.needsUpdate = true;
@@ -355,29 +390,35 @@ export class Painter {
     return colAttr;
   }
 
-  static resizePaintTexture(mesh, nextResolution, scene = null) {
-    const tex = Painter.ensurePaintTexture(mesh, { resolution: nextResolution, scene });
+  static resizePaintTexture(mesh, nextSize, scene = null) {
+    const clampDim = (val, fallback) => Math.max(64, Math.min(4096, Math.round(Number(val) || fallback)));
+    const targetW = typeof nextSize === 'object' && nextSize !== null
+      ? clampDim(nextSize.width, 1024)
+      : clampDim(nextSize, 1024);
+    const targetH = typeof nextSize === 'object' && nextSize !== null
+      ? clampDim(nextSize.height, targetW)
+      : targetW;
+    const tex = Painter.ensurePaintTexture(mesh, { width: targetW, height: targetH, scene });
     if (!tex || !tex.mipmaps?.[0]?.data) return null;
     const oldW = tex.mipmaps[0].width;
     const oldH = tex.mipmaps[0].height;
-    const target = Math.max(128, Math.min(2048, Number(nextResolution) || 1024));
-    if (oldW === target && oldH === target) return tex;
+    if (oldW === targetW && oldH === targetH) return tex;
 
     const oldData = tex.mipmaps[0].data;
     const oldBase = tex.userData?.basePixels || oldData;
-    const newData = new Uint8Array(target * target * 4);
-    const newBase = new Uint8Array(target * target * 4);
+    const newData = new Uint8Array(targetW * targetH * 4);
+    const newBase = new Uint8Array(targetW * targetH * 4);
 
     const resample = (src, dst) => {
-      const scaleX = oldW / target;
-      const scaleY = oldH / target;
-      for (let y = 0; y < target; y++) {
+      const scaleX = oldW / targetW;
+      const scaleY = oldH / targetH;
+      for (let y = 0; y < targetH; y++) {
         const fy = (y + 0.5) * scaleY - 0.5;
         const y0 = Math.max(0, Math.min(oldH - 1, Math.floor(fy)));
         const y1 = Math.max(0, Math.min(oldH - 1, y0 + 1));
         const wy = Math.max(0, Math.min(1, fy - y0));
         const wy0 = 1 - wy;
-        for (let x = 0; x < target; x++) {
+        for (let x = 0; x < targetW; x++) {
           const fx = (x + 0.5) * scaleX - 0.5;
           const x0 = Math.max(0, Math.min(oldW - 1, Math.floor(fx)));
           const x1 = Math.max(0, Math.min(oldW - 1, x0 + 1));
@@ -394,7 +435,7 @@ export class Painter {
           const w01 = wx0 * wy;
           const w11 = wx * wy;
 
-          const di = (y * target + x) * 4;
+          const di = (y * targetW + x) * 4;
           dst[di] = Math.round(src[i00] * w00 + src[i10] * w10 + src[i01] * w01 + src[i11] * w11);
           dst[di + 1] = Math.round(src[i00 + 1] * w00 + src[i10 + 1] * w10 + src[i01 + 1] * w01 + src[i11 + 1] * w11);
           dst[di + 2] = Math.round(src[i00 + 2] * w00 + src[i10 + 2] * w10 + src[i01 + 2] * w01 + src[i11 + 2] * w11);
@@ -406,9 +447,9 @@ export class Painter {
     resample(oldData, newData);
     resample(oldBase, newBase);
 
-    tex.mipmaps = [{ data: newData, width: target, height: target }];
-    tex.width = target;
-    tex.height = target;
+    tex.mipmaps = [{ data: newData, width: targetW, height: targetH }];
+    tex.width = targetW;
+    tex.height = targetH;
     tex.userData.basePixels = newBase;
     tex.needsUpdate = true;
     _triCache.delete(mesh.geometry);
@@ -845,15 +886,19 @@ export class Painter {
       return this.color;
     }
 
-    const tex = Painter.ensurePaintTexture(mesh, { resolution: this.resolution, scene });
-    if (tex && tex.mipmaps?.[0]?.data && hit.uv) {
-      const mip = tex.mipmaps[0];
-      const u = wrapUnit(hit.uv.x);
-      const v = wrapUnit(hit.uv.y);
-      const px = Math.max(0, Math.min(mip.width - 1, Math.floor(u * mip.width)));
-      const py = Math.max(0, Math.min(mip.height - 1, Math.floor(v * mip.height)));
-      const o = (py * mip.width + px) * 4;
-      return rgbToHex(mip.data[o], mip.data[o + 1], mip.data[o + 2]);
+    if (mesh.material?.map) {
+      const tex = Painter.ensurePaintTexture(mesh, { resolution: this.resolution, scene });
+      if (tex && tex.mipmaps?.[0]?.data && hit.uv) {
+        const mip = tex.mipmaps[0];
+        const u = wrapUnit(hit.uv.x);
+        const v = wrapUnit(hit.uv.y);
+        const px = Math.max(0, Math.min(mip.width - 1, Math.floor(u * mip.width)));
+        const py = Math.max(0, Math.min(mip.height - 1, Math.floor(v * mip.height)));
+        const o = (py * mip.width + px) * 4;
+        if (mip.data[o + 3] > 0) {
+          return rgbToHex(mip.data[o], mip.data[o + 1], mip.data[o + 2]);
+        }
+      }
     }
     if (mesh.material?.color) {
       return rgbToHex(mesh.material.color.r * 255, mesh.material.color.g * 255, mesh.material.color.b * 255);
@@ -1438,9 +1483,34 @@ export class Painter {
 
     const tex = Painter.ensurePaintTexture(mesh, { resolution: this.resolution, scene });
     if (!tex || !tex.mipmaps?.[0]?.data) return null;
-    const data = tex.mipmaps[0].data;
+    const mip = tex.mipmaps[0];
+    const data = mip.data;
     const before = new Uint8Array(data);
     const total = (data.length / 4) | 0;
+    const uvOnly = tex.userData?.backgroundMode === 'uv-only';
+    const td = uvOnly ? getPaintTriData(mesh, mip.width, mip.height, true) : null;
+    const owner = td?.pixelTriOwner || null;
+    const gutter = td?.gutterSource || null;
+
+    if (uvOnly && owner) {
+      const tmp = new Uint32Array(total);
+      let count = 0;
+      for (let i = 0; i < total; i++) {
+        if (owner[i] === -1 && (!gutter || gutter[i] < 0)) continue;
+        tmp[count++] = i;
+        const o = i * 4;
+        data[o] = tr; data[o + 1] = tg; data[o + 2] = tb; data[o + 3] = 255;
+      }
+      const indices = count === total ? tmp : tmp.slice(0, count);
+      tex.needsUpdate = true;
+      return {
+        mesh,
+        geometry: mesh.geometry,
+        texture: tex,
+        diff: { mode: 'texture', indices, before, after: new Uint8Array(data) },
+      };
+    }
+
     const indices = new Uint32Array(total);
     for (let i = 0; i < total; i++) {
       indices[i] = i;

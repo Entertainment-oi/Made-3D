@@ -330,6 +330,11 @@ export function attachPainterEvents(painter, opts = {}) {
     painter._smoothFilter = { x: ndcX, y: ndcY, t: nowMs };
     opts.onSelect?.(hit.mesh, hit);
 
+    if (typeof opts.beforeBeginStroke === 'function' && opts.beforeBeginStroke(hit.mesh, hit, cam) === false) {
+      if (ctrl) ctrl.enabled = resolveControlsEnabled();
+      return;
+    }
+
     const scene = resolveScene();
     const started = painter.beginStroke(hit.mesh, hit, cam, {
       scene,

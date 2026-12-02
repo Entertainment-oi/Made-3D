@@ -5,12 +5,14 @@ import {
   BoxGeometry,
   SphereGeometry,
   CylinderGeometry,
+  PyramidGeometry,
   StandardMaterial,
   Mesh,
   PerspectiveCamera,
   Scene,
   HistoryManager,
 } from '../made3d.module.js';
+import { EditableMesh, setMeshSubsurf } from '../src/modules/modeling.js';
 import {
   SkinnedMesh,
   Bone,
@@ -25,12 +27,14 @@ import {
   PAINT_RESOLUTIONS,
   hasOverlappingOrMissingUVs,
   unwrapBoxAtlas,
+  unwrapSmartAtlas,
   rgbToHex,
   rgbToHsv,
   hsvToRgb,
   hexToHsv,
   hsvToHex,
 } from '../src/modules/paint.js';
+import { getPaintTriData } from '../src/paint/uvAtlas.js';
 
 function createFrontCamera() {
   const cam = new PerspectiveCamera(50, 1, 0.1, 100);
@@ -573,6 +577,254 @@ test('Painter.exportUvTextureBlob respeta ancho y alto personalizados para el PN
     globalThis.document = prevDoc;
   }
 });
+
+test('Cubo alisado (Catmull-Clark) se desenvuelve sin costuras del cubo original y dilata márgenes UV sin líneas ni cortes al pintar o rellenar', () => {
+  const scene = new Scene();
+  const cam = new PerspectiveCamera(50, 1, 0.1, 100);
+  cam.position.set(1.8, 1.4, 1.8);
+  cam.lookAt(0, 0, 0);
+  cam.updateMatrixWorld(true);
+  cam.updateProjectionMatrix();
+
+  const cube = new Mesh(new BoxGeometry(1, 1, 1), new StandardMaterial({ color: 0xcccccc }));
+  scene.add(cube);
+  setMeshSubsurf(cube, { level: 2, smoothShading: true });
+  cube.updateMatrixWorld(true);
+
+  assert.equal(hasOverlappingOrMissingUVs(cube.geometry), true);
+
+  const painter = new Painter({
+    tool: 'brush',
+    color: '#ef4444',
+    radius: 0.45,
+    strength: 1.0,
+    hardness: 0.9,
+    resolution: 256,
+  });
+
+  const cornerHit = painter.pickSurface(cam, 0, 0, [cube]);
+  assert.ok(cornerHit);
+  assert.equal(painter.beginStroke(cube, cornerHit, cam, { scene }), true);
+  painter.commitStroke();
+
+  assert.equal(hasOverlappingOrMissingUVs(cube.geometry), false);
+  assert.equal(cube.geometry._customUnwrappedUvs, true);
+
+  // Dilatación de márgenes (gutter): ningún texel dentro de 2px de borde rojo pintado queda en gris base (204,204,204)
+  const w = 256;
+  const h = 256;
+  const data = cube.material.map.mipmaps[0].data;
+  const td = getPaintTriData(cube, w, h, true);
+  const owner = td.pixelTriOwner;
+  let bleedRisk = 0;
+  for (let y = 1; y < h - 1; y++) {
+    for (let x = 1; x < w - 1; x++) {
+      const i = y * w + x;
+      if (owner[i] !== -1) continue;
+      const o = i * 4;
+      if (data[o] === 204 && data[o + 1] === 204 && data[o + 2] === 204) {
+        for (let dy = -2; dy <= 2; dy++) {
+          for (let dx = -2; dx <= 2; dx++) {
+            const ni = (y + dy) * w + (x + dx);
+            if (owner[ni] !== -1 && data[ni * 4] > 220 && data[ni * 4 + 1] < 100) {
+              bleedRisk++;
+            }
+          }
+        }
+      }
+    }
+  }
+  assert.equal(bleedRisk, 0, 'No deben quedar píxeles base sin dilatar junto al trazo en costuras UV');
+
+  // Bote de pintura cruza la costura ecuatorial hacia ambos hemisferios en cubo alisado
+  const cubeFill = new Mesh(new BoxGeometry(1, 1, 1), new StandardMaterial({ color: 0xffffff }));
+  scene.add(cubeFill);
+  setMeshSubsurf(cubeFill, { level: 2, smoothShading: true });
+  cubeFill.updateMatrixWorld(true);
+
+  const fillPainter = new Painter({
+    tool: 'fill',
+    color: '#3b82f6',
+    strength: 1.0,
+    hardness: 0.5,
+    resolution: 256,
+  });
+  const topHit = fillPainter.pickSurface(cam, 0, 0.2, [cubeFill]);
+  assert.ok(topHit);
+  fillPainter.beginStroke(cubeFill, topHit, cam, { scene });
+  const fillRes = fillPainter.commitStroke();
+  assert.ok(fillRes && fillRes.diff);
+
+  const d2 = cubeFill.material.map.mipmaps[0].data;
+  const td2 = getPaintTriData(cubeFill, 256, 256, true);
+  let ownedTotal = 0;
+  let ownedFilled = 0;
+  for (let i = 0; i < 256 * 256; i++) {
+    if (td2.pixelTriOwner[i] !== -1) {
+      ownedTotal++;
+      if (d2[i * 4 + 2] > 200 && d2[i * 4] < 100) ownedFilled++;
+    }
+  }
+  assert.equal(ownedFilled, ownedTotal, 'El relleno debe cruzar la costura ecuatorial y cubrir ambos hemisferios');
+
+  // unwrapSmartAtlas también desenvuelve pirámides y cubos extruidos sin solapamientos
+  const pyr = new PyramidGeometry(1.2, 1.2, 1.2);
+  assert.equal(hasOverlappingOrMissingUVs(pyr), true);
+  assert.equal(unwrapSmartAtlas(pyr), true);
+  assert.equal(hasOverlappingOrMissingUVs(pyr), false);
+
+  const emExt = EditableMesh.fromGeometry(new BoxGeometry(1, 1, 1));
+  emExt.extrudeSelection('face', new Set([0]), 0.6);
+  const extGeo = emExt.toGeometry();
+  assert.equal(hasOverlappingOrMissingUVs(extGeo), true);
+  assert.equal(unwrapSmartAtlas(extGeo), true);
+  assert.equal(hasOverlappingOrMissingUVs(extGeo), false);
+});
+
+test('ensurePaintTexture soporta ancho×alto personalizado, modo uv-only transparente vs solid, fillAll y clearPaint', () => {
+  const scene = new Scene();
+  const cube = new Mesh(new BoxGeometry(1, 1, 1), new StandardMaterial({ color: 0x3b82f6 }));
+  scene.add(cube);
+  setMeshSubsurf(cube, { level: 2, smoothShading: true });
+  cube.updateMatrixWorld(true);
+
+  // 1) Modo uv-only con dimensiones rectangulares 512×256: desenrolla UVs primero y deja transparente fuera de UVs
+  const texUvOnly = Painter.ensurePaintTexture(cube, {
+    width: 512,
+    height: 256,
+    backgroundMode: 'uv-only',
+    scene,
+  });
+  assert.ok(texUvOnly && texUvOnly.mipmaps?.[0]?.data);
+  assert.equal(texUvOnly.mipmaps[0].width, 512);
+  assert.equal(texUvOnly.mipmaps[0].height, 256);
+  assert.equal(texUvOnly.userData.backgroundMode, 'uv-only');
+  assert.equal(hasOverlappingOrMissingUVs(cube.geometry), false);
+
+  const td = getPaintTriData(cube, 512, 256, true);
+  const data = texUvOnly.mipmaps[0].data;
+  let insideOpaque = 0;
+  let outsideTransparent = 0;
+  let outsideOpaqueLeak = 0;
+  for (let i = 0; i < 512 * 256; i++) {
+    const o = i * 4;
+    const isOwned = td.pixelTriOwner[i] !== -1;
+    const isGutter = td.gutterSource && td.gutterSource[i] >= 0;
+    if (isOwned) {
+      if (data[o] === 59 && data[o + 1] === 130 && data[o + 2] === 246 && data[o + 3] === 255) {
+        insideOpaque++;
+      }
+    } else if (!isGutter) {
+      if (data[o + 3] === 0) outsideTransparent++;
+      else outsideOpaqueLeak++;
+    }
+  }
+  assert.ok(insideOpaque > 1000, 'Debe pintar el color base dentro de las UVs');
+  assert.ok(outsideTransparent > 1000, 'Debe dejar transparente fuera de las UVs');
+  assert.equal(outsideOpaqueLeak, 0, 'No debe rellenar píxeles fuera de UVs/gutter en modo uv-only');
+
+  // fillAll en modo uv-only conserva el fondo transparente fuera de UVs
+  const painter = new Painter({ color: '#ef4444' });
+  const fillRes = painter.fillAll(cube, '#ef4444', scene);
+  assert.ok(fillRes && fillRes.diff);
+  let fillOutsideLeak = 0;
+  for (let i = 0; i < 512 * 256; i++) {
+    if (td.pixelTriOwner[i] === -1 && (!td.gutterSource || td.gutterSource[i] < 0)) {
+      if (data[i * 4 + 3] !== 0) fillOutsideLeak++;
+    }
+  }
+  assert.equal(fillOutsideLeak, 0, 'fillAll debe respetar la transparencia exterior en uv-only');
+
+  // clearPaint restaura el azul base dentro de UVs y mantiene transparencia exterior
+  const clearRes = painter.clearPaint(cube, scene);
+  assert.ok(clearRes);
+  let firstOwned = -1;
+  for (let i = 0; i < 512 * 256; i++) {
+    if (td.pixelTriOwner[i] !== -1) { firstOwned = i; break; }
+  }
+  assert.ok(firstOwned >= 0);
+  assert.equal(data[firstOwned * 4], 59);
+  assert.equal(data[firstOwned * 4 + 3], 255);
+
+  // resizePaintTexture conserva modo uv-only y dimensiones rectangulares
+  const resized = Painter.resizePaintTexture(cube, { width: 256, height: 128 }, scene);
+  assert.equal(resized.mipmaps[0].width, 256);
+  assert.equal(resized.mipmaps[0].height, 128);
+  assert.equal(resized.userData.backgroundMode, 'uv-only');
+
+  // 2) Modo solid rellena todo el lienzo con el color base
+  const solidCube = new Mesh(new BoxGeometry(1, 1, 1), new StandardMaterial({ color: 0x22c55e }));
+  scene.add(solidCube);
+  const texSolid = Painter.ensurePaintTexture(solidCube, {
+    width: 128,
+    height: 128,
+    backgroundMode: 'solid',
+    scene,
+  });
+  assert.equal(texSolid.userData.backgroundMode, 'solid');
+  let transparentCount = 0;
+  for (let i = 0; i < 128 * 128; i++) {
+    if (texSolid.mipmaps[0].data[i * 4 + 3] !== 255) transparentCount++;
+  }
+  assert.equal(transparentCount, 0, 'Modo solid debe rellenar el 100% del fondo con alpha=255');
+});
+
+test('attachPainterEvents intercepta beforeBeginStroke antes de crear textura o iniciar trazo', () => {
+  const scene = new Scene();
+  const cam = createFrontCamera();
+  const mesh = new Mesh(new BoxGeometry(1.6, 1.6, 1.6), new StandardMaterial({ color: 0xffffff }));
+  scene.add(mesh);
+  mesh.updateMatrixWorld(true);
+
+  const listeners = new Map();
+  const fakeEl = {
+    clientWidth: 400,
+    clientHeight: 400,
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 400, height: 400 }),
+    addEventListener(type, fn) { listeners.set(type, fn); },
+    removeEventListener(type) { listeners.delete(type); },
+    setPointerCapture() {},
+    releasePointerCapture() {},
+    hasPointerCapture: () => false,
+  };
+
+  const intercepted = [];
+  const controls = { enabled: true };
+  const painter = new Painter({ enabled: true, tool: 'brush', paintMode: 'texture' });
+  painter.attach({
+    domElement: fakeEl,
+    getCamera: () => cam,
+    getControls: () => controls,
+    getScene: () => scene,
+    getTargets: () => [mesh],
+    beforeBeginStroke: (m) => {
+      intercepted.push(m);
+      return false;
+    },
+  });
+
+  try {
+    const pd = listeners.get('pointerdown');
+    assert.ok(pd);
+    pd({
+      pointerId: 1,
+      pointerType: 'mouse',
+      button: 0,
+      clientX: 200,
+      clientY: 200,
+      target: fakeEl,
+      preventDefault() {},
+    });
+    assert.deepEqual(intercepted, [mesh]);
+    assert.equal(painter.isStroking, false);
+    assert.equal(mesh.material.map, null);
+    assert.equal(controls.enabled, true);
+  } finally {
+    painter.detach();
+  }
+});
+
+
 
 
 

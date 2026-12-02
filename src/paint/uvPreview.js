@@ -133,7 +133,7 @@ export function renderUvPreviewImpl(canvas, mesh, opts = {}) {
       ctx.drawImage(img, 0, 0, w, h);
       ctx.restore();
     }
-  } else if (mat?.color) {
+  } else if (mat?.color && mat?.vertexColors && mesh.geometry?.attributes?.color) {
     ctx.fillStyle = rgbToHex(mat.color.r * 255, mat.color.g * 255, mat.color.b * 255);
     ctx.fillRect(0, 0, w, h);
   }

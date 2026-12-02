@@ -175,6 +175,8 @@ export function serializeStudioScene({
       const omitUntouchedSubsurf = isUntouchedDefaultSubsurf(node);
       const hasExtraGeoData = Boolean(
         node.geometry?.isTextGeometry ||
+          node.geometry?._customUnwrappedUvs ||
+          node.material?.map?.userData?.isPaintTexture ||
           node.geometry?.attributes?.color ||
           (node.geometry?.morphAttributes &&
             Object.values(node.geometry.morphAttributes).some(
@@ -439,7 +441,7 @@ export async function restoreProjectSceneData(sceneData, {
           baseMesh,
         };
         obj._subsurfDirtyFromGeometry = false;
-        if (baseMesh && (!geo || obj._subsurf.level > 0)) {
+        if (baseMesh && !geo) {
           syncMeshSubsurf(obj);
         }
       }

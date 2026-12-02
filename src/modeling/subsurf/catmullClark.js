@@ -36,7 +36,6 @@ export function catmullClarkStep(mesh, smoothness = 1) {
 
   const edgePoints = new Array(E);
   const edgeMidPoints = new Array(E);
-  const edgeMidUvs = new Array(E);
   const edgeCreases = new Float32Array(E);
   const isBoundaryEdge = new Uint8Array(E);
 
@@ -53,17 +52,6 @@ export function catmullClarkStep(mesh, smoothness = 1) {
     const my = (va.y + vb.y) * 0.5;
     const mz = (va.z + vb.z) * 0.5;
     edgeMidPoints[ei] = { x: mx, y: my, z: mz };
-
-    let ua = 0, vaUv = 0, ub = 0, vbUv = 0;
-    if (e.faces.length > 0) {
-      const f0 = mesh.faces[e.faces[0]];
-      const uv0 = mesh.faceUvs[e.faces[0]] || [];
-      for (let i = 0; i < f0.length; i++) {
-        if (f0[i] === e.a && uv0[i]) { ua = uv0[i][0]; vaUv = uv0[i][1]; }
-        if (f0[i] === e.b && uv0[i]) { ub = uv0[i][0]; vbUv = uv0[i][1]; }
-      }
-    }
-    edgeMidUvs[ei] = [(ua + ub) * 0.5, (vaUv + vbUv) * 0.5];
 
     if (e.faces.length === 2) {
       const fp0 = facePoints[e.faces[0]];
@@ -219,13 +207,17 @@ export function catmullClarkStep(mesh, smoothness = 1) {
       const ePrev = edgeMap.get(edgeKey(vPrev, vCurr));
       if (eNext === undefined || ePrev === undefined) continue;
 
-      const cUv = uvList[i] ? uvList[i].slice() : [0, 0];
+      const cUv = uvList[i] ? [uvList[i][0], uvList[i][1]] : [0, 0];
+      const nUv = uvList[(i + 1) % k] || [0, 0];
+      const pUv = uvList[(i - 1 + k) % k] || [0, 0];
+      const nextMidUv = [(cUv[0] + nUv[0]) * 0.5, (cUv[1] + nUv[1]) * 0.5];
+      const prevMidUv = [(pUv[0] + cUv[0]) * 0.5, (pUv[1] + cUv[1]) * 0.5];
       outFaces.push([vCurr, V + F + eNext, fVert, V + F + ePrev]);
       outFaceUvs.push([
         cUv,
-        edgeMidUvs[eNext].slice(),
+        nextMidUv,
         fUv.slice(),
-        edgeMidUvs[ePrev].slice(),
+        prevMidUv,
       ]);
     }
   }

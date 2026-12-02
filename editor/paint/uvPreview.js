@@ -55,21 +55,27 @@ export function updatePaintUvPreview(mesh, { includeLarge = false } = {}) {
   const modalOpen = Boolean(dom.paintUvModal && !dom.paintUvModal.hidden);
   if ((includeLarge || modalOpen) && dom.paintUvLargeCanvas) {
     const showWire = dom.paintUvWireframe ? Boolean(dom.paintUvWireframe.checked) : true;
+    const tex = mesh?.material?.map;
+    const tw = tex?.mipmaps?.[0]?.width || tex?.image?.width || 512;
+    const th = tex?.mipmaps?.[0]?.height || tex?.image?.height || 512;
+    const maxDim = 512;
+    const largeW = tw >= th ? maxDim : Math.max(128, Math.round((tw / th) * maxDim));
+    const largeH = th >= tw ? maxDim : Math.max(128, Math.round((th / tw) * maxDim));
     Painter.renderUvPreview(dom.paintUvLargeCanvas, mesh, {
-      width: 512,
-      height: 512,
+      width: largeW,
+      height: largeH,
       showWireframe: showWire,
       lineWidth: 1.15,
     });
     if (dom.paintUvMeta) {
       if (mesh) {
-        const tex = mesh.material?.map;
         const isPaintTex = Boolean(tex?.userData?.isPaintTexture && tex?.mipmaps?.[0]);
+        const bgTag = tex?.userData?.backgroundMode === 'uv-only' ? ' · Solo UVs' : '';
         const resLabel = isPaintTex
-          ? `${tex.mipmaps[0].width}×${tex.mipmaps[0].height} px`
+          ? `${tex.mipmaps[0].width}×${tex.mipmaps[0].height} px${bgTag}`
           : tex?.image?.width
-          ? `${tex.image.width}×${tex.image.height} px`
-          : `Base ${paint.painter.resolution} px`;
+          ? `${tex.image.width}×${tex.image.height} px${bgTag}`
+          : 'Sin textura aún';
         const geo = mesh.geometry;
         const triCount = geo?.index
           ? (geo.index.count / 3) | 0

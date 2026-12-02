@@ -790,6 +790,12 @@ test('Modos Pose/Modelar renombrados a General/Esculpido en etiquetas y studio.h
   assert.match(html, /id="sculpt-target-mesh"/);
   assert.match(html, /id="edit-target-mesh"/);
   assert.match(html, /id="paint-target-mesh"/);
+  assert.match(html, /id="paint-tex-setup-modal"/);
+  assert.match(html, /id="paint-tex-setup-width"/);
+  assert.match(html, /id="paint-tex-setup-height"/);
+  assert.match(html, /id="paint-tex-bg-uv"/);
+  assert.match(html, /id="paint-tex-bg-solid"/);
+  assert.match(html, /id="btn-paint-create-tex"/);
 });
 
 test('Multimalla: getSculptTargets, getPaintTargets y getEditableTargets incluyen todas las mallas visibles y omiten ocultas', () => {

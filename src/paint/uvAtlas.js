@@ -3,21 +3,26 @@ import { Mat4 } from '../math/Mat4.js';
 const _invMat = new Mat4();
 export const _triCache = new WeakMap();
 
+const GUTTER_RADIUS = 4;
+
 /**
- * Detecta si la geometría carece de UVs válidas o tiene solapamientos fuertes (p. ej. BoxGeometry o CylinderGeometry).
+ * Detecta si la geometría carece de UVs válidas, salen de rango o tienen solapamientos reales.
  */
 export function hasOverlappingOrMissingUVs(geo) {
   if (!geo || !geo.attributes || !geo.attributes.position) return false;
   const uvAttr = geo.attributes.uv;
   if (!uvAttr || uvAttr.count < 3) return true;
 
-  const pos = geo.attributes.position;
+  const posAttr = geo.attributes.position;
+  const pos = posAttr.array;
   const idx = geo.index ? geo.index.array : null;
-  const tris = idx ? (idx.length / 3) | 0 : (pos.count / 3) | 0;
+  const tris = idx ? (idx.length / 3) | 0 : (posAttr.count / 3) | 0;
   if (!tris) return true;
 
   const uv = uvAttr.array;
   let totalArea = 0;
+  let collapsedUvTris = 0;
+
   for (let t = 0; t < tris; t++) {
     const t3 = t * 3;
     const ia = idx ? idx[t3] : t3;
@@ -26,99 +31,259 @@ export function hasOverlappingOrMissingUVs(geo) {
     const ua = uv[ia * 2], va = uv[ia * 2 + 1];
     const ub = uv[ib * 2], vb = uv[ib * 2 + 1];
     const uc = uv[ic * 2], vc = uv[ic * 2 + 1];
-    totalArea += Math.abs((ub - ua) * (vc - va) - (uc - ua) * (vb - va)) * 0.5;
+
+    if (
+      !Number.isFinite(ua) || !Number.isFinite(va) ||
+      !Number.isFinite(ub) || !Number.isFinite(vb) ||
+      !Number.isFinite(uc) || !Number.isFinite(vc)
+    ) {
+      return true;
+    }
+    if (
+      ua < -0.02 || ua > 1.02 || va < -0.02 || va > 1.02 ||
+      ub < -0.02 || ub > 1.02 || vb < -0.02 || vb > 1.02 ||
+      uc < -0.02 || uc > 1.02 || vc < -0.02 || vc > 1.02
+    ) {
+      return true;
+    }
+
+    const areaUv = Math.abs((ub - ua) * (vc - va) - (uc - ua) * (vb - va)) * 0.5;
+    totalArea += areaUv;
+
+    if (areaUv < 1e-9) {
+      const pa = ia * 3, pb = ib * 3, pc = ic * 3;
+      const e1x = pos[pb] - pos[pa], e1y = pos[pb + 1] - pos[pa + 1], e1z = pos[pb + 2] - pos[pa + 2];
+      const e2x = pos[pc] - pos[pa], e2y = pos[pc + 1] - pos[pa + 1], e2z = pos[pc + 2] - pos[pa + 2];
+      const cx = e1y * e2z - e1z * e2y;
+      const cy = e1z * e2x - e1x * e2z;
+      const cz = e1x * e2y - e1y * e2x;
+      if (cx * cx + cy * cy + cz * cz > 1e-16) {
+        collapsedUvTris++;
+      }
+    }
   }
 
   if (totalArea < 1e-5) return true;
   if (totalArea > 1.08) return true;
-  return false;
-}
+  if (collapsedUvTris > Math.max(2, Math.floor(tris * 0.05))) return true;
 
-/**
- * Desenvuelve una geometría con un atlas triplanar de 6 caras sin solapamientos ni sangrado entre islas.
- */
-export function unwrapBoxAtlas(geo) {
-  if (!geo || !geo.attributes || !geo.attributes.position) return false;
-  const posAttr = geo.attributes.position;
-  const pos = posAttr.array;
-  const vCount = posAttr.count;
-  const idxAttr = geo.index || null;
-  const idx = idxAttr ? idxAttr.array : null;
-  const tris = idx ? (idx.length / 3) | 0 : (vCount / 3) | 0;
-  if (!tris) return false;
-
-  const bb = geo.getBoundingBox();
-  const minX = bb ? bb.min.x : -0.5;
-  const minY = bb ? bb.min.y : -0.5;
-  const minZ = bb ? bb.min.z : -0.5;
-  const sx = bb ? Math.max(1e-4, bb.max.x - bb.min.x) : 1;
-  const sy = bb ? Math.max(1e-4, bb.max.y - bb.min.y) : 1;
-  const sz = bb ? Math.max(1e-4, bb.max.z - bb.min.z) : 1;
-
-  const triChart = new Uint8Array(tris);
-  const usedChartsMask = new Uint8Array(6);
+  // Comprobación rápida de solapamiento interior estricto en cuadrícula 128x128
+  const gridN = 128;
+  const occ = new Int32Array(gridN * gridN).fill(-1);
+  let overlapCount = 0;
 
   for (let t = 0; t < tris; t++) {
     const t3 = t * 3;
-    const ia = (idx ? idx[t3] : t3) * 3;
-    const ib = (idx ? idx[t3 + 1] : t3 + 1) * 3;
-    const ic = (idx ? idx[t3 + 2] : t3 + 2) * 3;
-    const e1x = pos[ib] - pos[ia], e1y = pos[ib + 1] - pos[ia + 1], e1z = pos[ib + 2] - pos[ia + 2];
-    const e2x = pos[ic] - pos[ia], e2y = pos[ic + 1] - pos[ia + 1], e2z = pos[ic + 2] - pos[ia + 2];
+    const ia = (idx ? idx[t3] : t3) * 2;
+    const ib = (idx ? idx[t3 + 1] : t3 + 1) * 2;
+    const ic = (idx ? idx[t3 + 2] : t3 + 2) * 2;
+    const ua = uv[ia], va = uv[ia + 1];
+    const ub = uv[ib], vb = uv[ib + 1];
+    const uc = uv[ic], vc = uv[ic + 1];
+    const u0x = ub - ua, u0y = vb - va;
+    const u1x = uc - ua, u1y = vc - va;
+    const det = u0x * u1y - u1x * u0y;
+    if (Math.abs(det) < 1e-8) continue;
+    const invDet = 1 / det;
+
+    const minU = Math.min(ua, ub, uc), maxU = Math.max(ua, ub, uc);
+    const minV = Math.min(va, vb, vc), maxV = Math.max(va, vb, vc);
+    const x0 = Math.max(0, Math.floor(minU * gridN));
+    const x1 = Math.min(gridN - 1, Math.floor(maxU * gridN));
+    const y0 = Math.max(0, Math.floor(minV * gridN));
+    const y1 = Math.min(gridN - 1, Math.floor(maxV * gridN));
+
+    for (let py = y0; py <= y1; py++) {
+      const pv = (py + 0.5) / gridN;
+      const dy = pv - va;
+      const row = py * gridN;
+      for (let px = x0; px <= x1; px++) {
+        const pu = (px + 0.5) / gridN;
+        const dx = pu - ua;
+        const w1 = (dx * u1y - u1x * dy) * invDet;
+        const w2 = (u0x * dy - dx * u0y) * invDet;
+        const w0 = 1 - w1 - w2;
+        if (w0 > 0.06 && w1 > 0.06 && w2 > 0.06) {
+          const cell = row + px;
+          const prev = occ[cell];
+          if (prev !== -1 && prev !== t) {
+            overlapCount++;
+            if (overlapCount > 2) return true;
+          } else {
+            occ[cell] = t;
+          }
+        }
+      }
+    }
+  }
+
+  return false;
+}
+
+function edgeKeyPair(a, b) {
+  return a < b ? a * 4294967296 + b : b * 4294967296 + a;
+}
+
+function buildWeldedTopology(geo, pos, vCount, idx, tris) {
+  const bb = geo.getBoundingBox();
+  const dx = bb ? bb.max.x - bb.min.x : 1;
+  const dy = bb ? bb.max.y - bb.min.y : 1;
+  const dz = bb ? bb.max.z - bb.min.z : 1;
+  const diag = Math.hypot(dx, dy, dz) || 1;
+  const eps = Math.max(1e-6, diag * 1e-5);
+  const invEps = 1 / eps;
+
+  const map = new Map();
+  const weldOf = new Int32Array(vCount);
+  const wVerts = [];
+
+  for (let i = 0; i < vCount; i++) {
+    const o = i * 3;
+    const x = pos[o], y = pos[o + 1], z = pos[o + 2];
+    const key = `${Math.round(x * invEps)},${Math.round(y * invEps)},${Math.round(z * invEps)}`;
+    let w = map.get(key);
+    if (w === undefined) {
+      w = (wVerts.length / 3) | 0;
+      map.set(key, w);
+      wVerts.push(x, y, z);
+    }
+    weldOf[i] = w;
+  }
+
+  const triWeld = new Int32Array(tris * 3);
+  const triNormals = new Float64Array(tris * 3);
+  const triAreas = new Float64Array(tris);
+  const edgeMap = new Map();
+  const edges = [];
+  const triEdges = new Int32Array(tris * 3);
+
+  for (let t = 0; t < tris; t++) {
+    const t3 = t * 3;
+    const ia = idx ? idx[t3] : t3;
+    const ib = idx ? idx[t3 + 1] : t3 + 1;
+    const ic = idx ? idx[t3 + 2] : t3 + 2;
+    const wa = weldOf[ia];
+    const wb = weldOf[ib];
+    const wc = weldOf[ic];
+    triWeld[t3] = wa;
+    triWeld[t3 + 1] = wb;
+    triWeld[t3 + 2] = wc;
+
+    const pa = wa * 3, pb = wb * 3, pc = wc * 3;
+    const ax = wVerts[pa], ay = wVerts[pa + 1], az = wVerts[pa + 2];
+    const e1x = wVerts[pb] - ax, e1y = wVerts[pb + 1] - ay, e1z = wVerts[pb + 2] - az;
+    const e2x = wVerts[pc] - ax, e2y = wVerts[pc + 1] - ay, e2z = wVerts[pc + 2] - az;
     const nx = e1y * e2z - e1z * e2y;
     const ny = e1z * e2x - e1x * e2z;
     const nz = e1x * e2y - e1y * e2x;
-    const ax = Math.abs(nx), ay = Math.abs(ny), az = Math.abs(nz);
-    let chart;
-    if (ax >= ay && ax >= az) chart = nx >= 0 ? 0 : 1;
-    else if (ay >= ax && ay >= az) chart = ny >= 0 ? 2 : 3;
-    else chart = nz >= 0 ? 4 : 5;
-    triChart[t] = chart;
-    usedChartsMask[chart] = 1;
-  }
+    const len = Math.hypot(nx, ny, nz);
+    triAreas[t] = len * 0.5;
+    if (len > 1e-12) {
+      triNormals[t3] = nx / len;
+      triNormals[t3 + 1] = ny / len;
+      triNormals[t3 + 2] = nz / len;
+    } else {
+      triNormals[t3] = 0;
+      triNormals[t3 + 1] = 1;
+      triNormals[t3 + 2] = 0;
+    }
 
-  const activeCharts = [];
-  const chartSlot = new Int8Array(6).fill(-1);
-  for (let c = 0; c < 6; c++) {
-    if (usedChartsMask[c]) {
-      chartSlot[c] = activeCharts.length;
-      activeCharts.push(c);
+    const vs = [wa, wb, wc];
+    for (let k = 0; k < 3; k++) {
+      const u = vs[k];
+      const v = vs[(k + 1) % 3];
+      if (u === v) {
+        triEdges[t3 + k] = -1;
+        continue;
+      }
+      const ek = edgeKeyPair(u, v);
+      let ei = edgeMap.get(ek);
+      if (ei === undefined) {
+        ei = edges.length;
+        edgeMap.set(ek, ei);
+        edges.push({ a: u < v ? u : v, b: u < v ? v : u, tris: [t] });
+      } else {
+        edges[ei].tris.push(t);
+      }
+      triEdges[t3 + k] = ei;
     }
   }
 
-  const count = activeCharts.length;
-  const cols = count <= 1 ? 1 : count <= 4 ? 2 : 3;
-  const rows = Math.max(1, Math.ceil(count / cols));
-  const pad = 0.03;
-  const cellW = 1 / cols;
-  const cellH = 1 / rows;
+  return { diag, bb, weldOf, wVerts, wCount: (wVerts.length / 3) | 0, triWeld, triNormals, triAreas, edges, triEdges };
+}
 
-  const projectVertexToChart = (vi, chart) => {
-    const o = vi * 3;
-    const nx = (pos[o] - minX) / sx;
-    const ny = (pos[o + 1] - minY) / sy;
-    const nz = (pos[o + 2] - minZ) / sz;
-    let lu = 0.5;
-    let lv = 0.5;
-    switch (chart) {
-      case 0: lu = 1 - nz; lv = ny; break;      // +X
-      case 1: lu = nz; lv = ny; break;          // -X
-      case 2: lu = nx; lv = 1 - nz; break;      // +Y
-      case 3: lu = nx; lv = nz; break;          // -Y
-      case 4: lu = nx; lv = ny; break;          // +Z
-      default: lu = 1 - nx; lv = ny; break;     // -Z
+function jacobiSymmetric3x3(cxx, cyy, czz, cxy, cxz, cyz) {
+  const m = [
+    [cxx, cxy, cxz],
+    [cxy, cyy, cyz],
+    [cxz, cyz, czz],
+  ];
+  const v = [
+    [1, 0, 0],
+    [0, 1, 0],
+    [0, 0, 1],
+  ];
+  for (let iter = 0; iter < 18; iter++) {
+    let p = 0, q = 1;
+    let best = Math.abs(m[0][1]);
+    if (Math.abs(m[0][2]) > best) { best = Math.abs(m[0][2]); p = 0; q = 2; }
+    if (Math.abs(m[1][2]) > best) { best = Math.abs(m[1][2]); p = 1; q = 2; }
+    if (best < 1e-14) break;
+    const app = m[p][p], aqq = m[q][q], apq = m[p][q];
+    const tau = (aqq - app) / (2 * apq);
+    const t = tau >= 0 ? 1 / (tau + Math.sqrt(1 + tau * tau)) : -1 / (-tau + Math.sqrt(1 + tau * tau));
+    const c = 1 / Math.sqrt(1 + t * t);
+    const s = t * c;
+    m[p][p] = app - t * apq;
+    m[q][q] = aqq + t * apq;
+    m[p][q] = 0;
+    m[q][p] = 0;
+    for (let r = 0; r < 3; r++) {
+      if (r !== p && r !== q) {
+        const mrp = m[r][p], mrq = m[r][q];
+        m[r][p] = c * mrp - s * mrq;
+        m[p][r] = m[r][p];
+        m[r][q] = s * mrp + c * mrq;
+        m[q][r] = m[r][q];
+      }
+      const vrp = v[r][p], vrq = v[r][q];
+      v[r][p] = c * vrp - s * vrq;
+      v[r][q] = s * vrp + c * vrq;
     }
-    const slot = chartSlot[chart];
-    const cx = slot % cols;
-    const cy = Math.floor(slot / cols);
-    const u = (cx + pad + lu * (1 - 2 * pad)) * cellW;
-    const v = (cy + pad + lv * (1 - 2 * pad)) * cellH;
-    return [u, v];
+  }
+  const cols = [0, 1, 2].map((i) => ({
+    val: Math.max(0, m[i][i]),
+    vec: [v[0][i], v[1][i], v[2][i]],
+  }));
+  cols.sort((a, b) => a.val - b.val);
+  return cols;
+}
+
+function makeTangentBasis(nx, ny, nz) {
+  let rx = 0, ry = 1, rz = 0;
+  if (Math.abs(ny) > 0.85) { rx = 1; ry = 0; rz = 0; }
+  // U = normalize(cross(ref, N)), V = cross(N, U) => U x V = N
+  let ux = ry * nz - rz * ny;
+  let uy = rz * nx - rx * nz;
+  let uz = rx * ny - ry * nx;
+  const ul = Math.hypot(ux, uy, uz) || 1;
+  ux /= ul; uy /= ul; uz /= ul;
+  const vx = ny * uz - nz * uy;
+  const vy = nz * ux - nx * uz;
+  const vz = nx * uy - ny * ux;
+  const vl = Math.hypot(vx, vy, vz) || 1;
+  return {
+    u: [ux, uy, uz],
+    v: [vx / vl, vy / vl, vz / vl],
+    n: [nx, ny, nz],
   };
+}
 
-  // Comprobar si algún vértice pertenece a más de un chart; si es así, duplicar solo los vértices divididos.
-  const vertFirstChart = new Int8Array(vCount).fill(-1);
+function commitUnwrappedUVs(geo, posAttr, idx, tris, triChart, triVertexUv) {
+  const vCount = posAttr.count;
+  const vertFirstChart = new Int32Array(vCount).fill(-1);
   let needsSplit = false;
+
   for (let t = 0; t < tris; t++) {
     const c = triChart[t];
     const t3 = t * 3;
@@ -133,21 +298,20 @@ export function unwrapBoxAtlas(geo) {
   if (!needsSplit) {
     const uvArr = new Float32Array(vCount * 2);
     for (let t = 0; t < tris; t++) {
-      const c = triChart[t];
       const t3 = t * 3;
       for (let k = 0; k < 3; k++) {
         const vi = idx ? idx[t3 + k] : t3 + k;
-        const [u, v] = projectVertexToChart(vi, c);
-        uvArr[vi * 2] = u;
-        uvArr[vi * 2 + 1] = v;
+        const uvOff = (t3 + k) * 2;
+        uvArr[vi * 2] = triVertexUv[uvOff];
+        uvArr[vi * 2 + 1] = triVertexUv[uvOff + 1];
       }
     }
     geo.setAttribute('uv', uvArr, 2);
+    geo._customUnwrappedUvs = true;
     _triCache.delete(geo);
     return true;
   }
 
-  // Reconstruir vértices separando (origVert, chart) cuando un vértice cruza frontera de chart
   const pairToNewVert = new Map();
   const newIndices = new Uint32Array(tris * 3);
   const srcOrigList = [];
@@ -158,14 +322,14 @@ export function unwrapBoxAtlas(geo) {
     const t3 = t * 3;
     for (let k = 0; k < 3; k++) {
       const vi = idx ? idx[t3 + k] : t3 + k;
-      const key = vi * 8 + c;
+      const key = `${vi}_${c}`;
       let nvi = pairToNewVert.get(key);
       if (nvi === undefined) {
         nvi = srcOrigList.length;
         pairToNewVert.set(key, nvi);
         srcOrigList.push(vi);
-        const [u, v] = projectVertexToChart(vi, c);
-        newUvList.push(u, v);
+        const uvOff = (t3 + k) * 2;
+        newUvList.push(triVertexUv[uvOff], triVertexUv[uvOff + 1]);
       }
       newIndices[t3 + k] = nvi;
     }
@@ -202,12 +366,614 @@ export function unwrapBoxAtlas(geo) {
   geo.setIndex(newVCount <= 65535 ? new Uint16Array(newIndices) : newIndices);
   geo.boundingBox = null;
   geo.boundingSphere = null;
+  geo._customUnwrappedUvs = true;
   _triCache.delete(geo);
   return true;
 }
 
 /**
- * Construye o reutiliza el mapa de caché geométrico/UV de triángulos y propiedad de píxeles.
+ * Estrategia A: Atlas bi-hemisférico Lambert de áreas iguales para superficies suaves y cerradas
+ * (p. ej. cubo alisado convertido en esfera, esferas esculpidas, icosaedros) sin trazos del cubo original.
+ */
+function tryDualHemisphereSmoothAtlas(topo, tris) {
+  if (tris < 12) return null;
+  const { wVerts, wCount, triWeld, triNormals, triAreas, edges } = topo;
+
+  // Requiere malla cerrada sin bordes abiertos ni pliegues agudos
+  for (let ei = 0; ei < edges.length; ei++) {
+    const e = edges[ei];
+    if (e.tris.length !== 2) return null;
+    const a3 = e.tris[0] * 3;
+    const b3 = e.tris[1] * 3;
+    const dot =
+      triNormals[a3] * triNormals[b3] +
+      triNormals[a3 + 1] * triNormals[b3 + 1] +
+      triNormals[a3 + 2] * triNormals[b3 + 2];
+    if (dot < 0.35) return null;
+  }
+
+  // Centroide ponderado por área y comprobación de forma estrellada convexa
+  let cx = 0, cy = 0, cz = 0, totalArea = 0;
+  for (let t = 0; t < tris; t++) {
+    const a = triAreas[t];
+    if (a <= 1e-12) return null;
+    const t3 = t * 3;
+    const wa = triWeld[t3] * 3, wb = triWeld[t3 + 1] * 3, wc = triWeld[t3 + 2] * 3;
+    const mx = (wVerts[wa] + wVerts[wb] + wVerts[wc]) / 3;
+    const my = (wVerts[wa + 1] + wVerts[wb + 1] + wVerts[wc + 1]) / 3;
+    const mz = (wVerts[wa + 2] + wVerts[wb + 2] + wVerts[wc + 2]) / 3;
+    cx += mx * a; cy += my * a; cz += mz * a;
+    totalArea += a;
+  }
+  if (totalArea <= 1e-12) return null;
+  cx /= totalArea; cy /= totalArea; cz /= totalArea;
+
+  let cxx = 0, cyy = 0, czz = 0, cxy = 0, cxz = 0, cyz = 0;
+  for (let t = 0; t < tris; t++) {
+    const a = triAreas[t];
+    const t3 = t * 3;
+    const wa = triWeld[t3] * 3, wb = triWeld[t3 + 1] * 3, wc = triWeld[t3 + 2] * 3;
+    const rx = (wVerts[wa] + wVerts[wb] + wVerts[wc]) / 3 - cx;
+    const ry = (wVerts[wa + 1] + wVerts[wb + 1] + wVerts[wc + 1]) / 3 - cy;
+    const rz = (wVerts[wa + 2] + wVerts[wb + 2] + wVerts[wc + 2]) / 3 - cz;
+    const rl = Math.hypot(rx, ry, rz);
+    if (rl <= 1e-10) return null;
+    const dotN = rx * triNormals[t3] + ry * triNormals[t3 + 1] + rz * triNormals[t3 + 2];
+    if (dotN <= rl * 0.15) return null;
+
+    cxx += rx * rx * a; cyy += ry * ry * a; czz += rz * rz * a;
+    cxy += rx * ry * a; cxz += rx * rz * a; cyz += ry * rz * a;
+  }
+
+  const eigen = jacobiSymmetric3x3(cxx / totalArea, cyy / totalArea, czz / totalArea, cxy / totalArea, cxz / totalArea, cyz / totalArea);
+  const ratio = eigen[2].val / Math.max(1e-10, eigen[0].val);
+  let axis = eigen[0].vec;
+  if (ratio < 1.35) {
+    axis = [0, 1, 0];
+  } else {
+    const al = Math.hypot(axis[0], axis[1], axis[2]) || 1;
+    axis = [axis[0] / al, axis[1] / al, axis[2] / al];
+  }
+
+  // Escala elipsoidal por ejes PCA para mapear formas ovaladas con densidad de texels uniforme
+  const e0 = eigen[0].vec, e1 = eigen[1].vec, e2 = eigen[2].vec;
+  const s0 = Math.sqrt(Math.max(1e-8, eigen[0].val));
+  const s1 = Math.sqrt(Math.max(1e-8, eigen[1].val));
+  const s2 = Math.sqrt(Math.max(1e-8, eigen[2].val));
+  const useEllipsoidNorm = ratio >= 1.25;
+
+  const vertDir = new Float64Array(wCount * 3);
+  for (let wi = 0; wi < wCount; wi++) {
+    const o = wi * 3;
+    const dx = wVerts[o] - cx;
+    const dy = wVerts[o + 1] - cy;
+    const dz = wVerts[o + 2] - cz;
+    let nx, ny, nz;
+    if (useEllipsoidNorm) {
+      const p0 = (dx * e0[0] + dy * e0[1] + dz * e0[2]) / s0;
+      const p1 = (dx * e1[0] + dy * e1[1] + dz * e1[2]) / s1;
+      const p2 = (dx * e2[0] + dy * e2[1] + dz * e2[2]) / s2;
+      nx = p0 * e0[0] + p1 * e1[0] + p2 * e2[0];
+      ny = p0 * e0[1] + p1 * e1[1] + p2 * e2[1];
+      nz = p0 * e0[2] + p1 * e1[2] + p2 * e2[2];
+    } else {
+      nx = dx; ny = dy; nz = dz;
+    }
+    const nl = Math.hypot(nx, ny, nz) || 1;
+    vertDir[o] = nx / nl;
+    vertDir[o + 1] = ny / nl;
+    vertDir[o + 2] = nz / nl;
+  }
+
+  const triChart = new Int32Array(tris);
+  let count0 = 0, count1 = 0;
+  for (let t = 0; t < tris; t++) {
+    const t3 = t * 3;
+    const wa = triWeld[t3] * 3, wb = triWeld[t3 + 1] * 3, wc = triWeld[t3 + 2] * 3;
+    const mx = (wVerts[wa] + wVerts[wb] + wVerts[wc]) / 3 - cx;
+    const my = (wVerts[wa + 1] + wVerts[wb + 1] + wVerts[wc + 1]) / 3 - cy;
+    const mz = (wVerts[wa + 2] + wVerts[wb + 2] + wVerts[wc + 2]) / 3 - cz;
+    const side = mx * axis[0] + my * axis[1] + mz * axis[2];
+    if (side >= 0) { triChart[t] = 0; count0++; }
+    else { triChart[t] = 1; count1++; }
+  }
+  if (!count0 || !count1) return null;
+
+  const base = makeTangentBasis(axis[0], axis[1], axis[2]);
+  const basisFor = [
+    { u: base.u, v: base.v, w: base.n },
+    { u: [-base.u[0], -base.u[1], -base.u[2]], v: base.v, w: [-base.n[0], -base.n[1], -base.n[2]] },
+  ];
+
+  const rawUv = new Float64Array(tris * 6);
+  const maxR = [0, 0];
+
+  for (let t = 0; t < tris; t++) {
+    const c = triChart[t];
+    const b = basisFor[c];
+    const t3 = t * 3;
+    for (let k = 0; k < 3; k++) {
+      const wo = triWeld[t3 + k] * 3;
+      const dx = vertDir[wo], dy = vertDir[wo + 1], dz = vertDir[wo + 2];
+      const x = dx * b.u[0] + dy * b.u[1] + dz * b.u[2];
+      const y = dx * b.v[0] + dy * b.v[1] + dz * b.v[2];
+      const z = Math.max(-0.999, Math.min(1, dx * b.w[0] + dy * b.w[1] + dz * b.w[2]));
+      if (z < -0.65) return null;
+
+      const rHoriz = Math.hypot(x, y);
+      const rDisk = Math.sqrt(Math.max(0, 1 - z));
+      const lu = rHoriz > 1e-8 ? (x / rHoriz) * rDisk : 0;
+      const lv = rHoriz > 1e-8 ? (y / rHoriz) * rDisk : 0;
+      const outOff = (t3 + k) * 2;
+      rawUv[outOff] = lu;
+      rawUv[outOff + 1] = lv;
+      const rMag = Math.hypot(lu, lv);
+      if (rMag > maxR[c]) maxR[c] = rMag;
+    }
+
+    // Verificar orientación CCW positiva en 2D para evitar pliegues cerca del ecuador
+    const u0 = rawUv[t3 * 2], v0 = rawUv[t3 * 2 + 1];
+    const u1 = rawUv[(t3 + 1) * 2], v1 = rawUv[(t3 + 1) * 2 + 1];
+    const u2 = rawUv[(t3 + 2) * 2], v2 = rawUv[(t3 + 2) * 2 + 1];
+    const det = (u1 - u0) * (v2 - v0) - (u2 - u0) * (v1 - v0);
+    if (det <= 1e-9) return null;
+  }
+
+  // Empacar ambos discos en diagonal en [0.025..0.975] maximizando la resolución de texels
+  // Distancia entre centros (0.28, 0.72) y (0.72, 0.28) es 0.6222 -> radio 0.255 deja ~0.112 de margen
+  const diskRadius = 0.255;
+  const centers = [
+    [0.28, 0.72],
+    [0.72, 0.28],
+  ];
+  const triVertexUv = new Float32Array(tris * 6);
+  const sharedR = Math.max(1e-4, maxR[0], maxR[1]);
+  const scale = diskRadius / sharedR;
+
+  for (let t = 0; t < tris; t++) {
+    const c = triChart[t];
+    const [cxUv, cyUv] = centers[c];
+    const t3 = t * 3;
+    for (let k = 0; k < 3; k++) {
+      const o = (t3 + k) * 2;
+      triVertexUv[o] = cxUv + rawUv[o] * scale;
+      triVertexUv[o + 1] = cyUv + rawUv[o + 1] * scale;
+    }
+  }
+
+  return { triChart, triVertexUv };
+}
+
+function segmentsIntersect2D(ax, ay, bx, by, cx, cy, dx, dy) {
+  const d1 = (dx - cx) * (ay - cy) - (dy - cy) * (ax - cx);
+  const d2 = (dx - cx) * (by - cy) - (dy - cy) * (bx - cx);
+  if ((d1 > 1e-10 && d2 > 1e-10) || (d1 < -1e-10 && d2 < -1e-10)) return false;
+  const d3 = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+  const d4 = (bx - ax) * (dy - ay) - (by - ay) * (dx - ax);
+  if ((d3 > 1e-10 && d4 > 1e-10) || (d3 < -1e-10 && d4 < -1e-10)) return false;
+  return (d1 * d2 < -1e-14) && (d3 * d4 < -1e-14);
+}
+
+function pointStrictlyInTri2D(px, py, ax, ay, bx, by, cx, cy) {
+  const c0 = (bx - ax) * (py - ay) - (by - ay) * (px - ax);
+  const c1 = (cx - bx) * (py - by) - (cy - by) * (px - bx);
+  const c2 = (ax - cx) * (py - cy) - (ay - cy) * (px - cx);
+  return c0 > 1e-10 && c1 > 1e-10 && c2 > 1e-10;
+}
+
+function trianglesOverlap2D(a0x, a0y, a1x, a1y, a2x, a2y, b0x, b0y, b1x, b1y, b2x, b2y) {
+  const aMinX = Math.min(a0x, a1x, a2x), aMaxX = Math.max(a0x, a1x, a2x);
+  const bMinX = Math.min(b0x, b1x, b2x), bMaxX = Math.max(b0x, b1x, b2x);
+  if (aMaxX <= bMinX || bMaxX <= aMinX) return false;
+  const aMinY = Math.min(a0y, a1y, a2y), aMaxY = Math.max(a0y, a1y, a2y);
+  const bMinY = Math.min(b0y, b1y, b2y), bMaxY = Math.max(b0y, b1y, b2y);
+  if (aMaxY <= bMinY || bMaxY <= aMinY) return false;
+
+  const amx = (a0x + a1x + a2x) / 3, amy = (a0y + a1y + a2y) / 3;
+  if (pointStrictlyInTri2D(amx, amy, b0x, b0y, b1x, b1y, b2x, b2y)) return true;
+  const bmx = (b0x + b1x + b2x) / 3, bmy = (b0y + b1y + b2y) / 3;
+  if (pointStrictlyInTri2D(bmx, bmy, a0x, a0y, a1x, a1y, a2x, a2y)) return true;
+
+  const ae = [[a0x, a0y, a1x, a1y], [a1x, a1y, a2x, a2y], [a2x, a2y, a0x, a0y]];
+  const be = [[b0x, b0y, b1x, b1y], [b1x, b1y, b2x, b2y], [b2x, b2y, b0x, b0y]];
+  for (let i = 0; i < 3; i++) {
+    for (let j = 0; j < 3; j++) {
+      if (segmentsIntersect2D(
+        ae[i][0], ae[i][1], ae[i][2], ae[i][3],
+        be[j][0], be[j][1], be[j][2], be[j][3]
+      )) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Estrategia B: Segmentación por islas conectadas de normales, proyección tangente PCA que conserva
+ * proporciones reales, relajación laplaciana segura contra pliegues y empaquetado óptimo por estantes.
+ */
+function buildChartedAtlas(topo, tris) {
+  const { wVerts, triWeld, triNormals, triAreas, edges, triEdges } = topo;
+
+  const triOrder = Array.from({ length: tris }, (_, i) => i);
+  triOrder.sort((a, b) => triAreas[b] - triAreas[a]);
+
+  const triChart = new Int32Array(tris).fill(-1);
+  const charts = [];
+
+  for (let oi = 0; oi < triOrder.length; oi++) {
+    const seed = triOrder[oi];
+    if (triChart[seed] !== -1) continue;
+
+    const cid = charts.length;
+    const s3 = seed * 3;
+    const snx = triNormals[s3], sny = triNormals[s3 + 1], snz = triNormals[s3 + 2];
+    const basis = makeTangentBasis(snx, sny, snz);
+    const seedArea = Math.max(1e-12, triAreas[seed]);
+
+    let sumNx = snx * seedArea, sumNy = sny * seedArea, sumNz = snz * seedArea;
+    const projCache = new Map();
+    const getProj = (wi) => {
+      let uv = projCache.get(wi);
+      if (!uv) {
+        const o = wi * 3;
+        const px = wVerts[o], py = wVerts[o + 1], pz = wVerts[o + 2];
+        uv = [
+          px * basis.u[0] + py * basis.u[1] + pz * basis.u[2],
+          px * basis.v[0] + py * basis.v[1] + pz * basis.v[2],
+        ];
+        projCache.set(wi, uv);
+      }
+      return uv;
+    };
+
+    const chartTris = [seed];
+    triChart[seed] = cid;
+    const sVerts = [triWeld[s3], triWeld[s3 + 1], triWeld[s3 + 2]];
+    const s0 = getProj(sVerts[0]), s1 = getProj(sVerts[1]), s2 = getProj(sVerts[2]);
+    const chartTriCoords = [[s0[0], s0[1], s1[0], s1[1], s2[0], s2[1]]];
+
+    const queue = [seed];
+    let qHead = 0;
+
+    while (qHead < queue.length && chartTris.length < 384) {
+      const curT = queue[qHead++];
+      const cur3 = curT * 3;
+      const cnx = triNormals[cur3], cny = triNormals[cur3 + 1], cnz = triNormals[cur3 + 2];
+      const nLen = Math.hypot(sumNx, sumNy, sumNz) || 1;
+      const avgNx = sumNx / nLen, avgNy = sumNy / nLen, avgNz = sumNz / nLen;
+
+      for (let k = 0; k < 3; k++) {
+        const ei = triEdges[cur3 + k];
+        if (ei < 0) continue;
+        const e = edges[ei];
+        for (let ni = 0; ni < e.tris.length; ni++) {
+          const nt = e.tris[ni];
+          if (triChart[nt] !== -1) continue;
+          const nt3 = nt * 3;
+          const nnx = triNormals[nt3], nny = triNormals[nt3 + 1], nnz = triNormals[nt3 + 2];
+
+          // Quebrar en aristas duras (> ~65°) y evitar que la isla se doble sobre sí misma (> ~69°)
+          if (cnx * nnx + cny * nny + cnz * nnz < 0.42) continue;
+          if (avgNx * nnx + avgNy * nny + avgNz * nnz < 0.35) continue;
+
+          const wa = triWeld[nt3], wb = triWeld[nt3 + 1], wc = triWeld[nt3 + 2];
+          const p0 = getProj(wa), p1 = getProj(wb), p2 = getProj(wc);
+          const det2 = (p1[0] - p0[0]) * (p2[1] - p0[1]) - (p2[0] - p0[0]) * (p1[1] - p0[1]);
+          const areaN = Math.max(1e-12, triAreas[nt]);
+          if (det2 <= areaN * 0.28) continue;
+
+          // Evitar auto-solapamiento dentro de la misma isla curva
+          let overlaps = false;
+          for (let ci = 0; ci < chartTriCoords.length; ci++) {
+            const ct = chartTriCoords[ci];
+            if (trianglesOverlap2D(
+              p0[0], p0[1], p1[0], p1[1], p2[0], p2[1],
+              ct[0], ct[1], ct[2], ct[3], ct[4], ct[5]
+            )) {
+              overlaps = true;
+              break;
+            }
+          }
+          if (overlaps) continue;
+
+          triChart[nt] = cid;
+          chartTris.push(nt);
+          chartTriCoords.push([p0[0], p0[1], p1[0], p1[1], p2[0], p2[1]]);
+          sumNx += nnx * areaN;
+          sumNy += nny * areaN;
+          sumNz += nnz * areaN;
+          queue.push(nt);
+        }
+      }
+    }
+
+    charts.push({
+      cid,
+      tris: chartTris,
+      seedBasis: basis,
+      avgNormal: [sumNx, sumNy, sumNz],
+    });
+  }
+
+  // Proyectar cada isla en su mejor marco tangente + relajación laplaciana interior + rotación OBB mínima
+  const chartLayouts = new Array(charts.length);
+
+  for (let c = 0; c < charts.length; c++) {
+    const ch = charts[c];
+    const cTris = ch.tris;
+    const nLen = Math.hypot(ch.avgNormal[0], ch.avgNormal[1], ch.avgNormal[2]);
+    const avgBasis = nLen > 1e-10
+      ? makeTangentBasis(ch.avgNormal[0] / nLen, ch.avgNormal[1] / nLen, ch.avgNormal[2] / nLen)
+      : ch.seedBasis;
+
+    const projectWithBasis = (basis) => {
+      const uvMap = new Map();
+      let minDet = Infinity;
+      for (let ti = 0; ti < cTris.length; ti++) {
+        const t = cTris[ti];
+        const t3 = t * 3;
+        const pts = [];
+        for (let k = 0; k < 3; k++) {
+          const wi = triWeld[t3 + k];
+          let uv = uvMap.get(wi);
+          if (!uv) {
+            const o = wi * 3;
+            const px = wVerts[o], py = wVerts[o + 1], pz = wVerts[o + 2];
+            uv = [
+              px * basis.u[0] + py * basis.u[1] + pz * basis.u[2],
+              px * basis.v[0] + py * basis.v[1] + pz * basis.v[2],
+            ];
+            uvMap.set(wi, uv);
+          }
+          pts.push(uv);
+        }
+        const det = (pts[1][0] - pts[0][0]) * (pts[2][1] - pts[0][1]) - (pts[2][0] - pts[0][0]) * (pts[1][1] - pts[0][1]);
+        if (det < minDet) minDet = det;
+      }
+      return { uvMap, minDet };
+    };
+
+    let proj = projectWithBasis(avgBasis);
+    if (proj.minDet <= 1e-10) {
+      proj = projectWithBasis(ch.seedBasis);
+    }
+    const uvMap = proj.uvMap;
+
+    // Relajación laplaciana segura en vértices estrictamente interiores (congela frontera)
+    if (cTris.length >= 6) {
+      const chartEdgeCount = new Map();
+      const vertTris = new Map();
+      const vertNbrs = new Map();
+      for (let ti = 0; ti < cTris.length; ti++) {
+        const t = cTris[ti];
+        const t3 = t * 3;
+        const vs = [triWeld[t3], triWeld[t3 + 1], triWeld[t3 + 2]];
+        for (let k = 0; k < 3; k++) {
+          const va = vs[k], vb = vs[(k + 1) % 3];
+          const ek = edgeKeyPair(va, vb);
+          chartEdgeCount.set(ek, (chartEdgeCount.get(ek) || 0) + 1);
+          if (!vertTris.has(va)) vertTris.set(va, []);
+          vertTris.get(va).push(t);
+          if (!vertNbrs.has(va)) vertNbrs.set(va, new Set());
+          if (!vertNbrs.has(vb)) vertNbrs.set(vb, new Set());
+          vertNbrs.get(va).add(vb);
+          vertNbrs.get(vb).add(va);
+        }
+      }
+      const boundaryVerts = new Set();
+      for (let ti = 0; ti < cTris.length; ti++) {
+        const t3 = cTris[ti] * 3;
+        const vs = [triWeld[t3], triWeld[t3 + 1], triWeld[t3 + 2]];
+        for (let k = 0; k < 3; k++) {
+          const va = vs[k], vb = vs[(k + 1) % 3];
+          if (chartEdgeCount.get(edgeKeyPair(va, vb)) !== 2) {
+            boundaryVerts.add(va);
+            boundaryVerts.add(vb);
+          }
+        }
+      }
+
+      const interiorVerts = [];
+      for (const wi of uvMap.keys()) {
+        if (!boundaryVerts.has(wi)) interiorVerts.push(wi);
+      }
+
+      if (interiorVerts.length > 0) {
+        const minSafeDet = Math.max(1e-10, proj.minDet * 0.45);
+        for (let iter = 0; iter < 4; iter++) {
+          for (let ii = 0; ii < interiorVerts.length; ii++) {
+            const wi = interiorVerts[ii];
+            const nbrs = vertNbrs.get(wi);
+            if (!nbrs || nbrs.size < 3) continue;
+            let sx = 0, sy = 0;
+            for (const nb of nbrs) {
+              const nuv = uvMap.get(nb);
+              sx += nuv[0]; sy += nuv[1];
+            }
+            const cur = uvMap.get(wi);
+            const invN = 1 / nbrs.size;
+            const nx = cur[0] + (sx * invN - cur[0]) * 0.35;
+            const ny = cur[1] + (sy * invN - cur[1]) * 0.35;
+
+            const prevX = cur[0], prevY = cur[1];
+            cur[0] = nx; cur[1] = ny;
+            let ok = true;
+            const inc = vertTris.get(wi);
+            for (let ti = 0; ti < inc.length; ti++) {
+              const t3 = inc[ti] * 3;
+              const p0 = uvMap.get(triWeld[t3]);
+              const p1 = uvMap.get(triWeld[t3 + 1]);
+              const p2 = uvMap.get(triWeld[t3 + 2]);
+              const det = (p1[0] - p0[0]) * (p2[1] - p0[1]) - (p2[0] - p0[0]) * (p1[1] - p0[1]);
+              if (det < minSafeDet) { ok = false; break; }
+            }
+            if (!ok) { cur[0] = prevX; cur[1] = prevY; }
+          }
+        }
+      }
+    }
+
+    // Orientar caja delimitadora mínima en 2D manteniendo ejes 0° cuando el ajuste es equivalente
+    const coords = Array.from(uvMap.values());
+    let bestAngle = 0;
+    let bestArea = Infinity;
+    let zeroArea = Infinity;
+    let bestBounds = null;
+
+    const evalAngle = (ang) => {
+      const ca = Math.cos(ang), sa = Math.sin(ang);
+      let minU = Infinity, maxU = -Infinity, minV = Infinity, maxV = -Infinity;
+      for (let i = 0; i < coords.length; i++) {
+        const u = coords[i][0] * ca - coords[i][1] * sa;
+        const v = coords[i][0] * sa + coords[i][1] * ca;
+        if (u < minU) minU = u; if (u > maxU) maxU = u;
+        if (v < minV) minV = v; if (v > maxV) maxV = v;
+      }
+      const w = Math.max(1e-5, maxU - minU);
+      const h = Math.max(1e-5, maxV - minV);
+      return { w, h, area: w * h, minU, minV, ca, sa };
+    };
+
+    const zeroB = evalAngle(0);
+    zeroArea = zeroB.area;
+    bestArea = zeroArea;
+    bestBounds = zeroB;
+
+    const steps = 15;
+    for (let s = 1; s < steps; s++) {
+      const ang = (s / steps) * (Math.PI * 0.5);
+      const b = evalAngle(ang);
+      if (b.area < bestArea) {
+        bestArea = b.area;
+        bestAngle = ang;
+        bestBounds = b;
+      }
+    }
+    if (bestAngle !== 0 && bestArea > zeroArea * 0.96) {
+      bestBounds = zeroB;
+    }
+
+    let width = bestBounds.w;
+    let height = bestBounds.h;
+    const { ca, sa, minU, minV } = bestBounds;
+    const localUvs = new Map();
+    const rotExtra90 = height > width * 1.15;
+    for (const [wi, uv] of uvMap.entries()) {
+      const rx = uv[0] * ca - uv[1] * sa - minU;
+      const ry = uv[0] * sa + uv[1] * ca - minV;
+      if (rotExtra90) {
+        // Girar 90° antihorario manteniendo orientación CCW (x' = height - ry, y' = rx)
+        localUvs.set(wi, [height - ry, rx]);
+      } else {
+        localUvs.set(wi, [rx, ry]);
+      }
+    }
+    if (rotExtra90) {
+      const tmp = width; width = height; height = tmp;
+    }
+
+    chartLayouts[c] = { cid: c, tris: cTris, localUvs, width, height };
+  }
+
+  // Empaquetado por estantes (shelf packing) conservando escala uniforme 3D -> UV
+  const packOrder = chartLayouts.slice().sort((a, b) => b.height - a.height || b.width - a.width);
+  let totalBoxArea = 0;
+  let maxItemW = 0;
+  let maxItemH = 0;
+  for (let i = 0; i < packOrder.length; i++) {
+    const it = packOrder[i];
+    totalBoxArea += it.width * it.height;
+    if (it.width > maxItemW) maxItemW = it.width;
+    if (it.height > maxItemH) maxItemH = it.height;
+  }
+  const baseSide = Math.max(1e-4, maxItemW, maxItemH, Math.sqrt(totalBoxArea));
+  const gap = baseSide * 0.032;
+
+  const tryShelfPack = (targetW) => {
+    let x = 0, y = 0, shelfH = 0;
+    let maxUsedW = 0;
+    const placements = new Array(packOrder.length);
+    for (let i = 0; i < packOrder.length; i++) {
+      const it = packOrder[i];
+      if (x > 0 && x + it.width > targetW) {
+        x = 0;
+        y += shelfH + gap;
+        shelfH = 0;
+      }
+      placements[it.cid] = { x, y };
+      if (x + it.width > maxUsedW) maxUsedW = x + it.width;
+      if (it.height > shelfH) shelfH = it.height;
+      x += it.width + gap;
+    }
+    const totalH = y + shelfH;
+    const span = Math.max(1e-4, maxUsedW, totalH);
+    return { span, usedW: maxUsedW, usedH: totalH, placements };
+  };
+
+  const candFactors = [0.95, 1.1, 1.25, 1.45, 1.7, 2.0];
+  let bestPack = null;
+  for (let i = 0; i < candFactors.length; i++) {
+    const wCand = Math.max(maxItemW, baseSide * candFactors[i]);
+    const res = tryShelfPack(wCand);
+    if (!bestPack || res.span < bestPack.span) bestPack = res;
+  }
+
+  const outerPad = 0.025;
+  const usable = 1 - outerPad * 2;
+  const normScale = usable / bestPack.span;
+  const offX = outerPad + (usable - bestPack.usedW * normScale) * 0.5;
+  const offY = outerPad + (usable - bestPack.usedH * normScale) * 0.5;
+
+  const triVertexUv = new Float32Array(tris * 6);
+  for (let c = 0; c < chartLayouts.length; c++) {
+    const ch = chartLayouts[c];
+    const pl = bestPack.placements[c];
+    for (let ti = 0; ti < ch.tris.length; ti++) {
+      const t = ch.tris[ti];
+      const t3 = t * 3;
+      for (let k = 0; k < 3; k++) {
+        const wi = triWeld[t3 + k];
+        const luv = ch.localUvs.get(wi);
+        const o = (t3 + k) * 2;
+        triVertexUv[o] = offX + (pl.x + luv[0]) * normScale;
+        triVertexUv[o + 1] = offY + (pl.y + luv[1]) * normScale;
+      }
+    }
+  }
+
+  return { triChart, triVertexUv };
+}
+
+/**
+ * Desenvuelve una geometría de forma inteligente sin solapamientos ni sangrado entre islas:
+ * - Usa mapeo bi-hemisférico Lambert de áreas iguales en superficies suaves cerradas (sin líneas de cubo).
+ * - Usa segmentación por normales conectadas + proyección tangente + empaquetado uniforme en el resto.
+ */
+export function unwrapSmartAtlas(geo) {
+  if (!geo || !geo.attributes || !geo.attributes.position) return false;
+  const posAttr = geo.attributes.position;
+  const pos = posAttr.array;
+  const vCount = posAttr.count;
+  const idxAttr = geo.index || null;
+  const idx = idxAttr ? idxAttr.array : null;
+  const tris = idx ? (idx.length / 3) | 0 : (vCount / 3) | 0;
+  if (!tris) return false;
+
+  const topo = buildWeldedTopology(geo, pos, vCount, idx, tris);
+  const result = tryDualHemisphereSmoothAtlas(topo, tris) || buildChartedAtlas(topo, tris);
+  if (!result) return false;
+
+  return commitUnwrappedUVs(geo, posAttr, idx, tris, result.triChart, result.triVertexUv);
+}
+
+export function unwrapBoxAtlas(geo) {
+  return unwrapSmartAtlas(geo);
+}
+
+/**
+ * Construye o reutiliza el mapa de propiedad de píxeles por triángulo y el índice de dilatación de bordes.
  */
 export function ensurePixelTriOwner(entry, texW, texH) {
   if (!entry || !entry.uvArr || texW <= 0 || texH <= 0) return null;
@@ -215,7 +981,9 @@ export function ensurePixelTriOwner(entry, texW, texH) {
     return entry.pixelTriOwner;
   }
   const { tris, idx, uvArr } = entry;
-  const pixelTriOwner = new Int32Array(texW * texH).fill(-1);
+  const totalPx = texW * texH;
+  const pixelTriOwner = new Int32Array(totalPx).fill(-1);
+
   for (let t = 0; t < tris; t++) {
     const t3 = t * 3;
     const ia = (idx ? idx[t3] : t3) * 2;
@@ -240,6 +1008,7 @@ export function ensurePixelTriOwner(entry, texW, texH) {
     const y0 = Math.max(0, Math.floor(minV * texH) - 1);
     const y1 = Math.min(texH - 1, Math.ceil(maxV * texH) + 1);
 
+    let hitAny = false;
     for (let py = y0; py <= y1; py++) {
       const pv = (py + 0.5) / texH;
       const rowOff = py * texW;
@@ -249,16 +1018,230 @@ export function ensurePixelTriOwner(entry, texW, texH) {
         const w1 = (dx * u1y - u1x * dy) * invDet;
         const w2 = (u0x * dy - dx * u0y) * invDet;
         const w0 = 1 - w1 - w2;
-        if (w0 >= -0.02 && w1 >= -0.02 && w2 >= -0.02) {
+        if (w0 >= -0.002 && w1 >= -0.002 && w2 >= -0.002) {
           pixelTriOwner[rowOff + px] = t;
+          hitAny = true;
+        }
+      }
+    }
+    if (!hitAny) {
+      const cx = Math.max(0, Math.min(texW - 1, Math.floor(((ua + ub + uc) / 3) * texW)));
+      const cy = Math.max(0, Math.min(texH - 1, Math.floor(((va + vb + vc) / 3) * texH)));
+      const ci = cy * texW + cx;
+      if (pixelTriOwner[ci] === -1) pixelTriOwner[ci] = t;
+    }
+  }
+
+  // Precalcular mapa de dilatación de márgenes (gutter) de hasta GUTTER_RADIUS px para evitar sangrado de mipmaps en costuras
+  const gutterSource = new Int32Array(totalPx).fill(-1);
+  const gutterDist = new Uint8Array(totalPx);
+  const queue = [];
+
+  for (let py = 0; py < texH; py++) {
+    const rowOff = py * texW;
+    for (let px = 0; px < texW; px++) {
+      const idxP = rowOff + px;
+      if (pixelTriOwner[idxP] !== -1) continue;
+      let bestNb = -1;
+      for (let oy = -1; oy <= 1 && bestNb === -1; oy++) {
+        const ny = py + oy;
+        if (ny < 0 || ny >= texH) continue;
+        const nRow = ny * texW;
+        for (let ox = -1; ox <= 1; ox++) {
+          if (ox === 0 && oy === 0) continue;
+          const nx = px + ox;
+          if (nx < 0 || nx >= texW) continue;
+          const nIdx = nRow + nx;
+          if (pixelTriOwner[nIdx] !== -1) {
+            bestNb = nIdx;
+            break;
+          }
+        }
+      }
+      if (bestNb !== -1) {
+        gutterSource[idxP] = bestNb;
+        gutterDist[idxP] = 1;
+        queue.push(idxP);
+      }
+    }
+  }
+
+  let qHead = 0;
+  while (qHead < queue.length) {
+    const cur = queue[qHead++];
+    const dist = gutterDist[cur];
+    if (dist >= GUTTER_RADIUS) continue;
+    const src = gutterSource[cur];
+    const cx = cur % texW;
+    const cy = (cur - cx) / texW;
+    const nextDist = dist + 1;
+    for (let oy = -1; oy <= 1; oy++) {
+      const ny = cy + oy;
+      if (ny < 0 || ny >= texH) continue;
+      const nRow = ny * texW;
+      for (let ox = -1; ox <= 1; ox++) {
+        if (ox === 0 && oy === 0) continue;
+        const nx = cx + ox;
+        if (nx < 0 || nx >= texW) continue;
+        const nb = nRow + nx;
+        if (pixelTriOwner[nb] === -1 && gutterSource[nb] === -1) {
+          gutterSource[nb] = src;
+          gutterDist[nb] = nextDist;
+          queue.push(nb);
         }
       }
     }
   }
+
   entry.pixelTriOwner = pixelTriOwner;
+  entry.gutterSource = gutterSource;
   entry.ownerW = texW;
   entry.ownerH = texH;
+  entry.seamLinks = null;
+  entry.seamW = 0;
+  entry.seamH = 0;
   return pixelTriOwner;
+}
+
+/**
+ * Construye enlaces bidireccionales entre texels enfrentados a través de costuras UV en aristas 3D compartidas
+ * para permitir que el bote de pintura cruce costuras sin detenerse.
+ */
+export function ensurePaintSeamLinks(entry, texW, texH) {
+  if (!entry || !entry.uvArr || !entry.posArr || texW <= 0 || texH <= 0) return null;
+  ensurePixelTriOwner(entry, texW, texH);
+  if (entry.seamLinks && entry.seamW === texW && entry.seamH === texH) {
+    return entry.seamLinks;
+  }
+
+  const { tris, idx, posArr, uvArr, pixelTriOwner } = entry;
+  const posCount = (posArr.length / 3) | 0;
+  let minX = Infinity, minY = Infinity, minZ = Infinity;
+  let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+  for (let i = 0; i < posCount; i++) {
+    const o = i * 3;
+    const x = posArr[o], y = posArr[o + 1], z = posArr[o + 2];
+    if (x < minX) minX = x; if (x > maxX) maxX = x;
+    if (y < minY) minY = y; if (y > maxY) maxY = y;
+    if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
+  }
+  const diag = Math.hypot(maxX - minX, maxY - minY, maxZ - minZ) || 1;
+  const eps = Math.max(1e-6, diag * 1e-5);
+  const invEps = 1 / eps;
+
+  const wMap = new Map();
+  const weldOf = new Int32Array(posCount);
+  let nextW = 0;
+  for (let i = 0; i < posCount; i++) {
+    const o = i * 3;
+    const key = `${Math.round(posArr[o] * invEps)},${Math.round(posArr[o + 1] * invEps)},${Math.round(posArr[o + 2] * invEps)}`;
+    let w = wMap.get(key);
+    if (w === undefined) {
+      w = nextW++;
+      wMap.set(key, w);
+    }
+    weldOf[i] = w;
+  }
+
+  const edgeOcc = new Map();
+  for (let t = 0; t < tris; t++) {
+    const t3 = t * 3;
+    const orig = [
+      idx ? idx[t3] : t3,
+      idx ? idx[t3 + 1] : t3 + 1,
+      idx ? idx[t3 + 2] : t3 + 2,
+    ];
+    const wv = [weldOf[orig[0]], weldOf[orig[1]], weldOf[orig[2]]];
+    for (let k = 0; k < 3; k++) {
+      const a = wv[k], b = wv[(k + 1) % 3];
+      if (a === b) continue;
+      const ek = edgeKeyPair(a, b);
+      let list = edgeOcc.get(ek);
+      if (!list) {
+        list = [];
+        edgeOcc.set(ek, list);
+      }
+      list.push({
+        t,
+        wa: a,
+        wb: b,
+        ia: orig[k],
+        ib: orig[(k + 1) % 3],
+        ic: orig[(k + 2) % 3],
+      });
+    }
+  }
+
+  const seamLinks = new Map();
+  const addLink = (a, b) => {
+    if (a < 0 || b < 0 || a === b) return;
+    let arrA = seamLinks.get(a);
+    if (!arrA) { arrA = [b]; seamLinks.set(a, arrA); }
+    else if (!arrA.includes(b)) arrA.push(b);
+    let arrB = seamLinks.get(b);
+    if (!arrB) { arrB = [a]; seamLinks.set(b, arrB); }
+    else if (!arrB.includes(a)) arrB.push(a);
+  };
+
+  const sampleTriPixel = (rec, sParam) => {
+    const uA = uvArr[rec.ia * 2], vA = uvArr[rec.ia * 2 + 1];
+    const uB = uvArr[rec.ib * 2], vB = uvArr[rec.ib * 2 + 1];
+    const uC = uvArr[rec.ic * 2], vC = uvArr[rec.ic * 2 + 1];
+    const eu = uA + (uB - uA) * sParam;
+    const ev = vA + (vB - vA) * sParam;
+    const inU = uC - eu, inV = vC - ev;
+    const inLen = Math.hypot(inU * texW, inV * texH) || 1;
+    const nudge = Math.min(0.35, 0.85 / inLen);
+    const pu = eu + inU * nudge;
+    const pv = ev + inV * nudge;
+    const px = Math.max(0, Math.min(texW - 1, Math.floor(pu * texW)));
+    const py = Math.max(0, Math.min(texH - 1, Math.floor(pv * texH)));
+    const pIdx = py * texW + px;
+    if (pixelTriOwner[pIdx] !== -1) return pIdx;
+    // Respaldo al centroide del triángulo si el nudging cae fuera por borde muy fino
+    const cx = Math.max(0, Math.min(texW - 1, Math.floor(((uA + uB + uC) / 3) * texW)));
+    const cy = Math.max(0, Math.min(texH - 1, Math.floor(((vA + vB + vC) / 3) * texH)));
+    const cIdx = cy * texW + cx;
+    return pixelTriOwner[cIdx] !== -1 ? cIdx : -1;
+  };
+
+  for (const list of edgeOcc.values()) {
+    if (list.length !== 2) continue;
+    const A = list[0];
+    const B = list[1];
+    const aStartU = uvArr[A.ia * 2], aStartV = uvArr[A.ia * 2 + 1];
+    const aEndU = uvArr[A.ib * 2], aEndV = uvArr[A.ib * 2 + 1];
+    const sameDir = A.wa === B.wa;
+    const bMatchStartU = uvArr[(sameDir ? B.ia : B.ib) * 2];
+    const bMatchStartV = uvArr[(sameDir ? B.ia : B.ib) * 2 + 1];
+    const bMatchEndU = uvArr[(sameDir ? B.ib : B.ia) * 2];
+    const bMatchEndV = uvArr[(sameDir ? B.ib : B.ia) * 2 + 1];
+
+    if (
+      Math.abs(aStartU - bMatchStartU) < 1e-4 &&
+      Math.abs(aStartV - bMatchStartV) < 1e-4 &&
+      Math.abs(aEndU - bMatchEndU) < 1e-4 &&
+      Math.abs(aEndV - bMatchEndV) < 1e-4
+    ) {
+      continue;
+    }
+
+    const lenPxA = Math.hypot((aEndU - aStartU) * texW, (aEndV - aStartV) * texH);
+    const lenPxB = Math.hypot((bMatchEndU - bMatchStartU) * texW, (bMatchEndV - bMatchStartV) * texH);
+    const steps = Math.max(3, Math.min(512, Math.ceil(Math.max(lenPxA, lenPxB) * 1.35)));
+    for (let s = 0; s <= steps; s++) {
+      const tA = s / steps;
+      const tB = sameDir ? tA : (1 - tA);
+      const pA = sampleTriPixel(A, tA);
+      const pB = sampleTriPixel(B, tB);
+      addLink(pA, pB);
+    }
+  }
+
+  entry.seamLinks = seamLinks;
+  entry.seamW = texW;
+  entry.seamH = texH;
+  return seamLinks;
 }
 
 export function buildSpatialGrid(tris, triAabb, minX, minY, minZ, maxX, maxY, maxZ) {
@@ -507,8 +1490,12 @@ export function getPaintTriData(mesh, texW = 0, texH = 0, needOwner = false) {
     triUvValid,
     grid,
     pixelTriOwner: null,
+    gutterSource: null,
     ownerW: 0,
     ownerH: 0,
+    seamLinks: null,
+    seamW: 0,
+    seamH: 0,
   };
   if (needOwner && uvArr && texW > 0 && texH > 0) {
     ensurePixelTriOwner(entry, texW, texH);

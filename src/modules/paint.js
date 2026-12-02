@@ -17,4 +17,5 @@ export {
   sampleColorWheelPoint,
   hasOverlappingOrMissingUVs,
   unwrapBoxAtlas,
+  unwrapSmartAtlas,
 } from '../paint/Painter.js';

@@ -1439,3 +1439,20 @@ test('MeshEditor en modo scale dibuja el overlay y construye formas del gizmo si
   };
   assert.equal(editor.drawOverlay(canvas, cam, [mesh]), true);
 });
+
+test('catmullClarkStep interpola UVs por esquina de cara sin desgarrar ni invertir costuras en BoxGeometry', () => {
+  const box = EditableMesh.fromGeometry(new BoxGeometry(1, 1, 1));
+  const sub = catmullClarkStep(box, 1);
+  assert.equal(sub.faces.length, 24);
+  for (let fi = 0; fi < sub.faces.length; fi++) {
+    const uvs = sub.faceUvs[fi];
+    assert.equal(uvs.length, 4);
+    for (const [u, v] of uvs) {
+      assert.ok(u >= -1e-6 && u <= 1 + 1e-6, `UV fuera de [0,1]: (${u}, ${v})`);
+      assert.ok(v >= -1e-6 && v <= 1 + 1e-6, `UV fuera de [0,1]: (${u}, ${v})`);
+    }
+    const area2 = (uvs[1][0] - uvs[0][0]) * (uvs[2][1] - uvs[0][1]) - (uvs[2][0] - uvs[0][0]) * (uvs[1][1] - uvs[0][1]);
+    assert.ok(Math.abs(area2) > 1e-4, `Cara ${fi} no debe colapsar UVs por costura`);
+  }
+});
+

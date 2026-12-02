@@ -25,6 +25,7 @@ export const viewport = {
   gizmoXyzOpen: false,
   openPopover: null,
   scheduler: null,
+  _detailMapsCamPose: null,
 };
 
 export const sceneStore = {

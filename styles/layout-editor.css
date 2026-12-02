@@ -89,6 +89,99 @@ html [data-layout-id].is-in-topbar svg.chev-icon {
   height: min(calc(12px * var(--le-bar-scale, 1) * var(--le-scale, 1)), 17px);
 }
 
+@media (max-width: 560px) {
+  html:not(.is-mobile-landscape-90) #topbar-left,
+  html:not(.is-mobile-landscape-90) #topbar-right {
+    gap: calc(3px * var(--le-bar-scale, 1));
+  }
+
+  html:not(.is-mobile-landscape-90) #topbar-left [data-layout-id],
+  html:not(.is-mobile-landscape-90) #topbar-right [data-layout-id],
+  html:not(.is-mobile-landscape-90) [data-layout-id].is-in-topbar {
+    height: min(calc(24px * var(--le-bar-scale, 1) * var(--le-scale, 1)), calc(var(--topbar-h) - 8px));
+    min-height: 20px;
+    padding: 0 calc(5px * var(--le-bar-scale, 1) * var(--le-scale, 1) * var(--le-btn-len, 1));
+    min-width: calc(23px * var(--le-bar-scale, 1) * var(--le-scale, 1) * var(--le-btn-len, 1));
+    max-width: min(140px, calc(var(--app-vw, 100vw) * 0.28));
+    border-radius: 6px;
+    font-size: clamp(9px, calc(10.5px * var(--le-bar-scale, 1) * var(--le-scale, 1)), 13px);
+    gap: calc(2px * var(--le-bar-scale, 1) * var(--le-scale, 1));
+  }
+
+  html:not(.is-mobile-landscape-90) #topbar-left [data-layout-id].is-icon-only:not([data-le-label="show"]),
+  html:not(.is-mobile-landscape-90) #topbar-right [data-layout-id].is-icon-only:not([data-le-label="show"]),
+  html:not(.is-mobile-landscape-90) #topbar-left .top-icon-btn[data-layout-id]:not([data-le-label="show"]),
+  html:not(.is-mobile-landscape-90) #topbar-right .top-icon-btn[data-layout-id]:not([data-le-label="show"]),
+  html:not(.is-mobile-landscape-90) #topbar-left .projects-nav-btn[data-layout-id]:not([data-le-label="show"]),
+  html:not(.is-mobile-landscape-90) #topbar-right .projects-nav-btn[data-layout-id]:not([data-le-label="show"]) {
+    width: calc(23px * var(--le-bar-scale, 1) * var(--le-scale, 1) * var(--le-btn-len, 1));
+    min-width: 0;
+    padding: 0;
+  }
+
+  html:not(.is-mobile-landscape-90) #topbar-left [data-layout-id] svg:not(.chev-icon),
+  html:not(.is-mobile-landscape-90) #topbar-right [data-layout-id] svg:not(.chev-icon),
+  html:not(.is-mobile-landscape-90) [data-layout-id].is-in-topbar svg:not(.chev-icon) {
+    width: min(calc(12.5px * var(--le-bar-scale, 1) * var(--le-scale, 1)), 18px);
+    height: min(calc(12.5px * var(--le-bar-scale, 1) * var(--le-scale, 1)), 18px);
+  }
+
+  html:not(.is-mobile-landscape-90) #topbar-left [data-layout-id] svg.chev-icon,
+  html:not(.is-mobile-landscape-90) #topbar-right [data-layout-id] svg.chev-icon,
+  html:not(.is-mobile-landscape-90) [data-layout-id].is-in-topbar svg.chev-icon {
+    width: min(calc(9.5px * var(--le-bar-scale, 1) * var(--le-scale, 1)), 14px);
+    height: min(calc(9.5px * var(--le-bar-scale, 1) * var(--le-scale, 1)), 14px);
+  }
+
+  html:not(.is-mobile-landscape-90) .topbar [data-layout-id] > span:not(.chev-icon) {
+    max-width: 64px;
+  }
+}
+
+@media (max-width: 390px) {
+  html:not(.is-mobile-landscape-90) #topbar-left,
+  html:not(.is-mobile-landscape-90) #topbar-right {
+    gap: calc(2px * var(--le-bar-scale, 1));
+  }
+
+  html:not(.is-mobile-landscape-90) #topbar-left [data-layout-id],
+  html:not(.is-mobile-landscape-90) #topbar-right [data-layout-id],
+  html:not(.is-mobile-landscape-90) [data-layout-id].is-in-topbar {
+    height: min(calc(22px * var(--le-bar-scale, 1) * var(--le-scale, 1)), calc(var(--topbar-h) - 8px));
+    padding: 0 calc(4px * var(--le-bar-scale, 1) * var(--le-scale, 1) * var(--le-btn-len, 1));
+    min-width: calc(21px * var(--le-bar-scale, 1) * var(--le-scale, 1) * var(--le-btn-len, 1));
+    font-size: clamp(8.5px, calc(9.8px * var(--le-bar-scale, 1) * var(--le-scale, 1)), 12.5px);
+    gap: calc(1.5px * var(--le-bar-scale, 1) * var(--le-scale, 1));
+  }
+
+  html:not(.is-mobile-landscape-90) #topbar-left [data-layout-id].is-icon-only:not([data-le-label="show"]),
+  html:not(.is-mobile-landscape-90) #topbar-right [data-layout-id].is-icon-only:not([data-le-label="show"]),
+  html:not(.is-mobile-landscape-90) #topbar-left .top-icon-btn[data-layout-id]:not([data-le-label="show"]),
+  html:not(.is-mobile-landscape-90) #topbar-right .top-icon-btn[data-layout-id]:not([data-le-label="show"]),
+  html:not(.is-mobile-landscape-90) #topbar-left .projects-nav-btn[data-layout-id]:not([data-le-label="show"]),
+  html:not(.is-mobile-landscape-90) #topbar-right .projects-nav-btn[data-layout-id]:not([data-le-label="show"]) {
+    width: calc(21px * var(--le-bar-scale, 1) * var(--le-scale, 1) * var(--le-btn-len, 1));
+  }
+
+  html:not(.is-mobile-landscape-90) #topbar-left [data-layout-id] svg:not(.chev-icon),
+  html:not(.is-mobile-landscape-90) #topbar-right [data-layout-id] svg:not(.chev-icon),
+  html:not(.is-mobile-landscape-90) [data-layout-id].is-in-topbar svg:not(.chev-icon) {
+    width: min(calc(11.5px * var(--le-bar-scale, 1) * var(--le-scale, 1)), 16px);
+    height: min(calc(11.5px * var(--le-bar-scale, 1) * var(--le-scale, 1)), 16px);
+  }
+
+  html:not(.is-mobile-landscape-90) #topbar-left [data-layout-id] svg.chev-icon,
+  html:not(.is-mobile-landscape-90) #topbar-right [data-layout-id] svg.chev-icon,
+  html:not(.is-mobile-landscape-90) [data-layout-id].is-in-topbar svg.chev-icon {
+    width: min(calc(9px * var(--le-bar-scale, 1) * var(--le-scale, 1)), 13px);
+    height: min(calc(9px * var(--le-bar-scale, 1) * var(--le-scale, 1)), 13px);
+  }
+
+  html:not(.is-mobile-landscape-90) .topbar [data-layout-id] > span:not(.chev-icon) {
+    max-width: 54px;
+  }
+}
+
 html #bottom-dock:not([data-dock-pos="left"]):not([data-dock-pos="right"]) {
   padding: calc(5px * var(--le-bar-scale, 1)) calc(8px * var(--le-bar-scale, 1));
   gap: calc(4px * var(--le-bar-scale, 1));

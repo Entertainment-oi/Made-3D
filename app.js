@@ -22,6 +22,7 @@ import {
   selectObject,
   syncCameraHelperSelection,
   resizeRenderer,
+  syncDetailMapsCameraState,
 } from './editor/viewport.js';
 import {
   updateViewfinderOverlay,
@@ -212,6 +213,7 @@ scheduler.register('cameraViewfinder', (_dt, ctx) => {
   } else if (viewport.controls) {
     viewport.controls.update();
   }
+  syncDetailMapsCameraState(activeViewportCam);
   ctx.activeViewportCam = activeViewportCam;
 });
 

@@ -765,5 +765,50 @@ test('restoreProjectSceneData respeta stage.bgMode = "solid" cuando el usuario e
   assert.equal(scene.backgroundMode, 'solid');
 });
 
+test('Renderer detailMapsEnabled controla mapas de profundidad/sombras y defines de detalle PBR en backends', async () => {
+  const { default: fs } = await import('node:fs');
+  const { default: path } = await import('node:path');
+  const { Mat4 } = await import('../made3d.module.js');
 
+  const r = createHeadlessRenderer();
+  assert.equal(r.detailMapsEnabled, true, 'Renderer standalone mantiene detailMapsEnabled=true por defecto');
 
+  let shadowRenderCalls = 0;
+  r.backend.renderShadowMap = (light) => {
+    shadowRenderCalls++;
+    return { texture: { isShadowTexture: true }, matrix: new Mat4(), size: light?.shadow?.mapSize || 1024 };
+  };
+  r.backend.beginMainPass = () => {};
+  r.backend.drawItem = () => {};
+  r.backend.endMainPass = () => {};
+
+  const scene = new Scene();
+  const sun = new DirectionalLight(0xffffff, 1.5);
+  sun.position.set(5, 8, 5);
+  sun.castShadow = true;
+  scene.add(sun);
+
+  const cam = new PerspectiveCamera(50, 16 / 9, 0.1, 100);
+  cam.position.set(0, 2, 6);
+  cam.lookAt(0, 0, 0);
+
+  r.detailMapsEnabled = false;
+  r.render(scene, cam, { skipAdapt: true });
+  assert.equal(shadowRenderCalls, 0);
+  assert.equal(r._shadowOn, false);
+  assert.equal(r._detailMapsOn, false);
+
+  r.detailMapsEnabled = true;
+  r.render(scene, cam, { skipAdapt: true });
+  assert.equal(shadowRenderCalls, 1);
+  assert.equal(r._shadowOn, true);
+  assert.equal(r._detailMapsOn, true);
+
+  const gl2Src = fs.readFileSync(path.resolve('src/render/WebGL2/GL2Backend.js'), 'utf8');
+  assert.match(gl2Src, /noDetail\s*=\s*r\._detailMapsOn\s*===\s*false/);
+  assert.match(gl2Src, /delete defs\.USE_NORMALMAP[\s\S]*delete defs\.USE_ROUGHNESSMAP/);
+
+  const gpuSrc = fs.readFileSync(path.resolve('src/render/WebGPU/GPUBackend.js'), 'utf8');
+  assert.match(gpuSrc, /noDetail\s*=\s*r\._detailMapsOn\s*===\s*false/);
+  assert.match(gpuSrc, /delete defs\.USE_NORMALMAP[\s\S]*delete defs\.USE_ROUGHNESSMAP/);
+});

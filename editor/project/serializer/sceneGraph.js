@@ -17,7 +17,7 @@ import {
   SkinnedMesh,
   SkeletonHelper,
 } from '../../../src/modules/rigging.js';
-import { syncMeshSubsurf } from '../../../src/modules/modeling.js';
+import { syncMeshSubsurf, isUntouchedDefaultSubsurf } from '../../../src/modules/modeling.js';
 import { CameraHelper } from '../../../src/modules/helpers.js';
 import {
   AnimationClip,
@@ -172,6 +172,7 @@ export function serializeStudioScene({
         autoQuality: node.shadow?.autoQuality !== false,
       };
     } else if (out.kind === 'mesh' || out.kind === 'skinnedMesh') {
+      const omitUntouchedSubsurf = isUntouchedDefaultSubsurf(node);
       const hasExtraGeoData = Boolean(
         node.geometry?.isTextGeometry ||
           node.geometry?.attributes?.color ||
@@ -181,6 +182,7 @@ export function serializeStudioScene({
             ))
       );
       const hasAuthoritativeBase =
+        !omitUntouchedSubsurf &&
         out.kind === 'mesh' &&
         Boolean(node._subsurf?.baseMesh) &&
         !node._subsurfDirtyFromGeometry &&
@@ -190,7 +192,7 @@ export function serializeStudioScene({
         ? null
         : serializeGeometry(node.geometry, { binaryTypedArrays });
       out.material = serializeMaterialPool(materials, matMap, textures, texMap, node.material);
-      if (node._subsurf) {
+      if (node._subsurf && !omitUntouchedSubsurf) {
         out.subsurf = {
           level: node._subsurf.level | 0,
           smoothness: node._subsurf.smoothness ?? 1,

@@ -41,6 +41,25 @@ export function isSubsurfSupported(mesh) {
   );
 }
 
+export function isUntouchedDefaultSubsurf(mesh) {
+  const mod = mesh?._subsurf;
+  if (!mod || !mod._untouched) return false;
+  return (
+    (mod.level | 0) === 0 &&
+    Math.abs((mod.smoothness ?? 1) - 1) <= 1e-6 &&
+    mod.smoothShading === true &&
+    mod.showCage === true &&
+    !mod.alwaysShowCage &&
+    !mesh.geometry?._isGeneratedSubsurf
+  );
+}
+
+export function markSubsurfTouched(mesh) {
+  if (mesh?._subsurf && mesh._subsurf._untouched) {
+    mesh._subsurf._untouched = false;
+  }
+}
+
 export function syncEditableBaseFromGeometry(mesh) {
   if (!isSubsurfSupported(mesh)) return null;
   const geo = mesh.geometry;
@@ -57,10 +76,12 @@ export function syncEditableBaseFromGeometry(mesh) {
       showCage: true,
       alwaysShowCage: false,
       baseMesh: nextBase,
+      _untouched: false,
     };
   } else {
     mesh._subsurf.baseMesh = nextBase;
     mesh._subsurf.level = 0;
+    mesh._subsurf._untouched = false;
     if (mesh._subsurf.alwaysShowCage === undefined) mesh._subsurf.alwaysShowCage = false;
     if (mesh._subsurf.smoothness === undefined) mesh._subsurf.smoothness = 1;
   }
@@ -83,6 +104,7 @@ export function ensureEditableBase(mesh) {
       showCage: true,
       alwaysShowCage: false,
       baseMesh,
+      _untouched: true,
     };
     mesh._subsurfDirtyFromGeometry = false;
     if (mesh.geometry) mesh.geometry._modifiedBySculpt = false;
@@ -121,6 +143,7 @@ function assignMeshGeometry(mesh, nextGeo) {
 export function syncMeshSubsurf(mesh) {
   const mod = mesh?._subsurf;
   if (!mod || !mod.baseMesh) return null;
+  mod._untouched = false;
   const smoothness = mod.smoothness !== undefined ? Math.max(0, Math.min(1, Number(mod.smoothness))) : 1;
   const subdiv = mod.level > 0 ? catmullClark(mod.baseMesh, mod.level, MAX_SUBSURF_FACES, smoothness) : mod.baseMesh;
   const flatShading = !mod.smoothShading;
@@ -136,6 +159,7 @@ export function setMeshSubsurf(mesh, options = {}) {
   if (!isSubsurfSupported(mesh)) return null;
   const mod = ensureEditableBase(mesh);
   if (!mod) return null;
+  mod._untouched = false;
 
   if (options.baseMesh) {
     mod.baseMesh = options.baseMesh;
@@ -172,6 +196,7 @@ export function setMeshSubsurf(mesh, options = {}) {
 export function applyMeshSubsurf(mesh) {
   const mod = ensureEditableBase(mesh);
   if (!mod || !mod.baseMesh || mod.level <= 0) return false;
+  mod._untouched = false;
   const smoothness = mod.smoothness !== undefined ? Math.max(0, Math.min(1, Number(mod.smoothness))) : 1;
   mod.baseMesh = catmullClark(mod.baseMesh, mod.level, MAX_SUBSURF_FACES, smoothness);
   mod.level = 0;
@@ -189,11 +214,13 @@ export function snapshotMeshModelingState(mesh) {
     smoothShading: mod.smoothShading,
     showCage: mod.showCage,
     alwaysShowCage: Boolean(mod.alwaysShowCage),
+    _untouched: Boolean(mod._untouched),
   };
 }
 
 export function restoreMeshModelingState(mesh, state) {
   if (!mesh || !state || !state.baseMesh) return false;
+  const untouched = Boolean(state._untouched);
   mesh._subsurf = {
     baseMesh: state.baseMesh.clone(),
     level: state.level | 0,
@@ -201,9 +228,12 @@ export function restoreMeshModelingState(mesh, state) {
     smoothShading: Boolean(state.smoothShading),
     showCage: Boolean(state.showCage),
     alwaysShowCage: Boolean(state.alwaysShowCage),
+    _untouched: untouched,
   };
   mesh._subsurfDirtyFromGeometry = false;
-  syncMeshSubsurf(mesh);
+  if (!untouched || mesh.geometry?._isGeneratedSubsurf) {
+    syncMeshSubsurf(mesh);
+  }
   return true;
 }
 
@@ -222,6 +252,7 @@ export function cloneSubsurfState(srcMesh, dstMesh) {
     showCage: Boolean(srcMesh._subsurf.showCage),
     alwaysShowCage: Boolean(srcMesh._subsurf.alwaysShowCage),
     baseMesh: srcMesh._subsurf.baseMesh ? srcMesh._subsurf.baseMesh.clone() : null,
+    _untouched: Boolean(srcMesh._subsurf._untouched),
   };
   dstMesh._subsurfDirtyFromGeometry = false;
   if (dstMesh._subsurf.baseMesh && dstMesh._subsurf.level > 0) {

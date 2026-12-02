@@ -384,37 +384,86 @@ html.is-mobile-landscape-90 .tl-popover {
     width: 28px;
     padding: 0;
   }
-}
-
-@media (max-width: 480px) {
-  .topbar {
-    padding: var(--safe-bar-top) calc(10px + var(--safe-right)) 0 calc(10px + var(--safe-left));
-    gap: 4px;
+  html:not(.is-mobile-landscape-90) [data-pwa-install-label] {
+    display: none;
   }
-  .topbar-left,
-  .topbar-right {
-    gap: 4px;
-  }
-  .top-menu-btn {
-    padding: 0 6px;
-    font-size: 11.5px;
-    gap: 2px;
-  }
-  .top-icon-btn {
-    width: 27px;
-  }
-  .projects-nav-btn {
-    width: 27px;
+  html:not(.is-mobile-landscape-90) #btn-pwa-install {
+    width: 28px;
     padding: 0;
   }
-  .top-menu-btn svg,
-  .top-icon-btn svg {
-    width: 14px;
-    height: 14px;
+}
+
+@media (max-width: 560px) {
+  html:not(.is-mobile-landscape-90) {
+    --topbar-h: 36px;
   }
-  .chev-icon {
-    width: 11px;
-    height: 11px;
+  html:not(.is-mobile-landscape-90) .topbar {
+    padding: var(--safe-bar-top) calc(4px + var(--safe-right)) 0 calc(4px + var(--safe-left));
+    gap: 4px;
+  }
+  html:not(.is-mobile-landscape-90) .topbar-left,
+  html:not(.is-mobile-landscape-90) .topbar-right {
+    gap: 3px;
+  }
+  html:not(.is-mobile-landscape-90) .top-menu-btn,
+  html:not(.is-mobile-landscape-90) .top-icon-btn {
+    height: 24px;
+    border-radius: 6px;
+  }
+  html:not(.is-mobile-landscape-90) .top-menu-btn {
+    padding: 0 5px;
+    font-size: 10.5px;
+    gap: 2px;
+  }
+  html:not(.is-mobile-landscape-90) .top-icon-btn,
+  html:not(.is-mobile-landscape-90) .projects-nav-btn,
+  html:not(.is-mobile-landscape-90) #btn-pwa-install {
+    width: 24px;
+    padding: 0;
+  }
+  html:not(.is-mobile-landscape-90) .top-menu-btn svg,
+  html:not(.is-mobile-landscape-90) .top-icon-btn svg {
+    width: 12.5px;
+    height: 12.5px;
+  }
+  html:not(.is-mobile-landscape-90) .chev-icon {
+    width: 9.5px;
+    height: 9.5px;
+  }
+}
+
+@media (max-width: 390px) {
+  html:not(.is-mobile-landscape-90) .topbar {
+    padding: var(--safe-bar-top) calc(2px + var(--safe-right)) 0 calc(2px + var(--safe-left));
+    gap: 3px;
+  }
+  html:not(.is-mobile-landscape-90) .topbar-left,
+  html:not(.is-mobile-landscape-90) .topbar-right {
+    gap: 2px;
+  }
+  html:not(.is-mobile-landscape-90) .top-menu-btn,
+  html:not(.is-mobile-landscape-90) .top-icon-btn {
+    height: 22px;
+  }
+  html:not(.is-mobile-landscape-90) .top-menu-btn {
+    padding: 0 4px;
+    font-size: 9.8px;
+    gap: 1.5px;
+  }
+  html:not(.is-mobile-landscape-90) .top-icon-btn,
+  html:not(.is-mobile-landscape-90) .projects-nav-btn,
+  html:not(.is-mobile-landscape-90) #btn-pwa-install {
+    width: 22px;
+    padding: 0;
+  }
+  html:not(.is-mobile-landscape-90) .top-menu-btn svg,
+  html:not(.is-mobile-landscape-90) .top-icon-btn svg {
+    width: 12px;
+    height: 12px;
+  }
+  html:not(.is-mobile-landscape-90) .chev-icon {
+    width: 9px;
+    height: 9px;
   }
 }
 

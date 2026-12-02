@@ -10,6 +10,8 @@ export {
   canIncrementSubsurf,
   getMeshSubsurf,
   isSubsurfSupported,
+  isUntouchedDefaultSubsurf,
+  markSubsurfTouched,
   syncEditableBaseFromGeometry,
   ensureEditableBase,
   syncMeshSubsurf,

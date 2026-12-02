@@ -181,6 +181,7 @@ export class HistoryManager extends EventEmitter {
             showCage: Boolean(mesh._subsurf.showCage),
             alwaysShowCage: Boolean(mesh._subsurf.alwaysShowCage),
             baseMesh: mesh._subsurf.baseMesh ? mesh._subsurf.baseMesh.clone() : null,
+            _untouched: Boolean(mesh._subsurf._untouched),
           }
         : null,
       dirty: Boolean(mesh._subsurfDirtyFromGeometry),
@@ -200,6 +201,7 @@ export class HistoryManager extends EventEmitter {
           showCage: Boolean(s.showCage),
           alwaysShowCage: Boolean(s.alwaysShowCage),
           baseMesh: s.baseMesh ? s.baseMesh.clone() : null,
+          _untouched: Boolean(s._untouched),
         }
       : null;
     mesh._subsurfDirtyFromGeometry = Boolean(snap.dirty);

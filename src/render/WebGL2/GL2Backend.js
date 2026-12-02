@@ -4,7 +4,7 @@ import { GL2Outline } from './GL2Outline.js';
 import { buildSource } from '../../shaders/GLSL/prelude.js';
 import { SHADOW_VERT, SHADOW_FRAG, SKY_VERT, SKY_FRAG } from '../../shaders/GLSL/builtin.js';
 
-const MAX_LIGHTS = 128;
+const PROG_SLOT_COUNT = 256;
 const s2l = (v) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
 
 export class GL2Backend {
@@ -329,21 +329,34 @@ export class GL2Backend {
     const srgb = r._colorSpace === 'srgb' && !r._rt;
     const fog = r._fogOn && material.fog !== false;
     const neutral = Boolean(r.neutralLighting && material.lit);
+    const noDetail = r._detailMapsOn === false;
     const shadow = !neutral && r._shadowOn && material.lit && material.receiveShadow !== false && !noShadow;
     let progs = material._progs;
-    if (!progs || material._progsOwner !== r || material._progsEpoch !== r._epoch) {
-      progs = material._progs = new Array(MAX_LIGHTS).fill(null);
+    if (!progs || material._progsOwner !== r || material._progsEpoch !== r._epoch || progs.length < PROG_SLOT_COUNT) {
+      progs = material._progs = new Array(PROG_SLOT_COUNT).fill(null);
       material._progsOwner = r;
       material._progsEpoch = r._epoch;
     }
-    const slot = (instanced ? 1 : 0) | (srgb ? 2 : 0) | (fog ? 4 : 0) | (shadow ? 8 : 0) | (skinned ? 16 : 0) | (morphed ? 32 : 0) | (neutral ? 64 : 0);
+    const slot = (instanced ? 1 : 0) | (srgb ? 2 : 0) | (fog ? 4 : 0) | (shadow ? 8 : 0) | (skinned ? 16 : 0) | (morphed ? 32 : 0) | (neutral ? 64 : 0) | (noDetail ? 128 : 0);
     let p = progs[slot];
     if (p) return p;
     const key = material.programKey + (instanced ? '|I' : '|N') + (srgb ? '|S' : '|L')
-      + (fog ? '|F' : '|f') + (shadow ? '|K' : '|k') + (skinned ? '|G' : '') + (morphed ? '|M' : '') + (neutral ? '|U' : '');
+      + (fog ? '|F' : '|f') + (shadow ? '|K' : '|k') + (skinned ? '|G' : '') + (morphed ? '|M' : '') + (neutral ? '|U' : '') + (noDetail ? '|d' : '');
     p = this._programs.get(key);
     if (!p) {
       const defs = Object.assign({}, material.getDefines());
+      if (noDetail) {
+        delete defs.USE_NORMALMAP;
+        delete defs.USE_NORMALMAP_UV1;
+        delete defs.USE_AOMAP;
+        delete defs.USE_AOMAP_UV1;
+        delete defs.USE_ROUGHNESSMAP;
+        delete defs.USE_ROUGHNESSMAP_UV1;
+        delete defs.USE_METALNESSMAP;
+        delete defs.USE_METALNESSMAP_UV1;
+        delete defs.USE_MRMAP;
+        delete defs.USE_MRMAP_UV1;
+      }
       if (fog) defs.USE_FOG = 1;
       if (shadow) defs.USE_SHADOW = 1;
       if (skinned) defs.USE_SKINNING = 1;

@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import {
   LAYOUT_CONTAINERS,
   LAYOUT_DOCK_POSITIONS,
+  DEFAULT_LAYOUT_CONTAINERS,
   ALL_LAYOUT_ITEM_IDS,
   createDefaultLayoutConfig,
   normalizeLayoutConfig,
@@ -58,7 +59,7 @@ function createMemoryStorage() {
   };
 }
 
-test('createDefaultLayoutConfig assigns all 16 Pose controls without duplicates', () => {
+test('createDefaultLayoutConfig assigns all 17 Pose controls without duplicates', () => {
   const cfg = createDefaultLayoutConfig('horizontal');
   assert.equal(cfg.mode, 'horizontal');
   assert.equal(cfg.gizmoDockPosition, 'bottom-center');
@@ -488,4 +489,147 @@ test('createLayoutHistory supports undo and redo across layout edits', () => {
   const r2 = history.redo(r1);
   assert.equal(r2.items['btn-undo'].length, 1.4);
   assert.equal(r2.items['btn-undo'].opacity, 0.6);
+});
+
+test('top-right camera refresh button has a clean refresh icon, stays in place on refresh, recalculates distance to center, and reveals detail maps only while camera is still', async () => {
+  const studioHtml = fs.readFileSync(path.join(ROOT_DIR, 'studio.html'), 'utf8');
+  const topbarRightMatch = studioHtml.match(/<div id="topbar-right"[^>]*>([\s\S]*?)<\/header>/);
+  assert.ok(topbarRightMatch, 'topbar-right section must exist in studio.html');
+  const btnMatch = topbarRightMatch[1].match(/<button\b[^>]*id="btn-refresh-camera"[\s\S]*?<\/button>/);
+  assert.ok(btnMatch, 'btn-refresh-camera markup must exist inside topbar-right');
+  assert.match(btnMatch[0], /class="top-icon-btn"/);
+  assert.doesNotMatch(btnMatch[0], /<circle\b/, 'refresh icon must not contain the awkward center dot');
+  assert.equal((btnMatch[0].match(/<polyline\b/g) || []).length, 2);
+
+  assert.ok(DEFAULT_LAYOUT_CONTAINERS['topbar-right'].includes('btn-refresh-camera'));
+  assert.ok(ALL_LAYOUT_ITEM_IDS.includes('btn-refresh-camera'));
+
+  const domSrc = fs.readFileSync(path.join(ROOT_DIR, 'editor/dom.js'), 'utf8');
+  assert.match(domSrc, /btnRefreshCam:\s*el\('btn-refresh-camera'\)/);
+
+  const gizmoPanelSrc = fs.readFileSync(path.join(ROOT_DIR, 'editor/ui/gizmoPanel.js'), 'utf8');
+  assert.match(gizmoPanelSrc, /dom\.btnRefreshCam\?\.addEventListener\('click',[\s\S]*refreshCamera\(\)/);
+
+  const { PerspectiveCamera, OrbitControls } = await import('../made3d.module.js');
+  const { viewport, cameraView } = await import('../editor/store.js');
+  const { refreshCamera, syncDetailMapsCameraState, hideDetailMaps } = await import('../editor/viewport.js');
+
+  const prev = {
+    perspCam: viewport.perspCam,
+    orthoCam: viewport.orthoCam,
+    camera: viewport.camera,
+    controls: viewport.controls,
+    renderer: viewport.renderer,
+    gizmo: viewport.gizmo,
+    pose: viewport._detailMapsCamPose,
+    activeSceneCam: cameraView.activeSceneCam,
+    viewCam: cameraView.viewCam,
+  };
+
+  let controls = null;
+  try {
+    const persp = new PerspectiveCamera(50, 16 / 9, 0.05, 800);
+    persp.position.set(10, 5, 10);
+    persp.lookAt(0, 0, 0);
+
+    const fakeDom = {
+      style: {},
+      clientHeight: 600,
+      addEventListener() {},
+      removeEventListener() {},
+    };
+    controls = new OrbitControls(persp, fakeDom);
+    controls.minDistance = 0.05;
+    controls.maxDistance = 400;
+    // Simulate zoom/pan trap: target stuck right in front of camera far away from (0, 0, 0)
+    controls.target.set(9.96, 4.98, 9.96);
+    controls.syncFromCamera();
+    assert.ok(controls.radius < 0.1, 'controls should start trapped at tiny radius away from center');
+
+    const mockRenderer = {
+      detailMapsEnabled: false,
+      setSize() {},
+    };
+
+    viewport.perspCam = persp;
+    viewport.orthoCam = null;
+    viewport.camera = persp;
+    viewport.controls = controls;
+    viewport.renderer = mockRenderer;
+    viewport.gizmo = { _rect: { left: 10, top: 10, width: 100, height: 100 } };
+    cameraView.activeSceneCam = null;
+
+    const startPos = [persp.position.x, persp.position.y, persp.position.z];
+    const startQuat = [persp.quaternion.x, persp.quaternion.y, persp.quaternion.z, persp.quaternion.w];
+
+    refreshCamera();
+
+    // Camera must NOT teleport or rotate when refreshed
+    assert.deepEqual([persp.position.x, persp.position.y, persp.position.z], startPos);
+    assert.deepEqual([persp.quaternion.x, persp.quaternion.y, persp.quaternion.z, persp.quaternion.w], startQuat);
+    // Distance to center (0, 0, 0) = sqrt(10^2 + 5^2 + 10^2) = 15 must be recalculated
+    assert.ok(Math.abs(controls.radius - 15) < 1e-4, `expected radius ~15, got ${controls.radius}`);
+    assert.ok(controls.target.length() < 1e-2, 'target should realign to center along view ray');
+    assert.equal(mockRenderer.detailMapsEnabled, true);
+    assert.equal(viewport.gizmo._rect, null);
+
+    // Still camera keeps detail maps visible
+    assert.equal(syncDetailMapsCameraState(persp), true);
+    assert.equal(mockRenderer.detailMapsEnabled, true);
+
+    // Moving camera hides detail maps immediately
+    persp.position.x += 0.25;
+    assert.equal(syncDetailMapsCameraState(persp), false);
+    assert.equal(mockRenderer.detailMapsEnabled, false);
+
+    // Refresh again while still, then verify rotating hides detail maps
+    refreshCamera();
+    assert.equal(mockRenderer.detailMapsEnabled, true);
+    persp.rotation.y += 0.1;
+    assert.equal(syncDetailMapsCameraState(persp), false);
+    assert.equal(mockRenderer.detailMapsEnabled, false);
+
+    // Manual scene camera also keeps its pose and hides detail maps when moved
+    const manualCam = new PerspectiveCamera(35, 16 / 9, 0.1, 400);
+    manualCam.position.set(0, 4, 12);
+    manualCam.lookAt(0, 1, 0);
+    cameraView.activeSceneCam = manualCam;
+    cameraView.viewCam = null;
+    controls.camera = manualCam;
+    controls.syncTargetFromCamera(3);
+
+    refreshCamera();
+    assert.equal(cameraView.activeSceneCam, manualCam);
+    assert.deepEqual([manualCam.position.x, manualCam.position.y, manualCam.position.z], [0, 4, 12]);
+    assert.equal(mockRenderer.detailMapsEnabled, true);
+    assert.equal(syncDetailMapsCameraState(manualCam), true);
+
+    manualCam.position.z -= 0.5;
+    assert.equal(syncDetailMapsCameraState(manualCam), false);
+    assert.equal(mockRenderer.detailMapsEnabled, false);
+
+    hideDetailMaps();
+  } finally {
+    controls?.dispose?.();
+    viewport.perspCam = prev.perspCam;
+    viewport.orthoCam = prev.orthoCam;
+    viewport.camera = prev.camera;
+    viewport.controls = prev.controls;
+    viewport.renderer = prev.renderer;
+    viewport.gizmo = prev.gizmo;
+    viewport._detailMapsCamPose = prev.pose;
+    cameraView.activeSceneCam = prev.activeSceneCam;
+    cameraView.viewCam = prev.viewCam;
+  }
+});
+
+test('CSS compacts topbar and [data-layout-id] topbar buttons on vertical mobile screens while preserving 90-degree landscape sizing', () => {
+  const mobileCss = fs.readFileSync(path.join(ROOT_DIR, 'styles/mobile-landscape.css'), 'utf8');
+  assert.match(mobileCss, /@media\s*\(max-width:\s*560px\)[\s\S]*html:not\(\.is-mobile-landscape-90\)\s*\{\s*--topbar-h:\s*36px;/);
+  assert.match(mobileCss, /@media\s*\(max-width:\s*390px\)[\s\S]*html:not\(\.is-mobile-landscape-90\)\s+\.top-icon-btn[\s\S]*width:\s*22px;/);
+  assert.match(mobileCss, /html\.is-mobile-landscape-90\s+\.top-icon-btn\s*\{\s*width:\s*30px;/);
+
+  const layoutCss = fs.readFileSync(path.join(ROOT_DIR, 'styles/layout-editor.css'), 'utf8');
+  assert.match(layoutCss, /@media\s*\(max-width:\s*560px\)[\s\S]*html:not\(\.is-mobile-landscape-90\)\s+#topbar-left\s+\[data-layout-id\]/);
+  assert.match(layoutCss, /@media\s*\(max-width:\s*390px\)[\s\S]*html:not\(\.is-mobile-landscape-90\)\s+#topbar-right\s+\.top-icon-btn\[data-layout-id\]:not\(\[data-le-label="show"\]\)[\s\S]*width:\s*calc\(21px/);
 });

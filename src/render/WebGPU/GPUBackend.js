@@ -553,8 +553,21 @@ export class GPUBackend {
     const baseDefs = m.getDefines();
     const fog = r._fogOn && m.fog !== false;
     const neutral = Boolean(r.neutralLighting && m.lit);
+    const noDetail = r._detailMapsOn === false;
     const shadow = !neutral && r._shadowOn && m.lit && m.receiveShadow !== false && mesh.receiveShadow !== false;
     const defs = Object.assign({}, baseDefs);
+    if (noDetail) {
+      delete defs.USE_NORMALMAP;
+      delete defs.USE_NORMALMAP_UV1;
+      delete defs.USE_AOMAP;
+      delete defs.USE_AOMAP_UV1;
+      delete defs.USE_ROUGHNESSMAP;
+      delete defs.USE_ROUGHNESSMAP_UV1;
+      delete defs.USE_METALNESSMAP;
+      delete defs.USE_METALNESSMAP_UV1;
+      delete defs.USE_MRMAP;
+      delete defs.USE_MRMAP_UV1;
+    }
     if (fog) defs.USE_FOG = 1;
     if (shadow) defs.USE_SHADOW = 1;
     if (skin) defs.USE_SKINNING = 1;
@@ -565,7 +578,7 @@ export class GPUBackend {
     const bg2 = res.getGroup2BindGroup(m, texMask, matSlot);
 
     this._pendingDraws.push({
-      mesh, material: m, gg, instanced, skin, morph, defs, texMask,
+      mesh, material: m, gg, instanced, skin, morph, noDetail, defs, texMask,
       objOffset: objSlot.dynamicOffset, bg1,
       matOffset: matSlot.dynamicOffset, bg2,
       instBuf, instCount,
@@ -762,7 +775,7 @@ export class GPUBackend {
       const m = d.material;
       const ai = d.gg.attrInfo;
       const cullMode = side === 'double' ? 'none' : (side === 'back' ? 'front' : 'back');
-      const cacheKey = `${m.programKey}|${d.instanced ? 1 : 0}|${srgb ? 1 : 0}|${inputSrgb ? 1 : 0}|${d.defs.USE_FOG ? 1 : 0}|${d.defs.USE_SHADOW ? 1 : 0}|${d.defs.USE_NEUTRAL ? 1 : 0}|${d.skin ? 1 : 0}|${d.morph ? 1 : 0}|${d.texMask}|${ai.hasNormal ? 1 : 0}|${ai.hasUv ? 1 : 0}|${ai.colorSize}|${ai.hasUv1 ? 1 : 0}|${topology}|${cullMode}|${blendMode}|${m.depthTest ? 1 : 0}|${m.depthWrite ? 1 : 0}|${colorFormat}|${depthFormat || 'none'}`;
+      const cacheKey = `${m.programKey}|${d.instanced ? 1 : 0}|${srgb ? 1 : 0}|${inputSrgb ? 1 : 0}|${d.defs.USE_FOG ? 1 : 0}|${d.defs.USE_SHADOW ? 1 : 0}|${d.defs.USE_NEUTRAL ? 1 : 0}|${d.noDetail ? 0 : 1}|${d.skin ? 1 : 0}|${d.morph ? 1 : 0}|${d.texMask}|${ai.hasNormal ? 1 : 0}|${ai.hasUv ? 1 : 0}|${ai.colorSize}|${ai.hasUv1 ? 1 : 0}|${topology}|${cullMode}|${blendMode}|${m.depthTest ? 1 : 0}|${m.depthWrite ? 1 : 0}|${colorFormat}|${depthFormat || 'none'}`;
       const { template, custom } = this._resolveWgslTemplate(m);
       const pipeDefs = inputSrgb && !srgb ? { ...d.defs, INPUT_SRGB: 1 } : d.defs;
 

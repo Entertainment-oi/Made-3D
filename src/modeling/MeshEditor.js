@@ -10,6 +10,7 @@ import {
   snapshotMeshModelingState,
   restoreMeshModelingState,
   isSubsurfSupported,
+  isUntouchedDefaultSubsurf,
   adjustMeshVertexDensity,
 } from './SubdivisionSurface.js';
 import {
@@ -144,6 +145,11 @@ export class MeshEditor {
     this.clearSelection();
     this.hoverElement = null;
     this.hoverGizmo = null;
+    const prevMesh = this.mesh;
+    if (prevMesh && prevMesh !== mesh && isUntouchedDefaultSubsurf(prevMesh)) {
+      prevMesh._subsurf = null;
+      prevMesh._subsurfDirtyFromGeometry = false;
+    }
     if (!mesh || !isSubsurfSupported(mesh)) {
       this.mesh = null;
       this._attached?.onSelectionChange?.(this.getStats());

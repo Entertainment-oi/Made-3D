@@ -1,10 +1,11 @@
 import { RAD2DEG, DEG2RAD, HistoryManager } from '../../made3d.module.js';
 import { snapshotMeshModelingState } from '../../src/modules/modeling.js';
-import { dom, bindDoubleTap } from '../dom.js';
+import { dom, bindDoubleTap, setStatus } from '../dom.js';
 import { viewport, sceneStore, cameraView, sculpt, edit, snapshotLocal } from '../store.js';
 import { history } from '../history.js';
 import {
   resetCamera,
+  refreshCamera,
   setGizmoStyle,
   setGizmoMode,
   setEditPivotMode,
@@ -199,6 +200,10 @@ export function bindGizmoControls() {
 
   dom.btnDockDuplicate?.addEventListener('click', duplicateSelected);
   dom.btnResetCam?.addEventListener('click', resetCamera);
+  dom.btnRefreshCam?.addEventListener('click', () => {
+    refreshCamera();
+    setStatus('Cámara actualizada sin moverla; mapas visibles hasta mover la cámara.');
+  });
   dom.btnUndo?.addEventListener('click', () => history.undo());
   dom.btnRedo?.addEventListener('click', () => history.redo());
   dom.btnToolbarDelete?.addEventListener('click', () => {

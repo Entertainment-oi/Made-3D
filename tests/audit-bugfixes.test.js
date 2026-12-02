@@ -4,9 +4,12 @@ import {
   Scene,
   Mesh,
   BoxGeometry,
+  SphereGeometry,
   StandardMaterial,
   PointLight,
   PerspectiveCamera,
+  HistoryManager,
+  OrbitControls,
 } from '../made3d.module.js';
 import { GPUBackend } from '../src/render/WebGPU/GPUBackend.js';
 import { createProceduralEnvironment } from '../src/modules/environment.js';
@@ -14,13 +17,22 @@ import {
   serializeStudioScene,
   restoreProjectSceneData,
   ensureJsonSerializableSceneData,
+  createBlankProjectSceneData,
 } from '../editor/projectSerializer.js';
 import {
   serializeEditableMesh,
   deserializeEditableMesh,
 } from '../editor/project/serializer/geometry.js';
 import { estimateProjectBytes } from '../editor/projectStorage.js';
-import { EditableMesh, ensureEditableBase, syncMeshSubsurf, setMeshSubsurf } from '../src/modules/modeling.js';
+import {
+  EditableMesh,
+  MeshEditor,
+  ensureEditableBase,
+  isUntouchedDefaultSubsurf,
+  getMeshDensityInfo,
+  syncMeshSubsurf,
+  setMeshSubsurf,
+} from '../src/modules/modeling.js';
 import { dom } from '../editor/dom.js';
 import { viewport, sceneStore, lighting } from '../editor/store.js';
 import { isLightEnabled, setNeutralLightingMode } from '../editor/sceneActions.js';
@@ -374,4 +386,127 @@ test('serializeStudioScene y serializeEditableMesh evitan duplicar geometría y 
   });
   assert.ok(paintedScene.nodes[0].geometry, 'Mallas con atributo color deben conservar geometry');
 });
+
+test('entrar y salir de modo edición sin editar no altera subsurf ni cambia el peso del proyecto', () => {
+  for (const makeGeo of [() => new BoxGeometry(1.4, 1.4, 1.4), () => new SphereGeometry(1.1, 40, 28)]) {
+    const mesh = new Mesh(makeGeo(), new StandardMaterial({ color: 0xf59e0b }));
+    const scene = new Scene();
+    scene.add(mesh);
+
+    const beforeBytes = estimateProjectBytes(
+      serializeStudioScene({
+        viewport: { scene, perspCam: new PerspectiveCamera(), orthoHalfH: 5.5 },
+        sceneStore: { userObjects: [mesh], animations: [] },
+        lighting: { fogColorHex: '#000000' },
+        binaryTypedArrays: true,
+      }).nodes[0]
+    );
+
+    // En modo pose, getMeshDensityInfo no debe crear _subsurf
+    getMeshDensityInfo(mesh, null, { isEditable: false });
+    assert.equal(mesh._subsurf ?? null, null);
+
+    // Entrar a MeshEditor sin editar
+    const editor = new MeshEditor();
+    editor.setMesh(mesh);
+    assert.ok(mesh._subsurf, 'Al entrar en edición se prepara baseMesh');
+    assert.equal(isUntouchedDefaultSubsurf(mesh), true);
+
+    // Incluso si se serializa estando dentro de modo edición sin cambios, no debe guardar subsurf ni alterar geometry
+    const midEditScene = serializeStudioScene({
+      viewport: { scene, perspCam: new PerspectiveCamera(), orthoHalfH: 5.5 },
+      sceneStore: { userObjects: [mesh], animations: [] },
+      lighting: { fogColorHex: '#000000' },
+      binaryTypedArrays: true,
+    });
+    assert.equal(midEditScene.nodes[0].subsurf, undefined);
+    assert.ok(midEditScene.nodes[0].geometry);
+    assert.equal(estimateProjectBytes(midEditScene.nodes[0]), beforeBytes);
+
+    // Seleccionar caras/vértices o cambiar modo de selección sin modificar geometría sigue intacto
+    editor.selectAll();
+    editor.setSelectionMode('vertex');
+    assert.equal(isUntouchedDefaultSubsurf(mesh), true);
+
+    // Salir de MeshEditor limpia el _subsurf no modificado
+    editor.setMesh(null);
+    assert.equal(mesh._subsurf, null);
+
+    // Si sí se realiza una edición real, _subsurf se marca tocado y se conserva al salir
+    editor.setMesh(mesh);
+    editor.setSelectionMode('face');
+    editor.selectedFaces = new Set([0]);
+    const ext = editor.extrudeSelection(0.2);
+    assert.equal(ext.changed, true);
+    assert.equal(isUntouchedDefaultSubsurf(mesh), false);
+    editor.setMesh(null);
+    assert.ok(mesh._subsurf);
+  }
+});
+
+test('createBlankProjectSceneData usa arreglos tipados binarios igual que saveCurrentProject', () => {
+  const cubeBlank = createBlankProjectSceneData('cube');
+  const posData = cubeBlank.nodes[0].geometry.attributes.position.data;
+  assert.ok(posData && ArrayBuffer.isView(posData.data), 'createBlankProjectSceneData debe usar typed arrays binarios');
+
+  const roundTripBytes = estimateProjectBytes(cubeBlank.nodes[0]);
+  const mesh = new Mesh(new BoxGeometry(1.4, 1.4, 1.4), new StandardMaterial({ color: 0xf59e0b, shininess: 40 }));
+  mesh.name = 'Cubo 1';
+  mesh.position.set(0, 0.7, 0);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  const scene = new Scene();
+  scene.add(mesh);
+  const studioSerialized = serializeStudioScene({
+    viewport: { scene, perspCam: new PerspectiveCamera(), orthoHalfH: 5.5 },
+    sceneStore: { userObjects: [mesh], objectCounter: 1, animations: [] },
+    lighting: { fogColorHex: '#000000' },
+    binaryTypedArrays: true,
+  });
+  assert.equal(roundTripBytes, estimateProjectBytes(studioSerialized.nodes[0]));
+});
+
+test('HistoryManager.clear emite action clear y OrbitControls solo emite end tras interacción real', () => {
+  const hm = new HistoryManager();
+  const actions = [];
+  hm.on('change', (ev) => actions.push(ev.action));
+  hm.clear();
+  assert.deepEqual(actions, ['clear']);
+
+  const listeners = new Map();
+  const fakeDom = {
+    style: {},
+    clientHeight: 600,
+    addEventListener(type, fn) {
+      if (!listeners.has(type)) listeners.set(type, []);
+      listeners.get(type).push(fn);
+    },
+    removeEventListener() {},
+  };
+  const cam = new PerspectiveCamera();
+  cam.position.set(4, 3, 5);
+  const ctrl = new OrbitControls(cam, fakeDom);
+  let endCount = 0;
+  ctrl.on('end', () => { endCount += 1; });
+
+  ctrl.syncFromCamera();
+  ctrl.update();
+  assert.equal(endCount, 0, 'update/syncFromCamera no debe emitir end');
+
+  // Tap sin movimiento no debe emitir end
+  ctrl._onDown({ pointerId: 1, pointerType: 'mouse', button: 0, clientX: 100, clientY: 100 });
+  ctrl._onUp({ pointerId: 1 });
+  assert.equal(endCount, 0, 'tap sin arrastre no debe emitir end');
+
+  // Arrastre real sí debe emitir end al soltar
+  ctrl._onDown({ pointerId: 2, pointerType: 'mouse', button: 0, clientX: 100, clientY: 100 });
+  ctrl._onMove({ pointerId: 2, pointerType: 'mouse', clientX: 130, clientY: 110, shiftKey: false });
+  ctrl._onUp({ pointerId: 2 });
+  assert.equal(endCount, 1);
+
+  // Rueda del ratón emite end
+  ctrl._onWheel({ deltaY: 120, deltaMode: 0, preventDefault() {} });
+  assert.equal(endCount, 2);
+});
+
 

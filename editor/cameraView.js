@@ -175,8 +175,8 @@ export function updateViewfinderOverlay() {
     return null;
   }
   if (dom.cameraViewfinder && dom.cameraViewfinder.hidden) dom.cameraViewfinder.hidden = false;
-  const vpW = Math.max(1, dom.viewportWrap.clientWidth || dom.canvas.clientWidth || 1);
-  const vpH = Math.max(1, dom.viewportWrap.clientHeight || dom.canvas.clientHeight || 1);
+  const vpW = Math.max(1, dom.viewportWrap?.clientWidth || dom.canvas?.clientWidth || 1);
+  const vpH = Math.max(1, dom.viewportWrap?.clientHeight || dom.canvas?.clientHeight || 1);
   const { w: rw, h: rh } = getCameraResolution(cam);
   const frame = PerspectiveCamera.computeViewfinderFrame(vpW, vpH, rw / rh);
   const meta = getCameraMeta(cam);
@@ -188,16 +188,18 @@ export function updateViewfinderOverlay() {
 
   if (key !== _lastVfKey) {
     _lastVfKey = key;
-    dom.vfMaskTop.style.cssText = `left:0;top:0;width:100%;height:${Math.max(0, frame.top)}px;`;
-    dom.vfMaskBottom.style.cssText = `left:0;top:${frame.bottom}px;width:100%;height:${Math.max(0, vpH - frame.bottom)}px;`;
-    dom.vfMaskLeft.style.cssText = `left:0;top:${Math.max(0, frame.top)}px;width:${Math.max(0, frame.left)}px;height:${frame.height}px;`;
-    dom.vfMaskRight.style.cssText = `left:${frame.right}px;top:${Math.max(0, frame.top)}px;width:${Math.max(0, vpW - frame.right)}px;height:${frame.height}px;`;
-    dom.vfFrame.style.cssText = `left:${frame.left}px;top:${frame.top}px;width:${frame.width}px;height:${frame.height}px;`;
+    if (dom.vfMaskTop) dom.vfMaskTop.style.cssText = `left:0;top:0;width:100%;height:${Math.max(0, frame.top)}px;`;
+    if (dom.vfMaskBottom) dom.vfMaskBottom.style.cssText = `left:0;top:${frame.bottom}px;width:100%;height:${Math.max(0, vpH - frame.bottom)}px;`;
+    if (dom.vfMaskLeft) dom.vfMaskLeft.style.cssText = `left:0;top:${Math.max(0, frame.top)}px;width:${Math.max(0, frame.left)}px;height:${frame.height}px;`;
+    if (dom.vfMaskRight) dom.vfMaskRight.style.cssText = `left:${frame.right}px;top:${Math.max(0, frame.top)}px;width:${Math.max(0, vpW - frame.right)}px;height:${frame.height}px;`;
+    if (dom.vfFrame) dom.vfFrame.style.cssText = `left:${frame.left}px;top:${frame.top}px;width:${frame.width}px;height:${frame.height}px;`;
 
-    dom.vfThirds.hidden = !showThirds;
-    dom.vfLabel.textContent = `${camName} · ${rw}×${rh} · FOV ${fovDeg}°`;
-    dom.btnVfLock.classList.toggle('is-active', locked);
-    dom.btnVfLock.textContent = locked ? 'Cámara fijada' : 'Fijar cámara';
+    if (dom.vfThirds) dom.vfThirds.hidden = !showThirds;
+    if (dom.vfLabel) dom.vfLabel.textContent = `${camName} · ${rw}×${rh} · FOV ${fovDeg}°`;
+    if (dom.btnVfLock) {
+      dom.btnVfLock.classList.toggle('is-active', locked);
+      dom.btnVfLock.textContent = locked ? 'Cámara fijada' : 'Fijar cámara';
+    }
   }
 
   return { vpW, vpH, frameW: frame.width, frameH: frame.height };

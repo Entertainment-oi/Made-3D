@@ -122,13 +122,171 @@ export function selectObject(obj) {
   renderObjectList();
 }
 
+function snapshotDetailMapsPose(cam) {
+  if (!cam) return null;
+  return {
+    cam,
+    px: cam.position?.x || 0,
+    py: cam.position?.y || 0,
+    pz: cam.position?.z || 0,
+    qx: cam.quaternion?.x || 0,
+    qy: cam.quaternion?.y || 0,
+    qz: cam.quaternion?.z || 0,
+    qw: cam.quaternion?.w ?? 1,
+    fov: cam.fov,
+    top: cam.top,
+    bottom: cam.bottom,
+    left: cam.left,
+    right: cam.right,
+  };
+}
+
+export function hideDetailMaps() {
+  if (viewport.renderer) {
+    viewport.renderer.detailMapsEnabled = false;
+  }
+  viewport._detailMapsCamPose = null;
+  if (dom.btnRefreshCam) {
+    dom.btnRefreshCam.classList.remove('is-active');
+  }
+}
+
+export function syncDetailMapsCameraState(activeCam = null) {
+  const renderer = viewport.renderer;
+  if (!renderer || !renderer.detailMapsEnabled) {
+    if (dom.btnRefreshCam?.classList.contains('is-active')) {
+      dom.btnRefreshCam.classList.remove('is-active');
+    }
+    viewport._detailMapsCamPose = null;
+    return false;
+  }
+
+  const cam = activeCam || (cameraView.activeSceneCam ? (cameraView.viewCam || cameraView.activeSceneCam) : viewport.camera);
+  const controls = viewport.controls;
+  const isInteracting = Boolean(
+    controls &&
+    (controls._didInteract ||
+      Math.abs(controls._dTheta || 0) > 1e-5 ||
+      Math.abs(controls._dPhi || 0) > 1e-5)
+  );
+  if (isInteracting || !cam) {
+    hideDetailMaps();
+    return false;
+  }
+
+  const pose = viewport._detailMapsCamPose;
+  if (!pose) {
+    viewport._detailMapsCamPose = snapshotDetailMapsPose(cam);
+    return true;
+  }
+
+  const dx = (cam.position?.x || 0) - pose.px;
+  const dy = (cam.position?.y || 0) - pose.py;
+  const dz = (cam.position?.z || 0) - pose.pz;
+  const posMoved = dx * dx + dy * dy + dz * dz > 1e-8;
+
+  const qDot =
+    (cam.quaternion?.x || 0) * pose.qx +
+    (cam.quaternion?.y || 0) * pose.qy +
+    (cam.quaternion?.z || 0) * pose.qz +
+    (cam.quaternion?.w ?? 1) * pose.qw;
+  const rotMoved = 1 - Math.abs(qDot) > 1e-7;
+
+  const projChanged =
+    Math.abs((cam.fov ?? 0) - (pose.fov ?? 0)) > 1e-4 ||
+    Math.abs((cam.top ?? 0) - (pose.top ?? 0)) > 1e-4 ||
+    Math.abs((cam.bottom ?? 0) - (pose.bottom ?? 0)) > 1e-4 ||
+    Math.abs((cam.left ?? 0) - (pose.left ?? 0)) > 1e-4 ||
+    Math.abs((cam.right ?? 0) - (pose.right ?? 0)) > 1e-4;
+
+  if (cam !== pose.cam || posMoved || rotMoved || projChanged) {
+    hideDetailMaps();
+    return false;
+  }
+  return true;
+}
+
+export function refreshCamera() {
+  const controls = viewport.controls;
+  if (controls) {
+    controls._dTheta = 0;
+    controls._dPhi = 0;
+    controls._ptrs?.clear?.();
+    controls._pinch = 0;
+    controls._didInteract = false;
+    if (!cameraView.activeSceneCam) {
+      controls.enabled = true;
+      if (viewport.camera) {
+        controls.camera = viewport.camera;
+      }
+    }
+    controls.recalculateDistanceToCenter?.();
+  }
+  if (viewport.gizmo) {
+    viewport.gizmo._rect = null;
+  }
+  resizeRenderer();
+
+  let activeCam = viewport.camera;
+  if (cameraView.activeSceneCam) {
+    const vf = updateViewfinderOverlay();
+    if (vf && cameraView.viewCam) {
+      cameraView.viewCam.syncFromViewfinder(cameraView.activeSceneCam, vf.vpW, vf.vpH, vf.frameH);
+      activeCam = cameraView.viewCam;
+    } else {
+      activeCam = cameraView.activeSceneCam;
+    }
+  }
+
+  if (viewport.renderer) {
+    viewport.renderer.detailMapsEnabled = true;
+  }
+  viewport._detailMapsCamPose = snapshotDetailMapsPose(activeCam);
+  if (dom.btnRefreshCam) {
+    dom.btnRefreshCam.classList.add('is-active');
+  }
+  return activeCam;
+}
+
 export function resetCamera() {
   if (cameraView.activeSceneCam) {
     exitCameraView({ restoreSnapshot: false });
   }
-  viewport.camera.position.set(6.5, 4.8, 8.2);
-  viewport.controls.target.set(0, 0, 0);
-  viewport.controls.syncFromCamera();
+  if (viewport.controls) {
+    viewport.controls._dTheta = 0;
+    viewport.controls._dPhi = 0;
+    viewport.controls._ptrs?.clear?.();
+    viewport.controls._pinch = 0;
+    viewport.controls._didInteract = false;
+    viewport.controls.enabled = true;
+    if (viewport.camera) {
+      viewport.controls.camera = viewport.camera;
+    }
+  }
+  if (viewport.orthoCam) {
+    viewport.orthoHalfH = 5.5;
+    viewport.orthoCam.top = viewport.orthoHalfH;
+    viewport.orthoCam.bottom = -viewport.orthoHalfH;
+  }
+  if (viewport.camera) {
+    viewport.camera.position.set(6.5, 4.8, 8.2);
+  }
+  if (viewport.perspCam && viewport.perspCam !== viewport.camera) {
+    viewport.perspCam.position.set(6.5, 4.8, 8.2);
+  }
+  if (viewport.orthoCam && viewport.orthoCam !== viewport.camera) {
+    viewport.orthoCam.position.set(6.5, 4.8, 8.2);
+  }
+  if (viewport.controls) {
+    viewport.controls.target.set(0, 0, 0);
+    viewport.controls.syncFromCamera?.();
+    viewport.controls.update?.();
+  }
+  if (viewport.gizmo) {
+    viewport.gizmo._rect = null;
+  }
+  resizeRenderer();
+  hideDetailMaps();
 }
 
 export function focusOnObject(obj) {
@@ -137,6 +295,7 @@ export function focusOnObject(obj) {
     exitCameraView({ restoreSnapshot: false });
   }
   viewport.controls?.focusOnObject(obj);
+  hideDetailMaps();
 }
 
 export function syncEditPivotUI() {
@@ -354,6 +513,7 @@ export async function initEngine(backendPref = 'auto') {
       antialias: true,
       neutralLighting: Boolean(lighting.neutralMode),
       shadowsEnabled: Boolean(lighting.shadowsEnabled),
+      detailMapsEnabled: false,
     });
     renderer.onContextLost = () => {
       showFallback('Se perdió el contexto gráfico. Puedes reintentar o recargar la página.');
@@ -362,6 +522,7 @@ export async function initEngine(backendPref = 'auto') {
       hideFallback();
     };
     viewport.renderer = renderer;
+    hideDetailMaps();
     viewport.ktx2Loader = null;
     viewport.dracoLoader = null;
   } catch (err) {
@@ -504,6 +665,7 @@ export async function switchRenderBackend(backendPref = 'auto') {
     antialias: true,
     neutralLighting: Boolean(lighting.neutralMode),
     shadowsEnabled: Boolean(lighting.shadowsEnabled),
+    detailMapsEnabled: false,
   });
   nextRenderer.clearColor = clearColor;
   nextRenderer.onContextLost = () => {
@@ -522,6 +684,7 @@ export async function switchRenderBackend(backendPref = 'auto') {
   oldCanvas.replaceWith(nextCanvas);
   dom.canvas = nextCanvas;
   viewport.renderer = nextRenderer;
+  hideDetailMaps();
   if (viewport.ktx2Loader) {
     viewport.ktx2Loader.detectSupport(nextRenderer);
   }

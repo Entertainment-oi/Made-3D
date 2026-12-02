@@ -23,6 +23,7 @@ export class OrbitControls extends EventEmitter {
     this._pinch = 0; this._mid = [0, 0];
     this._dTheta = 0; this._dPhi = 0;
     this._lastState = null;
+    this._didInteract = false;
     this.syncFromCamera();
 
     dom.style.touchAction = 'none';
@@ -41,7 +42,7 @@ export class OrbitControls extends EventEmitter {
     };
     this._wheel = (e) => this._onWheel(e);
     this._ctx = (e) => e.preventDefault();
-    this._blur = () => { this._ptrs.clear(); this._pinch = 0; };
+    this._blur = () => { this._ptrs.clear(); this._pinch = 0; this._didInteract = false; };
     dom.addEventListener('pointerdown', this._down);
     dom.addEventListener('pointermove', this._move);
     dom.addEventListener('pointerup', this._up);
@@ -70,6 +71,20 @@ export class OrbitControls extends EventEmitter {
     const dist = Math.max(0.05, distance !== null && distance !== undefined ? distance : (this.radius || 6));
     _v.set(0, 0, -1).applyQuaternion(this.camera.quaternion).normalize();
     this.target.copy(this.camera.position).addScaledVector(_v, dist);
+    return this.syncFromCamera();
+  }
+
+  recalculateDistanceToCenter() {
+    if (!this.camera) return this;
+    this.camera.updateMatrixWorld?.();
+    _v.set(0, 0, -1).applyQuaternion(this.camera.quaternion).normalize();
+    const p = this.camera.position;
+    const posLen = p.length();
+    const proj = -(p.x * _v.x + p.y * _v.y + p.z * _v.z);
+    const minD = Math.max(0.05, this.minDistance || 0.05);
+    const rawDist = proj > minD ? proj : (posLen > minD ? posLen : minD);
+    const dist = clamp(rawDist, minD, this.maxDistance);
+    this.target.copy(p).addScaledVector(_v, dist);
     return this.syncFromCamera();
   }
 
@@ -171,21 +186,29 @@ export class OrbitControls extends EventEmitter {
     const pt = clientToViewportPoint(e);
     const dx = pt.x - p.x, dy = pt.y - p.y;
     if (this._ptrs.size === 1) {
+      if (Math.abs(dx) > 0 || Math.abs(dy) > 0) this._didInteract = true;
       if (p.button === 2 || e.shiftKey) this._pan(dx, dy); else this._rotate(dx, dy);
     }
     p.x = pt.x; p.y = pt.y;
     if (this._ptrs.size === 2) {
       const [a, b] = [...this._ptrs.values()];
       const d = Math.hypot(a.x - b.x, a.y - b.y), mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+      if (Math.abs(mx - this._mid[0]) > 0 || Math.abs(my - this._mid[1]) > 0 || (this._pinch > 0 && d > 0 && Math.abs(d - this._pinch) > 0)) {
+        this._didInteract = true;
+      }
       if (this._pinch > 0 && d > 0) this._zoom(Math.pow(this._pinch / d, this.zoomSpeed));
       this._pan(mx - this._mid[0], my - this._mid[1]);
       this._pinch = d; this._mid = [mx, my];
     }
   }
   _onUp(e) {
-    this._ptrs.delete(e.pointerId);
+    const hadPtr = this._ptrs.delete(e.pointerId);
     if (this.dom.hasPointerCapture && this.dom.hasPointerCapture(e.pointerId)) this.dom.releasePointerCapture(e.pointerId);
     if (this._ptrs.size === 1) this._pinch = 0;
+    if (hadPtr && this._ptrs.size === 0 && this._didInteract) {
+      this._didInteract = false;
+      this.emit('end');
+    }
   }
   cancelPointer(pointerId) {
     this._ptrs.delete(pointerId);
@@ -195,12 +218,14 @@ export class OrbitControls extends EventEmitter {
       }
     } catch (_) {}
     if (this._ptrs.size <= 1) this._pinch = 0;
+    if (this._ptrs.size === 0) this._didInteract = false;
   }
   _onWheel(e) {
     if (!this.enabled) return;
     e.preventDefault();
     const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 120 : e.deltaY;
     this._zoom(Math.pow(1.0018, dy * this.zoomSpeed));
+    if (Math.abs(dy) > 0) this.emit('end');
   }
   dispose() {
     const d = this.dom;

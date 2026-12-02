@@ -49,6 +49,7 @@ export const DEFAULT_LAYOUT_CONTAINERS = Object.freeze({
     'btn-nav-mode',
   ]),
   'topbar-right': Object.freeze([
+    'btn-refresh-camera',
     'btn-quick-save-project',
     'btn-nav-settings',
     'btn-nav-outliner',
@@ -73,6 +74,7 @@ export const LAYOUT_ITEM_META = Object.freeze({
   'btn-nav-scene': { label: 'Escena', defaultContainer: 'topbar-left' },
   'btn-nav-object': { label: 'Objeto', defaultContainer: 'topbar-left' },
   'btn-nav-mode': { label: 'Modo', defaultContainer: 'topbar-left' },
+  'btn-refresh-camera': { label: 'Refrescar cámara', defaultContainer: 'topbar-right' },
   'btn-quick-save-project': { label: 'Guardar', defaultContainer: 'topbar-right' },
   'btn-nav-settings': { label: 'Ajustes', defaultContainer: 'topbar-right' },
   'btn-nav-outliner': { label: 'Lista / Outliner', defaultContainer: 'topbar-right' },

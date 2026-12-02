@@ -25,6 +25,8 @@ export {
   catmullClark,
   getMeshSubsurf,
   isSubsurfSupported,
+  isUntouchedDefaultSubsurf,
+  markSubsurfTouched,
   ensureEditableBase,
   syncEditableBaseFromGeometry,
   syncMeshSubsurf,

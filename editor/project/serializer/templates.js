@@ -11,6 +11,7 @@ import {
   DirectionalLight,
   PointLight,
   BoxGeometry,
+  PlaneGeometry,
   SphereGeometry,
   autoScaleObject,
   loadGLTFLoader,
@@ -188,6 +189,7 @@ export function createBlankProjectSceneData(template = 'empty') {
     cameraView: null,
     timeline: null,
     getCameraMeta: null,
+    binaryTypedArrays: true,
   });
   serialized.stage = base.stage;
   serialized.environment = base.environment;
@@ -250,9 +252,23 @@ export async function renderThumbnailFromSceneData(sceneData, { width = 360, hei
     };
     fakeViewport.camera = fakeViewport.perspCam;
 
+    const floor = new Mesh(
+      new PlaneGeometry(40, 40),
+      new StandardMaterial({ color: 0x16181d, shininess: 8 })
+    );
+    floor.name = 'Piso';
+    floor.rotation.x = -Math.PI / 2;
+    floor.receiveShadow = true;
+    floor.castShadow = false;
+    floor.pickable = false;
+    floor.exportable = false;
+    floor.isFloor = true;
+    floor.visible = sceneData.stage?.floorVisible !== false;
+    scene.add(floor);
+
     const fakeStore = {
       grid: null,
-      floor: null,
+      floor,
       userObjects: [],
       spinObjects: new Set(),
       selected: null,

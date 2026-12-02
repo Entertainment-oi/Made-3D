@@ -299,7 +299,9 @@ export function getMeshDensityInfo(
   requestedPct = null,
   { isEditable = false, baseMeshOverride = null } = {}
 ) {
-  const mod = mesh ? (mesh._subsurf?.baseMesh ? mesh._subsurf : ensureEditableBase(mesh)) : null;
+  const mod = mesh
+    ? (mesh._subsurf?.baseMesh ? mesh._subsurf : (isEditable ? ensureEditableBase(mesh) : null))
+    : null;
   const base = baseMeshOverride || mod?.baseMesh || null;
   const baseVerts = base ? base.verts.length : 0;
   const originVerts = base ? (base._densityOrigin ? base._densityOrigin.verts.length : baseVerts) : 0;

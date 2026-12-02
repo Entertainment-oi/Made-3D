@@ -121,7 +121,7 @@ export class Renderer {
     this._envShVec4 = new Float32Array(36);
     this._pointShadowVPs = Array.from({ length: 6 }, () => new Mat4());
     this._shadowRange = { near: 0.15, far: 35 };
-    this._dummyBlackTex = new Texture({
+    this._dummyBlackTex = new Texture(null, {
       mipmaps: [{ data: new Uint8Array([0, 0, 0, 255]), width: 1, height: 1 }],
       width: 1,
       height: 1,
@@ -148,6 +148,8 @@ export class Renderer {
     this._lockedCaptureSize = null;
     this.neutralLighting = Boolean(opts.neutralLighting);
     this.shadowsEnabled = opts.shadowsEnabled !== undefined ? Boolean(opts.shadowsEnabled) : true;
+    this.detailMapsEnabled = opts.detailMapsEnabled !== undefined ? Boolean(opts.detailMapsEnabled) : true;
+    this._detailMapsOn = this.detailMapsEnabled;
     this.backend = null;
 
     if (!opts._deferBackend) {
@@ -494,9 +496,13 @@ export class Renderer {
       g.uFogDensity = fog.density || 0;
     }
 
+    const useDetailMaps =
+      opts.detailMapsEnabled !== undefined ? Boolean(opts.detailMapsEnabled) : this.detailMapsEnabled !== false;
+    this._detailMapsOn = useDetailMaps;
+
     this._shadowOn = false;
     info.shadowMapSize = 0;
-    if (this._shadowLightIndex >= 0 && this._shadowLight) {
+    if (useDetailMaps && this._shadowLightIndex >= 0 && this._shadowLight) {
       let sm = null;
       const isPointShadow = this._shadowLight.type === 'point' || this._shadowLight.isPointLight;
       const prevShadow = this._lastShadowInfo;

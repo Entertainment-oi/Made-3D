@@ -18,6 +18,9 @@ import {
   resumeRigWeightPaintAfterSave,
   exitRigWeightPaintOnLeave,
 } from './rigController.js';
+import { setEditMode } from './editController.js';
+import { setSculptMode } from './sculptController.js';
+import { setPaintMode } from './paintController.js';
 import { history } from './history.js';
 import {
   selectObject,
@@ -281,6 +284,8 @@ export async function initStudioProject({ preload = false } = {}) {
     }
   }
 
+  projectState.dirty = false;
+  projectState.cameraDirty = false;
   syncViewportContextMenu();
   if (!preload) {
     bindProjectUI();
@@ -293,7 +298,10 @@ function bindProjectUI() {
   _bound = true;
 
   // Auto-guardado solo tras cambios reales en el historial, en momentos inactivos
-  history.on('change', () => markProjectDirty());
+  history.on('change', (ev) => {
+    if (ev?.action === 'clear') return;
+    markProjectDirty();
+  });
 
   // Al mover la cámara solo marcamos cameraDirty (sin re-serializar geometrías/texturas cada vez)
   if (viewport.controls && typeof viewport.controls.addEventListener === 'function') {
@@ -317,13 +325,22 @@ function bindProjectUI() {
     if (e && (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)) return;
     e?.preventDefault?.();
     closeAllPopovers();
+    if (edit.active) setEditMode(false);
+    if (sculpt.active) setSculptMode(false);
+    if (paint.active) setPaintMode(false);
     exitRigWeightPaintOnLeave();
+    const needsSave = Boolean(
+      projectState.dirty ||
+        projectState.cameraDirty ||
+        !projectState.currentProject ||
+        !projectState.currentProject.thumbnail
+    );
     void navigateWithPreload('./index.html', {
       targetKind: 'projects',
-      message: 'Guardando vista del proyecto...',
+      message: needsSave ? 'Guardando vista del proyecto...' : 'Volviendo a proyectos...',
       preloadMessage: 'Verificando orientación y cargando proyectos...',
       nextBootMessage: 'Abriendo gestor de proyectos...',
-      beforePreload: () => saveCurrentProject({ silent: true }),
+      beforePreload: needsSave ? () => saveCurrentProject({ silent: true }) : null,
     });
   };
 

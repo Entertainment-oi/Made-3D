@@ -39,3 +39,4 @@ export {
   serializeIkRigData,
   deserializeIkRigData,
 } from '../objects/rigging/ikSolver.js';
+export { createSampleIkModel } from '../objects/rigging/ikSampleModel.js';

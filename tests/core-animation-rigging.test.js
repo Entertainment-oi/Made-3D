@@ -3269,6 +3269,82 @@ test('IK: solver 2-huesos, polo de codo/rodilla, OrbitControls 2D, SkeletonHelpe
   );
 });
 
+test('Plantilla de proyecto nuevo "rig" genera modelo humanoide IK listo para posar y restaurar', async () => {
+  const { Rigger, hasAnyIkRig, findIkConfigForBone, solveTwoBoneChain, isIkBone } = await loadRigging();
+  const { createBlankProjectSceneData, restoreProjectSceneData } = await import('../editor/projectSerializer.js');
+
+  const directModel = Rigger.createSampleIkModel();
+  assert.equal(directModel.isSkinnedMesh, true);
+  assert.equal(directModel.skeleton.bones.length, 15);
+  assert.equal(hasAnyIkRig(directModel), true);
+  assert.equal(directModel.userData.ikRig.chains.length, 4);
+  assert.equal(directModel.userData.ikRig.markers.length, 15);
+
+  const sw = directModel.geometry.attributes.skinWeight.array;
+  const vCount = directModel.geometry.attributes.position.count;
+  assert.ok(vCount > 400, 'el modelo humanoide IK debe tener malla articulada suficiente');
+  for (let v = 0; v < vCount; v++) {
+    const sum = sw[v * 4] + sw[v * 4 + 1] + sw[v * 4 + 2] + sw[v * 4 + 3];
+    assert.ok(Math.abs(sum - 1) < 1e-4, `peso normalizado en vértice ${v} = ${sum}`);
+  }
+
+  const tplData = createBlankProjectSceneData('rig');
+  const scene = new Scene();
+  const cam = new PerspectiveCamera(50, 16 / 9, 0.05, 800);
+  const store = {
+    userObjects: [],
+    spinObjects: new Set(),
+    objectCounter: 0,
+    folderCounter: 0,
+    cameraCounter: 0,
+    lightCounter: 0,
+    grid: { visible: true },
+    floor: { visible: true },
+    animations: [],
+  };
+
+  await restoreProjectSceneData(tplData, {
+    viewport: {
+      scene,
+      perspCam: cam,
+      orthoCam: null,
+      camera: cam,
+      controls: { camera: cam, target: { set() {} }, syncFromCamera() {} },
+    },
+    sceneStore: store,
+    lighting: { fogColorHex: '#000000', fogEnabled: false, fogFar: 38, neutralMode: true },
+    cameraView: {},
+    timeline: null,
+  });
+
+  const restored = store.userObjects[0];
+  assert.ok(restored && restored.isSkinnedMesh);
+  assert.equal(restored.name, 'Personaje IK');
+  assert.equal(hasAnyIkRig(restored), true);
+  assert.equal(restored.userData.ikRig.chains.length, 4);
+
+  const wristR = restored.skeleton.bones.find((b) => b.name === 'Muñeca_R');
+  const footL = restored.skeleton.bones.find((b) => b.name === 'Pie_L');
+  assert.ok(wristR && isIkBone(wristR));
+  assert.ok(footL && isIkBone(footL));
+
+  const wristCfg = findIkConfigForBone(wristR, scene);
+  const footCfg = findIkConfigForBone(footL, scene);
+  assert.equal(wristCfg?.role, 'effector');
+  assert.equal(footCfg?.role, 'effector');
+
+  const handTarget = new Vec3(0.55, 1.35, 0.35);
+  assert.equal(solveTwoBoneChain(wristCfg.chain, handTarget, wristCfg.root, { keepEndWorldRot: true, refreshSkin: true }), true);
+  restored.updateMatrixWorld(true, true);
+  assert.ok(wristR.getWorldPosition(new Vec3()).distanceTo(handTarget) < 1e-2);
+
+  const footTarget = new Vec3(-0.18, 0.42, 0.28);
+  assert.equal(solveTwoBoneChain(footCfg.chain, footTarget, footCfg.root, { keepEndWorldRot: true, refreshSkin: true }), true);
+  restored.updateMatrixWorld(true, true);
+  assert.ok(footL.getWorldPosition(new Vec3()).distanceTo(footTarget) < 1e-2);
+});
+
+
 
 
 

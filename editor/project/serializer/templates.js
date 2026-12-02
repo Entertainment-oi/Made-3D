@@ -168,12 +168,12 @@ export function createBlankProjectSceneData(template = 'empty') {
     base.viewportCamera.position = [3.8, 2.5, 4.6];
     base.viewportCamera.target = [0, 1.1, 0];
   } else if (template === 'rig') {
-    const rig = Rigger.createSampleRig({ color: 0x38bdf8, shininess: 42 });
-    rig.name = 'Rig prueba';
+    const rig = Rigger.createSampleIkModel({ color: 0x38bdf8, shininess: 42 });
+    rig.name = 'Personaje IK';
     scene.add(rig);
     userObjects.push(rig);
-    base.viewportCamera.position = [4.4, 2.6, 5.4];
-    base.viewportCamera.target = [0, 1.1, 0];
+    base.viewportCamera.position = [3.6, 1.9, 4.4];
+    base.viewportCamera.target = [0, 0.98, 0];
   }
 
   const serialized = serializeStudioScene({

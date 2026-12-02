@@ -739,15 +739,15 @@ export async function addText3D(opts = {}) {
 }
 
 export function addTestRig(opts = {}) {
-  const skinned = Rigger.createSampleRig({
+  const skinned = Rigger.createSampleIkModel({
     color: opts.color ?? 0x38bdf8,
     shininess: opts.shininess ?? 42,
     position: opts.position ?? null,
   });
-  registerUserObject(skinned, 'Rig prueba', Boolean(opts.recordHistory));
+  registerUserObject(skinned, 'Personaje IK', Boolean(opts.recordHistory));
   selectObject(skinned);
-  setGizmoMode('rotate');
-  setStatus('Rig de prueba añadido con huesos.');
+  setGizmoMode('translate');
+  setStatus('Modelo IK de prueba añadido.');
   return skinned;
 }
 

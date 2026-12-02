@@ -49,6 +49,7 @@ import {
   pickEndpoint2D,
   renderRigOverlay,
 } from './rigging/rigOverlay.js';
+import { createSampleIkModel } from './rigging/ikSampleModel.js';
 
 export {
   RIG_STRENGTH_MIN,
@@ -1440,5 +1441,13 @@ export class Rigger {
       skinned.matrixWorld.clone()
     );
     return skinned;
+  }
+
+  /**
+   * Construye un modelo humanoide de prueba con rig IK completo de 15 huesos (brazos, piernas,
+   * espalda, pelvis y cabeza) listo para posar y animar en modo IK.
+   */
+  static createSampleIkModel(opts = {}) {
+    return createSampleIkModel(opts);
   }
 }

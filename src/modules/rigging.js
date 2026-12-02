@@ -21,3 +21,21 @@ export {
   rigStrengthToSlider,
   formatRigStrength,
 } from '../objects/Rigger.js';
+export {
+  IK_COLOR_HEX,
+  IK_TEMPLATE_JOINTS,
+  IK_TEMPLATE_LINKS,
+  IK_CHAIN_DEFS,
+  isIkBone,
+  getIkBoneColor,
+  hasAnyIkRig,
+  collectIkRootNodes,
+  findIkConfigForBone,
+  createTwoBoneChainData,
+  solveTwoBoneChain,
+  updateChainPoleFromMidWorld,
+  refreshSkeletonsForRoot,
+  cloneIkRigData,
+  serializeIkRigData,
+  deserializeIkRigData,
+} from '../objects/rigging/ikSolver.js';

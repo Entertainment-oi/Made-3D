@@ -1,6 +1,8 @@
 import {
   Rigger,
+  findIkConfigForBone,
   formatRigStrength,
+  hasAnyIkRig,
   rigSliderToStrength,
   rigStrengthToSlider,
 } from '../src/modules/rigging.js';
@@ -24,6 +26,14 @@ import { setSculptMode, syncSculptUI } from './sculptController.js';
 import { setEditMode, syncEditUI } from './editController.js';
 import { syncSelectedUI, syncAppModeUI, syncGizmoXyzPanel, renderObjectList } from './inspectorUI.js';
 import { syncRangeVisual } from './ui/rangeControls.js';
+import {
+  bindIkSetupEvents,
+  cancelIkSetupMode,
+  enterIkSetupMode,
+  isIkSetupActive,
+  renderIkSetupOverlay,
+  syncIkSetupUI,
+} from './rig/ikSetup.js';
 
 function pauseAnimationsForRig() {
   if (timeline.playing) {
@@ -36,6 +46,29 @@ function pauseAnimationsForRig() {
 }
 
 let _bound = false;
+let _pendingRigRoot = null;
+
+export function closeRigModeChoiceModal() {
+  _pendingRigRoot = null;
+  if (dom.rigModeChoiceModal) {
+    dom.rigModeChoiceModal.hidden = true;
+  }
+}
+
+function openRigModeChoiceModal(root, hasExistingRig) {
+  _pendingRigRoot = root;
+  if (dom.rigModeChoiceTitle) {
+    dom.rigModeChoiceTitle.textContent = hasExistingRig ? 'Editar rigging' : 'Tipo de esqueleto';
+  }
+  if (dom.rigModeChoiceSub) {
+    dom.rigModeChoiceSub.textContent = hasExistingRig
+      ? '¿Deseas editar el rigging de este modelo?'
+      : 'Elige cómo deseas crear el esqueleto de este modelo:';
+  }
+  if (dom.rigModeChoiceModal) {
+    dom.rigModeChoiceModal.hidden = false;
+  }
+}
 
 export function getRigContext() {
   const sel = sceneStore.selected;
@@ -143,7 +176,8 @@ export function bindRigToMesh() {
   }
   if (viewport.gizmo) {
     viewport.gizmo.attach(sceneStore.selectedList.length ? sceneStore.selectedList : sceneStore.selected);
-    if (viewport.gizmo.mode === 'translate') {
+    const ikSelected = Boolean(sceneStore.selected && findIkConfigForBone(sceneStore.selected, viewport.scene));
+    if (!ikSelected && !hasAnyIkRig(ctx.root) && viewport.gizmo.mode === 'translate') {
       viewport.gizmo.setMode('rotate');
       document.querySelectorAll('.seg-btn[data-mode]').forEach((btn) => {
         btn.classList.toggle('is-active', btn.dataset.mode === 'rotate');
@@ -193,6 +227,13 @@ export function bindRigToMesh() {
 }
 
 export function syncRigUI() {
+  if (isIkSetupActive()) {
+    if (dom.rigToolBar) dom.rigToolBar.hidden = true;
+    if (dom.rigWeightsBar) dom.rigWeightsBar.hidden = true;
+    syncIkSetupUI();
+    return;
+  }
+
   const active = Boolean(rig.active);
   const ed = rig.rigger;
 
@@ -214,6 +255,8 @@ export function syncRigUI() {
 
   if (dom.rigToolBar) dom.rigToolBar.hidden = !active;
   if (dom.rigWeightsBar) dom.rigWeightsBar.hidden = !(active && ed.weightPaint);
+  if (dom.rigIkBar) dom.rigIkBar.hidden = true;
+  if (dom.ikViewGizmo) dom.ikViewGizmo.hidden = true;
 
   if (dom.btnRigBone) dom.btnRigBone.classList.toggle('is-active', active && ed.boneTool);
   if (dom.btnRigMirror) dom.btnRigMirror.classList.toggle('is-active', ed.mirror);
@@ -226,7 +269,9 @@ export function syncRigUI() {
   if (dom.btnRigSmoothWeights) {
     dom.btnRigSmoothWeights.classList.toggle('is-active', ed.weightBrushMode === 'smooth');
   }
-  if (dom.btnRigEraser) dom.btnRigEraser.classList.toggle('is-active', ed.weightBrushMode === 'erase');
+  if (dom.btnRigEraser) {
+    dom.btnRigEraser.classList.toggle('is-active', ed.weightBrushMode === 'erase');
+  }
 
   if (dom.rigBrushSize) {
     dom.rigBrushSize.value = String(ed.brushSize);
@@ -261,24 +306,20 @@ export function syncRigUI() {
   dom.viewportWrap?.classList.toggle('is-sculpt-cursor', active && ed.weightPaint);
 }
 
-export function setRigMode(enabled) {
-  const next = Boolean(enabled);
+function activateFkRigMode(preferredRoot = null) {
   const wasActive = rig.active;
-
-  if (next) {
-    pauseAnimationsForRig();
-  }
-  if (next && cameraView.activeSceneCam) exitCameraView();
-  if (next && edit.active) setEditMode(false);
-  if (next && sculpt.active) setSculptMode(false);
-  if (next && paint.active) history._hooks.setPaintMode?.(false);
+  pauseAnimationsForRig();
+  if (cameraView.activeSceneCam) exitCameraView();
+  if (edit.active) setEditMode(false);
+  if (sculpt.active) setSculptMode(false);
+  if (paint.active) history._hooks.setPaintMode?.(false);
   if (viewport.gizmo?.drag) {
     viewport.gizmo.cancel();
     if (dom.gizmoReadout) dom.gizmoReadout.hidden = true;
   }
 
-  if (next) {
-    const ctx = getRigContext();
+  if (preferredRoot && isInScene(preferredRoot)) {
+    const ctx = Rigger.collectContext(preferredRoot, sceneStore.selected, isInScene);
     if (ctx.root && (!sceneStore.selected || !isInScene(sceneStore.selected))) {
       sceneStore.selected = ctx.mesh || ctx.root;
       sceneStore.selectedList = [sceneStore.selected];
@@ -288,31 +329,93 @@ export function setRigMode(enabled) {
     }
   }
 
-  rig.active = next;
-  rig.rigger.setEnabled(next && !viewport.isLayoutEditor);
+  rig.active = true;
+  rig.rigger.setEnabled(!viewport.isLayoutEditor);
 
   if (viewport.controls) {
     viewport.controls.enabled = !(cameraView.activeSceneCam && cameraView.camViewLocked);
   }
 
-  const nextMode = next
-    ? 'esqueleto'
-    : edit.active
-    ? 'edicion'
-    : sculpt.active
-    ? 'modelar'
-    : paint.active
-    ? 'pintar'
-    : !wasActive && viewport.appMode === 'animacion'
-    ? 'animacion'
-    : 'pose';
-
-  syncAppModeUI(nextMode);
+  syncAppModeUI('esqueleto');
   syncRigUI();
   syncGizmoXyzPanel();
+
+  if (preferredRoot && hasAnyIkRig(preferredRoot) && !wasActive) {
+    setStatus('Modo FK activo: toca Hueso y selecciona un punto (ej. Muñeca) para añadir dedos o pesos.');
+  }
+}
+
+export function setRigMode(enabled, options = {}) {
+  const next = Boolean(enabled);
+  const wasActive = rig.active;
+
+  if (!next) {
+    closeRigModeChoiceModal();
+    if (isIkSetupActive()) {
+      cancelIkSetupMode();
+      return;
+    }
+    rig.active = false;
+    rig.rigger.setEnabled(false);
+
+    if (viewport.controls) {
+      viewport.controls.enabled = !(cameraView.activeSceneCam && cameraView.camViewLocked);
+    }
+
+    const nextMode = edit.active
+      ? 'edicion'
+      : sculpt.active
+      ? 'modelar'
+      : paint.active
+      ? 'pintar'
+      : !wasActive && viewport.appMode === 'animacion'
+      ? 'animacion'
+      : 'pose';
+
+    syncAppModeUI(nextMode);
+    syncRigUI();
+    syncGizmoXyzPanel();
+    return;
+  }
+
+  if (isIkSetupActive()) return;
+
+  pauseAnimationsForRig();
+  if (cameraView.activeSceneCam) exitCameraView();
+  if (edit.active) setEditMode(false);
+  if (sculpt.active) setSculptMode(false);
+  if (paint.active) history._hooks.setPaintMode?.(false);
+  if (viewport.gizmo?.drag) {
+    viewport.gizmo.cancel();
+    if (dom.gizmoReadout) dom.gizmoReadout.hidden = true;
+  }
+
+  const ctx = getRigContext();
+  if (!ctx.root || !ctx.meshes.length) {
+    setStatus('Selecciona o agrega primero un modelo 3D para configurar el esqueleto.', true);
+    syncAppModeUI(viewport.appMode || 'pose');
+    return;
+  }
+
+  if (!options.skipPrompt) {
+    const hasExistingRig = ctx.allBones.length > 0 || ctx.hasSkinnedWeights || hasAnyIkRig(ctx.root);
+    openRigModeChoiceModal(ctx.root, hasExistingRig);
+    return;
+  }
+
+  if (options.rigKind === 'ik') {
+    enterIkSetupMode(ctx.root);
+    return;
+  }
+
+  activateFkRigMode(ctx.root);
 }
 
 export function renderRigOverlay(camera) {
+  if (isIkSetupActive()) {
+    renderIkSetupOverlay(camera);
+    return;
+  }
   rig.rigger.drawAttachedOverlay(camera);
 }
 
@@ -340,6 +443,23 @@ export function bindRigControls() {
     onStatus: (msg, warn) => setStatus(msg, warn),
     onStateChange: syncRigUI,
   });
+
+  bindIkSetupEvents();
+
+  dom.btnRigChoiceFk?.addEventListener('click', () => {
+    const target = _pendingRigRoot || getRigContext().root;
+    closeRigModeChoiceModal();
+    if (target) activateFkRigMode(target);
+  });
+
+  dom.btnRigChoiceIk?.addEventListener('click', () => {
+    const target = _pendingRigRoot || getRigContext().root;
+    closeRigModeChoiceModal();
+    if (target) enterIkSetupMode(target);
+  });
+
+  dom.btnRigChoiceCancel?.addEventListener('click', closeRigModeChoiceModal);
+  dom.btnRigChoiceX?.addEventListener('click', closeRigModeChoiceModal);
 
   dom.btnRigBone?.addEventListener('click', () => {
     const next = ed.setBoneTool(!ed.boneTool, viewport.scene);

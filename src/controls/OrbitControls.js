@@ -15,6 +15,7 @@ export class OrbitControls extends EventEmitter {
     super();
     this.camera = camera; this.dom = dom;
     this.enabled = true;
+    this.enableRotate = true; this.enablePan = true; this.enableZoom = true;
     this.target = new Vec3();
     this.minDistance = 0.1; this.maxDistance = Infinity;
     this.rotateSpeed = 1; this.zoomSpeed = 1; this.panSpeed = 1;
@@ -113,6 +114,9 @@ export class OrbitControls extends EventEmitter {
     this.enableDamping = other.enableDamping;
     this.dampingFactor = other.dampingFactor;
     this.enabled = other.enabled;
+    this.enableRotate = other.enableRotate !== false;
+    this.enablePan = other.enablePan !== false;
+    this.enableZoom = other.enableZoom !== false;
     return this.syncFromCamera();
   }
 
@@ -187,7 +191,11 @@ export class OrbitControls extends EventEmitter {
     const dx = pt.x - p.x, dy = pt.y - p.y;
     if (this._ptrs.size === 1) {
       if (Math.abs(dx) > 0 || Math.abs(dy) > 0) this._didInteract = true;
-      if (p.button === 2 || e.shiftKey) this._pan(dx, dy); else this._rotate(dx, dy);
+      if (p.button === 2 || e.shiftKey || !this.enableRotate) {
+        if (this.enablePan) this._pan(dx, dy);
+      } else if (this.enableRotate) {
+        this._rotate(dx, dy);
+      }
     }
     p.x = pt.x; p.y = pt.y;
     if (this._ptrs.size === 2) {
@@ -196,8 +204,8 @@ export class OrbitControls extends EventEmitter {
       if (Math.abs(mx - this._mid[0]) > 0 || Math.abs(my - this._mid[1]) > 0 || (this._pinch > 0 && d > 0 && Math.abs(d - this._pinch) > 0)) {
         this._didInteract = true;
       }
-      if (this._pinch > 0 && d > 0) this._zoom(Math.pow(this._pinch / d, this.zoomSpeed));
-      this._pan(mx - this._mid[0], my - this._mid[1]);
+      if (this.enableZoom && this._pinch > 0 && d > 0) this._zoom(Math.pow(this._pinch / d, this.zoomSpeed));
+      if (this.enablePan) this._pan(mx - this._mid[0], my - this._mid[1]);
       this._pinch = d; this._mid = [mx, my];
     }
   }
@@ -221,7 +229,7 @@ export class OrbitControls extends EventEmitter {
     if (this._ptrs.size === 0) this._didInteract = false;
   }
   _onWheel(e) {
-    if (!this.enabled) return;
+    if (!this.enabled || !this.enableZoom) return;
     e.preventDefault();
     const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 120 : e.deltaY;
     this._zoom(Math.pow(1.0018, dy * this.zoomSpeed));

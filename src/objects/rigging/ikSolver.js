@@ -1,0 +1,598 @@
+import { Vec3 } from '../../math/Vec3.js';
+import { Quat } from '../../math/Quat.js';
+import { Mat4 } from '../../math/Mat4.js';
+
+export const IK_COLOR_HEX = Object.freeze({
+  blue: '#38bdf8',
+  orange: '#f97316',
+  red: '#ef4444',
+});
+
+/**
+ * Plantilla anatómica estándar para el modo IK 2D:
+ * - Azul (`blue`): Espalda / Cabeza / Pelvis (nunca usan espejo)
+ * - Naranja (`orange`): Pegues y extremos (Hombro, Muñeca, Cadera, Pie)
+ * - Rojo (`red`): Articulaciones medias (Codo, Rodilla)
+ */
+export const IK_TEMPLATE_JOINTS = Object.freeze([
+  { id: 'pelvis', name: 'Pelvis', label: 'Pelvis', color: 'blue', role: 'spine', mirrorable: false, nx: 0, ny: 0.48 },
+  { id: 'spine', name: 'Espalda', label: 'Espalda', color: 'blue', role: 'spine', mirrorable: false, nx: 0, ny: 0.68 },
+  { id: 'head', name: 'Cabeza', label: 'Cabeza', color: 'blue', role: 'head', mirrorable: false, nx: 0, ny: 0.87 },
+
+  { id: 'shoulder_L', name: 'Hombro_L', label: 'Hombro', side: 'L', mirrorId: 'shoulder_R', color: 'orange', role: 'upper', chainId: 'arm_L', mirrorable: true, nx: -0.20, ny: 0.72 },
+  { id: 'shoulder_R', name: 'Hombro_R', label: 'Hombro', side: 'R', mirrorId: 'shoulder_L', color: 'orange', role: 'upper', chainId: 'arm_R', mirrorable: true, nx: 0.20, ny: 0.72 },
+  { id: 'elbow_L', name: 'Codo_L', label: 'Codo', side: 'L', mirrorId: 'elbow_R', color: 'red', role: 'pole', chainId: 'arm_L', mirrorable: true, nx: -0.32, ny: 0.58 },
+  { id: 'elbow_R', name: 'Codo_R', label: 'Codo', side: 'R', mirrorId: 'elbow_L', color: 'red', role: 'pole', chainId: 'arm_R', mirrorable: true, nx: 0.32, ny: 0.58 },
+  { id: 'wrist_L', name: 'Muñeca_L', label: 'Muñeca', side: 'L', mirrorId: 'wrist_R', color: 'orange', role: 'effector', chainId: 'arm_L', mirrorable: true, nx: -0.42, ny: 0.45 },
+  { id: 'wrist_R', name: 'Muñeca_R', label: 'Muñeca', side: 'R', mirrorId: 'wrist_L', color: 'orange', role: 'effector', chainId: 'arm_R', mirrorable: true, nx: 0.42, ny: 0.45 },
+
+  { id: 'hip_L', name: 'Cadera_L', label: 'Cadera', side: 'L', mirrorId: 'hip_R', color: 'orange', role: 'upper', chainId: 'leg_L', mirrorable: true, nx: -0.13, ny: 0.46 },
+  { id: 'hip_R', name: 'Cadera_R', label: 'Cadera', side: 'R', mirrorId: 'hip_L', color: 'orange', role: 'upper', chainId: 'leg_R', mirrorable: true, nx: 0.13, ny: 0.46 },
+  { id: 'knee_L', name: 'Rodilla_L', label: 'Rodilla', side: 'L', mirrorId: 'knee_R', color: 'red', role: 'pole', chainId: 'leg_L', mirrorable: true, nx: -0.15, ny: 0.26 },
+  { id: 'knee_R', name: 'Rodilla_R', label: 'Rodilla', side: 'R', mirrorId: 'knee_L', color: 'red', role: 'pole', chainId: 'leg_R', mirrorable: true, nx: 0.15, ny: 0.26 },
+  { id: 'foot_L', name: 'Pie_L', label: 'Pie', side: 'L', mirrorId: 'foot_R', color: 'orange', role: 'effector', chainId: 'leg_L', mirrorable: true, nx: -0.16, ny: 0.06 },
+  { id: 'foot_R', name: 'Pie_R', label: 'Pie', side: 'R', mirrorId: 'foot_L', color: 'orange', role: 'effector', chainId: 'leg_R', mirrorable: true, nx: 0.16, ny: 0.06 },
+]);
+
+export const IK_TEMPLATE_LINKS = Object.freeze([
+  ['pelvis', 'spine'],
+  ['spine', 'head'],
+  ['spine', 'shoulder_L'],
+  ['shoulder_L', 'elbow_L'],
+  ['elbow_L', 'wrist_L'],
+  ['spine', 'shoulder_R'],
+  ['shoulder_R', 'elbow_R'],
+  ['elbow_R', 'wrist_R'],
+  ['pelvis', 'hip_L'],
+  ['hip_L', 'knee_L'],
+  ['knee_L', 'foot_L'],
+  ['pelvis', 'hip_R'],
+  ['hip_R', 'knee_R'],
+  ['knee_R', 'foot_R'],
+]);
+
+export const IK_CHAIN_DEFS = Object.freeze([
+  { id: 'arm_L', upperId: 'shoulder_L', midId: 'elbow_L', endId: 'wrist_L', defaultPoleZ: -1 },
+  { id: 'arm_R', upperId: 'shoulder_R', midId: 'elbow_R', endId: 'wrist_R', defaultPoleZ: -1 },
+  { id: 'leg_L', upperId: 'hip_L', midId: 'knee_L', endId: 'foot_L', defaultPoleZ: 1 },
+  { id: 'leg_R', upperId: 'hip_R', midId: 'knee_R', endId: 'foot_R', defaultPoleZ: 1 },
+]);
+
+const _p0 = new Vec3();
+const _p1 = new Vec3();
+const _p2 = new Vec3();
+const _vA = new Vec3();
+const _vB = new Vec3();
+const _vC = new Vec3();
+const _limbDir = new Vec3();
+const _bendDir = new Vec3();
+const _hinge = new Vec3();
+const _yAxis = new Vec3();
+const _dir1 = new Vec3();
+const _dir2 = new Vec3();
+const _midTarget = new Vec3();
+const _endTarget = new Vec3();
+const _poleWorld = new Vec3();
+const _rootPos = new Vec3();
+const _rootQuat = new Quat();
+const _rootScale = new Vec3();
+const _parPos = new Vec3();
+const _parQuat = new Quat();
+const _parScale = new Vec3();
+const _qBoneW = new Quat();
+const _qEndW = new Quat();
+const _qRef = new Quat();
+const _qTargetW = new Quat();
+const _qInv = new Quat();
+const _mat = new Mat4();
+
+function clamp(v, a, b) {
+  return v < a ? a : v > b ? b : v;
+}
+
+function quatFromBasis(colX, colY, colZ, out = new Quat()) {
+  const e = _mat.elements;
+  e[0] = colX.x; e[4] = colY.x; e[8] = colZ.x; e[12] = 0;
+  e[1] = colX.y; e[5] = colY.y; e[9] = colZ.y; e[13] = 0;
+  e[2] = colX.z; e[6] = colY.z; e[10] = colZ.z; e[14] = 0;
+  e[3] = 0; e[7] = 0; e[11] = 0; e[15] = 1;
+  return out.setFromRotationMatrix(_mat).normalize();
+}
+
+function fallbackPerpendicular(dir, out = new Vec3()) {
+  if (Math.abs(dir.z) < 0.9) out.set(0, 0, 1);
+  else out.set(1, 0, 0);
+  out.crossVectors(dir, out);
+  if (out.lengthSq() < 1e-8) out.set(0, 1, 0).cross(dir);
+  return out.normalize();
+}
+
+function getWorldPositionOfBone(bone, out = new Vec3()) {
+  bone.updateWorldMatrix(true, false);
+  return out.setFromMatrixPosition(bone.matrixWorld);
+}
+
+function getWorldQuatOfBone(bone, out = new Quat()) {
+  bone.updateWorldMatrix(true, false);
+  bone.matrixWorld.decompose(_parPos, out, _parScale);
+  return out.normalize();
+}
+
+function getRootWorldQuat(rootNode, out = new Quat()) {
+  if (!rootNode) return out.identity();
+  rootNode.updateWorldMatrix(true, false);
+  rootNode.matrixWorld.decompose(_rootPos, out, _rootScale);
+  return out.normalize();
+}
+
+export function isIkBone(bone) {
+  return Boolean(bone && bone.isBone && bone.userData && bone.userData.rigType === 'ik');
+}
+
+export function getIkBoneColor(bone) {
+  if (!isIkBone(bone)) return null;
+  const key = bone.userData.ikColor;
+  if (key && IK_COLOR_HEX[key]) return IK_COLOR_HEX[key];
+  const role = bone.userData.ikRole;
+  if (role === 'pole') return IK_COLOR_HEX.red;
+  if (role === 'upper' || role === 'effector') return IK_COLOR_HEX.orange;
+  return IK_COLOR_HEX.blue;
+}
+
+export function hasAnyIkRig(root) {
+  if (!root) return false;
+  if (root.userData && root.userData.ikRig && Array.isArray(root.userData.ikRig.chains) && root.userData.ikRig.chains.length > 0) {
+    return true;
+  }
+  let found = false;
+  if (typeof root.traverse === 'function') {
+    root.traverse((n) => {
+      if (!found && isIkBone(n)) found = true;
+    });
+  }
+  return found;
+}
+
+export function collectIkRootNodes(nodeOrScene) {
+  const roots = [];
+  const seen = new Set();
+  const pushIfValid = (n) => {
+    if (!n || seen.has(n)) return;
+    if (n.userData && n.userData.ikRig && Array.isArray(n.userData.ikRig.chains)) {
+      seen.add(n);
+      roots.push(n);
+    }
+  };
+  let cur = nodeOrScene;
+  while (cur) {
+    pushIfValid(cur);
+    cur = cur.parent;
+  }
+  if (nodeOrScene && typeof nodeOrScene.traverse === 'function') {
+    nodeOrScene.traverse((n) => pushIfValid(n));
+  }
+  return roots;
+}
+
+/**
+ * Busca la cadena IK y el rol correspondiente para un hueso dado dentro del modelo o escena.
+ */
+export function findIkConfigForBone(bone, sceneOrRoot = null) {
+  if (!isIkBone(bone)) return null;
+  const role = bone.userData.ikRole || '';
+  const chainId = bone.userData.ikChainId || '';
+
+  const candidates = [];
+  let p = bone;
+  while (p) {
+    if (p.userData && p.userData.ikRig && Array.isArray(p.userData.ikRig.chains)) {
+      candidates.push(p);
+    }
+    p = p.parent;
+  }
+  if (sceneOrRoot) {
+    for (const r of collectIkRootNodes(sceneOrRoot)) {
+      if (!candidates.includes(r)) candidates.push(r);
+    }
+  }
+
+  for (const root of candidates) {
+    const chains = root.userData.ikRig.chains;
+    for (let i = 0; i < chains.length; i++) {
+      const chain = chains[i];
+      if (!chain) continue;
+      if (chain.end === bone) return { root, chain, role: 'effector' };
+      if (chain.mid === bone) return { root, chain, role: 'pole' };
+      if (chain.upper === bone) return { root, chain, role: 'upper' };
+    }
+  }
+
+  // Respaldo estructural si la cadena no se encontró en el root inmediato
+  if (chainId && (role === 'effector' || role === 'pole' || role === 'upper')) {
+    let end = null;
+    let mid = null;
+    let upper = null;
+    if (role === 'effector' && bone.parent?.isBone && bone.parent.parent?.isBone) {
+      end = bone;
+      mid = bone.parent;
+      upper = bone.parent.parent;
+    } else if (role === 'pole' && bone.parent?.isBone) {
+      mid = bone;
+      upper = bone.parent;
+      end = bone.children.find((c) => isIkBone(c) && c.userData.ikChainId === chainId) || null;
+    } else if (role === 'upper') {
+      upper = bone;
+      mid = bone.children.find((c) => isIkBone(c) && c.userData.ikChainId === chainId) || null;
+      end = mid ? (mid.children.find((c) => isIkBone(c) && c.userData.ikChainId === chainId) || null) : null;
+    }
+    if (upper && mid && end) {
+      let root = upper;
+      while (root.parent && root.parent.isBone) root = root.parent;
+      if (root.parent && !root.parent.isScene) root = root.parent;
+      const chain = createTwoBoneChainData(chainId, upper, mid, end, root, {
+        defaultPoleZ: chainId.startsWith('leg') ? 1 : -1,
+      });
+      if (root.userData) {
+        if (!root.userData.ikRig) root.userData.ikRig = { version: 1, chains: [] };
+        if (!Array.isArray(root.userData.ikRig.chains)) root.userData.ikRig.chains = [];
+        root.userData.ikRig.chains.push(chain);
+      }
+      return { root, chain, role };
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Precalcula las longitudes y offsets de orientación en reposo para resolver una cadena de 2 huesos
+ * de manera analítica y sin deriva de giro (twist drift).
+ */
+export function createTwoBoneChainData(id, upper, mid, end, rootNode = null, opts = {}) {
+  upper.updateWorldMatrix(true, true);
+  mid.updateWorldMatrix(true, false);
+  end.updateWorldMatrix(true, false);
+
+  const p0 = getWorldPositionOfBone(upper, _p0).clone();
+  const p1 = getWorldPositionOfBone(mid, _p1).clone();
+  const p2 = getWorldPositionOfBone(end, _p2).clone();
+
+  const len1 = Math.max(1e-4, p0.distanceTo(p1));
+  const len2 = Math.max(1e-4, p1.distanceTo(p2));
+
+  _limbDir.subVectors(p2, p0);
+  if (_limbDir.lengthSq() < 1e-8) _limbDir.set(0, -1, 0);
+  else _limbDir.normalize();
+
+  _dir1.subVectors(p1, p0);
+  if (_dir1.lengthSq() < 1e-8) _dir1.copy(_limbDir);
+  else _dir1.normalize();
+
+  _poleWorld.copy(_dir1).addScaledVector(_limbDir, -_dir1.dot(_limbDir));
+  if (_poleWorld.lengthSq() < 0.0064) {
+    if (opts.defaultPoleDir) {
+      _vB.copy(opts.defaultPoleDir);
+    } else {
+      const defZ = opts.defaultPoleZ ?? (String(id).startsWith('leg') ? 1 : -1);
+      getRootWorldQuat(rootNode, _rootQuat);
+      _vB.set(0, 0, defZ).applyQuaternion(_rootQuat);
+    }
+    _poleWorld.copy(_vB).addScaledVector(_limbDir, -_vB.dot(_limbDir));
+    if (_poleWorld.lengthSq() < 1e-6) {
+      fallbackPerpendicular(_limbDir, _poleWorld);
+    }
+  }
+  _poleWorld.normalize();
+
+  getRootWorldQuat(rootNode, _rootQuat);
+  const poleLocal = _poleWorld.clone().applyQuaternion(_qInv.copy(_rootQuat).invert()).normalize();
+
+  _hinge.crossVectors(_dir1, _poleWorld);
+  if (_hinge.lengthSq() < 1e-8) fallbackPerpendicular(_dir1, _hinge);
+  else _hinge.normalize();
+  _yAxis.crossVectors(_hinge, _dir1).normalize();
+  quatFromBasis(_dir1, _yAxis, _hinge, _qRef);
+
+  const upperW = getWorldQuatOfBone(upper, _qBoneW);
+  const upperBasisToBone = _qRef.clone().invert().multiply(upperW).normalize();
+
+  _dir2.subVectors(p2, p1);
+  if (_dir2.lengthSq() < 1e-8) _dir2.copy(_dir1);
+  else _dir2.normalize();
+
+  _hinge.crossVectors(_dir2, _poleWorld);
+  if (_hinge.lengthSq() < 1e-8) {
+    // Usar la misma bisagra si la extremidad está recta
+    _hinge.crossVectors(_dir1, _poleWorld);
+    if (_hinge.lengthSq() < 1e-8) fallbackPerpendicular(_dir2, _hinge);
+    else _hinge.normalize();
+  } else {
+    _hinge.normalize();
+  }
+  _yAxis.crossVectors(_hinge, _dir2).normalize();
+  quatFromBasis(_dir2, _yAxis, _hinge, _qRef);
+
+  const midW = getWorldQuatOfBone(mid, _qBoneW);
+  const midBasisToBone = _qRef.clone().invert().multiply(midW).normalize();
+
+  return {
+    id,
+    upper,
+    mid,
+    end,
+    len1,
+    len2,
+    poleLocal: { x: poleLocal.x, y: poleLocal.y, z: poleLocal.z },
+    upperBasisToBone: [upperBasisToBone.x, upperBasisToBone.y, upperBasisToBone.z, upperBasisToBone.w],
+    midBasisToBone: [midBasisToBone.x, midBasisToBone.y, midBasisToBone.z, midBasisToBone.w],
+  };
+}
+
+/**
+ * Resuelve analíticamente la cadena de 2 huesos (upper -> mid -> end) para alcanzar `targetWorldPos`.
+ */
+export function solveTwoBoneChain(chain, targetWorldPos, rootNode = null, opts = {}) {
+  if (!chain || !chain.upper || !chain.mid || !chain.end || !targetWorldPos) return false;
+  const { upper, mid, end } = chain;
+  const keepEndWorldRot = opts.keepEndWorldRot !== false;
+
+  if (keepEndWorldRot) {
+    getWorldQuatOfBone(end, _qEndW);
+  }
+
+  if (upper.parent) upper.parent.updateWorldMatrix(true, false);
+  getWorldPositionOfBone(upper, _p0);
+  getWorldPositionOfBone(mid, _p1);
+  getWorldPositionOfBone(end, _p2);
+
+  const len1 = Math.max(1e-4, chain.len1 || _p0.distanceTo(_p1));
+  const len2 = Math.max(1e-4, chain.len2 || _p1.distanceTo(_p2));
+
+  getRootWorldQuat(rootNode, _rootQuat);
+  const pl = chain.poleLocal || { x: 0, y: 0, z: 1 };
+  _poleWorld.set(pl.x, pl.y, pl.z).applyQuaternion(_rootQuat);
+  if (_poleWorld.lengthSq() < 1e-8) _poleWorld.set(0, 0, 1);
+  else _poleWorld.normalize();
+
+  _vA.subVectors(targetWorldPos, _p0);
+  const rawDist = _vA.length();
+  if (rawDist > 1e-6) {
+    _limbDir.copy(_vA).multiplyScalar(1 / rawDist);
+  } else {
+    _limbDir.subVectors(_p2, _p0);
+    if (_limbDir.lengthSq() < 1e-6) _limbDir.set(0, -1, 0);
+    else _limbDir.normalize();
+  }
+
+  const minReach = Math.max(1e-4, Math.abs(len1 - len2) + 1e-4);
+  const maxReach = Math.max(minReach + 1e-4, (len1 + len2) * 0.9995);
+  const dist = clamp(rawDist, minReach, maxReach);
+
+  _bendDir.copy(_poleWorld).addScaledVector(_limbDir, -_poleWorld.dot(_limbDir));
+  if (_bendDir.lengthSq() < 1e-6) {
+    fallbackPerpendicular(_limbDir, _bendDir);
+  } else {
+    _bendDir.normalize();
+  }
+
+  const cosA = clamp((len1 * len1 + dist * dist - len2 * len2) / (2 * len1 * dist), -1, 1);
+  const sinA = Math.sqrt(Math.max(0, 1 - cosA * cosA));
+
+  _midTarget
+    .copy(_p0)
+    .addScaledVector(_limbDir, len1 * cosA)
+    .addScaledVector(_bendDir, len1 * sinA);
+  _endTarget.copy(_p0).addScaledVector(_limbDir, dist);
+
+  // 1) Orientar hueso superior (upper)
+  _dir1.subVectors(_midTarget, _p0);
+  if (_dir1.lengthSq() < 1e-8) _dir1.copy(_limbDir);
+  else _dir1.normalize();
+
+  _hinge.crossVectors(_dir1, _bendDir);
+  if (_hinge.lengthSq() < 1e-8) fallbackPerpendicular(_dir1, _hinge);
+  else _hinge.normalize();
+  _yAxis.crossVectors(_hinge, _dir1).normalize();
+  quatFromBasis(_dir1, _yAxis, _hinge, _qRef);
+
+  const uOff = chain.upperBasisToBone || [0, 0, 0, 1];
+  _qTargetW.copy(_qRef).multiply(_qBoneW.set(uOff[0], uOff[1], uOff[2], uOff[3])).normalize();
+
+  if (upper.parent) {
+    upper.parent.updateWorldMatrix(true, false);
+    upper.parent.matrixWorld.decompose(_parPos, _parQuat, _parScale);
+    _parQuat.normalize();
+    upper.quaternion.copy(_qInv.copy(_parQuat).invert().multiply(_qTargetW)).normalize();
+  } else {
+    upper.quaternion.copy(_qTargetW);
+  }
+  upper.updateMatrixWorld(true, false);
+
+  // 2) Orientar hueso medio (mid) hacia el efector
+  getWorldPositionOfBone(mid, _p1);
+  _dir2.subVectors(_endTarget, _p1);
+  if (_dir2.lengthSq() < 1e-8) _dir2.subVectors(_endTarget, _midTarget);
+  if (_dir2.lengthSq() < 1e-8) _dir2.copy(_dir1);
+  else _dir2.normalize();
+
+  _vC.crossVectors(_dir2, _bendDir);
+  if (_vC.lengthSq() > 1e-8) {
+    _hinge.copy(_vC).normalize();
+  }
+  _yAxis.crossVectors(_hinge, _dir2).normalize();
+  quatFromBasis(_dir2, _yAxis, _hinge, _qRef);
+
+  const mOff = chain.midBasisToBone || [0, 0, 0, 1];
+  _qTargetW.copy(_qRef).multiply(_qBoneW.set(mOff[0], mOff[1], mOff[2], mOff[3])).normalize();
+
+  upper.matrixWorld.decompose(_parPos, _parQuat, _parScale);
+  _parQuat.normalize();
+  mid.quaternion.copy(_qInv.copy(_parQuat).invert().multiply(_qTargetW)).normalize();
+  mid.updateMatrixWorld(true, false);
+
+  // 3) Preservar orientación mundial de muñeca/pie
+  if (keepEndWorldRot) {
+    mid.matrixWorld.decompose(_parPos, _parQuat, _parScale);
+    _parQuat.normalize();
+    end.quaternion.copy(_qInv.copy(_parQuat).invert().multiply(_qEndW)).normalize();
+  }
+  end.updateMatrixWorld(true, true);
+
+  if (opts.refreshSkin !== false && rootNode) {
+    refreshSkeletonsForRoot(rootNode);
+  }
+  return true;
+}
+
+/**
+ * Actualiza el vector polo (dirección de doblez de codo/rodilla) a partir de una posición deseada
+ * del punto rojo manteniendo el efector (muñeca/pie) en su posición mundial actual.
+ */
+export function updateChainPoleFromMidWorld(chain, desiredMidWorld, rootNode = null, opts = {}) {
+  if (!chain || !chain.upper || !chain.mid || !chain.end || !desiredMidWorld) return false;
+  getWorldPositionOfBone(chain.upper, _p0);
+  const currentEndWorld = getWorldPositionOfBone(chain.end, _p2).clone();
+
+  _limbDir.subVectors(currentEndWorld, _p0);
+  if (_limbDir.lengthSq() < 1e-8) return false;
+  _limbDir.normalize();
+
+  _vA.subVectors(desiredMidWorld, _p0);
+  _poleWorld.copy(_vA).addScaledVector(_limbDir, -_vA.dot(_limbDir));
+  if (_poleWorld.lengthSq() < 1e-6) return false;
+  _poleWorld.normalize();
+
+  getRootWorldQuat(rootNode, _rootQuat);
+  const poleLocal = _poleWorld.clone().applyQuaternion(_qInv.copy(_rootQuat).invert()).normalize();
+  chain.poleLocal = { x: poleLocal.x, y: poleLocal.y, z: poleLocal.z };
+
+  return solveTwoBoneChain(chain, currentEndWorld, rootNode, opts);
+}
+
+export function refreshSkeletonsForRoot(rootNode) {
+  if (!rootNode || typeof rootNode.traverse !== 'function') return;
+  rootNode.updateMatrixWorld(true, true);
+  rootNode.traverse((n) => {
+    if (n.isSkinnedMesh && n.skeleton) {
+      n.skeleton.update();
+      if (typeof n.refreshSkinning === 'function') n.refreshSkinning();
+    }
+  });
+}
+
+export function cloneIkRigData(ikRig, boneMap) {
+  if (!ikRig || typeof ikRig !== 'object') return null;
+  const chains = Array.isArray(ikRig.chains)
+    ? ikRig.chains.map((ch) => {
+        if (!ch) return null;
+        const upper = boneMap?.get(ch.upper) || ch.upper;
+        const mid = boneMap?.get(ch.mid) || ch.mid;
+        const end = boneMap?.get(ch.end) || ch.end;
+        if (!upper || !mid || !end) return null;
+        return {
+          id: ch.id,
+          upper,
+          mid,
+          end,
+          len1: ch.len1,
+          len2: ch.len2,
+          poleLocal: ch.poleLocal ? { x: ch.poleLocal.x, y: ch.poleLocal.y, z: ch.poleLocal.z } : { x: 0, y: 0, z: 1 },
+          upperBasisToBone: Array.isArray(ch.upperBasisToBone) ? ch.upperBasisToBone.slice() : [0, 0, 0, 1],
+          midBasisToBone: Array.isArray(ch.midBasisToBone) ? ch.midBasisToBone.slice() : [0, 0, 0, 1],
+        };
+      }).filter(Boolean)
+    : [];
+
+  const markers = Array.isArray(ikRig.markers)
+    ? ikRig.markers.map((m) => ({
+        id: m.id,
+        localPos: Array.isArray(m.localPos) ? m.localPos.slice() : [0, 0, 0],
+      }))
+    : [];
+
+  return {
+    version: ikRig.version || 1,
+    mirror: ikRig.mirror !== false,
+    chains,
+    markers,
+  };
+}
+
+export function serializeIkRigData(ikRig, getUid) {
+  if (!ikRig || typeof ikRig !== 'object') return null;
+  const chains = Array.isArray(ikRig.chains)
+    ? ikRig.chains.map((ch) => {
+        if (!ch) return null;
+        const upperUid = ch.upper ? getUid(ch.upper) : null;
+        const midUid = ch.mid ? getUid(ch.mid) : null;
+        const endUid = ch.end ? getUid(ch.end) : null;
+        if (!upperUid || !midUid || !endUid) return null;
+        return {
+          id: ch.id,
+          upperUid,
+          midUid,
+          endUid,
+          len1: ch.len1,
+          len2: ch.len2,
+          poleLocal: ch.poleLocal ? [ch.poleLocal.x, ch.poleLocal.y, ch.poleLocal.z] : [0, 0, 1],
+          upperBasisToBone: Array.isArray(ch.upperBasisToBone) ? ch.upperBasisToBone.slice() : [0, 0, 0, 1],
+          midBasisToBone: Array.isArray(ch.midBasisToBone) ? ch.midBasisToBone.slice() : [0, 0, 0, 1],
+        };
+      }).filter(Boolean)
+    : [];
+
+  const markers = Array.isArray(ikRig.markers)
+    ? ikRig.markers.map((m) => ({
+        id: m.id,
+        localPos: Array.isArray(m.localPos) ? m.localPos.slice() : [0, 0, 0],
+      }))
+    : [];
+
+  return {
+    version: ikRig.version || 1,
+    mirror: ikRig.mirror !== false,
+    chains,
+    markers,
+  };
+}
+
+export function deserializeIkRigData(raw, byUid) {
+  if (!raw || typeof raw !== 'object') return null;
+  const chains = Array.isArray(raw.chains)
+    ? raw.chains.map((ch) => {
+        if (!ch) return null;
+        const upper = byUid.get(ch.upperUid);
+        const mid = byUid.get(ch.midUid);
+        const end = byUid.get(ch.endUid);
+        if (!upper || !mid || !end) return null;
+        const pl = Array.isArray(ch.poleLocal)
+          ? { x: ch.poleLocal[0] ?? 0, y: ch.poleLocal[1] ?? 0, z: ch.poleLocal[2] ?? 1 }
+          : (ch.poleLocal || { x: 0, y: 0, z: 1 });
+        return {
+          id: ch.id,
+          upper,
+          mid,
+          end,
+          len1: ch.len1,
+          len2: ch.len2,
+          poleLocal: pl,
+          upperBasisToBone: Array.isArray(ch.upperBasisToBone) ? ch.upperBasisToBone.slice() : [0, 0, 0, 1],
+          midBasisToBone: Array.isArray(ch.midBasisToBone) ? ch.midBasisToBone.slice() : [0, 0, 0, 1],
+        };
+      }).filter(Boolean)
+    : [];
+
+  const markers = Array.isArray(raw.markers)
+    ? raw.markers.map((m) => ({
+        id: m.id,
+        localPos: Array.isArray(m.localPos) ? m.localPos.slice() : [0, 0, 0],
+      }))
+    : [];
+
+  return {
+    version: raw.version || 1,
+    mirror: raw.mirror !== false,
+    chains,
+    markers,
+  };
+}

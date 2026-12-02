@@ -5,6 +5,7 @@ import { BasicMaterial } from '../materials/BuiltinMaterials.js';
 import { Color } from '../math/Color.js';
 import { Vec3 } from '../math/Vec3.js';
 import { pointSegment2D } from '../core/raycast.js';
+import { isIkBone, getIkBoneColor } from './rigging/ikSolver.js';
 
 const _v1 = new Vec3(), _v2 = new Vec3();
 const _p1 = new Vec3(), _p2 = new Vec3();
@@ -273,7 +274,7 @@ export class SkeletonHelper extends Object3D {
       if (hy < minY) minY = hy; if (hy > maxY) maxY = hy;
       if (hz < minZ) minZ = hz; if (hz > maxZ) maxZ = hz;
       const hasChildBone = b.children.some((c) => c.isBone && c.visible && boneSet.has(c));
-      if (!hasChildBone && b.length) {
+      if (!hasChildBone && b.length && !isIkBone(b)) {
         const tail = b.getWorldTail(_v1);
         poseHash = (poseHash * 16777619) ^ (Math.round(tail.x * 1e4) + Math.round(tail.y * 1e4) * 3 + Math.round(tail.z * 1e4) * 7);
         if (tail.x < minX) minX = tail.x; if (tail.x > maxX) maxX = tail.x;
@@ -294,7 +295,9 @@ export class SkeletonHelper extends Object3D {
       const b = bones[i];
       const p = b.parent;
       const hb = heads.get(b);
-      if (p && p.isBone && boneSet.has(p)) {
+      const bIsIk = isIkBone(b);
+      const pIsIk = isIkBone(p);
+      if (p && p.isBone && boneSet.has(p) && !(bIsIk && pIsIk)) {
         const hp = heads.get(p);
         const active = activeSet.has(p) || activeSet.has(b);
         segs.push({ ax: hp[0], ay: hp[1], az: hp[2], bx: hb[0], by: hb[1], bz: hb[2], active });
@@ -302,7 +305,7 @@ export class SkeletonHelper extends Object3D {
         if (d > 1e-6) { lenSum += d; lenCount++; }
       }
       const hasChildBone = b.children.some((c) => c.isBone && c.visible && boneSet.has(c));
-      if (!hasChildBone && b.length) {
+      if (!hasChildBone && b.length && !bIsIk) {
         const tail = b.getWorldTail(_v1);
         segs.push({ ax: hb[0], ay: hb[1], az: hb[2], bx: tail.x, by: tail.y, bz: tail.z, active: activeSet.has(b) });
         const d = Math.hypot(tail.x - hb[0], tail.y - hb[1], tail.z - hb[2]);
@@ -354,11 +357,13 @@ export class SkeletonHelper extends Object3D {
       [0, -1, 0, 1, 0, 0, 0, 0, 1], [0, -1, 0, 0, 0, -1, 1, 0, 0],
       [0, -1, 0, -1, 0, 0, 0, 0, -1], [0, -1, 0, 0, 0, 1, -1, 0, 0],
     ];
+    const _cTmp = new Color();
     for (let bi = 0; bi < bones.length; bi++) {
       const b = bones[bi], h = heads.get(b);
       const isSel = activeSet.has(b);
-      const r = isSel ? baseR * 1.45 : baseR;
-      const c = isSel ? cSel : cJnt;
+      const ikHex = getIkBoneColor(b);
+      const r = isSel ? baseR * 1.45 : ikHex ? baseR * 1.2 : baseR;
+      const c = ikHex ? _cTmp.set(ikHex) : (isSel ? cSel : cJnt);
       let o = bi * vertsPerJoint * 3;
       for (let f = 0; f < 8; f++) {
         const tri = faces[f];
@@ -413,7 +418,9 @@ export class SkeletonHelper extends Object3D {
       const b = bones[i];
       const p = b.parent;
       const hb = heads.get(b);
-      if (p && p.isBone && boneSet.has(p)) {
+      const bIsIk = isIkBone(b);
+      const pIsIk = isIkBone(p);
+      if (p && p.isBone && boneSet.has(p) && !(bIsIk && pIsIk)) {
         const hp = heads.get(p);
         if (projectSegment(hp[0], hp[1], hp[2], hb[0], hb[1], hb[2], camera, W, H, this._projA, this._projB)) {
           segs.push({
@@ -427,7 +434,7 @@ export class SkeletonHelper extends Object3D {
         }
       }
       const hasChildBone = b.children.some((ch) => ch.isBone && ch.visible && boneSet.has(ch));
-      if (!hasChildBone && b.length) {
+      if (!hasChildBone && b.length && !bIsIk) {
         const tail = b.getWorldTail(_v2);
         if (projectSegment(hb[0], hb[1], hb[2], tail.x, tail.y, tail.z, camera, W, H, this._projA, this._projB)) {
           const active = selectedBones.has(b) || this.selected === b;
@@ -518,12 +525,22 @@ export class SkeletonHelper extends Object3D {
       const j = joints[i];
       if (j.w <= 0.01) continue;
       const isHover = hoverBone === j.bone;
-      const r = j.selected ? 5.8 : isHover ? 5.0 : 3.8;
+      const ikHex = getIkBoneColor(j.bone);
+      const r = ikHex
+        ? (j.selected ? 6.8 : isHover ? 6.0 : 5.0)
+        : (j.selected ? 5.8 : isHover ? 5.0 : 3.8);
+      if (ikHex && (j.selected || isHover)) {
+        c.beginPath();
+        c.arc(j.x, j.y, r + 3.4, 0, 7);
+        c.strokeStyle = j.selected ? 'rgba(255, 255, 255, 0.9)' : 'rgba(255, 214, 10, 0.85)';
+        c.lineWidth = 1.6;
+        c.stroke();
+      }
       c.beginPath();
       c.arc(j.x, j.y, r, 0, 7);
-      c.fillStyle = j.selected ? _ORANGE_ACTIVE : isHover ? _HOT : '#38bdf8';
-      c.strokeStyle = 'rgba(10, 14, 20, 0.88)';
-      c.lineWidth = 1.6;
+      c.fillStyle = ikHex || (j.selected ? _ORANGE_ACTIVE : isHover ? _HOT : '#38bdf8');
+      c.strokeStyle = 'rgba(10, 14, 20, 0.92)';
+      c.lineWidth = ikHex ? 1.8 : 1.6;
       c.fill();
       c.stroke();
       if (j.selected) {
@@ -643,16 +660,21 @@ export class SkeletonHelper extends Object3D {
       if (!b.visible || (b.isPickable ? !b.isPickable() : (b.userData && b.userData.pickable === false))) continue;
       b.updateWorldMatrix(true, false);
       const head = _v1.setFromMatrixPosition(b.matrixWorld);
+      if (isIkBone(b)) {
+        testSeg(b, head, head);
+      }
       let testedChild = false;
       for (let j = 0; j < b.children.length; j++) {
         const c = b.children[j];
         if (c.isBone && c.visible) {
           c.updateWorldMatrix(true, false);
-          testSeg(b, head, _v2.setFromMatrixPosition(c.matrixWorld));
+          if (!(isIkBone(b) && isIkBone(c))) {
+            testSeg(b, head, _v2.setFromMatrixPosition(c.matrixWorld));
+          }
           testedChild = true;
         }
       }
-      if (!testedChild) {
+      if (!testedChild && !isIkBone(b)) {
         testSeg(b, head, b.getWorldTail(_v2));
       }
     }

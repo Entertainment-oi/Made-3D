@@ -2997,6 +2997,279 @@ test('Guardar y recargar escena tras editar pesos mantiene modelo y huesos aline
   assert.ok(legErr < 1e-3, `Guardado antiguo sin bindMatrix debe restaurar la malla sobre sus huesos (error=${legErr})`);
 });
 
+test('IK: solver 2-huesos, polo de codo/rodilla, OrbitControls 2D, SkeletonHelper híbrido IK+FK, Gizmo undo/redo, clonado y serialización', async () => {
+  const {
+    Bone,
+    SkeletonHelper,
+    bindMeshesToSkeleton,
+    createTwoBoneChainData,
+    solveTwoBoneChain,
+    updateChainPoleFromMidWorld,
+    findIkConfigForBone,
+    isIkBone,
+    hasAnyIkRig,
+  } = await loadRigging();
+  const { serializeStudioScene, restoreProjectSceneData } = await import('../editor/projectSerializer.js');
+
+  const scene = new Scene();
+  const root = new Mesh(new BoxGeometry(1.4, 2.2, 0.8, 2, 4, 2), new StandardMaterial({ color: 0x38bdf8 }));
+  root.name = 'PersonajeIK';
+
+  const makeIkBone = (name, ikId, ikRole, ikColor, ikChainId, pos) => {
+    const b = new Bone();
+    b.name = name;
+    b.length = 0;
+    b.position.set(pos[0], pos[1], pos[2]);
+    b.userData = {
+      rigType: 'ik',
+      ikId,
+      ikRole,
+      ikColor,
+      ...(ikChainId ? { ikChainId } : {}),
+    };
+    return b;
+  };
+
+  const pelvis = makeIkBone('Pelvis', 'pelvis', 'spine', 'blue', null, [0, 0, 0]);
+  const spine = makeIkBone('Espalda', 'spine', 'spine', 'blue', null, [0, 0.5, 0]);
+  const head = makeIkBone('Cabeza', 'head', 'head', 'blue', null, [0, 0.5, 0]);
+  const shoulderL = makeIkBone('Hombro_L', 'shoulder_L', 'upper', 'orange', 'arm_L', [-0.4, 0, 0]);
+  const elbowL = makeIkBone('Codo_L', 'elbow_L', 'pole', 'red', 'arm_L', [-0.5, -0.45, -0.05]);
+  const wristL = makeIkBone('Muñeca_L', 'wrist_L', 'effector', 'orange', 'arm_L', [-0.55, -0.45, 0.05]);
+
+  // Hueso FK hijo acoplado a la muñeca IK (dedo) -> debe dibujarse conectado
+  const fingerFK = new Bone();
+  fingerFK.name = 'Dedo_L';
+  fingerFK.length = 0;
+  fingerFK.position.set(-0.18, -0.15, 0);
+
+  root.add(pelvis);
+  pelvis.add(spine);
+  spine.add(head, shoulderL);
+  shoulderL.add(elbowL);
+  elbowL.add(wristL);
+  wristL.add(fingerFK);
+  scene.add(root);
+
+  const bound = bindMeshesToSkeleton([root], [pelvis, spine, head, shoulderL, elbowL, wristL, fingerFK], { scene });
+  assert.equal(bound.ok, true);
+  const skinned = bound.primarySkinned;
+
+  const chain = createTwoBoneChainData('arm_L', shoulderL, elbowL, wristL, skinned, { defaultPoleZ: -1 });
+  skinned.userData.ikRig = {
+    version: 1,
+    mirror: true,
+    chains: [chain],
+    markers: [{ id: 'pelvis', localPos: [0, 0, 0] }],
+  };
+  skinned.updateMatrixWorld(true, true);
+
+  assert.equal(hasAnyIkRig(skinned), true);
+  assert.equal(isIkBone(wristL), true);
+  assert.equal(isIkBone(fingerFK), false);
+  assert.equal(findIkConfigForBone(wristL, scene)?.role, 'effector');
+  assert.equal(findIkConfigForBone(elbowL, scene)?.role, 'pole');
+  assert.equal(findIkConfigForBone(fingerFK, scene), null);
+
+  // 1. solveTwoBoneChain alcanza destino dentro del alcance y conserva longitudes
+  const len1Orig = shoulderL.getWorldPosition(new Vec3()).distanceTo(elbowL.getWorldPosition(new Vec3()));
+  const len2Orig = elbowL.getWorldPosition(new Vec3()).distanceTo(wristL.getWorldPosition(new Vec3()));
+  const shoulderW = shoulderL.getWorldPosition(new Vec3());
+  const targetPos = new Vec3(shoulderW.x - 0.55, shoulderW.y - 0.25, shoulderW.z + 0.35);
+
+  const solved = solveTwoBoneChain(chain, targetPos, skinned, { keepEndWorldRot: true, refreshSkin: true });
+  assert.equal(solved, true);
+  skinned.updateMatrixWorld(true, true);
+  const wristAfter = wristL.getWorldPosition(new Vec3());
+  const elbowAfter = elbowL.getWorldPosition(new Vec3());
+  assert.ok(wristAfter.distanceTo(targetPos) < 1e-3, `muñeca debe alcanzar el destino (dist=${wristAfter.distanceTo(targetPos)})`);
+  assert.ok(Math.abs(shoulderW.distanceTo(elbowAfter) - len1Orig) < 1e-3, 'len1 debe mantenerse invariante');
+  assert.ok(Math.abs(elbowAfter.distanceTo(wristAfter) - len2Orig) < 1e-3, 'len2 debe mantenerse invariante');
+  assert.ok(Number.isFinite(shoulderL.quaternion.x) && Number.isFinite(elbowL.quaternion.w));
+
+  // 2. updateChainPoleFromMidWorld cambia dirección del codo manteniendo la muñeca fija
+  const wristPinnedBefore = wristL.getWorldPosition(new Vec3()).clone();
+  const desiredElbowWorld = new Vec3(shoulderW.x - 0.2, shoulderW.y - 0.5, shoulderW.z + 0.7);
+  assert.equal(updateChainPoleFromMidWorld(chain, desiredElbowWorld, skinned, { keepEndWorldRot: true, refreshSkin: true }), true);
+  skinned.updateMatrixWorld(true, true);
+  const wristPinnedAfter = wristL.getWorldPosition(new Vec3());
+  assert.ok(wristPinnedAfter.distanceTo(wristPinnedBefore) < 1e-3, 'mover el polo del codo debe mantener fija la muñeca');
+  const elbowReposed = elbowL.getWorldPosition(new Vec3());
+  assert.ok(elbowReposed.z > elbowAfter.z, 'el codo debe haberse inclinado hacia +Z según el nuevo polo');
+
+  // 3. OrbitControls en modo 2D: enableRotate=false panea con arrastre simple y permite zoom
+  const cam2D = new OrthographicCamera(-3, 3, 3, -3, 0.1, 100);
+  cam2D.position.set(0, 0, 8);
+  cam2D.lookAt(0, 0, 0);
+  const listeners = new Map();
+  const fakeDom = {
+    style: {},
+    addEventListener(type, fn) { listeners.set(type, fn); },
+    removeEventListener(type) { listeners.delete(type); },
+    setPointerCapture() {},
+    releasePointerCapture() {},
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 400, height: 400 }),
+  };
+  const controls = new OrbitControls(cam2D, fakeDom);
+  controls.enableRotate = false;
+  controls.enablePan = true;
+  controls.enableZoom = true;
+  const targetBeforePan = controls.target.clone();
+  const thetaBeforePan = controls.theta;
+  const phiBeforePan = controls.phi;
+  listeners.get('pointerdown')({ pointerId: 1, clientX: 200, clientY: 200, button: 0, ctrlKey: false, shiftKey: false, preventDefault() {} });
+  listeners.get('pointermove')({ pointerId: 1, clientX: 260, clientY: 160, buttons: 1, preventDefault() {} });
+  listeners.get('pointerup')({ pointerId: 1 });
+  assert.equal(controls.theta, thetaBeforePan, 'con enableRotate=false la cámara no debe rotar en theta');
+  assert.equal(controls.phi, phiBeforePan, 'con enableRotate=false la cámara no debe rotar en phi');
+  assert.ok(controls.target.distanceTo(targetBeforePan) > 0.05, 'arrastre simple debe hacer pan en 2D');
+  const topBeforeZoom = cam2D.top;
+  listeners.get('wheel')({ deltaY: -120, preventDefault() {} });
+  assert.ok(cam2D.top < topBeforeZoom, 'el zoom debe seguir funcionando en modo 2D');
+  controls.dispose();
+
+  // 4. SkeletonHelper: huesos IK dibujan solo puntos (sin líneas entre ellos), pero el hijo FK sí dibuja segmento
+  const helper = new SkeletonHelper(skinned);
+  const noop = () => {};
+  const drawnFills = [];
+  const fakeCtx = {
+    fillStyle: '',
+    strokeStyle: '',
+    lineWidth: 1,
+    save: noop,
+    restore: noop,
+    beginPath: noop,
+    moveTo: noop,
+    lineTo: noop,
+    closePath: noop,
+    fill() { drawnFills.push(this.fillStyle); },
+    stroke: noop,
+    arc: noop,
+    setLineDash: noop,
+  };
+  const viewCam = new PerspectiveCamera(50, 1, 0.1, 100);
+  viewCam.position.set(0, 0, 8);
+  viewCam.lookAt(0, 0, 0);
+  viewCam.updateMatrixWorld();
+  viewCam.updateProjection();
+
+  helper.draw2D(fakeCtx, viewCam, 400, 400, { sceneRoot: skinned });
+  assert.equal(helper._rigScreens?.segs?.length, 1, 'solo la conexión wristL -> fingerFK (FK hijo) debe dibujar línea');
+  assert.equal(helper._rigScreens.segs[0].bone, wristL);
+  assert.equal(helper._rigScreens.segs[0].child, fingerFK);
+  assert.equal(helper._rigScreens?.joints?.length, 7, 'todos los puntos IK + FK deben proyectarse');
+  assert.ok(drawnFills.includes('#38bdf8') && drawnFills.includes('#f97316') && drawnFills.includes('#ef4444'));
+
+  // 5. GizmoTransform: arrastrar muñeca IK mueve upper+mid+end y registra historia undo/redo multi-hueso
+  const gCtx = {
+    setTransform: noop, clearRect: noop, save: noop, restore: noop,
+    beginPath: noop, moveTo: noop, lineTo: noop, closePath: noop,
+    fill: noop, stroke: noop, arc: noop, setLineDash: noop,
+    fillRect: noop, measureText: () => ({ width: 20 }), fillText: noop,
+  };
+  const gizmoOverlay = { width: 400, height: 400, style: {}, getContext: () => gCtx };
+  const hm = new HistoryManager({ scene });
+  const gizmo = new GizmoBase(viewCam, fakeDom, { overlay: gizmoOverlay, scene, history: hm });
+  gizmo.setMode('translate');
+  gizmo.attach(wristL);
+  const F = gizmo._frame();
+  const r0 = gizmo._ray(200, 200);
+  const d = beginDrag(gizmo, 'x', F, r0, 200, 200, { pointerId: 1, clientX: 200, clientY: 200, shiftKey: false });
+  assert.ok(d);
+  assert.equal(d.ikMatch?.role, 'effector');
+  assert.equal(d.st.length, 3);
+  gizmo.drag = d;
+  d.moved = true;
+
+  const wristPreDrag = wristL.getWorldPosition(new Vec3()).clone();
+  const shoulderPreQuat = shoulderL.quaternion.clone();
+  assert.equal(updateDrag(gizmo, d, gizmo._ray(260, 175), 260, 175), true);
+  gizmo._up({ pointerId: 1, clientX: 260, clientY: 175, pointerType: 'mouse' });
+
+  const wristPostDrag = wristL.getWorldPosition(new Vec3()).clone();
+  assert.ok(wristPostDrag.distanceTo(wristPreDrag) > 0.05, 'el gizmo IK debe desplazar el efector');
+  assert.ok(Math.abs(shoulderL.quaternion.dot(shoulderPreQuat)) < 0.9999, 'el gizmo IK debe rotar el hombro superior');
+  assert.equal(hm.undoLength, 1);
+
+  hm.undo();
+  skinned.updateMatrixWorld(true, true);
+  assert.ok(wristL.getWorldPosition(new Vec3()).distanceTo(wristPreDrag) < 1e-3, 'undo debe restaurar la cadena IK');
+  hm.redo();
+  skinned.updateMatrixWorld(true, true);
+  assert.ok(wristL.getWorldPosition(new Vec3()).distanceTo(wristPostDrag) < 1e-3, 'redo debe reaplicar la pose IK');
+  gizmo.dispose();
+
+  // 6. cloneSkinned y serialización de proyecto preservan rig IK e ikMeta
+  const cloned = cloneSkinned(skinned);
+  assert.equal(hasAnyIkRig(cloned), true);
+  assert.equal(cloned.userData.ikRig.chains.length, 1);
+  assert.notEqual(cloned.userData.ikRig.chains[0].end, wristL, 'cloneSkinned debe remapear los huesos de la cadena IK');
+  assert.equal(cloned.userData.ikRig.chains[0].end.name, 'Muñeca_L');
+
+  const sceneData = serializeStudioScene({
+    viewport: {
+      scene,
+      camera: viewCam,
+      perspCam: viewCam,
+      controls: { target: { x: 0, y: 0, z: 0 } },
+      orthoHalfH: 5.5,
+    },
+    sceneStore: {
+      userObjects: [skinned],
+      spinObjects: new Set(),
+      objectCounter: 1,
+      folderCounter: 0,
+      cameraCounter: 0,
+      lightCounter: 0,
+      grid: { visible: true },
+      floor: { visible: true },
+      animations: [],
+    },
+    lighting: { fogColorHex: '#000000', fogEnabled: false, fogFar: 38, neutralMode: true },
+    cameraView: { activeSceneCam: null },
+    timeline: null,
+    getCameraMeta: null,
+  });
+
+  const sceneRestored = new Scene();
+  const storeRestored = {
+    userObjects: [],
+    spinObjects: new Set(),
+    objectCounter: 0,
+    folderCounter: 0,
+    cameraCounter: 0,
+    lightCounter: 0,
+    grid: { visible: true },
+    floor: { visible: true },
+    animations: [],
+  };
+  await restoreProjectSceneData(sceneData, {
+    viewport: {
+      scene: sceneRestored,
+      perspCam: viewCam,
+      orthoCam: null,
+      camera: viewCam,
+      controls: { camera: viewCam, target: { set() {} }, syncFromCamera() {} },
+    },
+    sceneStore: storeRestored,
+    lighting: { fogColorHex: '#000000', fogEnabled: false, fogFar: 38, neutralMode: true },
+    cameraView: {},
+    timeline: null,
+  });
+
+  const loadedSkinned = storeRestored.userObjects[0];
+  assert.equal(hasAnyIkRig(loadedSkinned), true);
+  const loadedWrist = loadedSkinned.skeleton.bones.find((b) => b.name === 'Muñeca_L');
+  assert.ok(loadedWrist && isIkBone(loadedWrist));
+  const loadedCfg = findIkConfigForBone(loadedWrist, sceneRestored);
+  assert.ok(loadedCfg && loadedCfg.role === 'effector');
+  assert.equal(
+    solveTwoBoneChain(loadedCfg.chain, new Vec3(-0.3, 0.3, 0.2), loadedCfg.root, { keepEndWorldRot: true, refreshSkin: true }),
+    true
+  );
+});
+
+
 
 
 

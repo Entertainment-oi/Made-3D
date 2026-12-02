@@ -49,6 +49,7 @@ import { renderObjectList } from './outliner.js';
 import { syncSelectedUI } from './objectInspector.js';
 import { closePaintFlyouts } from '../paintController.js';
 import { isVirtualKeyboardOpen } from './virtualKeyboard.js';
+import { cancelIkSetupMode, isIkSetupActive } from '../rig/ikSetup.js';
 
 export function bindShortcutsAndModes() {
   const SCULPT_FALLOFF_LABELS = { smooth: 'Suave', sphere: 'Esférica', tip: 'Punta fina' };
@@ -401,6 +402,16 @@ export function bindShortcutsAndModes() {
         exitCameraView();
         return;
       }
+      if (dom.rigModeChoiceModal && !dom.rigModeChoiceModal.hidden) {
+        e.preventDefault();
+        dom.btnRigChoiceCancel?.click();
+        return;
+      }
+      if (isIkSetupActive()) {
+        e.preventDefault();
+        cancelIkSetupMode();
+        return;
+      }
       if (rig.active && (rig.rigger.boneTool || rig.rigger.weightPaint)) {
         e.preventDefault();
         rig.rigger.boneTool = false;
@@ -411,6 +422,8 @@ export function bindShortcutsAndModes() {
         return;
       }
     }
+
+    if (isIkSetupActive() || (dom.rigModeChoiceModal && !dom.rigModeChoiceModal.hidden)) return;
 
     if (isVirtualKeyboardOpen()) return;
     const activeEl = document.activeElement;

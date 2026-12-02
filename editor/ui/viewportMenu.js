@@ -10,6 +10,7 @@ import {
   setGlobalShadowsEnabled,
 } from '../sceneActions.js';
 import { closeAllPopovers } from './popovers.js';
+import { isIkSetupActive } from '../rig/ikSetup.js';
 
 const LONG_PRESS_MS = 450;
 
@@ -95,7 +96,7 @@ export function bindViewportContextMenu() {
     Boolean(dom.canvas && target === dom.canvas && wrap.contains(target));
 
   wrap.addEventListener('pointerdown', (e) => {
-    if (viewport.isLayoutEditor) {
+    if (viewport.isLayoutEditor || isIkSetupActive()) {
       clearPress();
       return;
     }

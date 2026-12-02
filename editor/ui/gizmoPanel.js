@@ -1,4 +1,9 @@
-import { RAD2DEG, DEG2RAD, HistoryManager } from '../../made3d.module.js';
+import { RAD2DEG, DEG2RAD, HistoryManager, Vec3 } from '../../made3d.module.js';
+import {
+  findIkConfigForBone,
+  solveTwoBoneChain,
+  updateChainPoleFromMidWorld,
+} from '../../src/modules/rigging.js';
 import { snapshotMeshModelingState } from '../../src/modules/modeling.js';
 import { dom, bindDoubleTap, setStatus } from '../dom.js';
 import { viewport, sceneStore, cameraView, sculpt, edit, snapshotLocal } from '../store.js';
@@ -15,6 +20,19 @@ import { runEditDelete } from '../editController.js';
 import { duplicateSelected, deleteSelected } from '../sceneActions.js';
 import { recordAutoKeyframeIfNeeded } from '../animationController.js';
 import { closeAllPopovers, syncViewCameraQuickBtn } from './popovers.js';
+
+const _ikWorldPos = new Vec3();
+
+function getGizmoIkContext(obj, mode) {
+  if (!obj || mode !== 'translate') return null;
+  const cfg = findIkConfigForBone(obj, viewport.scene);
+  if (!cfg || !cfg.chain || (cfg.role !== 'effector' && cfg.role !== 'pole')) return null;
+  const bones = [];
+  for (const b of [cfg.chain.upper, cfg.chain.mid, cfg.chain.end]) {
+    if (b && !bones.includes(b)) bones.push(b);
+  }
+  return bones.length ? { ...cfg, bones } : null;
+}
 
 export function syncGizmoXyzPanel() {
   if (!dom.gizmoXyzPanel) return;
@@ -63,9 +81,18 @@ export function syncGizmoXyzPanel() {
   }
 
   if (mode === 'translate') {
-    if (dom.gizmoValX) dom.gizmoValX.value = o.position.x.toFixed(2);
-    if (dom.gizmoValY) dom.gizmoValY.value = o.position.y.toFixed(2);
-    if (dom.gizmoValZ) dom.gizmoValZ.value = o.position.z.toFixed(2);
+    const ikCtx = getGizmoIkContext(o, mode);
+    if (ikCtx) {
+      o.updateWorldMatrix(true, false);
+      o.getWorldPosition(_ikWorldPos);
+      if (dom.gizmoValX) dom.gizmoValX.value = _ikWorldPos.x.toFixed(2);
+      if (dom.gizmoValY) dom.gizmoValY.value = _ikWorldPos.y.toFixed(2);
+      if (dom.gizmoValZ) dom.gizmoValZ.value = _ikWorldPos.z.toFixed(2);
+    } else {
+      if (dom.gizmoValX) dom.gizmoValX.value = o.position.x.toFixed(2);
+      if (dom.gizmoValY) dom.gizmoValY.value = o.position.y.toFixed(2);
+      if (dom.gizmoValZ) dom.gizmoValZ.value = o.position.z.toFixed(2);
+    }
   } else if (mode === 'rotate') {
     if (dom.gizmoValX) dom.gizmoValX.value = String(Math.round(o.rotation.x * RAD2DEG));
     if (dom.gizmoValY) dom.gizmoValY.value = String(Math.round(o.rotation.y * RAD2DEG));
@@ -111,6 +138,8 @@ export function bindGizmoControls() {
   let xyzTarget = null;
   let xyzBeforeObj = null;
   let xyzBeforeMesh = null;
+  let xyzIkCtx = null;
+  let xyzBeforeIk = null;
   const xyzInputs = [dom.gizmoValX, dom.gizmoValY, dom.gizmoValZ];
   const axes = ['x', 'y', 'z'];
 
@@ -123,13 +152,25 @@ export function bindGizmoControls() {
           xyzTarget = edit.editor.mesh;
           xyzBeforeMesh = snapshotMeshModelingState(edit.editor.mesh);
           xyzBeforeObj = null;
+          xyzIkCtx = null;
+          xyzBeforeIk = null;
           return;
         }
       }
       if (sceneStore.selected) {
+        const mode = viewport.gizmo?.mode || 'translate';
+        const ikCtx = getGizmoIkContext(sceneStore.selected, mode);
         xyzTarget = sceneStore.selected;
-        xyzBeforeObj = snapshotLocal(sceneStore.selected);
         xyzBeforeMesh = null;
+        if (ikCtx) {
+          xyzIkCtx = ikCtx;
+          xyzBeforeIk = ikCtx.bones.map((b) => snapshotLocal(b));
+          xyzBeforeObj = null;
+        } else {
+          xyzIkCtx = null;
+          xyzBeforeIk = null;
+          xyzBeforeObj = snapshotLocal(sceneStore.selected);
+        }
       }
     });
 
@@ -147,6 +188,24 @@ export function bindGizmoControls() {
       if (!o) return;
       const mode = viewport.gizmo?.mode || 'translate';
       if (mode === 'translate') {
+        const ikCtx = xyzIkCtx && xyzTarget === o ? xyzIkCtx : getGizmoIkContext(o, mode);
+        if (ikCtx) {
+          o.updateWorldMatrix(true, false);
+          o.getWorldPosition(_ikWorldPos);
+          _ikWorldPos[axes[idx]] = val;
+          if (ikCtx.role === 'effector') {
+            solveTwoBoneChain(ikCtx.chain, _ikWorldPos, ikCtx.root, {
+              keepEndWorldRot: true,
+              refreshSkin: true,
+            });
+          } else {
+            updateChainPoleFromMidWorld(ikCtx.chain, _ikWorldPos, ikCtx.root, {
+              keepEndWorldRot: true,
+              refreshSkin: true,
+            });
+          }
+          return;
+        }
         o.position[axes[idx]] = val;
       } else if (mode === 'rotate') {
         o.rotation[axes[idx]] = val * DEG2RAD;
@@ -179,6 +238,30 @@ export function bindGizmoControls() {
       }
 
       const cur = sceneStore.selected;
+      if (cur && xyzIkCtx && xyzBeforeIk && xyzTarget === cur) {
+        const afterList = xyzIkCtx.bones.map((b) => snapshotLocal(b));
+        const changed = afterList.some((after, i) =>
+          HistoryManager.hasTransformChanged(xyzBeforeIk[i], after, { includePivot: false })
+        );
+        if (changed) {
+          history.runGrouped('Mover IK', () => {
+            history.push({
+              type: 'transform',
+              os: xyzIkCtx.bones,
+              before: xyzBeforeIk,
+              after: afterList,
+            });
+            recordAutoKeyframeIfNeeded(xyzIkCtx.bones, {
+              beforeList: xyzBeforeIk,
+              afterList,
+            });
+          });
+        }
+        xyzBeforeIk = afterList;
+        syncGizmoXyzPanel();
+        return;
+      }
+
       if (cur && xyzBeforeObj && xyzTarget === cur) {
         const afterState = snapshotLocal(cur);
         if (HistoryManager.hasTransformChanged(xyzBeforeObj, afterState, { includePivot: false })) {

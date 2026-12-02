@@ -2,6 +2,11 @@ import { Vec3 as Vector3 } from '../math/Vec3.js';
 import { Quat as Quaternion } from '../math/Quat.js';
 import { Mat4 as Matrix4 } from '../math/Mat4.js';
 import { PAIRS } from './GizmoRenderer2D.js';
+import {
+  findIkConfigForBone,
+  solveTwoBoneChain,
+  updateChainPoleFromMidWorld,
+} from '../objects/rigging/ikSolver.js';
 
 export const SNAP_DEFAULT = { translation: 0.5, rotation: Math.PI / 12, scale: 0.1 };
 export const LABEL = {
@@ -197,6 +202,30 @@ export function beginDrag(gizmo, key, F, ray, x, y, e) {
     return null;
   }
 
+  let ikMatch = null;
+  if (m === 'translate' && st.length === 1 && st[0].o && st[0].o.isBone) {
+    const ik = findIkConfigForBone(st[0].o, gizmo.selectionRoot || gizmo._sceneRoot());
+    if (ik && (ik.role === 'effector' || ik.role === 'pole')) {
+      ikMatch = ik;
+    }
+  }
+
+  let dragStates = st;
+  if (ikMatch) {
+    const chainBones = [ikMatch.chain.upper, ikMatch.chain.mid, ikMatch.chain.end].filter(Boolean);
+    const seen = new Set();
+    dragStates = [];
+    for (const b of chainBones) {
+      if (seen.has(b)) continue;
+      seen.add(b);
+      b.updateWorldMatrix(true, false);
+      const p = V().setFromMatrixPosition(b.matrixWorld);
+      const q = new Quaternion();
+      b.matrixWorld.decompose(_tmpPos, q, _tmpScale);
+      dragStates.push({ o: b, p, q, l: gizmo._local(b), invWorld: null });
+    }
+  }
+
   const d = {
     key,
     axis: axn,
@@ -204,7 +233,8 @@ export function beginDrag(gizmo, key, F, ray, x, y, e) {
     type: m,
     P0: F.P.clone(),
     L: F.L,
-    st,
+    st: dragStates,
+    ikMatch,
     x0: x,
     y0: y,
     clientX0: e.clientX,
@@ -213,7 +243,7 @@ export function beginDrag(gizmo, key, F, ray, x, y, e) {
     id: e.pointerId,
     moved: false,
     text: '',
-    before: st.map((q) => q.l),
+    before: dragStates.map((q) => q.l),
     ctrl: gizmo.controls ? gizmo.controls.enabled : true,
     raw: 0,
     acc: 0,
@@ -302,9 +332,24 @@ export function updateDrag(gizmo, d, ray, x, y) {
     }
 
     if (d.type === 'translate') {
-      for (let i = 0; i < st.length; i++) {
-        const s = st[i];
-        setWorldTransform(s.o, _tmpTarget.copy(s.p).add(del), null);
+      if (d.ikMatch) {
+        _tmpTarget.copy(d.P0).add(del);
+        if (d.ikMatch.role === 'effector') {
+          solveTwoBoneChain(d.ikMatch.chain, _tmpTarget, d.ikMatch.root, {
+            keepEndWorldRot: true,
+            refreshSkin: true,
+          });
+        } else if (d.ikMatch.role === 'pole') {
+          updateChainPoleFromMidWorld(d.ikMatch.chain, _tmpTarget, d.ikMatch.root, {
+            keepEndWorldRot: true,
+            refreshSkin: true,
+          });
+        }
+      } else {
+        for (let i = 0; i < st.length; i++) {
+          const s = st[i];
+          setWorldTransform(s.o, _tmpTarget.copy(s.p).add(del), null);
+        }
       }
     } else {
       for (let i = 0; i < st.length; i++) {

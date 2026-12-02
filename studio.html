@@ -1101,7 +1101,7 @@
           <div id="rig-tool-bar" class="float-bar float-bar-left" role="toolbar" aria-label="Herramientas de esqueleto" hidden>
             <button type="button" id="btn-rig-bone" class="brush-btn" title="Crear y conectar huesos sobre la malla">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M17.5 4.5a2.1 2.1 0 0 1 2 3.6 2.1 2.1 0 0 1-3.6 2L9.9 16.1a2.1 2.1 0 0 1-2 3.6 2.1 2.1 0 0 1-3.6-2 2.1 2.1 0 0 1 2-3.6 2.1 2.1 0 0 1 3.6-2l6-6a2.1 2.1 0 0 1 2-3.6z" />
+                <path d="M17 10c.7-.7 1.69 0 2.5 0a2.5 2.5 0 1 0 0-5 .5.5 0 0 1-.5-.5 2.5 2.5 0 1 0-5 0c0 .81.7 1.8 0 2.5l-7 7c-.7.7-1.69 0-2.5 0a2.5 2.5 0 0 0 0 5c.28 0 .5.22.5.5a2.5 2.5 0 1 0 5 0c0-.81-.7-1.8 0-2.5Z" />
               </svg>
               <span>Hueso</span>
             </button>
@@ -1169,6 +1169,33 @@
               <span>Borrar</span>
             </button>
           </div>
+
+          <!-- ========================== MODO IK 2D: BARRA IZQUIERDA Y FLECHAS 3D ========================== -->
+          <div id="rig-ik-bar" class="float-bar float-bar-left" role="toolbar" aria-label="Herramientas de configuración IK" hidden>
+            <button type="button" id="btn-ik-mirror" class="brush-btn is-active" aria-pressed="true" title="Espejo simétrico para extremidades (no afecta espalda ni cabeza)">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 3v18" stroke-dasharray="2.5 2.5" />
+                <path d="M8 7l-4 5 4 5V7z" />
+                <path d="M16 7l4 5-4 5V7z" />
+              </svg>
+              <span>Espejo</span>
+            </button>
+            <button type="button" id="btn-ik-accept" class="brush-btn is-ik-accept" title="Fijar puntos al modelo y activar esqueleto IK">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="20 6 9 17 4 12" />
+              </svg>
+              <span>Aceptar</span>
+            </button>
+            <button type="button" id="btn-ik-cancel" class="brush-btn is-ik-cancel" title="Cancelar configuración IK">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="18" y1="6" x2="6" y2="18" />
+                <line x1="6" y1="6" x2="18" y2="18" />
+              </svg>
+              <span>Cancelar</span>
+            </button>
+          </div>
+
+          <canvas id="ik-view-gizmo" class="ik-view-gizmo" width="104" height="104" title="Arrastra para rotar o toca una flecha para ajustar vista" hidden></canvas>
 
           <!-- ========================== MINI PANEL XYZ SOBRE DOCK (DOBLE CLIC EN MOVER/ROTAR/ESCALAR) ========================== -->
           <div id="gizmo-xyz-panel" class="gizmo-xyz-panel" hidden>
@@ -2199,6 +2226,34 @@
               <div class="studio-modal-foot mobile-rotate-foot">
                 <button type="button" id="btn-mobile-rotate-cancel" class="action-btn">Cancelar</button>
                 <button type="button" id="btn-mobile-rotate-now" class="action-btn is-accent">Girar ahora</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Modal de selección FK / IK al entrar en Esqueleto -->
+          <div id="rig-mode-choice-modal" class="studio-modal" role="dialog" aria-modal="true" aria-labelledby="rig-mode-choice-title" hidden>
+            <div class="studio-modal-card rig-choice-card">
+              <div class="studio-modal-head">
+                <div>
+                  <h2 id="rig-mode-choice-title" class="group-title">Modo Esqueleto</h2>
+                  <p id="rig-mode-choice-sub" class="rig-choice-sub">¿Cómo deseas configurar el esqueleto?</p>
+                </div>
+                <button type="button" id="btn-rig-choice-x" class="xyz-panel-close" aria-label="Cerrar">×</button>
+              </div>
+              <div class="rig-choice-grid">
+                <button type="button" id="btn-rig-choice-fk" class="rig-choice-btn">
+                  <span class="rig-choice-badge">FK</span>
+                  <strong>Cinemática directa (FK)</strong>
+                  <small>Huesos manuales conectados, dedos o edición de pesos.</small>
+                </button>
+                <button type="button" id="btn-rig-choice-ik" class="rig-choice-btn is-ik">
+                  <span class="rig-choice-badge is-ik">IK</span>
+                  <strong>Cinemática inversa (IK)</strong>
+                  <small>Vista 2D aislada con puntos de cuerpo completo, espejo e imán.</small>
+                </button>
+              </div>
+              <div class="studio-modal-foot">
+                <button type="button" id="btn-rig-choice-cancel" class="action-btn">Cancelar</button>
               </div>
             </div>
           </div>

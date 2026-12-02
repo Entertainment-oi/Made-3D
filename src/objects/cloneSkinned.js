@@ -6,6 +6,7 @@ import { Skeleton } from './Skeleton.js';
 import { SkinnedMesh } from './SkinnedMesh.js';
 import { convertMaterial } from '../materials/convertMaterial.js';
 import { cloneSubsurfState } from '../modeling/SubdivisionSurface.js';
+import { cloneIkRigData } from './rigging/ikSolver.js';
 
 function isHelperNode(o) {
   return Boolean(o && (o.isGizmo || o.isTransformGizmo || o.isGridHelper || o.isSkeletonHelper || o.isCameraHelper));
@@ -95,6 +96,16 @@ export function cloneSkinned(source, opts = {}) {
     c.bind(sk, o.bindMatrix, o.skinPad);
     if (o._bind) c._bind = o._bind.slice();
     if (o._bindNormal) c._bindNormal = o._bindNormal.slice();
+  });
+  source.traverse((o) => {
+    if (o.userData && o.userData.ikRig) {
+      const c = map.get(o);
+      if (c) {
+        c.userData = Object.assign({}, c.userData, {
+          ikRig: cloneIkRigData(o.userData.ikRig, map),
+        });
+      }
+    }
   });
   return root;
 }

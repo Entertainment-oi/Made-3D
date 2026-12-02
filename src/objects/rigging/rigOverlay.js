@@ -9,6 +9,7 @@ import {
   projectPoint,
   projectSegment,
 } from './rigMath.js';
+import { isIkBone, getIkBoneColor } from './ikSolver.js';
 
 export function getScreenEndpoints(bones, camera, W, H) {
   const endpoints = [];
@@ -33,7 +34,7 @@ export function getScreenEndpoints(bones, camera, W, H) {
         isTail: false,
       });
     }
-    if (isLeaf && b.length > 1e-5) {
+    if (isLeaf && b.length > 1e-5 && !isIkBone(b)) {
       const tailPos = getBoneTipWorld(b, 'tail', _vB);
       projectPoint(tailPos, camera, W, H, p);
       if (p.w > 0.01) {
@@ -87,7 +88,7 @@ export function pickBoneSegment2D(localX, localY, W, H, camera, bones, { touch =
     b.updateWorldMatrix(true, false);
     const hb = _vC.setFromMatrixPosition(b.matrixWorld);
 
-    if (b.parent && b.parent.isBone && boneSet.has(b.parent)) {
+    if (b.parent && b.parent.isBone && boneSet.has(b.parent) && !(isIkBone(b) && isIkBone(b.parent))) {
       b.parent.updateWorldMatrix(true, false);
       const hp = _vD.setFromMatrixPosition(b.parent.matrixWorld);
       if (projectSegment(hp.x, hp.y, hp.z, hb.x, hb.y, hb.z, camera, W, H, pA, pB)) {
@@ -99,7 +100,7 @@ export function pickBoneSegment2D(localX, localY, W, H, camera, bones, { touch =
       }
     }
 
-    if (!hasChildBone(b) && b.length > 1e-5) {
+    if (!hasChildBone(b) && b.length > 1e-5 && !isIkBone(b)) {
       const tb = getBoneTipWorld(b, 'tail', _vD);
       if (projectSegment(hb.x, hb.y, hb.z, tb.x, tb.y, tb.z, camera, W, H, pA, pB)) {
         const { d } = pointSegment2D(localX, localY, pA.x, pA.y, pB.x, pB.y);
@@ -225,7 +226,7 @@ export function drawRigOverlay(rigger, c, camera, W, H, bones = []) {
       b.updateWorldMatrix(true, false);
       const hb = _vC.setFromMatrixPosition(b.matrixWorld);
 
-      if (b.parent && b.parent.isBone && boneSet.has(b.parent)) {
+      if (b.parent && b.parent.isBone && boneSet.has(b.parent) && !(isIkBone(b) && isIkBone(b.parent))) {
         b.parent.updateWorldMatrix(true, false);
         const hp = _vD.setFromMatrixPosition(b.parent.matrixWorld);
         if (projectSegment(hp.x, hp.y, hp.z, hb.x, hb.y, hb.z, camera, W, H, pA, pB)) {
@@ -236,7 +237,7 @@ export function drawRigOverlay(rigger, c, camera, W, H, bones = []) {
         }
       }
 
-      if (!hasChildBone(b) && b.length > 1e-5) {
+      if (!hasChildBone(b) && b.length > 1e-5 && !isIkBone(b)) {
         const tb = getBoneTipWorld(b, 'tail', _vD);
         if (projectSegment(hb.x, hb.y, hb.z, tb.x, tb.y, tb.z, camera, W, H, pA, pB)) {
           const isSel = rigger.weightPaint
@@ -256,17 +257,18 @@ export function drawRigOverlay(rigger, c, camera, W, H, bones = []) {
       const isSelectedWeight =
         rigger.weightPaint &&
         rigger.selectedBone === ep.displayBone;
+      const ikHex = getIkBoneColor(ep.bone);
 
-      const r = isSelectedTip ? 6.5 : ep.isTip ? 4.6 : 4.2;
+      const r = isSelectedTip ? 6.5 : ikHex ? 5.2 : ep.isTip ? 4.6 : 4.2;
       c.beginPath();
       c.arc(ep.x, ep.y, r, 0, Math.PI * 2);
-      c.fillStyle = isSelectedTip || isSelectedWeight ? '#ffaa40' : ep.isTip ? '#5eead4' : '#38bdf8';
+      c.fillStyle = ikHex || (isSelectedTip || isSelectedWeight ? '#ffaa40' : ep.isTip ? '#5eead4' : '#38bdf8');
       c.strokeStyle = 'rgba(10, 14, 20, 0.9)';
       c.lineWidth = 1.6;
       c.fill();
       c.stroke();
 
-      if (isSelectedTip) {
+      if (isSelectedTip || isSelectedWeight) {
         c.beginPath();
         c.arc(ep.x, ep.y, 10, 0, Math.PI * 2);
         c.strokeStyle = 'rgba(255, 170, 64, 0.85)';

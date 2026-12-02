@@ -16,6 +16,20 @@ import {
   syncSceneClipListToStore,
   evaluateActiveAnimationsAt,
 } from './playback.js';
+import { findIkConfigForBone } from '../../src/modules/rigging.js';
+
+function getIkKeyframeTargets(target) {
+  if (!target || !target.isBone) return [target].filter(Boolean);
+  const cfg = findIkConfigForBone(target, viewport.scene);
+  if (!cfg || !cfg.chain || (cfg.role !== 'effector' && cfg.role !== 'pole')) {
+    return [target];
+  }
+  const out = [target];
+  for (const b of [cfg.chain.upper, cfg.chain.mid, cfg.chain.end]) {
+    if (b && !out.includes(b)) out.push(b);
+  }
+  return out;
+}
 
 export function getClipKeyframeTimes(clip, property = null, target = null, owner = null) {
   return clip ? clip.getKeyframeTimes({ property, target, owner }) : [];
@@ -118,14 +132,22 @@ export function removeKeyframeAt(
   const ctx = getEffectiveClipContext();
   const target = clip === ctx.clip ? ctx.filterTarget : null;
   const owner = clip === ctx.clip ? ctx.owner : getClipOwner(clip);
+  const targets = target ? getIkKeyframeTargets(target) : [null];
 
   const before = clip.captureSnapshot();
-  const anyRemoved = clip.removeKeyframeAt(time, {
-    properties,
-    target,
-    owner,
-    eps: timeline.keyframeHitEps,
-  });
+  let anyRemoved = false;
+  for (const t of targets) {
+    if (
+      clip.removeKeyframeAt(time, {
+        properties,
+        target: t,
+        owner,
+        eps: timeline.keyframeHitEps,
+      })
+    ) {
+      anyRemoved = true;
+    }
+  }
   if (!anyRemoved) return false;
 
   const after = clip.captureSnapshot();
@@ -165,10 +187,25 @@ export function toggleKeyframeAtCurrentTime() {
       }
     }
   }
-  if (insertKeyframeAt(target, timeline.currentTime, { properties: propsToInsert, recordHistory: true })) {
+  const targets = getIkKeyframeTargets(target);
+  let ok = false;
+  if (targets.length > 1) {
+    history.runGrouped(`Keyframe IK en ${timeline.currentTime.toFixed(2)}s`, () => {
+      for (const bone of targets) {
+        if (insertKeyframeAt(bone, timeline.currentTime, { properties: propsToInsert, recordHistory: true })) {
+          ok = true;
+        }
+      }
+    });
+  } else {
+    ok = insertKeyframeAt(target, timeline.currentTime, { properties: propsToInsert, recordHistory: true });
+  }
+  if (ok) {
     const extraCount = propsToInsert.length - UNIFIED_TRANSFORM_PROPS.length;
     setStatus(
-      extraCount > 0
+      targets.length > 1
+        ? `Keyframe IK guardado en ${timeline.currentTime.toFixed(2)}s`
+        : extraCount > 0
         ? `Keyframe guardado en ${timeline.currentTime.toFixed(2)}s (transformación y ${extraCount} ajuste${extraCount === 1 ? '' : 's'})`
         : `Keyframe guardado en ${timeline.currentTime.toFixed(2)}s (posición, rotación y escala)`
     );

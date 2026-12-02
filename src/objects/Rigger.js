@@ -776,10 +776,17 @@ export class Rigger {
           activeTip.updateWorldMatrix(true, false);
           const activeW = activeTip.getWorldPosition(new Vec3());
           let mParent = this._mirrorPairs.get(activeTip);
-          if (!mParent && isPointOnMirrorCenter(context.root, activeW, context.mesh)) {
-            mParent = activeTip;
+          if (!mParent) {
+            if (isPointOnMirrorCenter(context.root, activeW, context.mesh)) {
+              mParent = activeTip;
+            } else {
+              mParent = this.resolveMirrorBone(activeTip, context.allBones, context.root, context.mesh);
+            }
           }
-          const mTarget = this._mirrorPairs.get(ep.bone);
+          let mTarget = this._mirrorPairs.get(ep.bone);
+          if (!mTarget) {
+            mTarget = this.resolveMirrorBone(ep.bone, context.allBones, context.root, context.mesh);
+          }
           if (
             mParent &&
             mTarget &&
@@ -936,7 +943,8 @@ export class Rigger {
 
     let mirrorParent = null;
     if (isSymmetricTarget) {
-      const twin = this._mirrorPairs.get(activeTip);
+      const twin = this._mirrorPairs.get(activeTip)
+        || this.resolveMirrorBone(activeTip, context.allBones, context.root, context.mesh);
       if (twin && this._isNodeAlive(twin)) {
         mirrorParent = twin;
       } else if (isPointOnMirrorCenter(context.root, activeW, context.mesh)) {

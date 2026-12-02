@@ -924,3 +924,67 @@
   cursor: pointer;
   touch-action: none;
 }
+
+/* ============================================================
+   MODO IK 2D AISLADO + WIDGET FLECHAS 3D
+   ============================================================ */
+.app-shell.is-ik-setup .topbar,
+.app-shell.is-ik-setup #bottom-dock,
+.app-shell.is-ik-setup #undo-redo-bar,
+.app-shell.is-ik-setup #gizmo-xyz-panel,
+.app-shell.is-ik-setup #rig-tool-bar,
+.app-shell.is-ik-setup #rig-weights-bar,
+.app-shell.is-ik-setup #edit-sel-bar,
+.app-shell.is-ik-setup #edit-tool-bar,
+.app-shell.is-ik-setup #sculpt-brush-bar,
+.app-shell.is-ik-setup #sculpt-params-bar,
+.app-shell.is-ik-setup #paint-brush-bar,
+.app-shell.is-ik-setup #paint-params-bar,
+.app-shell.is-ik-setup #paint-uv-card,
+.app-shell.is-ik-setup #anim-top-left,
+.app-shell.is-ik-setup #anim-timeline,
+.app-shell.is-ik-setup #btn-view-camera-quick,
+.app-shell.is-ik-setup #viewport-context-menu {
+  display: none !important;
+}
+
+#rig-ik-bar .brush-btn.is-ik-accept {
+  color: #86efac;
+  border-color: rgba(34, 197, 94, 0.35);
+  background: rgba(34, 197, 94, 0.14);
+}
+
+#rig-ik-bar .brush-btn.is-ik-accept:hover {
+  background: rgba(34, 197, 94, 0.24);
+  color: #dcfce7;
+}
+
+#rig-ik-bar .brush-btn.is-ik-cancel {
+  color: #fca5a5;
+  border-color: rgba(239, 68, 68, 0.25);
+  background: rgba(239, 68, 68, 0.1);
+}
+
+#rig-ik-bar .brush-btn.is-ik-cancel:hover {
+  background: rgba(239, 68, 68, 0.2);
+  color: #fee2e2;
+}
+
+.ik-view-gizmo {
+  position: absolute;
+  top: calc(12px + var(--safe-top));
+  right: calc(12px + var(--safe-right));
+  z-index: 32;
+  width: 104px;
+  height: 104px;
+  border-radius: 50%;
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.ik-view-gizmo:active {
+  cursor: grabbing;
+}
+

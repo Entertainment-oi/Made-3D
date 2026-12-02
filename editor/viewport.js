@@ -41,6 +41,7 @@ import { syncSculptUI, setSculptMode } from './sculptController.js';
 import { setEditMode, syncEditUI } from './editController.js';
 import { syncSelectedUI, syncGizmoXyzPanel, syncViewCameraQuickBtn, renderObjectList } from './inspectorUI.js';
 import { recordAutoKeyframeIfNeeded, syncAnimationUI, syncAnimationHeader } from './animationController.js';
+import { isIkSetupActive } from './rig/ikSetup.js';
 
 function getWrapSize() {
   const el = dom.viewportWrap;
@@ -105,7 +106,7 @@ export function selectObject(obj) {
     }
   }
   if (viewport.gizmo) {
-    const rigHidingGizmo = rig.active && (rig.rigger.boneTool || rig.rigger.weightPaint);
+    const rigHidingGizmo = isIkSetupActive() || (rig.active && (rig.rigger.boneTool || rig.rigger.weightPaint));
     viewport.gizmo.setMultiSelectMode?.(false);
     viewport.gizmo.attach(obj || null);
     viewport.gizmo.visible = !sculpt.active && !edit.active && !paint.active && !rigHidingGizmo && !(cameraView.activeSceneCam && obj === cameraView.activeSceneCam);
@@ -361,7 +362,7 @@ export function buildGizmo(style) {
     const list = gizmo.objects ? gizmo.objects.slice() : [];
     sceneStore.selectedList = list;
     sceneStore.selected = e.object || (list.length ? list[list.length - 1] : null);
-    const rigHidingGizmo = rig.active && (rig.rigger.boneTool || rig.rigger.weightPaint);
+    const rigHidingGizmo = isIkSetupActive() || (rig.active && (rig.rigger.boneTool || rig.rigger.weightPaint));
     if (rigHidingGizmo || sculpt.active || edit.active || paint.active) {
       gizmo.visible = false;
     } else if (cameraView.activeSceneCam) {
@@ -444,7 +445,7 @@ export function buildGizmo(style) {
   if (viewport.isLayoutEditor) {
     gizmo.enabled = false;
   }
-  if (sculpt.active || edit.active || paint.active || (rig.active && (rig.rigger.boneTool || rig.rigger.weightPaint))) {
+  if (sculpt.active || edit.active || paint.active || isIkSetupActive() || (rig.active && (rig.rigger.boneTool || rig.rigger.weightPaint))) {
     gizmo.enabled = false;
     gizmo.visible = false;
   }

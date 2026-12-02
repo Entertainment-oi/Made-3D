@@ -16,6 +16,8 @@ import {
   Skeleton,
   SkinnedMesh,
   SkeletonHelper,
+  serializeIkRigData,
+  deserializeIkRigData,
 } from '../../../src/modules/rigging.js';
 import { syncMeshSubsurf, isUntouchedDefaultSubsurf } from '../../../src/modules/modeling.js';
 import { CameraHelper } from '../../../src/modules/helpers.js';
@@ -128,6 +130,16 @@ export function serializeStudioScene({
 
     if (out.kind === 'bone') {
       out.length = node.length || 0;
+      if (node.userData && node.userData.rigType === 'ik') {
+        out.ikMeta = {
+          rigType: 'ik',
+          ikId: node.userData.ikId || null,
+          ikRole: node.userData.ikRole || null,
+          ikSide: node.userData.ikSide || null,
+          ikChainId: node.userData.ikChainId || null,
+          ikColor: node.userData.ikColor || null,
+        };
+      }
     } else if (out.kind === 'camera') {
       const meta = typeof getCameraMeta === 'function' ? getCameraMeta(node) : {};
       out.fov = node.fov ?? 50;
@@ -215,6 +227,11 @@ export function serializeStudioScene({
           bindMatrix: node.bindMatrix ? Array.from(node.bindMatrix.elements) : null,
         };
       }
+    }
+
+    if (node.userData && node.userData.ikRig) {
+      const serIk = serializeIkRigData(node.userData.ikRig, getUid);
+      if (serIk) out.ikRig = serIk;
     }
 
     if (Array.isArray(node.children)) {
@@ -422,6 +439,7 @@ export async function restoreProjectSceneData(sceneData, {
   const uidToNode = new Map();
   uidToNode.set('__SCENE__', viewport.scene);
   const skinnedBindings = [];
+  const ikRigRestores = [];
 
   const buildNode = async (nd) => {
     if (!nd) return null;
@@ -455,6 +473,15 @@ export async function restoreProjectSceneData(sceneData, {
     } else if (nd.kind === 'bone') {
       obj = new Bone();
       obj.length = nd.length || 0;
+      if (nd.ikMeta && nd.ikMeta.rigType === 'ik') {
+        if (!obj.userData) obj.userData = {};
+        obj.userData.rigType = 'ik';
+        if (nd.ikMeta.ikId) obj.userData.ikId = nd.ikMeta.ikId;
+        if (nd.ikMeta.ikRole) obj.userData.ikRole = nd.ikMeta.ikRole;
+        if (nd.ikMeta.ikSide) obj.userData.ikSide = nd.ikMeta.ikSide;
+        if (nd.ikMeta.ikChainId) obj.userData.ikChainId = nd.ikMeta.ikChainId;
+        if (nd.ikMeta.ikColor) obj.userData.ikColor = nd.ikMeta.ikColor;
+      }
     } else if (nd.kind === 'camera') {
       obj = new PerspectiveCamera(nd.fov ?? 50, (nd.renderWidth || 1920) / (nd.renderHeight || 1080), nd.near ?? 0.1, nd.far ?? 400);
       obj.renderWidth = nd.renderWidth || 1920;
@@ -524,6 +551,9 @@ export async function restoreProjectSceneData(sceneData, {
     markUserNode?.(obj);
     if (nd.isSpinning) sceneStore.spinObjects.add(obj);
     if (nd.uid) uidToNode.set(nd.uid, obj);
+    if (nd.ikRig) {
+      ikRigRestores.push({ node: obj, rawIkRig: nd.ikRig });
+    }
 
     for (const ch of nd.children || []) {
       const childObj = await buildNode(ch);
@@ -575,6 +605,13 @@ export async function restoreProjectSceneData(sceneData, {
       }
     }
     mesh.bind(sk, bindMat);
+  }
+  for (const { node, rawIkRig } of ikRigRestores) {
+    const ikData = deserializeIkRigData(rawIkRig, uidToNode);
+    if (ikData) {
+      if (!node.userData) node.userData = {};
+      node.userData.ikRig = ikData;
+    }
   }
   SkeletonHelper.invalidateScene(viewport.scene, {
     gizmo: viewport.gizmo,

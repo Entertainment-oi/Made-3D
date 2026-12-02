@@ -40,9 +40,16 @@ import {
   syncMeshSubsurf,
   setMeshSubsurf,
 } from '../src/modules/modeling.js';
+import fs from 'node:fs';
+import path from 'node:path';
 import { dom } from '../editor/dom.js';
 import { viewport, sceneStore, lighting } from '../editor/store.js';
 import { isLightEnabled, setNeutralLightingMode } from '../editor/sceneActions.js';
+import { APP_MODE_LABELS } from '../editor/ui/popovers.js';
+import { getSculptTargets } from '../editor/sculptController.js';
+import { getPaintTargets } from '../editor/paintController.js';
+import { getEditableTargets } from '../editor/edit/mergeTargets.js';
+import { Object3D } from '../made3d.module.js';
 import { renderObjectList } from '../editor/ui/outliner.js';
 
 test('GPUBackend diferencia cacheKey de pipeline cuando cambia USE_NEUTRAL', () => {
@@ -767,6 +774,149 @@ test('Renderer.renderToCanvas conserva visibilidad si no hay canvas, invalida re
     if (prevDoc !== undefined) globalThis.document = prevDoc;
   }
 });
+
+test('Modos Pose/Modelar renombrados a General/Esculpido en etiquetas y studio.html con selectores multimalla', () => {
+  assert.equal(APP_MODE_LABELS.pose, 'General');
+  assert.equal(APP_MODE_LABELS.modelar, 'Esculpido');
+  assert.equal(APP_MODE_LABELS.edicion, 'Edición');
+  assert.equal(APP_MODE_LABELS.pintar, 'Pintar');
+  assert.equal(APP_MODE_LABELS.esqueleto, 'Esqueleto');
+  assert.equal(APP_MODE_LABELS.animacion, 'Animación');
+
+  const html = fs.readFileSync(path.resolve(process.cwd(), 'studio.html'), 'utf8');
+  assert.match(html, /id="mode-btn-label">General</);
+  assert.match(html, /data-app-mode="pose">\s*<span>General<\/span>/);
+  assert.match(html, /data-app-mode="modelar">\s*<span>Esculpido<\/span>/);
+  assert.match(html, /id="sculpt-target-mesh"/);
+  assert.match(html, /id="edit-target-mesh"/);
+  assert.match(html, /id="paint-target-mesh"/);
+});
+
+test('Multimalla: getSculptTargets, getPaintTargets y getEditableTargets incluyen todas las mallas visibles y omiten ocultas', () => {
+  const prevUserObjects = sceneStore.userObjects;
+  const prevSelected = sceneStore.selected;
+  const prevSelectedList = sceneStore.selectedList;
+
+  try {
+    const mA = new Mesh(new BoxGeometry(1, 1, 1), new StandardMaterial());
+    mA.name = 'Malla A';
+    const mB = new Mesh(new SphereGeometry(0.6, 12, 8), new StandardMaterial());
+    mB.name = 'Malla B';
+    const hiddenMesh = new Mesh(new BoxGeometry(1, 1, 1), new StandardMaterial());
+    hiddenMesh.visible = false;
+    const hiddenFolder = new Object3D();
+    hiddenFolder.visible = false;
+    const childInsideHiddenFolder = new Mesh(new BoxGeometry(1, 1, 1), new StandardMaterial());
+    hiddenFolder.add(childInsideHiddenFolder);
+
+    sceneStore.userObjects = [mA, mB, hiddenMesh, hiddenFolder];
+    sceneStore.selected = mA;
+    sceneStore.selectedList = [mA];
+
+    const sculptTargets = getSculptTargets();
+    assert.deepEqual(sculptTargets, [mA, mB]);
+
+    const paintTargets = getPaintTargets();
+    assert.deepEqual(paintTargets, [mA, mB]);
+
+    const editableTargets = getEditableTargets();
+    assert.deepEqual(editableTargets, [mA, mB]);
+  } finally {
+    sceneStore.userObjects = prevUserObjects;
+    sceneStore.selected = prevSelected;
+    sceneStore.selectedList = prevSelectedList;
+  }
+});
+
+test('MeshEditor._pickSwitchTarget y tap en viewport cambian de malla editable en modo Edición', () => {
+  const mA = new Mesh(new BoxGeometry(1, 1, 1), new StandardMaterial());
+  mA.name = 'Cubo A';
+  mA.position.set(-4, 0, 0);
+  mA.updateMatrixWorld();
+
+  const mB = new Mesh(new BoxGeometry(1, 1, 1), new StandardMaterial());
+  mB.name = 'Cubo B';
+  mB.position.set(0, 0, 0);
+  mB.updateMatrixWorld();
+
+  const cam = new PerspectiveCamera(50, 1, 0.1, 100);
+  cam.position.set(0, 0, 6);
+  cam.lookAt(0, 0, 0);
+  cam.updateMatrixWorld();
+  cam.updateProjection();
+
+  const listeners = new Map();
+  const prevWin = globalThis.window;
+  const winListeners = new Map();
+  globalThis.window = {
+    addEventListener(type, fn) { winListeners.set(type, fn); },
+    removeEventListener(type) { winListeners.delete(type); },
+  };
+
+  const fakeEl = {
+    clientWidth: 400,
+    clientHeight: 400,
+    style: {},
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 400, height: 400 }),
+    addEventListener(type, fn) { listeners.set(type, fn); },
+    removeEventListener(type) { listeners.delete(type); },
+    setPointerCapture() {},
+    releasePointerCapture() {},
+    hasPointerCapture: () => false,
+  };
+
+  const switched = [];
+  const editor = new MeshEditor({ enabled: true });
+  editor.setMesh(mA);
+  editor._W = 400;
+  editor._H = 400;
+
+  try {
+    editor.attach({
+      domElement: fakeEl,
+      getCamera: () => cam,
+      getSwitchTargets: () => [mA, mB],
+      onSwitchMesh: (mesh) => {
+        switched.push(mesh);
+        editor.setMesh(mesh);
+      },
+    });
+
+    // Click en el centro del canvas (200, 200) apunta a mB en (0,0,0), fuera de mA (-4,0,0)
+    const pd = listeners.get('pointerdown');
+    const pu = winListeners.get('pointerup');
+    assert.ok(pd && pu);
+
+    pd({
+      pointerId: 1,
+      pointerType: 'mouse',
+      button: 0,
+      clientX: 200,
+      clientY: 200,
+      shiftKey: false,
+      target: fakeEl,
+      stopImmediatePropagation() {},
+      preventDefault() {},
+    });
+    pu({
+      type: 'pointerup',
+      pointerId: 1,
+      pointerType: 'mouse',
+      clientX: 200,
+      clientY: 200,
+      shiftKey: false,
+    });
+
+    assert.equal(switched.length, 1);
+    assert.equal(switched[0], mB);
+    assert.equal(editor.mesh, mB);
+  } finally {
+    editor.detach();
+    if (prevWin !== undefined) globalThis.window = prevWin;
+    else delete globalThis.window;
+  }
+});
+
 
 
 

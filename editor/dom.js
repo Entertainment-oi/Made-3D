@@ -58,12 +58,14 @@ export const dom = {
   editWeldSeamSmoothNum: el('edit-weld-seam-smooth-num'),
   btnEditMore: el('btn-edit-more'),
   popEditMore: el('pop-edit-more'),
+  editTargetMesh: el('edit-target-mesh'),
 
   // Sculpt Mode floating UI
   sculptBrushBar: el('sculpt-brush-bar'),
   sculptParamsBar: el('sculpt-params-bar'),
   btnSculptMore: el('btn-sculpt-more'),
   popSculptMore: el('pop-sculpt-more'),
+  sculptTargetMesh: el('sculpt-target-mesh'),
 
   // Paint Mode floating UI
   paintBrushBar: el('paint-brush-bar'),
@@ -110,6 +112,7 @@ export const dom = {
   paintFrontOnly: el('paint-front-only'),
   btnPaintFillAll: el('btn-paint-fill-all'),
   btnPaintClear: el('btn-paint-clear'),
+  paintTargetMesh: el('paint-target-mesh'),
   paintMeshInfo: el('paint-mesh-info'),
 
   // Rigging (Esqueleto) Mode floating UI
@@ -598,4 +601,30 @@ export function updateReadout() {
   if (!dom.gizmoReadout) return;
   dom.gizmoReadout.hidden = true;
   dom.gizmoReadout.textContent = '';
+}
+
+export function syncMeshTargetSelect(selectEl, targets, activeMesh, emptyLabel = 'Sin mallas') {
+  if (!selectEl) return;
+  const list = Array.isArray(targets) ? targets : [];
+  selectEl.innerHTML = '';
+  if (!list.length) {
+    if (typeof document !== 'undefined') {
+      const opt = document.createElement('option');
+      opt.value = '';
+      opt.textContent = emptyLabel;
+      selectEl.appendChild(opt);
+    }
+    selectEl.disabled = true;
+    return;
+  }
+  selectEl.disabled = false;
+  for (let i = 0; i < list.length; i++) {
+    const mesh = list[i];
+    if (!mesh || typeof document === 'undefined') continue;
+    const opt = document.createElement('option');
+    opt.value = String(mesh.id ?? i);
+    opt.textContent = mesh.name || `Malla #${mesh.id ?? i + 1}`;
+    opt.selected = mesh === activeMesh;
+    selectEl.appendChild(opt);
+  }
 }

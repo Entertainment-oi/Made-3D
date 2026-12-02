@@ -4,7 +4,7 @@ import {
   canIncrementSubsurf,
 } from '../src/modules/modeling.js';
 import { drawLightsOverlay, drawCamerasOverlay } from '../src/modules/gizmo.js';
-import { dom, setStatus } from './dom.js';
+import { dom, setStatus, syncMeshTargetSelect } from './dom.js';
 import {
   viewport,
   sceneStore,
@@ -21,6 +21,7 @@ import { syncSelectedUI, syncAppModeUI, syncGizmoXyzPanel, renderObjectList } fr
 import { syncAllRanges } from './ui/rangeControls.js';
 import {
   getEditablePrimaryMesh,
+  getEditableTargets,
   getSelectedMergeTargetMeshes,
   renderMergeTargetsList,
 } from './edit/mergeTargets.js';
@@ -37,6 +38,7 @@ import {
 
 export {
   getEditablePrimaryMesh,
+  getEditableTargets,
   getSelectedMergeTargetMeshes,
   renderMergeTargetsList,
   syncSubsurfUI,
@@ -143,6 +145,8 @@ export function syncEditUI() {
   if (dom.btnEditSelectAll) dom.btnEditSelectAll.disabled = !active;
   if (dom.btnEditInvert) dom.btnEditInvert.disabled = !active;
   if (dom.btnEditClearSel) dom.btnEditClearSel.disabled = !active || !hasSelection;
+  const editableTargets = getEditableTargets();
+  syncMeshTargetSelect(dom.editTargetMesh, editableTargets, targetMesh, 'Sin mallas');
   renderMergeTargetsList();
 
   if (dom.editMeshInfo) {
@@ -153,9 +157,10 @@ export function syncEditUI() {
           : edit.editor.selectionMode === 'edge'
           ? 'arista(s)'
           : 'cara(s)';
+      const multiSuffix = editableTargets.length > 1 ? `<br>${editableTargets.length} mallas disponibles` : '';
       dom.editMeshInfo.innerHTML =
         `<strong>${targetMesh.name || `Malla #${targetMesh.id}`}</strong><br>` +
-        `${stats.verts} V · ${stats.edges} A · ${stats.faces} C · Sel: ${stats.selectedCount} ${unitLabel}`;
+        `${stats.verts} V · ${stats.edges} A · ${stats.faces} C · Sel: ${stats.selectedCount} ${unitLabel}${multiSuffix}`;
     } else {
       dom.editMeshInfo.textContent = '';
     }

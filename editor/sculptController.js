@@ -1,7 +1,7 @@
 import { SphereGeometry, Mesh, HistoryManager } from '../made3d.module.js';
 import { MatcapMaterial } from '../src/modules/stylized.js';
 import { Sculptor, subdivideGeometry } from '../src/modules/sculpt.js';
-import { dom, setStatus } from './dom.js';
+import { dom, setStatus, syncMeshTargetSelect } from './dom.js';
 import {
   viewport,
   sceneStore,
@@ -10,6 +10,7 @@ import {
   edit,
   rig,
   paint,
+  isMeshVisibleInHierarchy,
 } from './store.js';
 import { history } from './history.js';
 import { selectObject, focusOnObject } from './viewport.js';
@@ -20,27 +21,47 @@ import { setEditMode, syncEditUI } from './editController.js';
 import { simplifyMeshWithWasm } from './meshSimplify.js';
 import { syncRangeVisual } from './ui/rangeControls.js';
 
+function collectSculptablesFromNode(node, out, seen, { visibleOnly = true } = {}) {
+  if (!node) return;
+  const parts = typeof node.collectMeshes === 'function'
+    ? node.collectMeshes({ includeSelf: true })
+    : [node];
+  for (const m of parts) {
+    if (!m || seen.has(m)) continue;
+    if (!Sculptor.isSculptable(m)) continue;
+    if (visibleOnly && !isMeshVisibleInHierarchy(m)) continue;
+    seen.add(m);
+    out.push(m);
+  }
+}
+
 export function getSculptTargets() {
-  if (Sculptor.isSculptable(sceneStore.selected)) return [sceneStore.selected];
+  const seen = new Set();
+  const out = [];
   if (sceneStore.selected) {
-    const parts = sceneStore.selected.collectMeshes({ includeSelf: true }).filter(Sculptor.isSculptable);
-    if (parts.length) return parts;
+    collectSculptablesFromNode(sceneStore.selected, out, seen, { visibleOnly: true });
   }
-  const all = [];
   for (const root of sceneStore.userObjects) {
-    all.push(...root.collectMeshes({ includeSelf: true }).filter(Sculptor.isSculptable));
+    collectSculptablesFromNode(root, out, seen, { visibleOnly: true });
   }
-  return all;
+  return out;
 }
 
 export function getSculptPrimaryMesh() {
   if (Sculptor.isSculptable(sceneStore.selected)) return sceneStore.selected;
   if (sceneStore.selected) {
     const parts = sceneStore.selected.collectMeshes({ includeSelf: true }).filter(Sculptor.isSculptable);
+    const visible = parts.find(isMeshVisibleInHierarchy);
+    if (visible) return visible;
     if (parts.length) return parts[0];
   }
   const all = getSculptTargets();
-  return all.length ? all[0] : null;
+  if (all.length) return all[0];
+  for (const root of sceneStore.userObjects) {
+    const parts = root.collectMeshes({ includeSelf: true }).filter(Sculptor.isSculptable);
+    if (parts.length) return parts[0];
+  }
+  return null;
 }
 
 export function syncSculptUI() {
@@ -71,7 +92,10 @@ export function syncSculptUI() {
   if (dom.sculptInvert) dom.sculptInvert.checked = sculpt.sculptor.invert;
   if (dom.sculptFrontOnly) dom.sculptFrontOnly.checked = sculpt.sculptor.frontFacesOnly;
 
+  const sculptTargets = getSculptTargets();
   const targetMesh = getSculptPrimaryMesh();
+  syncMeshTargetSelect(dom.sculptTargetMesh, sculptTargets, targetMesh, 'Sin mallas');
+
   const canSimplify = Boolean(targetMesh && targetMesh.geometry?.triangleCount > 4);
   if (dom.btnSculptSubdivide) dom.btnSculptSubdivide.disabled = !targetMesh;
   if (dom.btnSculptSimplify) dom.btnSculptSimplify.disabled = !canSimplify;
@@ -84,9 +108,10 @@ export function syncSculptUI() {
   if (dom.sculptMeshInfo) {
     if (targetMesh && targetMesh.geometry?.attributes?.position) {
       const { vertices: verts, triangles: tris } = targetMesh.geometry.getStats();
+      const multiSuffix = sculptTargets.length > 1 ? `<br>${sculptTargets.length} mallas esculpibles` : '';
       dom.sculptMeshInfo.innerHTML =
         `<strong>${targetMesh.name || `Malla #${targetMesh.id}`}</strong><br>` +
-        `${verts.toLocaleString('es-ES')} vértices · ${tris.toLocaleString('es-ES')} triángulos`;
+        `${verts.toLocaleString('es-ES')} vértices · ${tris.toLocaleString('es-ES')} triángulos${multiSuffix}`;
     } else {
       dom.sculptMeshInfo.textContent = 'Pulsa "+ Esfera" para esculpir.';
     }

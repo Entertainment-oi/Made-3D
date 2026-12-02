@@ -7,7 +7,7 @@ import {
 } from '../src/modules/paint.js';
 import { isCssLandscape90 } from '../made3d.module.js';
 import { rectToLogicalRect } from './ui/webControls.js';
-import { dom, setStatus } from './dom.js';
+import { dom, setStatus, syncMeshTargetSelect } from './dom.js';
 import {
   viewport,
   sceneStore,
@@ -16,8 +16,10 @@ import {
   edit,
   rig,
   paint,
+  isMeshVisibleInHierarchy,
 } from './store.js';
 import { history } from './history.js';
+import { selectObject } from './viewport.js';
 import { exitCameraView } from './cameraView.js';
 import { setSculptMode } from './sculptController.js';
 import { setEditMode } from './editController.js';
@@ -53,22 +55,34 @@ const PRESET_LABELS = {
 };
 
 export function getPaintTargets() {
-  if (Painter.isPaintable(sceneStore.selected)) return [sceneStore.selected];
-  if (sceneStore.selected) {
-    const parts = Painter.collectTargets(sceneStore.selected);
-    if (parts.length) return parts;
-  }
-  return Painter.collectTargets(sceneStore.userObjects);
+  const seen = new Set();
+  const out = [];
+  const pushVisible = (source) => {
+    const parts = Painter.collectTargets(source);
+    for (const m of parts) {
+      if (!m || seen.has(m)) continue;
+      if (!isMeshVisibleInHierarchy(m)) continue;
+      seen.add(m);
+      out.push(m);
+    }
+  };
+  if (sceneStore.selected) pushVisible(sceneStore.selected);
+  pushVisible(sceneStore.userObjects);
+  return out;
 }
 
 export function getPaintPrimaryMesh() {
   if (Painter.isPaintable(sceneStore.selected)) return sceneStore.selected;
   if (sceneStore.selected) {
     const parts = Painter.collectTargets(sceneStore.selected);
+    const visible = parts.find(isMeshVisibleInHierarchy);
+    if (visible) return visible;
     if (parts.length) return parts[0];
   }
   const all = getPaintTargets();
-  return all.length ? all[0] : null;
+  if (all.length) return all[0];
+  const any = Painter.collectTargets(sceneStore.userObjects);
+  return any.length ? any[0] : null;
 }
 
 export function closePaintFlyouts(exceptId = null) {
@@ -166,7 +180,9 @@ export function syncPaintUI() {
   }
   if (dom.paintFrontOnly) dom.paintFrontOnly.checked = Boolean(painter.frontFacesOnly);
 
+  const paintTargets = getPaintTargets();
   const targetMesh = getPaintPrimaryMesh();
+  syncMeshTargetSelect(dom.paintTargetMesh, paintTargets, targetMesh, 'Sin mallas');
   if (dom.btnPaintFillAll) dom.btnPaintFillAll.disabled = !targetMesh;
   if (dom.btnPaintClear) dom.btnPaintClear.disabled = !targetMesh;
 
@@ -180,8 +196,9 @@ export function syncPaintUI() {
           : isPaintTex
           ? `Textura ${tex.mipmaps[0].width}×${tex.mipmaps[0].height} px`
           : `Textura lista (${painter.resolution} px)`;
+      const multiSuffix = paintTargets.length > 1 ? `<br>${paintTargets.length} mallas pintables` : '';
       dom.paintMeshInfo.innerHTML =
-        `<strong>${targetMesh.name || `Malla #${targetMesh.id}`}</strong><br>${detail}`;
+        `<strong>${targetMesh.name || `Malla #${targetMesh.id}`}</strong><br>${detail}${multiSuffix}`;
     } else {
       dom.paintMeshInfo.textContent = 'Selecciona o crea una malla para pintar.';
     }
@@ -480,6 +497,17 @@ export function bindPaintControls() {
 
   dom.paintFrontOnly?.addEventListener('change', (e) => {
     paint.painter.frontFacesOnly = e.target.checked;
+  });
+
+  dom.paintTargetMesh?.addEventListener('change', (e) => {
+    const val = String(e.target.value || '');
+    const targets = getPaintTargets();
+    const nextMesh = targets.find((m, idx) => String(m.id ?? idx) === val);
+    if (!nextMesh) return;
+    if (paint.painter.isStroking) paint.painter.commitStroke();
+    selectObject(nextMesh);
+    paint.painter.previewHoverAtCenter?.(viewport.camera, [nextMesh]);
+    setStatus(`Pintando: ${nextMesh.name || `Malla #${nextMesh.id}`}`);
   });
 
   dom.btnPaintFillAll?.addEventListener('click', fillPaintTargetAll);

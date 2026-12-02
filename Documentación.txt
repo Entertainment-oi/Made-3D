@@ -1,0 +1,189 @@
+================================================================================
+MADE3D STUDIO — DOCUMENTACIÓN TÉCNICA Y BITÁCORA DE SESIONES
+================================================================================
+Versión base del proyecto: 0.1.0 (ES Modules · WebGPU + WebGL2 · Vite)
+Última actualización: 2026-12-02
+
+Propósito de este archivo:
+  Servir como memoria técnica viva entre sesiones de desarrollo. Cada nueva
+  funcionalidad, corrección de errores, refactorización o decisión de diseño
+  debe registrarse aquí con los archivos clave y su comportamiento esperado.
+
+--------------------------------------------------------------------------------
+1. VISIÓN GENERAL Y ARQUITECTURA
+--------------------------------------------------------------------------------
+Made3D Studio es una aplicación de creación, modelado, esculpido, pintura 3D,
+rigging y animación por keyframes con motor propio (sin dependencias externas en
+tiempo de ejecución para la escena 3D) y doble backend gráfico: WebGPU y WebGL2.
+
+Estructura principal del repositorio:
+  - /index.html, /projects.js       : Hub inicial de proyectos guardados.
+  - /studio.html, /app.js           : Estudio principal 3D (viewport, modos, UI).
+  - /settings.html, /settings.js    : Preferencias, temas y editor de controles.
+  - /made3d.module.js               : Punto de entrada modular con carga perezosa.
+  - /made3d.full.js                 : Exportación completa del motor.
+  - /src/
+      - core/       : Scene, Object3D, Raycaster, Clock, HistoryManager, viewportCoords.
+      - math/       : Vec2, Vec3, Quat, Euler, Mat4, Color, utilidades.
+      - cameras/    : Camera, PerspectiveCamera, OrthographicCamera, CameraOverlay.
+      - lights/     : AmbientLight, DirectionalLight, PointLight, SpotLight, LightOverlay.
+      - geometry/   : Geometry, BufferAttribute, TextGeometry, primitivas.
+      - materials/  : Material, StandardMaterial, MatcapMaterial, Toon/Holo/Fresnel/Dissolve.
+      - render/     : Renderer, RenderTarget, VideoRecorder/Muxer, WebGL2/ y WebGPU/.
+      - gizmo/      : GizmoBase, GizmoMade3d, GizmoClassic, GizmoTransform, SelectionOutline.
+      - modeling/   : EditableMesh, MeshEditor, SubdivisionSurface, MeshUnion.
+      - sculpt/     : Sculptor, pinceles de esculpido, simetría y topología de soldado.
+      - paint/      : Painter, pinceles 3D (textura UV y vértices), rueda cromática, vista UV.
+      - objects/    : Mesh, SkinnedMesh, Bone, Skeleton, Rigger, GridHelper, InstancedMesh.
+      - animation/  : AnimationClip, AnimationMixer, KeyframeTracks, AnimationTimeline.
+      - loaders/    : GLTFLoader, OBJLoader, DRACOLoader, KTX2Loader, ZipLoader.
+      - exporters/  : GLTFExporter, OBJExporter.
+      - libs/       : Módulos WASM (made_optimize, made_texture).
+  - /editor/
+      - store.js              : Estado global del estudio (viewport, sceneStore, modos).
+      - dom.js                : Referencias DOM y helpers UI (setStatus, syncMeshTargetSelect).
+      - viewport.js           : Inicialización del motor, selección (selectObject), gizmos.
+      - sculptController.js   : Flujo de modo Esculpido y objetivos multimalla.
+      - editController.js     : Flujo de modo Edición, subsurf, densidad y fusión.
+      - paintController.js    : Flujo de modo Pintar, textura UV/vértices y multimalla.
+      - rigController.js      : Flujo de modo Esqueleto (huesos, fijado y pesos).
+      - animationController.js: Línea de tiempo, reproducción y keyframes.
+      - projectController.js  : Guardado/carga automática e historial de proyectos.
+      - projectSerializer.js  : Serialización completa de escena, geometría y texturas.
+      - ui/                   : popovers.js, shortcuts.js, outliner.js, objectInspector.js,
+                                gizmoPanel.js, settingsPanel.js, layoutConfig.js, layoutEditor.js.
+  - /tests/                   : Suite automatizada con node:test (`npm test`).
+
+--------------------------------------------------------------------------------
+2. MODOS DE TRABAJO DEL ESTUDIO
+--------------------------------------------------------------------------------
+El selector superior (#menu-mode) organiza el estudio en 6 modos:
+
+  1) General (clave interna: 'pose')
+     - Propósito: Manipulación general de objetos, cámaras, luces, carpetas,
+       transformaciones con Gizmo (mover/rotar/escalar), pivote y vista de cámara.
+     - Nota de compatibilidad: Se conservan `appMode = 'pose'` y `data-app-mode="pose"`
+       internamente para no romper configuraciones ni perfiles guardados.
+
+  2) Esculpido (clave interna: 'modelar')
+     - Propósito: Esculpido orgánico con pinceles 3D (dibujar, hundir, arcilla,
+       surco, agarrar, suavizar, inflar, desinflar, aplanar, pellizcar), simetría,
+       subdivisión ×4 y simplificación WASM.
+     - Soporte multimalla: Permite esculpir cualquier malla visible en la escena
+       directamente con el pincel o cambiar desde "Malla activa" en opciones (⋯).
+     - Nota de compatibilidad: Se conserva `appMode = 'modelar'` internamente.
+
+  3) Edición (clave interna: 'edicion')
+     - Propósito: Edición de topología poligonal (vértices, aristas, caras),
+       extrusión, cortes (cuchillo / bucle 360°), subdivisión, biselado, puente/relleno,
+       dureza de aristas, suavizado Catmull-Clark, densidad y fusión de mallas.
+     - Soporte multimalla: Permite tocar otra malla visible en el visor para cambiar
+       directamente a editarla, o elegirla desde "Malla activa" en herramientas extra (⋯).
+
+  4) Pintar (clave interna: 'pintar')
+     - Propósito: Pintura 3D directa sobre textura UV o colores por vértice,
+       con preselecciones de pincel, círculo cromático HSV, gotero, relleno y visor UV.
+     - Soporte multimalla: Permite pintar sobre cualquier malla visible en la escena
+       y cambiar la malla activa al instante con el trazo o desde "Malla activa" (⋯).
+
+  5) Esqueleto (clave interna: 'esqueleto')
+     - Propósito: Creación de cadenas de huesos, espejo, imán, fijado automático
+       (Skinning) y pintura de pesos por vértice.
+
+  6) Animación (clave interna: 'animacion')
+     - Propósito: Línea de tiempo, reproducción, curvas e inserción de keyframes.
+
+--------------------------------------------------------------------------------
+3. REGISTRO DE CAMBIOS Y CORRECCIONES (BITÁCORA)
+--------------------------------------------------------------------------------
+
+[2026-12-02 · Sesión 1 — Auditoría y correcciones de renderizado]
+  Archivos modificados:
+    - src/render/WebGPU/GPUResources.js
+    - src/render/WebGL2/GL2Outline.js
+    - src/render/WebGL2/GL2Backend.js
+    - src/render/WebGPU/GPUBackend.js
+    - src/render/Renderer.js
+    - tests/audit-bugfixes.test.js
+
+  Correcciones realizadas:
+    1. GPUResources.js: Protegidos los callbacks asíncronos de `_decodeRgbaLevel0()`
+       y `createImageBitmap()` contra texturas ya liberadas o backend perdido
+       (`this.b._lost || this._tex.get(tex) !== t || tex.version !== targetVer`),
+       cerrando `bmp.close()` si se descarta tras `dispose()`.
+    2. GL2Outline.js y GL2Backend.js: Añadido `GL2Outline.prototype.dispose(backend)`
+       para liberar programas/recursos GPU de contorno e invocado desde
+       `GL2Backend.dispose()`. En `GL2Backend.beginMainPass`, `gl.viewport` usa
+       las dimensiones recortadas `t.w, t.h` del RenderTarget.
+    3. GPUBackend.js: Aislado `this.currentSwapView` exclusivamente al pase principal
+       de swapchain (`off ? null : swapView`), limpiándolo al iniciar/finalizar
+       RenderTarget, en `pixelReadback`, `endOffscreenCapture` y `dispose()`.
+    4. Renderer.js: Verificación temprana de canvas destino antes de ocultar helpers
+       en `renderToCanvas()`; validación de cambio de tamaño en `reuseShadowMap`
+       (`prevShadow.size === this.getShadowMapSize(...)`); limpieza completa de
+       `_dummyBlackTex`, `_lastShadowInfo` y referencias internas en `dispose()`.
+
+[2026-12-02 · Sesión 2 — Nombres de modos, flujo multimalla y documentación]
+  Archivos modificados / creados:
+    - Documentación.txt (creado)
+    - studio.html
+    - styles/tools-bars.css
+    - editor/store.js
+    - editor/dom.js
+    - editor/ui/popovers.js
+    - editor/ui/shortcuts.js
+    - editor/sculptController.js
+    - editor/paintController.js
+    - editor/edit/mergeTargets.js
+    - editor/editController.js
+    - src/modeling/MeshEditor.js
+    - src/objects/Rigger.js
+    - tests/audit-bugfixes.test.js
+
+  Cambios realizados:
+    1. Renombre de modos visibles en la interfaz:
+       - "Pose" -> "General" (`APP_MODE_LABELS.pose`, `#mode-btn-label` y `#menu-mode`).
+       - "Modelar" -> "Esculpido" (`APP_MODE_LABELS.modelar`, `#menu-mode` con subtítulo
+         "Pinceles 3D", y títulos/aria de barras de esculpido).
+       - Mensaje de `Rigger.bindRig` actualizado para referenciar "General".
+       - Claves internas (`pose`, `modelar`) conservadas para compatibilidad de layouts.
+    2. Trabajo multimalla en Esculpido, Edición y Pintar:
+       - Nuevo helper `isMeshVisibleInHierarchy(obj)` en `editor/store.js` para excluir
+         mallas ocultas o dentro de carpetas ocultas al recoger objetivos.
+       - Esculpido (`getSculptTargets`): devuelve todas las mallas esculpibles visibles
+         de la escena (priorizando la selección actual). Al tocar/esculpir otra malla,
+         `Sculptor.attach` actualiza `sceneStore.selected` y sincroniza `syncSculptUI()`.
+       - Pintar (`getPaintTargets`): devuelve todas las mallas pintables visibles de la
+         escena. Al pintar otra malla, `Painter` cambia la selección y actualiza la
+         vista previa UV y la info de textura.
+       - Edición (`MeshEditor._pickSwitchTarget` y `getEditableTargets`): si el usuario
+         toca en el visor fuera de la malla activa sobre otra malla editable (sin corte
+         activo ni multi-selección), cambia automáticamente a editar esa malla mediante
+         `onSwitchMesh` -> `selectObject(mesh)`.
+       - Selectores rápidos "Malla activa" (`#sculpt-target-mesh`, `#edit-target-mesh`,
+         `#paint-target-mesh`) dentro de las opciones (⋯) de cada modo, sincronizados
+         con `syncMeshTargetSelect()`, útiles especialmente para piezas superpuestas.
+    3. Pruebas unitarias nuevas en `tests/audit-bugfixes.test.js` verificando etiquetas,
+       selectores HTML, colección multimalla filtrada por visibilidad y cambio de malla
+       en `MeshEditor`.
+
+--------------------------------------------------------------------------------
+4. TEMAS PENDIENTES Y HOJA DE RUTA (PRÓXIMAS SESIONES)
+--------------------------------------------------------------------------------
+  [PENDIENTE DE DISCUSIÓN] Cinemática Inversa (IK) para Rigging / Esqueleto:
+    - El usuario planea incorporar IK al modo Esqueleto, pendiente de discutir:
+      * Alcance inicial (IK de 2 huesos / piernas-brazos vs cadenas N-huesos FABRIK/CCD).
+      * Manejo de objetivos (targets), pole vectors (dirección de codo/rodilla) y
+        fijación de pies/manos.
+      * Integración con animación por keyframes (FK/IK blend o baking en Timeline)
+        y exportación a glTF/GLB.
+    - IMPORTANTE: No implementar IK hasta acordar estos detalles con el usuario.
+
+--------------------------------------------------------------------------------
+5. COMANDOS DE VERIFICACIÓN
+--------------------------------------------------------------------------------
+  - Ejecutar pruebas unitarias : npm test
+  - Validar sintaxis JS        : npm run lint
+  - Compilar build producción  : npm run build
+  - Servidor de desarrollo     : npm run dev  (puerto 3000)
+================================================================================

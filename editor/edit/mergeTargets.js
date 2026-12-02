@@ -1,16 +1,46 @@
 import { MeshEditor } from '../../src/modules/modeling.js';
 import { dom } from '../dom.js';
-import { sceneStore, edit } from '../store.js';
+import { sceneStore, edit, isMeshVisibleInHierarchy } from '../store.js';
 
 const mergeTargetMeshes = new Set();
 let _lastMergePrimary = null;
+
+function collectEditableMeshesFromNode(node, out, seen, { visibleOnly = true } = {}) {
+  if (!node) return;
+  const parts = typeof node.collectMeshes === 'function'
+    ? node.collectMeshes({ includeSelf: true })
+    : [node];
+  for (const m of parts) {
+    if (!m || seen.has(m)) continue;
+    if (!MeshEditor.isEditable(m)) continue;
+    if (visibleOnly && !isMeshVisibleInHierarchy(m)) continue;
+    seen.add(m);
+    out.push(m);
+  }
+}
+
+export function getEditableTargets() {
+  const seen = new Set();
+  const out = [];
+  if (sceneStore.selected) {
+    collectEditableMeshesFromNode(sceneStore.selected, out, seen, { visibleOnly: true });
+  }
+  for (const root of sceneStore.userObjects) {
+    collectEditableMeshesFromNode(root, out, seen, { visibleOnly: true });
+  }
+  return out;
+}
 
 export function getEditablePrimaryMesh() {
   if (MeshEditor.isEditable(sceneStore.selected)) return sceneStore.selected;
   if (sceneStore.selected) {
     const parts = sceneStore.selected.collectMeshes({ includeSelf: true }).filter(MeshEditor.isEditable);
+    const visible = parts.find(isMeshVisibleInHierarchy);
+    if (visible) return visible;
     if (parts.length) return parts[0];
   }
+  const visibleTargets = getEditableTargets();
+  if (visibleTargets.length) return visibleTargets[0];
   for (const root of sceneStore.userObjects) {
     const parts = root.collectMeshes({ includeSelf: true }).filter(MeshEditor.isEditable);
     if (parts.length) return parts[0];

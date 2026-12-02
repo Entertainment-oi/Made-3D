@@ -285,7 +285,7 @@
             aria-expanded="false"
             title="Cambiar modo de trabajo"
           >
-            <span id="mode-btn-label">Pose</span>
+            <span id="mode-btn-label">General</span>
             <svg class="chev-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M6 9l6 6 6-6" />
             </svg>
@@ -703,6 +703,10 @@
                   <span class="flyout-title">Herramientas extra</span>
                   <button type="button" class="flyout-close-btn" data-close-flyout aria-label="Cerrar">×</button>
                 </div>
+                <div class="flyout-slider-row">
+                  <span class="flyout-label">Malla activa</span>
+                  <select id="edit-target-mesh" class="input-select-compact flyout-mesh-select" aria-label="Cambiar malla activa para editar"></select>
+                </div>
                 <div class="flyout-grid2">
                   <button type="button" id="btn-edit-multi-select" class="mini-btn" title="Selección múltiple amarilla">Multi-sel</button>
                   <button type="button" id="btn-edit-box-select" class="mini-btn" title="Arrastrar caja selectora">Recuadro</button>
@@ -747,8 +751,8 @@
             </div>
           </div>
 
-          <!-- ========================== MODO MODELAR: BARRA PINCELES IZQUIERDA ========================== -->
-          <div id="sculpt-brush-bar" class="float-bar float-bar-left" role="toolbar" aria-label="Pinceles de modelado" hidden>
+          <!-- ========================== MODO ESCULPIDO: BARRA PINCELES IZQUIERDA ========================== -->
+          <div id="sculpt-brush-bar" class="float-bar float-bar-left" role="toolbar" aria-label="Pinceles de esculpido" hidden>
             <button type="button" class="brush-btn is-active" data-sculpt-tool="draw" title="Dibujar volumen">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/></svg>
               <span>Dibujar</span>
@@ -791,7 +795,7 @@
             </button>
           </div>
 
-          <!-- ========================== MODO MODELAR: BARRAS VERTICALES DERECHA (RADIO / FUERZA + ⋯) ========================== -->
+          <!-- ========================== MODO ESCULPIDO: BARRAS VERTICALES DERECHA (RADIO / FUERZA + ⋯) ========================== -->
           <div id="sculpt-params-bar" class="float-bar float-bar-right" aria-label="Ajustes de pincel" hidden>
             <div class="vslider-group">
               <span class="vslider-title">Radio</span>
@@ -810,7 +814,7 @@
             </div>
 
             <div class="tool-slot tool-slot-right">
-              <button type="button" id="btn-sculpt-more" class="tool-cube-btn" title="Opciones de modelado">
+              <button type="button" id="btn-sculpt-more" class="tool-cube-btn" title="Opciones de esculpido">
                 <svg viewBox="0 0 24 24" fill="currentColor">
                   <circle cx="5" cy="12" r="2" />
                   <circle cx="12" cy="12" r="2" />
@@ -819,8 +823,12 @@
               </button>
               <div id="pop-sculpt-more" class="side-flyout flyout-right flyout-wide" hidden>
                 <div class="flyout-header">
-                  <span class="flyout-title">Opciones de modelado</span>
+                  <span class="flyout-title">Opciones de esculpido</span>
                   <button type="button" class="flyout-close-btn" data-close-flyout aria-label="Cerrar">×</button>
+                </div>
+                <div class="flyout-slider-row">
+                  <span class="flyout-label">Malla activa</span>
+                  <select id="sculpt-target-mesh" class="input-select-compact flyout-mesh-select" aria-label="Cambiar malla activa para esculpir"></select>
                 </div>
                 <button type="button" id="btn-sculpt-subdivide" class="mini-accent-btn btn-full">Subdividir ×4</button>
                 <div class="flyout-slider-row">
@@ -1055,6 +1063,10 @@
                 <div class="flyout-header">
                   <span class="flyout-title">Opciones de pintura</span>
                   <button type="button" class="flyout-close-btn" data-close-flyout aria-label="Cerrar">×</button>
+                </div>
+                <div class="flyout-slider-row">
+                  <span class="flyout-label">Malla activa</span>
+                  <select id="paint-target-mesh" class="input-select-compact flyout-mesh-select" aria-label="Cambiar malla activa para pintar"></select>
                 </div>
                 <div class="flyout-slider-row">
                   <span class="flyout-label">Dureza</span>
@@ -1829,16 +1841,16 @@
             </div>
           </section>
 
-          <!-- Popover Modo de trabajo: Pose | Modelar | Edición | Animación -->
+          <!-- Popover Modo de trabajo: General | Esculpido | Edición | Pintar | Esqueleto | Animación -->
           <section id="menu-mode" class="top-popover popover-mode" aria-label="Modo de trabajo" hidden>
             <div class="menu-stack">
               <button type="button" class="menu-item-btn mode-option-btn is-active" data-app-mode="pose">
-                <span>Pose</span>
+                <span>General</span>
                 <small>Objetos y cámara</small>
               </button>
               <button type="button" class="menu-item-btn mode-option-btn" data-app-mode="modelar">
-                <span>Modelar</span>
-                <small>Esculpido</small>
+                <span>Esculpido</span>
+                <small>Pinceles 3D</small>
               </button>
               <button type="button" class="menu-item-btn mode-option-btn" data-app-mode="edicion">
                 <span>Edición</span>

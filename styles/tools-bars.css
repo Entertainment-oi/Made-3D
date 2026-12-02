@@ -855,6 +855,14 @@
   font-size: 11.5px;
 }
 
+.flyout-mesh-select {
+  flex: 1;
+  min-width: 0;
+  max-width: 158px;
+  color: var(--text);
+  text-overflow: ellipsis;
+}
+
 /* ============================================================
    SCULPT VERTICAL SLIDERS (RIGHT BAR)
    ============================================================ */

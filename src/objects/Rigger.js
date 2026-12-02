@@ -1038,7 +1038,7 @@ export class Rigger {
       ...res,
       undo,
       redo,
-      message: `Esqueleto fijado con pesos automáticos (${res.bones.length} huesos). Listo para Pose o Pesos.`,
+      message: `Esqueleto fijado con pesos automáticos (${res.bones.length} huesos). Listo para posar en General o editar Pesos.`,
     };
   }
 

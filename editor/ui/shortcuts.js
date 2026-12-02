@@ -3,7 +3,7 @@ import { snapshotMeshModelingState } from '../../src/modules/modeling.js';
 import { dom, setStatus, bindDoubleTap } from '../dom.js';
 import { viewport, sceneStore, cameraView, sculpt, edit, rig, paint } from '../store.js';
 import { history } from '../history.js';
-import { focusOnObject, setGizmoMode, setEditPivotMode, syncGizmoSpaceUI } from '../viewport.js';
+import { focusOnObject, selectObject, setGizmoMode, setEditPivotMode, syncGizmoSpaceUI } from '../viewport.js';
 import { exitCameraView } from '../cameraView.js';
 import {
   syncSculptUI,
@@ -16,6 +16,7 @@ import {
 } from '../sculptController.js';
 import {
   getEditablePrimaryMesh,
+  getEditableTargets,
   syncEditUI,
   setEditMode,
   closeEditFlyouts,
@@ -206,6 +207,15 @@ export function bindShortcutsAndModes() {
     if (ok) closeEditFlyouts();
   });
 
+  dom.editTargetMesh?.addEventListener('change', (e) => {
+    const val = String(e.target.value || '');
+    const targets = getEditableTargets();
+    const nextMesh = targets.find((m, idx) => String(m.id ?? idx) === val);
+    if (!nextMesh) return;
+    selectObject(nextMesh);
+    setStatus(`Editando: ${nextMesh.name || `Malla #${nextMesh.id}`}`);
+  });
+
   dom.btnEditSelectAll?.addEventListener('click', () => { edit.editor.selectAll(); syncEditUI(); });
   dom.btnEditInvert?.addEventListener('click', () => { edit.editor.invertSelection(); syncEditUI(); });
   dom.btnEditClearSel?.addEventListener('click', () => { edit.editor.clearSelection(); syncEditUI(); });
@@ -349,6 +359,15 @@ export function bindShortcutsAndModes() {
   dom.sculptInvert?.addEventListener('change', (e) => { sculpt.sculptor.invert = e.target.checked; });
   dom.sculptFrontOnly?.addEventListener('change', (e) => { sculpt.sculptor.frontFacesOnly = e.target.checked; });
   dom.btnSculptClayMat?.addEventListener('click', applyClayMaterialToSelected);
+  dom.sculptTargetMesh?.addEventListener('change', (e) => {
+    const val = String(e.target.value || '');
+    const targets = getSculptTargets();
+    const nextMesh = targets.find((m, idx) => String(m.id ?? idx) === val);
+    if (!nextMesh) return;
+    if (sculpt.sculptor.isStroking) sculpt.sculptor.commitStroke();
+    selectObject(nextMesh);
+    setStatus(`Esculpiendo: ${nextMesh.name || `Malla #${nextMesh.id}`}`);
+  });
   dom.btnSculptNewClay?.addEventListener('click', () => {
     if (dom.popSculptMore) dom.popSculptMore.hidden = true;
     addClaySphere({ recordHistory: true, enterSculpt: true });
@@ -468,6 +487,12 @@ export function bindShortcutsAndModes() {
     getCamera: () => viewport.camera,
     getControls: () => viewport.controls,
     getControlsEnabled: () => !(cameraView.activeSceneCam && cameraView.camViewLocked),
+    getSwitchTargets: getEditableTargets,
+    onSwitchMesh: (mesh) => {
+      if (!mesh || mesh === sceneStore.selected) return;
+      selectObject(mesh);
+      setStatus(`Editando: ${mesh.name || `Malla #${mesh.id}`}`);
+    },
     onSelectionChange: () => syncEditUI(),
     onModeChange: () => syncEditUI(),
     onSpaceChange: (nextSpace) => {
@@ -510,6 +535,7 @@ export function bindShortcutsAndModes() {
         sceneStore.selectedList = mesh ? [mesh] : [];
         if (viewport.gizmo) viewport.gizmo.attach(mesh);
         syncSelectedUI();
+        syncSculptUI();
         renderObjectList();
       }
     },

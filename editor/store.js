@@ -21,7 +21,7 @@ export const viewport = {
   orthoHalfH: 5.5,
   ktx2Loader: null,
   dracoLoader: null,
-  appMode: 'pose', // 'pose' | 'modelar' | 'edicion' | 'pintar' | 'esqueleto' | 'animacion'
+  appMode: 'pose', // 'pose' (General) | 'modelar' (Esculpido) | 'edicion' | 'pintar' | 'esqueleto' | 'animacion'
   gizmoXyzOpen: false,
   openPopover: null,
   scheduler: null,
@@ -178,4 +178,13 @@ export function findOwningUserRoot(obj) {
     cur = cur.parent;
   }
   return null;
+}
+
+export function isMeshVisibleInHierarchy(obj) {
+  let cur = obj;
+  while (cur) {
+    if (cur.visible === false) return false;
+    cur = cur.parent;
+  }
+  return true;
 }

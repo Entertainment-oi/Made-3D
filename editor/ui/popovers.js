@@ -33,9 +33,9 @@ const POPOVER_BTNS = {
   'menu-outliner': () => dom.btnNavOutliner,
 };
 
-const APP_MODE_LABELS = {
-  pose: 'Pose',
-  modelar: 'Modelar',
+export const APP_MODE_LABELS = {
+  pose: 'General',
+  modelar: 'Esculpido',
   edicion: 'Edición',
   pintar: 'Pintar',
   esqueleto: 'Esqueleto',
@@ -127,7 +127,7 @@ export function syncAppModeUI(mode = null) {
   }
 
   if (dom.modeBtnLabel) {
-    dom.modeBtnLabel.textContent = APP_MODE_LABELS[activeMode] || 'Pose';
+    dom.modeBtnLabel.textContent = APP_MODE_LABELS[activeMode] || 'General';
   }
   document.querySelectorAll('#menu-mode [data-app-mode]').forEach((btn) => {
     btn.classList.toggle('is-active', btn.dataset.appMode === activeMode);
@@ -201,7 +201,7 @@ export function bindPopoverNav() {
     });
   });
 
-  // Selector de Modo: Pose / Modelar / Edición / Esqueleto / Animación
+  // Selector de Modo: General / Esculpido / Edición / Pintar / Esqueleto / Animación
   document.querySelectorAll('#menu-mode [data-app-mode]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const mode = btn.dataset.appMode;

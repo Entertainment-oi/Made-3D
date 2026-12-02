@@ -801,6 +801,29 @@ export class MeshEditor {
     drawActiveEditMeshImpl(this, ctx, camera, mesh, base, W, H);
   }
 
+  _pickSwitchTarget(camera, x, y, targets) {
+    if (!camera || !Array.isArray(targets) || !targets.length) return null;
+    const candidates = [];
+    for (let i = 0; i < targets.length; i++) {
+      const m = targets[i];
+      if (m && m !== this.mesh && MeshEditor.isEditable(m)) {
+        candidates.push(m);
+      }
+    }
+    if (!candidates.length) return null;
+    const ndcX = (x / Math.max(1, this._W || 1)) * 2 - 1;
+    const ndcY = -(y / Math.max(1, this._H || 1)) * 2 + 1;
+    this._ray.setFromCamera({ x: ndcX, y: ndcY }, camera);
+    const hits = this._ray.intersectObjects(candidates, false);
+    for (let i = 0; i < hits.length; i++) {
+      const obj = hits[i]?.object;
+      if (obj && obj !== this.mesh && MeshEditor.isEditable(obj)) {
+        return obj;
+      }
+    }
+    return null;
+  }
+
   _releasePointerCapture(pointerId = null) {
     if (!this._captureEl) return;
     try {
@@ -1060,7 +1083,16 @@ export class MeshEditor {
         const elPick = this._pickElement(cam, x, y, false);
         this.hoverElement = elPick;
         const tEl = resolveTarget();
-        if (tEl) tEl.style.cursor = elPick ? 'pointer' : '';
+        if (tEl) {
+          if (elPick) {
+            tEl.style.cursor = 'pointer';
+          } else if (typeof opts.getSwitchTargets === 'function') {
+            const hoverSwitch = this._pickSwitchTarget(cam, x, y, opts.getSwitchTargets());
+            tEl.style.cursor = hoverSwitch ? 'pointer' : '';
+          } else {
+            tEl.style.cursor = '';
+          }
+        }
       }
     };
 
@@ -1216,6 +1248,13 @@ export class MeshEditor {
           const set = this.getActiveSelectionSet();
           const additive = this.multiSelectMode || tp.shift;
           if (!hit) {
+            if (!additive && !this.cutTool && dt < 650 && typeof opts.getSwitchTargets === 'function') {
+              const nextMesh = this._pickSwitchTarget(cam, x, y, opts.getSwitchTargets());
+              if (nextMesh && nextMesh !== this.mesh) {
+                opts.onSwitchMesh?.(nextMesh);
+                return;
+              }
+            }
             if (!tp.shift && (set.size > 0 || this.multiSelectMode)) {
               const hadMulti = this.multiSelectMode;
               set.clear();

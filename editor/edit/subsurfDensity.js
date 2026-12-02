@@ -12,6 +12,7 @@ import { dom, setStatus } from '../dom.js';
 import { sceneStore, edit } from '../store.js';
 import { history } from '../history.js';
 import { syncSelectedUI } from '../inspectorUI.js';
+import { simplifyMeshWithWasm } from '../meshSimplify.js';
 import { getEditablePrimaryMesh } from './mergeTargets.js';
 
 export function syncSubsurfUI() {
@@ -44,6 +45,14 @@ export function syncSubsurfUI() {
   if (dom.subsurfAlwaysCage) dom.subsurfAlwaysCage.checked = alwaysShowCage;
   if (dom.subsurfSmoothShading) dom.subsurfSmoothShading.checked = smoothShading;
   if (dom.btnSubsurfApply) dom.btnSubsurfApply.disabled = level <= 0;
+
+  const tris = obj.geometry?.triangleCount || 0;
+  const canSimplify = tris > 4;
+  if (dom.objSimplifyBadge) {
+    dom.objSimplifyBadge.textContent = `${tris.toLocaleString('es-ES')} tri.`;
+  }
+  if (dom.btnObjSimplify) dom.btnObjSimplify.disabled = !canSimplify;
+  if (dom.objSimplifyRatio) dom.objSimplifyRatio.disabled = !canSimplify;
 }
 
 export function updateEditDensityPreview(meshOverride = null, { syncInputs = false, forceSyncInputs = false } = {}) {
@@ -217,4 +226,18 @@ export function applySelectedSubsurf({ syncEditUI }) {
     syncSelectedUI();
     setStatus('Alisado horneado permanentemente en la geometría.');
   }
+}
+
+export async function simplifyObjectMesh(ratioPct = 50, { syncEditUI } = {}) {
+  const target = edit.active && edit.editor.mesh ? edit.editor.mesh : getEditablePrimaryMesh();
+  if (!target) {
+    setStatus('Selecciona una malla para simplificar.', true);
+    return null;
+  }
+  return simplifyMeshWithWasm(target, ratioPct, {
+    onApplied: () => {
+      syncEditUI?.();
+      syncSelectedUI();
+    },
+  });
 }

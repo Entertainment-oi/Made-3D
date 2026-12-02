@@ -356,7 +356,7 @@
           id="model-file-input"
           class="sr-only"
           multiple
-          accept=".glb,.gltf,.obj,.mtl,.ktx2,.bin,.png,.jpg,.jpeg,.webp,.zip"
+          accept=".glb,.gltf,.drc,.obj,.mtl,.ktx2,.bin,.png,.jpg,.jpeg,.webp,.zip"
         />
       </header>
 
@@ -809,6 +809,11 @@
                   <button type="button" class="flyout-close-btn" data-close-flyout aria-label="Cerrar">×</button>
                 </div>
                 <button type="button" id="btn-sculpt-subdivide" class="mini-accent-btn btn-full">Subdividir ×4</button>
+                <div class="flyout-slider-row">
+                  <span class="flyout-label">Simplificar (WASM) <span id="sculpt-simplify-val">50%</span></span>
+                  <input type="range" id="sculpt-simplify-ratio" min="10" max="90" step="5" value="50" />
+                </div>
+                <button type="button" id="btn-sculpt-simplify" class="mini-btn btn-full">Reducir polígonos</button>
                 <div class="flyout-slider-row">
                   <span class="flyout-label">Curva caída</span>
                   <select id="sculpt-falloff" class="input-select-compact"></select>
@@ -1386,7 +1391,7 @@
               <div class="menu-stack">
                 <button type="button" id="btn-import-model" class="menu-item-btn is-accent">
                   <span>Importar modelo / textura</span>
-                  <small>.glb .gltf .obj .zip .ktx2</small>
+                  <small>.glb .gltf .drc .obj .zip .ktx2</small>
                 </button>
                 <button type="button" id="btn-export-sub-toggle" class="menu-item-btn">
                   <span>Exportar...</span>
@@ -1540,7 +1545,7 @@
                       <button type="button" id="btn-mat-texture-upload" class="action-btn">Subir imagen...</button>
                       <button type="button" id="btn-mat-texture-clear" class="action-btn" hidden>Quitar textura</button>
                     </div>
-                    <input type="file" id="mat-map-file-input" class="sr-only" accept=".png,.jpg,.jpeg,.webp,.gif,.bmp" />
+                    <input type="file" id="mat-map-file-input" class="sr-only" accept=".png,.jpg,.jpeg,.webp,.gif,.bmp,.ktx2" />
                   </div>
                   <div id="row-mat-shininess" class="field-row">
                     <label class="field-label" for="mat-shininess">Brillo especular <span id="mat-shininess-val" class="val-num">48</span></label>
@@ -1663,6 +1668,18 @@
                   <div class="btn-row">
                     <button type="button" id="btn-obj-enter-edit" class="action-btn is-accent">Editar malla</button>
                     <button type="button" id="btn-subsurf-apply" class="action-btn">Aplicar</button>
+                  </div>
+                  <div class="flyout-divider"></div>
+                  <div class="group-header">
+                    <span class="field-label">Simplificar malla (WASM)</span>
+                    <span id="obj-simplify-badge" class="meta-text">—</span>
+                  </div>
+                  <div class="field-row">
+                    <label class="field-label" for="obj-simplify-ratio">Conservar polígonos <span id="obj-simplify-ratio-val" class="val-num">50%</span></label>
+                    <input type="range" id="obj-simplify-ratio" min="10" max="90" step="5" value="50" />
+                  </div>
+                  <div class="btn-row">
+                    <button type="button" id="btn-obj-simplify" class="action-btn">Reducir polígonos</button>
                   </div>
                 </div>
 
@@ -2049,6 +2066,18 @@
                 </label>
               </div>
 
+              <div id="export-opt-optimize-section" class="export-opt-section" hidden>
+                <div class="export-opt-subtitle">Optimización MadeOptimize (WASM)</div>
+                <label id="row-export-opt-optimize" class="check-row">
+                  <input type="checkbox" id="export-opt-optimize" checked />
+                  <span>Optimizar caché y vértices GPU</span>
+                </label>
+                <label id="row-export-opt-draco" class="check-row">
+                  <input type="checkbox" id="export-opt-draco" />
+                  <span>Comprimir geometría con Draco (archivo más ligero)</span>
+                </label>
+              </div>
+
               <div id="export-opt-anim-wrap" class="export-opt-anim-wrap" hidden>
                 <div class="export-opt-anim-head">
                   <span id="export-anim-desc" class="export-anim-desc">Clips detectados</span>
@@ -2092,7 +2121,7 @@
           <div id="drop-overlay" class="drop-overlay" hidden>
             <div class="drop-card">
               <h2 class="drop-title">Suelta tu archivo 3D aquí</h2>
-              <p class="drop-sub">Compatible con .glb, .gltf, .obj/.mtl, texturas .ktx2 y paquetes .zip</p>
+              <p class="drop-sub">Compatible con .glb, .gltf, .drc, .obj/.mtl, texturas .ktx2 y paquetes .zip</p>
             </div>
           </div>
 

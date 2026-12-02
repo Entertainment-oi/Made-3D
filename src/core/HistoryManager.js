@@ -14,7 +14,7 @@ export function estimateCommandBytes(cmd) {
     if (afterPos) bytes += afterPos.byteLength || afterPos.length * 4;
     if (beforeNor) bytes += beforeNor.byteLength || beforeNor.length * 4;
     if (afterNor) bytes += afterNor.byteLength || afterNor.length * 4;
-  } else if (cmd.type === 'subdivide' || cmd.type === 'geometry') {
+  } else if (cmd.type === 'subdivide' || cmd.type === 'simplify' || cmd.type === 'geometry') {
     const countGeo = (geo) => {
       if (!geo || !geo.attributes) return 0;
       let total = 0;
@@ -571,7 +571,7 @@ export class HistoryManager extends EventEmitter {
       return;
     }
 
-    if (cmd.type === 'subdivide' || cmd.type === 'geometry') {
+    if (cmd.type === 'subdivide' || cmd.type === 'simplify' || cmd.type === 'geometry') {
       if (cmd.mesh) {
         if (typeof cmd.mesh.setGeometry === 'function') cmd.mesh.setGeometry(cmd.beforeGeo);
         else cmd.mesh.geometry = cmd.beforeGeo;
@@ -587,7 +587,13 @@ export class HistoryManager extends EventEmitter {
         this._selectIfPresent(cmd.mesh);
       }
       this._emitStatus(
-        cmd.type === 'geometry' ? 'Cambio de texto 3D deshecho.' : 'Subdivisión deshecha.',
+        cmd.label
+          ? `${cmd.label} deshecha.`
+          : cmd.type === 'geometry'
+          ? 'Cambio de texto 3D deshecho.'
+          : cmd.type === 'simplify'
+          ? 'Simplificación deshecha.'
+          : 'Subdivisión deshecha.',
         cmd,
         'undo'
       );
@@ -732,7 +738,7 @@ export class HistoryManager extends EventEmitter {
       return;
     }
 
-    if (cmd.type === 'subdivide' || cmd.type === 'geometry') {
+    if (cmd.type === 'subdivide' || cmd.type === 'simplify' || cmd.type === 'geometry') {
       if (cmd.mesh) {
         if (typeof cmd.mesh.setGeometry === 'function') cmd.mesh.setGeometry(cmd.afterGeo);
         else cmd.mesh.geometry = cmd.afterGeo;
@@ -749,7 +755,13 @@ export class HistoryManager extends EventEmitter {
         this._selectIfPresent(cmd.mesh);
       }
       this._emitStatus(
-        cmd.type === 'geometry' ? 'Cambio de texto 3D rehecho.' : 'Subdivisión rehecha.',
+        cmd.label
+          ? `${cmd.label} rehecha.`
+          : cmd.type === 'geometry'
+          ? 'Cambio de texto 3D rehecho.'
+          : cmd.type === 'simplify'
+          ? 'Simplificación rehecha.'
+          : 'Subdivisión rehecha.',
         cmd,
         'redo'
       );

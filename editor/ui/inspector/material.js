@@ -1,7 +1,7 @@
-import { Texture } from '../../../made3d.module.js';
+import { Texture, loadKTX2Loader } from '../../../made3d.module.js';
 import { applyMaterialType } from '../../../src/modules/stylized.js';
 import { dom, setStatus } from '../../dom.js';
-import { sceneStore } from '../../store.js';
+import { viewport, sceneStore } from '../../store.js';
 import { getTexturePreset } from '../../sceneActions.js';
 import { recordAutoKeyframeIfNeeded, bindAutoKeyframeControl } from '../../animationController.js';
 import { syncRangeVisual } from '../rangeControls.js';
@@ -399,13 +399,61 @@ export function bindMaterialInspectorControls({ onSyncSelectedUI } = {}) {
         setStatus(`Mapa "${slot}" eliminado.`);
       });
     });
-    dom.matMapFileInput?.addEventListener('change', (e) => {
+    dom.matMapFileInput?.addEventListener('change', async (e) => {
       const file = e.target.files?.[0];
       e.target.value = '';
       const target = sceneStore.selected;
       if (!file || !target) return;
       const slot = pendingMapSlot || 'map';
       const colorSpace = slot === 'map' || slot === 'emissiveMap' ? 'srgb' : 'linear';
+
+      const applyLoadedTexture = (tex, extraInfo = '') => {
+        target.collectMaterials?.().forEach((mat) => {
+          if (slot in mat && (mat.type === 'standard' || slot === 'map')) {
+            mat[slot] = tex;
+            if (
+              mat.type === 'standard' &&
+              slot !== 'map' &&
+              slot !== 'emissiveMap' &&
+              typeof mat.setHasPbr === 'function' &&
+              !mat.hasPbr
+            ) {
+              mat.setHasPbr(true);
+            }
+            if (
+              slot === 'emissiveMap' &&
+              mat.emissive &&
+              mat.emissive.r === 0 &&
+              mat.emissive.g === 0 &&
+              mat.emissive.b === 0
+            ) {
+              mat.emissive.set(0xffffff);
+            }
+          }
+        });
+        if (sceneStore.selected === target) onSyncSelectedUI?.();
+        recordAutoKeyframeIfNeeded([target], { properties: [`material.${slot}`] });
+        setStatus(`Textura "${file.name}" aplicada${slot === 'map' ? '' : ` a ${slot}`}${extraInfo}.`);
+      };
+
+      if (/\.ktx2$/i.test(file.name)) {
+        setStatus(`Transcodificando textura KTX2: ${file.name}...`);
+        try {
+          if (!viewport.ktx2Loader) {
+            const { KTX2Loader } = await loadKTX2Loader();
+            viewport.ktx2Loader = new KTX2Loader().detectSupport(viewport.renderer);
+          }
+          const tex = await viewport.ktx2Loader.loadFile(file, { colorSpace });
+          tex.name = file.name;
+          tex.userData = { ...(tex.userData || {}), customName: file.name };
+          const fmtTag = tex.compressed ? 'comprimida GPU' : 'RGBA32';
+          applyLoadedTexture(tex, ` (${tex.width || 0}×${tex.height || 0}, ${fmtTag})`);
+        } catch (err) {
+          setStatus(`Error al cargar KTX2 "${file.name}": ${err?.message || err}`, true);
+        }
+        return;
+      }
+
       const reader = new FileReader();
       reader.onload = () => {
         const img = new Image();
@@ -418,24 +466,12 @@ export function bindMaterialInspectorControls({ onSyncSelectedUI } = {}) {
             userData: { customName: file.name },
           });
           tex.needsUpdate = true;
-          target.collectMaterials?.().forEach((mat) => {
-            if (slot in mat && (mat.type === 'standard' || slot === 'map')) {
-              mat[slot] = tex;
-              if (mat.type === 'standard' && slot !== 'map' && slot !== 'emissiveMap' && typeof mat.setHasPbr === 'function' && !mat.hasPbr) {
-                mat.setHasPbr(true);
-              }
-              if (slot === 'emissiveMap' && mat.emissive && mat.emissive.r === 0 && mat.emissive.g === 0 && mat.emissive.b === 0) {
-                mat.emissive.set(0xffffff);
-              }
-            }
-          });
-          if (sceneStore.selected === target) onSyncSelectedUI?.();
-          recordAutoKeyframeIfNeeded([target], { properties: [`material.${slot}`] });
-          setStatus(`Textura "${file.name}" aplicada${slot === 'map' ? '' : ` a ${slot}`}.`);
+          applyLoadedTexture(tex);
         };
         img.onerror = () => setStatus(`No se pudo decodificar la imagen "${file.name}".`, true);
         img.src = reader.result;
       };
+      reader.onerror = () => setStatus(`Error leyendo "${file.name}".`, true);
       reader.readAsDataURL(file);
     });
   }

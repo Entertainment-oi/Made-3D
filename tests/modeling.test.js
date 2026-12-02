@@ -1382,7 +1382,60 @@ test('getMeshDensityInfo, hasModelingStateChanged, mergeObjectMeshes y weldObjec
   assert.ok(weldRes.mergedVertices >= 2);
 });
 
+test('MeshEditor en modo scale dibuja el overlay y construye formas del gizmo sin TypeError en GizmoRenderer2D', () => {
+  const mesh = new Mesh(new BoxGeometry(1, 1, 1), new StandardMaterial({ color: 0xffffff }));
+  mesh.updateMatrixWorld(true, true);
 
+  const cam = new PerspectiveCamera(50, 16 / 9, 0.1, 100);
+  cam.position.set(3, 3, 4);
+  cam.lookAt(0, 0, 0);
+  cam.updateMatrixWorld();
 
+  const editor = new MeshEditor();
+  editor.setEnabled(true);
+  editor.setMesh(mesh);
+  editor.setSelectionMode('vertex');
+  editor.setActiveSelectionSet(new Set([0, 1]));
+  editor.setTransformMode('scale');
 
+  const gState = editor._buildProxyGizmoState(cam, 800, 450);
+  assert.ok(gState && Array.isArray(gState.proxy.objects));
+  assert.equal(gState.proxy.objects[0], mesh);
 
+  const scaleShapes = editor._renderer2d.buildShapes(gState.proxy, gState.frame);
+  assert.ok(scaleShapes.length > 0);
+
+  // También si algún caller externo omite objects en el proxy, buildShapes no debe lanzar
+  const proxyWithoutObjects = { ...gState.proxy };
+  delete proxyWithoutObjects.objects;
+  assert.ok(editor._renderer2d.buildShapes(proxyWithoutObjects, gState.frame).length > 0);
+
+  const noop = () => {};
+  const ctx = {
+    setTransform: noop,
+    clearRect: noop,
+    save: noop,
+    restore: noop,
+    setLineDash: noop,
+    beginPath: noop,
+    moveTo: noop,
+    lineTo: noop,
+    closePath: noop,
+    stroke: noop,
+    fill: noop,
+    fillRect: noop,
+    arc: noop,
+    roundRect: noop,
+    rect: noop,
+    measureText: () => ({ width: 20 }),
+    fillText: noop,
+  };
+  const canvas = {
+    clientWidth: 800,
+    clientHeight: 450,
+    width: 800,
+    height: 450,
+    getContext: () => ctx,
+  };
+  assert.equal(editor.drawOverlay(canvas, cam, [mesh]), true);
+});

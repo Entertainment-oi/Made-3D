@@ -17,6 +17,7 @@ import { exitCameraView } from './cameraView.js';
 import { registerUserObject } from './sceneActions.js';
 import { syncSelectedUI, syncAppModeUI, syncGizmoXyzPanel, renderObjectList } from './inspectorUI.js';
 import { setEditMode, syncEditUI } from './editController.js';
+import { simplifyMeshWithWasm } from './meshSimplify.js';
 import { syncRangeVisual } from './ui/rangeControls.js';
 
 export function getSculptTargets() {
@@ -71,7 +72,13 @@ export function syncSculptUI() {
   if (dom.sculptFrontOnly) dom.sculptFrontOnly.checked = sculpt.sculptor.frontFacesOnly;
 
   const targetMesh = getSculptPrimaryMesh();
+  const canSimplify = Boolean(targetMesh && targetMesh.geometry?.triangleCount > 4);
   if (dom.btnSculptSubdivide) dom.btnSculptSubdivide.disabled = !targetMesh;
+  if (dom.btnSculptSimplify) dom.btnSculptSimplify.disabled = !canSimplify;
+  if (dom.sculptSimplifyRatio) {
+    dom.sculptSimplifyRatio.disabled = !canSimplify;
+    syncRangeVisual(dom.sculptSimplifyRatio);
+  }
   if (dom.btnSculptClayMat) dom.btnSculptClayMat.disabled = !targetMesh;
 
   if (dom.sculptMeshInfo) {
@@ -214,6 +221,21 @@ export function subdivideSelectedMesh() {
   } catch (err) {
     setStatus(err && err.message ? err.message : 'No se pudo subdividir la malla.', true);
   }
+}
+
+export async function simplifySelectedMesh(ratioPct = 50) {
+  const mesh = getSculptPrimaryMesh();
+  if (!mesh || !mesh.geometry) {
+    setStatus('Selecciona o crea una malla para simplificarla.', true);
+    return null;
+  }
+  return simplifyMeshWithWasm(mesh, ratioPct, {
+    onApplied: () => {
+      syncSculptUI();
+      syncEditUI();
+      syncSelectedUI();
+    },
+  });
 }
 
 export function applyClayMaterialToSelected() {

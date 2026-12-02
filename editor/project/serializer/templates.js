@@ -15,6 +15,7 @@ import {
   autoScaleObject,
   loadGLTFLoader,
   loadOBJLoader,
+  loadDRACOLoader,
   loadZipLoader,
   loadGLTFExporter,
 } from '../../../made3d.module.js';
@@ -25,21 +26,21 @@ import { PROJECT_FORMAT_VERSION } from './buffers.js';
 import { canvasToDataUrlAsync, prewarmSceneTextureCache } from './textures.js';
 import { serializeStudioScene, restoreProjectSceneData } from './sceneGraph.js';
 
-export function captureViewportThumbnail(viewport, sceneStore, cameraView, { width = 480, height = 270 } = {}) {
+export function captureViewportThumbnail(viewport, sceneStore, cameraView, { width = 360, height = 202 } = {}) {
   if (!viewport?.renderer || !viewport?.scene) return null;
   const activeCam = cameraView?.activeSceneCam || viewport.camera || viewport.perspCam;
   if (!activeCam) return null;
   try {
     const cv = viewport.renderer.renderToCanvas(viewport.scene, activeCam, width, height, {
       hideHelpers: true,
-      includeGrid: Boolean(sceneStore?.grid?.visible),
+      includeGrid: false,
       opaque: true,
       viewportCamera: activeCam,
     });
     if (!cv) return null;
-    const webp = cv.toDataURL('image/webp', 0.8);
+    const webp = cv.toDataURL('image/webp', 0.72);
     if (webp && webp.startsWith('data:image/webp')) return webp;
-    return cv.toDataURL('image/jpeg', 0.82);
+    return cv.toDataURL('image/jpeg', 0.76);
   } catch (_) {
     try {
       const domCv = viewport.renderer.domElement;
@@ -50,7 +51,7 @@ export function captureViewportThumbnail(viewport, sceneStore, cameraView, { wid
         const ctx = thumb.getContext('2d');
         if (ctx) {
           ctx.drawImage(domCv, 0, 0, width, height);
-          return thumb.toDataURL('image/jpeg', 0.82);
+          return thumb.toDataURL('image/jpeg', 0.76);
         }
       }
     } catch (_) {
@@ -60,21 +61,21 @@ export function captureViewportThumbnail(viewport, sceneStore, cameraView, { wid
   }
 }
 
-export async function captureViewportThumbnailAsync(viewport, sceneStore, cameraView, { width = 480, height = 270 } = {}) {
+export async function captureViewportThumbnailAsync(viewport, sceneStore, cameraView, { width = 360, height = 202 } = {}) {
   if (!viewport?.renderer || !viewport?.scene) return null;
   const activeCam = cameraView?.activeSceneCam || viewport.camera || viewport.perspCam;
   if (!activeCam) return null;
   try {
     const cv = viewport.renderer.renderToCanvas(viewport.scene, activeCam, width, height, {
       hideHelpers: true,
-      includeGrid: Boolean(sceneStore?.grid?.visible),
+      includeGrid: false,
       opaque: true,
       viewportCamera: activeCam,
     });
     if (!cv) return null;
-    const webp = await canvasToDataUrlAsync(cv, 'image/webp', 0.8);
+    const webp = await canvasToDataUrlAsync(cv, 'image/webp', 0.72);
     if (webp && webp.startsWith('data:image/webp')) return webp;
-    return await canvasToDataUrlAsync(cv, 'image/jpeg', 0.82);
+    return await canvasToDataUrlAsync(cv, 'image/jpeg', 0.76);
   } catch (_) {
     return captureViewportThumbnail(viewport, sceneStore, cameraView, { width, height });
   }
@@ -194,7 +195,7 @@ export function createBlankProjectSceneData(template = 'empty') {
   return serialized;
 }
 
-export async function renderThumbnailFromSceneData(sceneData, { width = 640, height = 360 } = {}) {
+export async function renderThumbnailFromSceneData(sceneData, { width = 360, height = 202 } = {}) {
   if (!sceneData || typeof document === 'undefined') return null;
   let renderer = null;
   try {
@@ -304,8 +305,8 @@ export async function renderThumbnailFromSceneData(sceneData, { width = 640, hei
       opaque: true,
     });
     if (!outCv) return null;
-    const webp = await canvasToDataUrlAsync(outCv, 'image/webp', 0.8);
-    return webp && webp.startsWith('data:image/webp') ? webp : await canvasToDataUrlAsync(outCv, 'image/jpeg', 0.82);
+    const webp = await canvasToDataUrlAsync(outCv, 'image/webp', 0.72);
+    return webp && webp.startsWith('data:image/webp') ? webp : await canvasToDataUrlAsync(outCv, 'image/jpeg', 0.76);
   } catch (_) {
     return null;
   } finally {
@@ -331,17 +332,29 @@ export async function buildProjectFromModelFiles(fileList) {
 
   const mainModel =
     files.find((f) => /\.(glb|gltf)$/i.test(f.name)) ||
+    files.find((f) => /\.drc$/i.test(f.name)) ||
     files.find((f) => /\.obj$/i.test(f.name)) ||
     null;
   if (!mainModel) {
-    throw new Error('Selecciona un archivo .glb, .gltf, .obj o .zip con un modelo 3D.');
+    throw new Error('Selecciona un archivo .glb, .gltf, .drc, .obj o .zip con un modelo 3D.');
   }
 
   const extras = files.filter((f) => f !== mainModel);
   let root = null;
   let clips = [];
 
-  if (/\.obj$/i.test(mainModel.name)) {
+  if (/\.drc$/i.test(mainModel.name)) {
+    const { DRACOLoader } = await loadDRACOLoader();
+    const loader = new DRACOLoader();
+    const geo = await loader.decodeGeometry(await mainModel.arrayBuffer());
+    if (!geo?.attributes?.position || geo.attributes.position.count === 0) {
+      throw new Error('El archivo .drc no contiene geometría válida.');
+    }
+    if (!geo.attributes.normal) {
+      geo.computeNormals();
+    }
+    root = new Mesh(geo, new StandardMaterial({ color: 0xcbd5e1, roughness: 0.55 }));
+  } else if (/\.obj$/i.test(mainModel.name)) {
     const { OBJLoader } = await loadOBJLoader();
     const loader = new OBJLoader();
     root = await loader.loadFile(mainModel, extras);
@@ -469,7 +482,7 @@ export async function buildProjectFromModelFiles(fileList) {
   };
 }
 
-async function exportProjectWithGLTFExporter(projectRecord, { binary = true } = {}) {
+async function exportProjectWithGLTFExporter(projectRecord, { binary = true, optimize = true, draco = false } = {}) {
   const sceneData = projectRecord?.sceneData;
   if (!sceneData) throw new Error('Este proyecto está vacío.');
 
@@ -514,6 +527,8 @@ async function exportProjectWithGLTFExporter(projectRecord, { binary = true } = 
     animations: exportClips,
     includeRigging: true,
     includeTextures: true,
+    optimize: Boolean(optimize),
+    draco: Boolean(draco),
   });
 
   if (binary) {
@@ -523,10 +538,10 @@ async function exportProjectWithGLTFExporter(projectRecord, { binary = true } = 
   return new Blob([text], { type: 'model/gltf+json' });
 }
 
-export async function exportProjectToGlbBlob(projectRecord) {
-  return exportProjectWithGLTFExporter(projectRecord, { binary: true });
+export async function exportProjectToGlbBlob(projectRecord, opts = {}) {
+  return exportProjectWithGLTFExporter(projectRecord, { ...opts, binary: true });
 }
 
-export async function exportProjectToGltfBlob(projectRecord) {
-  return exportProjectWithGLTFExporter(projectRecord, { binary: false });
+export async function exportProjectToGltfBlob(projectRecord, opts = {}) {
+  return exportProjectWithGLTFExporter(projectRecord, { ...opts, binary: false });
 }

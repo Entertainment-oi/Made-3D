@@ -38,8 +38,8 @@ export class GizmoRenderer2D {
   }
 
   computeFrame(gizmo) {
-    const os = gizmo.objects;
-    if (!os.length) return null;
+    const os = gizmo?.objects;
+    if (!Array.isArray(os) || !os.length) return null;
     const P = V();
     const bq = new Quaternion();
     for (let i = 0; i < os.length; i++) {
@@ -86,7 +86,14 @@ export class GizmoRenderer2D {
   buildShapes(gizmo, F) {
     const m = gizmo.editPivot ? 'translate' : gizmo._mode;
     if (m === 'select') return [];
-    if (m === 'scale' && gizmo.objects.length > 0 && gizmo.objects.every((o) => o && o.isCamera)) return [];
+    if (
+      m === 'scale' &&
+      Array.isArray(gizmo?.objects) &&
+      gizmo.objects.length > 0 &&
+      gizmo.objects.every((o) => o && o.isCamera)
+    ) {
+      return [];
+    }
     const { P, ax, L, view } = F;
     const S = [];
     const k = gizmo.look;

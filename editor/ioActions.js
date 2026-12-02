@@ -1,8 +1,11 @@
 import {
+  Mesh,
+  StandardMaterial,
   Texture,
   autoScaleObject,
   loadGLTFLoader,
   loadOBJLoader,
+  loadDRACOLoader,
   loadZipLoader,
   loadKTX2Loader,
   loadGLTFExporter,
@@ -102,6 +105,8 @@ function promptExportOptions(kind) {
       baseName: info.baseName,
       includeRigging: true,
       includeTextures: true,
+      optimizeMesh: kind === 'glb' || kind === 'gltf',
+      compressDraco: false,
       animations: collectExportableAnimations(info.target),
     });
   }
@@ -126,6 +131,10 @@ function promptExportOptions(kind) {
   );
   const supportsRigging = kind === 'glb' || kind === 'gltf' || kind === 'obj';
   const supportsAnimations = kind === 'glb' || kind === 'gltf';
+  const supportsGltfOpt = kind === 'glb' || kind === 'gltf';
+
+  if (dom.exportOptOptimize) dom.exportOptOptimize.checked = supportsGltfOpt;
+  if (dom.exportOptDraco) dom.exportOptDraco.checked = false;
 
   if (dom.exportOptTitle) {
     dom.exportOptTitle.textContent = `Exportar a .${kind}`;
@@ -274,6 +283,17 @@ function promptExportOptions(kind) {
         dom.exportOptAnimations?.checked
       );
     }
+
+    const canOptimizeGltf = supportsGltfOpt && hasMeshes;
+    if (dom.exportOptOptimizeSection) {
+      dom.exportOptOptimizeSection.hidden = !canOptimizeGltf;
+    }
+    if (dom.exportOptOptimize) {
+      dom.exportOptOptimize.disabled = !canOptimizeGltf;
+    }
+    if (dom.exportOptDraco) {
+      dom.exportOptDraco.disabled = !canOptimizeGltf;
+    }
   };
 
   syncModalToTarget();
@@ -311,6 +331,10 @@ function promptExportOptions(kind) {
       const includeRigging = supportsRigging && Boolean(dom.exportOptRigging?.checked);
       const includeTextures = dom.exportOptTextures ? Boolean(dom.exportOptTextures.checked) : true;
       const includeAnimations = supportsAnimations && Boolean(dom.exportOptAnimations?.checked);
+      const { hasMeshes } = inspectExportCapabilities(target);
+      const canOptimizeGltf = supportsGltfOpt && hasMeshes;
+      const optimizeMesh = canOptimizeGltf && Boolean(dom.exportOptOptimize?.checked);
+      const compressDraco = canOptimizeGltf && Boolean(dom.exportOptDraco?.checked);
       const animations = includeAnimations
         ? clipCheckboxes.filter(({ cb }) => cb.checked).map(({ clip }) => clip)
         : [];
@@ -320,6 +344,8 @@ function promptExportOptions(kind) {
         baseName,
         includeRigging,
         includeTextures,
+        optimizeMesh,
+        compressDraco,
         animations,
       });
     };
@@ -359,7 +385,7 @@ export async function exportSceneFormat(kind) {
     return;
   }
 
-  const { target, baseName, includeRigging, includeTextures, animations } = options;
+  const { target, baseName, includeRigging, includeTextures, optimizeMesh, compressDraco, animations } = options;
   if (target === viewport.scene && !hasUserExportables) {
     setStatus('No hay objetos en la escena; elige "Solo un objeto específico" para exportar el Sol.', true);
     return;
@@ -375,7 +401,7 @@ export async function exportSceneFormat(kind) {
   try {
     if (kind === 'glb' || kind === 'gltf') {
       try {
-        setStatus(`Generando archivo .${kind}...`);
+        setStatus(`Generando archivo .${kind}${compressDraco ? ' (Draco)' : ''}...`);
         const { GLTFExporter } = await loadGLTFExporter();
         const exporter = new GLTFExporter();
         const isSingleLightTarget = Boolean(target && target !== viewport.scene && target.isLight);
@@ -384,15 +410,18 @@ export async function exportSceneFormat(kind) {
           animations,
           includeRigging,
           includeTextures,
+          optimize: Boolean(optimizeMesh),
+          draco: Boolean(compressDraco),
           ...(isSingleLightTarget ? { onlyVisible: false, forceExportRoots: true } : {}),
         };
+        const dracoSuffix = compressDraco ? ' · Draco' : '';
         if (kind === 'glb') {
           const buffer = await exporter.parse(target, parseOpts);
           downloadBlob(new Blob([buffer], { type: 'model/gltf-binary' }), `${baseName}.glb`);
           setStatus(
             `Exportado: ${baseName}.glb (${(buffer.byteLength / 1024).toFixed(1)} KB${
               animations.length ? ` · ${animations.length} anim.` : ''
-            })`
+            }${dracoSuffix})`
           );
         } else {
           const json = await exporter.parse(target, parseOpts);
@@ -401,7 +430,7 @@ export async function exportSceneFormat(kind) {
           setStatus(
             `Exportado: ${baseName}.gltf (${(text.length / 1024).toFixed(1)} KB${
               animations.length ? ` · ${animations.length} anim.` : ''
-            })`
+            }${dracoSuffix})`
           );
         }
       } catch (err) {
@@ -475,6 +504,7 @@ export async function handleModelFiles(fileList) {
 
   const mainModel =
     files.find((f) => /\.(glb|gltf)$/i.test(f.name)) ||
+    files.find((f) => /\.drc$/i.test(f.name)) ||
     files.find((f) => /\.obj$/i.test(f.name)) ||
     null;
   const ktx2File = !mainModel ? files.find((f) => /\.ktx2$/i.test(f.name)) : null;
@@ -571,7 +601,7 @@ export async function handleModelFiles(fileList) {
   }
 
   if (!mainModel) {
-    setStatus('Selecciona un archivo .glb, .gltf, .obj, .zip, .ktx2 o imagen (.png, .jpg, .webp).', true);
+    setStatus('Selecciona un archivo .glb, .gltf, .drc, .obj, .zip, .ktx2 o imagen (.png, .jpg, .webp).', true);
     return;
   }
 
@@ -582,7 +612,22 @@ export async function handleModelFiles(fileList) {
     let root = null;
     let clips = [];
 
-    if (/\.obj$/i.test(mainModel.name)) {
+    if (/\.drc$/i.test(mainModel.name)) {
+      if (!viewport.dracoLoader) {
+        const { DRACOLoader } = await loadDRACOLoader();
+        viewport.dracoLoader = new DRACOLoader();
+      }
+      const geo = await viewport.dracoLoader.decodeGeometry(await mainModel.arrayBuffer());
+      if (!geo?.attributes?.position || geo.attributes.position.count === 0) {
+        throw new Error('El archivo .drc no contiene geometría válida.');
+      }
+      if (!geo.attributes.normal) {
+        geo.computeNormals();
+      }
+      const mesh = new Mesh(geo, new StandardMaterial({ color: 0xcbd5e1, roughness: 0.55 }));
+      mesh.name = mainModel.name.replace(/\.drc$/i, '') || 'Modelo Draco';
+      root = mesh;
+    } else if (/\.obj$/i.test(mainModel.name)) {
       const { OBJLoader } = await loadOBJLoader();
       const loader = new OBJLoader();
       root = await loader.loadFile(mainModel, extras);

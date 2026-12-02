@@ -10,6 +10,30 @@ export default defineConfig(() => {
     base: './',
     plugins: [
       {
+        name: 'made3d-dev-css-mime-guard',
+        apply: 'serve',
+        configureServer(server) {
+          server.middlewares.use((req, _res, next) => {
+            if ((req.method === 'GET' || req.method === 'HEAD') && req.url) {
+              const [pathname, rawQuery = ''] = req.url.split('?');
+              if (
+                pathname &&
+                pathname.toLowerCase().endsWith('.css') &&
+                !pathname.includes('/@') &&
+                req.headers['sec-fetch-dest'] !== 'script' &&
+                !/(?:^|&)import(?:=|&|$)/.test(rawQuery)
+              ) {
+                const accept = String(req.headers.accept || '');
+                if (!accept.includes('text/css')) {
+                  req.headers.accept = accept ? `text/css,${accept}` : 'text/css,*/*;q=0.1';
+                }
+              }
+            }
+            next();
+          });
+        },
+      },
+      {
         name: 'made3d-vite-manifest-dedupe',
         enforce: 'pre',
         transformIndexHtml: {

@@ -32,6 +32,7 @@ import {
   setSelectedSubsurfOptions as setSelectedSubsurfOptionsImpl,
   stepSelectedSubsurf as stepSelectedSubsurfImpl,
   applySelectedSubsurf as applySelectedSubsurfImpl,
+  simplifyObjectMesh as simplifyObjectMeshImpl,
 } from './edit/subsurfDensity.js';
 
 export {
@@ -216,6 +217,10 @@ export function stepSelectedSubsurf(delta) {
 
 export function applySelectedSubsurf() {
   applySelectedSubsurfImpl({ syncEditUI });
+}
+
+export function simplifyObjectMesh(ratioPct) {
+  return simplifyObjectMeshImpl(ratioPct, { syncEditUI });
 }
 
 export function setEditMode(enabled) {

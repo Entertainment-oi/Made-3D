@@ -2,6 +2,7 @@ import {
   Fog,
   Color,
   Mat4,
+  Geometry,
   PerspectiveCamera,
   Object3D,
   Mesh,
@@ -171,7 +172,23 @@ export function serializeStudioScene({
         autoQuality: node.shadow?.autoQuality !== false,
       };
     } else if (out.kind === 'mesh' || out.kind === 'skinnedMesh') {
-      out.geometry = serializeGeometry(node.geometry, { binaryTypedArrays });
+      const hasExtraGeoData = Boolean(
+        node.geometry?.isTextGeometry ||
+          node.geometry?.attributes?.color ||
+          (node.geometry?.morphAttributes &&
+            Object.values(node.geometry.morphAttributes).some(
+              (list) => Array.isArray(list) && list.length > 0
+            ))
+      );
+      const hasAuthoritativeBase =
+        out.kind === 'mesh' &&
+        Boolean(node._subsurf?.baseMesh) &&
+        !node._subsurfDirtyFromGeometry &&
+        !node.geometry?._modifiedBySculpt &&
+        !hasExtraGeoData;
+      out.geometry = hasAuthoritativeBase
+        ? null
+        : serializeGeometry(node.geometry, { binaryTypedArrays });
       out.material = serializeMaterialPool(materials, matMap, textures, texMap, node.material);
       if (node._subsurf) {
         out.subsurf = {
@@ -180,7 +197,9 @@ export function serializeStudioScene({
           smoothShading: node._subsurf.smoothShading !== false,
           showCage: node._subsurf.showCage !== false,
           alwaysShowCage: Boolean(node._subsurf.alwaysShowCage),
-          baseMesh: node._subsurf.baseMesh ? serializeEditableMesh(node._subsurf.baseMesh) : null,
+          baseMesh: node._subsurf.baseMesh
+            ? serializeEditableMesh(node._subsurf.baseMesh, { binaryTypedArrays })
+            : null,
         };
       }
       if (out.kind === 'skinnedMesh' && node.skeleton) {
@@ -404,7 +423,7 @@ export async function restoreProjectSceneData(sceneData, {
     if (!nd) return null;
     let obj;
     if (nd.kind === 'mesh' || nd.kind === 'skinnedMesh') {
-      const geo = await deserializeGeometry(nd.geometry);
+      const geo = nd.geometry ? await deserializeGeometry(nd.geometry) : null;
       const mat = resolveMaterial(nd.material);
       obj = nd.kind === 'skinnedMesh' ? new SkinnedMesh(geo, mat) : new Mesh(geo, mat);
       if (nd.subsurf) {
@@ -418,9 +437,12 @@ export async function restoreProjectSceneData(sceneData, {
           baseMesh,
         };
         obj._subsurfDirtyFromGeometry = false;
-        if (baseMesh && obj._subsurf.level > 0) {
+        if (baseMesh && (!geo || obj._subsurf.level > 0)) {
           syncMeshSubsurf(obj);
         }
+      }
+      if (!obj.geometry) {
+        obj.geometry = new Geometry();
       }
       if (nd.kind === 'skinnedMesh' && nd.skeleton) {
         obj.gpuSkinning = nd.gpuSkinning !== false;

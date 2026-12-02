@@ -10,7 +10,17 @@ import {
 } from '../made3d.module.js';
 import { GPUBackend } from '../src/render/WebGPU/GPUBackend.js';
 import { createProceduralEnvironment } from '../src/modules/environment.js';
-import { serializeStudioScene } from '../editor/projectSerializer.js';
+import {
+  serializeStudioScene,
+  restoreProjectSceneData,
+  ensureJsonSerializableSceneData,
+} from '../editor/projectSerializer.js';
+import {
+  serializeEditableMesh,
+  deserializeEditableMesh,
+} from '../editor/project/serializer/geometry.js';
+import { estimateProjectBytes } from '../editor/projectStorage.js';
+import { EditableMesh, ensureEditableBase, syncMeshSubsurf, setMeshSubsurf } from '../src/modules/modeling.js';
 import { dom } from '../editor/dom.js';
 import { viewport, sceneStore, lighting } from '../editor/store.js';
 import { isLightEnabled, setNeutralLightingMode } from '../editor/sceneActions.js';
@@ -257,3 +267,111 @@ test('outliner respeta isLightEnabled/setLightVisibility para luces en modo neut
     else globalThis.document = prevDoc;
   }
 });
+
+test('serializeStudioScene y serializeEditableMesh evitan duplicar geometría y reducen el peso al editar aristas', async () => {
+  const mesh = new Mesh(new BoxGeometry(1.4, 1.4, 1.4), new StandardMaterial({ color: 0xf59e0b }));
+  mesh.name = 'CuboEditado';
+  const scene = new Scene();
+  scene.add(mesh);
+
+  const baseScene = serializeStudioScene({
+    viewport: { scene, perspCam: new PerspectiveCamera(), orthoHalfH: 5.5 },
+    sceneStore: { userObjects: [mesh], animations: [] },
+    lighting: { fogColorHex: '#000000' },
+    binaryTypedArrays: true,
+  });
+  const uneditedBytes = estimateProjectBytes(baseScene.nodes[0]);
+
+  ensureEditableBase(mesh);
+  for (let i = 0; i < 4; i++) mesh._subsurf.baseMesh.verts[i].y += 0.35;
+  syncMeshSubsurf(mesh);
+  setMeshSubsurf(mesh, { level: 2 });
+
+  const editedScene = serializeStudioScene({
+    viewport: { scene, perspCam: new PerspectiveCamera(), orthoHalfH: 5.5 },
+    sceneStore: { userObjects: [mesh], animations: [] },
+    lighting: { fogColorHex: '#000000' },
+    binaryTypedArrays: true,
+  });
+  assert.equal(editedScene.nodes[0].geometry, null, 'No debe duplicar node.geometry cuando subsurf.baseMesh es autoritativo');
+  assert.ok(
+    estimateProjectBytes(editedScene.nodes[0]) <= uneditedBytes,
+    `El nodo editado (${estimateProjectBytes(editedScene.nodes[0])} B) no debe inflar más que el cubo inicial (${uneditedBytes} B)`
+  );
+
+  // Round-trip JSON (.made3d) + restauración completa en escena
+  const jsonReady = ensureJsonSerializableSceneData(editedScene);
+  const restoredScene = new Scene();
+  const restoredStore = {
+    userObjects: [],
+    spinObjects: new Set(),
+    animations: [],
+    grid: { visible: true },
+    floor: { visible: true },
+  };
+  await restoreProjectSceneData(JSON.parse(JSON.stringify(jsonReady)), {
+    viewport: {
+      scene: restoredScene,
+      perspCam: new PerspectiveCamera(),
+      controls: { target: { set() {} }, syncFromCamera() {} },
+    },
+    sceneStore: restoredStore,
+    lighting: { fogColorHex: '#000000' },
+  });
+  assert.equal(restoredStore.userObjects.length, 1);
+  const rMesh = restoredStore.userObjects[0];
+  assert.equal(rMesh._subsurf.level, 2);
+  assert.ok(rMesh.geometry?.attributes?.position?.count > 24);
+  assert.ok(Math.abs(rMesh._subsurf.baseMesh.verts[0].y - mesh._subsurf.baseMesh.verts[0].y) < 1e-5);
+
+  // Compatibilidad con mallas mixtas (tri + quad), aristas sueltas, creases y formato legado
+  const mixed = new EditableMesh(
+    [
+      { x: 0, y: 0, z: 0 },
+      { x: 1, y: 0, z: 0 },
+      { x: 1, y: 1, z: 0 },
+      { x: 0, y: 1, z: 0 },
+      { x: 2, y: 0.5, z: 0 },
+    ],
+    [
+      [0, 1, 2, 3],
+      [1, 4, 2],
+    ],
+    [
+      [[0, 0], [1, 0], [1, 1], [0, 1]],
+      [[0, 0], [1, 0.5], [0, 1]],
+    ],
+    [[3, 4]],
+    new Map([['1_2', 0.75]])
+  );
+  mixed.autoSmoothCos = 0.5;
+  const packed = serializeEditableMesh(mixed, { binaryTypedArrays: false });
+  assert.equal(packed.__m3dMesh, 1);
+  const unpacked = deserializeEditableMesh(packed);
+  assert.deepEqual(unpacked.faces, mixed.faces);
+  assert.deepEqual(unpacked.looseEdges, mixed.looseEdges);
+  assert.equal(unpacked.creases.get('1_2'), 0.75);
+  assert.equal(unpacked.autoSmoothCos, 0.5);
+
+  const legacyUnpacked = deserializeEditableMesh({
+    verts: [[0, 0, 0], [1, 0, 0], [0, 1, 0]],
+    faces: [[0, 1, 2]],
+    looseEdges: [],
+    creases: [['0_1', 0.4]],
+  });
+  assert.equal(legacyUnpacked.verts.length, 3);
+  assert.equal(legacyUnpacked.creases.get('0_1'), 0.4);
+
+  // Si la malla tiene colores por vértice, conserva geometry para no perder vertex paint
+  const painted = new Mesh(new BoxGeometry(1, 1, 1), new StandardMaterial({ color: 0xffffff }));
+  painted.geometry.setAttribute('color', new Float32Array(painted.geometry.attributes.position.count * 3), 3);
+  ensureEditableBase(painted);
+  const paintedScene = serializeStudioScene({
+    viewport: { scene: new Scene(), perspCam: new PerspectiveCamera(), orthoHalfH: 5.5 },
+    sceneStore: { userObjects: [painted], animations: [] },
+    lighting: { fogColorHex: '#000000' },
+    binaryTypedArrays: true,
+  });
+  assert.ok(paintedScene.nodes[0].geometry, 'Mallas con atributo color deben conservar geometry');
+});
+

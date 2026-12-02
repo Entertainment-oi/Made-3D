@@ -56,7 +56,7 @@ export function textureToCanvas(tex) {
       }
     }
     const mip = tex.mipmaps?.[0];
-    if (mip && mip.data && mip.width > 0 && mip.height > 0 && mip.data.length >= mip.width * mip.height * 4) {
+    if (!tex.compressed && mip && mip.data && mip.width > 0 && mip.height > 0 && mip.data.length >= mip.width * mip.height * 4) {
       const cv = document.createElement('canvas');
       cv.width = mip.width;
       cv.height = mip.height;
@@ -72,6 +72,37 @@ export function textureToCanvas(tex) {
     return null;
   }
   return null;
+}
+
+export function mip0ToCanvas(mip0, flipY = false) {
+  if (!mip0 || !mip0.data || !(mip0.width > 0) || !(mip0.height > 0) || typeof document === 'undefined') {
+    return null;
+  }
+  const w = mip0.width | 0;
+  const h = mip0.height | 0;
+  const src = mip0.data;
+  if (src.length < w * h * 4) return null;
+  try {
+    const cv = document.createElement('canvas');
+    cv.width = w;
+    cv.height = h;
+    const ctx = cv.getContext('2d');
+    if (!ctx) return null;
+    const rgba = new Uint8ClampedArray(w * h * 4);
+    const rowBytes = w * 4;
+    if (flipY) {
+      for (let y = 0; y < h; y++) {
+        const srcOff = (h - 1 - y) * rowBytes;
+        rgba.set(src.subarray(srcOff, srcOff + rowBytes), y * rowBytes);
+      }
+    } else {
+      rgba.set(src.subarray(0, w * h * 4));
+    }
+    ctx.putImageData(new ImageData(rgba, w, h), 0, 0);
+    return cv;
+  } catch (_) {
+    return null;
+  }
 }
 
 export function getDirectImageDataUrl(tex) {
@@ -120,13 +151,27 @@ export async function prewarmSceneTextureCache({ sceneStore, timeline, viewport 
       return;
     }
     const cv = textureToCanvas(tex);
-    if (!cv) return;
     const ver = tex.version;
-    pending.push(
-      canvasToDataUrlAsync(cv, 'image/png').then((dataUrl) => {
-        if (dataUrl) _texDataUrlCache.set(tex, { version: ver, dataUrl });
-      })
-    );
+    if (cv) {
+      pending.push(
+        canvasToDataUrlAsync(cv, 'image/png').then((dataUrl) => {
+          if (dataUrl) _texDataUrlCache.set(tex, { version: ver, dataUrl });
+        })
+      );
+      return;
+    }
+    if (typeof tex._decodeRgbaLevel0 === 'function') {
+      pending.push(
+        Promise.resolve()
+          .then(() => tex._decodeRgbaLevel0())
+          .then((mip0) => mip0ToCanvas(mip0, tex.flipY === true))
+          .then((decodedCv) => (decodedCv ? canvasToDataUrlAsync(decodedCv, 'image/png') : null))
+          .then((dataUrl) => {
+            if (dataUrl) _texDataUrlCache.set(tex, { version: ver, dataUrl });
+          })
+          .catch(() => null)
+      );
+    }
   };
 
   for (const root of sceneStore?.userObjects || []) {

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'made3d-studio-static-v8';
+const CACHE_NAME = 'made3d-studio-static-v10';
 
 const CORE_PRECACHE_ASSETS = [
   './',
@@ -38,6 +38,51 @@ const CORE_PRECACHE_ASSETS = [
   './editor/ui/virtualKeyboard.js',
 ];
 
+function isCssPathname(pathname) {
+  return typeof pathname === 'string' && pathname.toLowerCase().endsWith('.css');
+}
+
+function isStylesheetRequest(request, url) {
+  if (request?.destination === 'style') return true;
+  return isCssPathname(url?.pathname) && request?.destination !== 'script';
+}
+
+function buildNetworkHeaders(request, url) {
+  const headers = new Headers();
+  const accept = request?.headers?.get?.('accept');
+  if (accept) {
+    headers.set('accept', accept);
+  }
+  if (isStylesheetRequest(request, url)) {
+    const currentAccept = headers.get('accept') || '';
+    if (!currentAccept.includes('text/css')) {
+      headers.set('accept', 'text/css,*/*;q=0.1');
+    }
+  } else if (request?.mode === 'navigate' && !headers.has('accept')) {
+    headers.set('accept', 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8');
+  }
+  return headers;
+}
+
+function hasCompatibleMime(request, response, url) {
+  const contentType = String(response?.headers?.get?.('content-type') || '').toLowerCase();
+  if (!contentType) return true;
+  if (isStylesheetRequest(request, url)) {
+    return contentType.includes('text/css');
+  }
+  const pathname = String(url?.pathname || '').toLowerCase();
+  if (pathname.endsWith('.js') || pathname.endsWith('.mjs')) {
+    return contentType.includes('javascript') || contentType.includes('ecmascript');
+  }
+  if (pathname.endsWith('.wasm')) {
+    return contentType.includes('wasm');
+  }
+  if (request?.mode === 'navigate' || pathname === '/' || pathname.endsWith('.html')) {
+    return contentType.includes('text/html');
+  }
+  return true;
+}
+
 function isCacheableStaticRequest(url) {
   if (url.origin !== self.location.origin) return false;
   if (
@@ -71,9 +116,29 @@ self.addEventListener('install', (event) => {
       .open(CACHE_NAME)
       .then((cache) =>
         Promise.allSettled(
-          CORE_PRECACHE_ASSETS.map((asset) => {
-            const reqUrl = new URL(asset, self.location.href).href;
-            return cache.add(new Request(reqUrl, { cache: 'reload' }));
+          CORE_PRECACHE_ASSETS.map(async (asset) => {
+            const reqUrl = new URL(asset, self.location.href);
+            const headers = new Headers();
+            const isCss = isCssPathname(reqUrl.pathname);
+            if (isCss) {
+              headers.set('accept', 'text/css,*/*;q=0.1');
+            } else if (reqUrl.pathname === '/' || reqUrl.pathname.endsWith('.html')) {
+              headers.set('accept', 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8');
+            }
+            const req = new Request(reqUrl.href, {
+              cache: 'reload',
+              headers,
+              credentials: 'same-origin',
+            });
+            const response = await fetch(req);
+            if (
+              response &&
+              response.ok &&
+              (response.type === 'basic' || response.type === 'cors') &&
+              hasCompatibleMime({ destination: isCss ? 'style' : '', mode: '' }, response, reqUrl)
+            ) {
+              await cache.put(reqUrl.href, response);
+            }
           })
         )
       )
@@ -105,7 +170,8 @@ async function cacheResponseSafely(request, response, url) {
   if (
     !response ||
     !response.ok ||
-    (response.type !== 'basic' && response.type !== 'cors')
+    (response.type !== 'basic' && response.type !== 'cors') ||
+    !hasCompatibleMime(request, response, url)
   ) {
     return;
   }
@@ -142,11 +208,14 @@ self.addEventListener('fetch', (event) => {
   if (!isCacheableStaticRequest(url)) return;
 
   const isPreloadReq = url.searchParams.get('made3d_preload') === '1';
+  const isStyleReq = isStylesheetRequest(request, url);
+  const networkHeaders = buildNetworkHeaders(request, url);
   const networkRequest =
     request.cache === 'only-if-cached'
       ? request
       : new Request(url.href, {
           method: 'GET',
+          headers: networkHeaders,
           cache: 'no-store',
           credentials: 'same-origin',
           redirect: 'follow',
@@ -157,7 +226,25 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(
     (async () => {
       try {
-        const response = await fetch(networkRequest);
+        let response = await fetch(networkRequest);
+        if (isStyleReq && response && response.ok && !hasCompatibleMime(request, response, url)) {
+          const directUrl = new URL(url.href);
+          if (!directUrl.searchParams.has('direct')) {
+            directUrl.searchParams.set('direct', '');
+            const directResponse = await fetch(
+              new Request(directUrl.href, {
+                method: 'GET',
+                headers: networkHeaders,
+                cache: 'no-store',
+                credentials: 'same-origin',
+                redirect: 'follow',
+              })
+            );
+            if (directResponse && directResponse.ok && hasCompatibleMime(request, directResponse, url)) {
+              response = directResponse;
+            }
+          }
+        }
         if (!isPreloadReq) {
           void cacheResponseSafely(request, response, url);
         }
@@ -191,10 +278,11 @@ self.addEventListener('fetch', (event) => {
               Response.error()
             );
           }
-          return (
-            (await cache.match(request, { ignoreSearch: isPreloadReq })) ||
-            Response.error()
-          );
+          const cached = await cache.match(request, { ignoreSearch: isPreloadReq });
+          if (cached && (!isStyleReq || hasCompatibleMime(request, cached, url))) {
+            return cached;
+          }
+          return Response.error();
         } catch {
           return Response.error();
         }

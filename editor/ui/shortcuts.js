@@ -10,6 +10,7 @@ import {
   setSculptMode,
   addClaySphere,
   subdivideSelectedMesh,
+  simplifySelectedMesh,
   applyClayMaterialToSelected,
   getSculptTargets,
 } from '../sculptController.js';
@@ -24,6 +25,7 @@ import {
   setSelectedSubsurfOptions,
   stepSelectedSubsurf,
   applySelectedSubsurf,
+  simplifyObjectMesh,
   runEditExtrude,
   runEditSubdivide,
   runEditDelete,
@@ -252,6 +254,14 @@ export function bindShortcutsAndModes() {
     setEditMode(true);
   });
   dom.btnSubsurfApply?.addEventListener('click', applySelectedSubsurf);
+  dom.objSimplifyRatio?.addEventListener('input', (e) => {
+    const pct = Math.max(10, Math.min(90, Math.round(Number(e.target.value) || 50)));
+    if (dom.objSimplifyRatioVal) dom.objSimplifyRatioVal.textContent = `${pct}%`;
+  });
+  dom.btnObjSimplify?.addEventListener('click', () => {
+    const pct = Number(dom.objSimplifyRatio?.value ?? 50);
+    simplifyObjectMesh(pct);
+  });
 
   {
     let smoothBefore = null;
@@ -323,6 +333,14 @@ export function bindShortcutsAndModes() {
     dom.btnSculptMore.classList.toggle('is-active', willOpen);
   });
   dom.btnSculptSubdivide?.addEventListener('click', subdivideSelectedMesh);
+  dom.sculptSimplifyRatio?.addEventListener('input', (e) => {
+    const pct = Math.max(10, Math.min(90, Math.round(Number(e.target.value) || 50)));
+    if (dom.sculptSimplifyVal) dom.sculptSimplifyVal.textContent = `${pct}%`;
+  });
+  dom.btnSculptSimplify?.addEventListener('click', () => {
+    const pct = Number(dom.sculptSimplifyRatio?.value ?? 50);
+    simplifySelectedMesh(pct);
+  });
   dom.sculptFalloff?.addEventListener('change', (e) => { sculpt.sculptor.falloff = e.target.value; });
   dom.sculptSymmetry?.addEventListener('change', (e) => {
     sculpt.sculptor.symmetry = e.target.value;

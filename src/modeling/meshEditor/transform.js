@@ -196,6 +196,7 @@ export function buildProxyGizmoStateImpl(editor, camera, W, H) {
 
   const proxy = {
     _mode: editor.transformMode,
+    objects: editor.mesh ? [editor.mesh] : [],
     editPivot: false,
     _space: editor.space,
     camera,

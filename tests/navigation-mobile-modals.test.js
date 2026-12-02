@@ -1178,6 +1178,159 @@ test('inline <head> boot scripts pre-clamp --app-vw and --app-vh when innerHeigh
   }
 });
 
+test('sw.js preserves CSS Accept headers, rejects non-CSS MIME in cache, and vite.config.js guards dev CSS serving', async () => {
+  const swCode = readRoot('sw.js');
+  const cacheMatch = swCode.match(/const CACHE_NAME = 'made3d-studio-static-v(\d+)';/);
+  assert.ok(cacheMatch && Number(cacheMatch[1]) >= 10, 'Expected CACHE_NAME >= v10');
+
+  const viteCode = readRoot('vite.config.js');
+  assert.match(viteCode, /made3d-dev-css-mime-guard/);
+  assert.match(viteCode, /apply:\s*'serve'/);
+
+  const listeners = new Map();
+  const cachedEntries = new Map();
+  const fetchCalls = [];
+
+  class MockHeaders {
+    constructor(init) {
+      this._map = new Map();
+      if (init && typeof init === 'object') {
+        if (typeof init.forEach === 'function') {
+          init.forEach((v, k) => this.set(k, v));
+        } else {
+          for (const [k, v] of Object.entries(init)) this.set(k, v);
+        }
+      }
+    }
+    set(k, v) {
+      this._map.set(String(k).toLowerCase(), String(v));
+    }
+    get(k) {
+      return this._map.get(String(k).toLowerCase()) ?? null;
+    }
+    has(k) {
+      return this._map.has(String(k).toLowerCase());
+    }
+  }
+
+  class MockRequest {
+    constructor(input, init = {}) {
+      const base = typeof input === 'string' ? { url: input } : input;
+      this.url = base.url;
+      this.method = init.method || base.method || 'GET';
+      this.cache = init.cache || base.cache || 'default';
+      this.destination = init.destination || base.destination || '';
+      this.mode = init.mode || base.mode || 'cors';
+      this.headers = init.headers instanceof MockHeaders ? init.headers : new MockHeaders(init.headers || {});
+    }
+  }
+
+  class MockResponse {
+    constructor(body, init = {}) {
+      this.body = body;
+      this.status = init.status ?? 200;
+      this.ok = this.status >= 200 && this.status < 300;
+      this.type = init.type || 'basic';
+      this.redirected = Boolean(init.redirected);
+      this.headers = init.headers instanceof MockHeaders ? init.headers : new MockHeaders(init.headers || {});
+    }
+    clone() {
+      return new MockResponse(this.body, {
+        status: this.status,
+        type: this.type,
+        redirected: this.redirected,
+        headers: this.headers,
+      });
+    }
+    static error() {
+      return new MockResponse('', { status: 500 });
+    }
+  }
+
+  const mockCache = {
+    put: async (req, res) => {
+      const key = typeof req === 'string' ? req : req.url;
+      cachedEntries.set(key, res);
+    },
+    match: async (req) => {
+      const key = typeof req === 'string' ? req : req.url;
+      return cachedEntries.get(key) || null;
+    },
+  };
+
+  let forceJsForNonDirectCss = false;
+
+  const selfObj = {
+    location: { origin: 'https://aistudio.local', href: 'https://aistudio.local/sw.js' },
+    addEventListener: (type, fn) => {
+      listeners.set(type, fn);
+    },
+    skipWaiting: () => Promise.resolve(),
+    clients: { claim: () => Promise.resolve() },
+  };
+
+  vm.runInNewContext(swCode, {
+    self: selfObj,
+    URL,
+    Headers: MockHeaders,
+    Request: MockRequest,
+    Response: MockResponse,
+    caches: {
+      open: async () => mockCache,
+      keys: async () => ['made3d-studio-static-v9'],
+      delete: async () => true,
+    },
+    fetch: async (req) => {
+      fetchCalls.push({ url: req.url, accept: req.headers.get('accept') || '' });
+      const parsed = new URL(req.url);
+      if (parsed.pathname.endsWith('.css')) {
+        if (forceJsForNonDirectCss && !parsed.searchParams.has('direct')) {
+          return new MockResponse('__vite__updateStyle()', {
+            status: 200,
+            headers: { 'content-type': 'text/javascript' },
+          });
+        }
+        return new MockResponse('body{color:#fff}', {
+          status: 200,
+          headers: { 'content-type': 'text/css' },
+        });
+      }
+      if (parsed.pathname === '/' || parsed.pathname.endsWith('.html')) {
+        return new MockResponse('<!doctype html>', {
+          status: 200,
+          headers: { 'content-type': 'text/html' },
+        });
+      }
+      return new MockResponse('export {};', {
+        status: 200,
+        headers: { 'content-type': 'text/javascript' },
+      });
+    },
+  });
+
+  // 1) install must request CSS with Accept: text/css and reject any poisoned text/javascript CSS response
+  forceJsForNonDirectCss = true;
+  let installPromise = Promise.resolve();
+  listeners.get('install')({ waitUntil: (p) => { installPromise = p; } });
+  await installPromise;
+  const cssInstallCall = fetchCalls.find((c) => c.url.endsWith('/projects.css'));
+  assert.ok(cssInstallCall && cssInstallCall.accept.includes('text/css'), 'install must send Accept: text/css for CSS');
+  assert.equal(cachedEntries.has('https://aistudio.local/projects.css'), false, 'install must NOT cache text/javascript for .css');
+
+  // 2) fetch must preserve Accept: text/css and recover via ?direct if a proxy/dev response returned text/javascript
+  let respondPromise = null;
+  listeners.get('fetch')({
+    request: new MockRequest('https://aistudio.local/projects.css', {
+      destination: 'style',
+      headers: { accept: 'text/css,*/*;q=0.1' },
+    }),
+    respondWith: (p) => { respondPromise = p; },
+  });
+  const finalCssRes = await respondPromise;
+  assert.equal(finalCssRes.headers.get('content-type'), 'text/css');
+  assert.equal(finalCssRes.body, 'body{color:#fff}');
+});
+
 
 
 

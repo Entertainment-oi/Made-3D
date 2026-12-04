@@ -159,6 +159,7 @@ export function syncCameraInspectorControls(o) {
   if (dom.btnCamAlign) dom.btnCamAlign.disabled = isActiveCam;
   const fov = Math.round(o.fov || 50);
   dom.sceneCamFov.value = fov;
+  syncRangeVisual(dom.sceneCamFov);
   dom.sceneCamFovVal.textContent = `${fov}°`;
 
   const { w, h } = getCameraResolution(o);

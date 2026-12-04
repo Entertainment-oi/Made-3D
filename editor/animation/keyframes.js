@@ -1,5 +1,5 @@
 import { setStatus } from '../dom.js';
-import { viewport, sceneStore, timeline } from '../store.js';
+import { viewport, sceneStore, cameraView, timeline } from '../store.js';
 import { history } from '../history.js';
 import {
   UNIFIED_TRANSFORM_PROPS,
@@ -165,19 +165,23 @@ export function removeKeyframeAt(
 }
 
 export function toggleKeyframeAtCurrentTime() {
+  _animHooks.flushCameraControlSession?.();
   flushAutoKeyframeSessions();
+  const sel = sceneStore.selected || cameraView.activeSceneCam;
   const ctx = getEffectiveClipContext();
-  if (ctx.clip && timeline.hasKeyframeAtSelection(sceneStore.selected, timeline.currentTime, null)) {
+  if (ctx.clip && timeline.hasKeyframeAtSelection(sel, timeline.currentTime, null)) {
     removeKeyframeAt(ctx.clip, timeline.currentTime, { properties: null });
     setStatus(`Keyframe eliminado en ${timeline.currentTime.toFixed(2)}s`);
     return;
   }
-  const target = sceneStore.selected || getClipOwner(ctx.clip);
+  const target = sel || getClipOwner(ctx.clip);
   if (!target) {
     setStatus('Selecciona un objeto para insertar un keyframe.', true);
     return;
   }
-  const propsToInsert = UNIFIED_TRANSFORM_PROPS.slice();
+  const isCam = Boolean(target.isCamera && Number.isFinite(target.fov));
+  const baseProps = isCam ? ['position', 'quaternion', 'fov'] : UNIFIED_TRANSFORM_PROPS;
+  const propsToInsert = baseProps.slice();
   if (ctx.clip) {
     for (const tr of ctx.clip.tracks) {
       if (!tr || !tr.times || !tr.times.length) continue;
@@ -201,12 +205,14 @@ export function toggleKeyframeAtCurrentTime() {
     ok = insertKeyframeAt(target, timeline.currentTime, { properties: propsToInsert, recordHistory: true });
   }
   if (ok) {
-    const extraCount = propsToInsert.length - UNIFIED_TRANSFORM_PROPS.length;
+    const extraCount = propsToInsert.length - baseProps.length;
     setStatus(
       targets.length > 1
         ? `Keyframe IK guardado en ${timeline.currentTime.toFixed(2)}s`
         : extraCount > 0
         ? `Keyframe guardado en ${timeline.currentTime.toFixed(2)}s (transformación y ${extraCount} ajuste${extraCount === 1 ? '' : 's'})`
+        : isCam
+        ? `Keyframe de cámara guardado en ${timeline.currentTime.toFixed(2)}s (posición, rotación y FOV)`
         : `Keyframe guardado en ${timeline.currentTime.toFixed(2)}s (posición, rotación y escala)`
     );
   }
@@ -371,7 +377,7 @@ export function copyKeyframeFromTimeline(clip, time, properties = null) {
 }
 
 export function pasteKeyframeAtCurrentTime(targetObj = null, time = timeline.currentTime) {
-  const obj = targetObj || sceneStore.selected || getClipOwner(timeline.currentClip);
+  const obj = targetObj || sceneStore.selected || cameraView.activeSceneCam || getClipOwner(timeline.currentClip);
   const res = timeline.pasteKeyframe(obj, time, {
     roots: sceneStore.userObjects,
     fallbackRoot: viewport.scene,

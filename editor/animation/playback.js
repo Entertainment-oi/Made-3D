@@ -1,5 +1,5 @@
 import { dom, setStatus } from '../dom.js';
-import { viewport, sceneStore, cameraView, timeline, edit, userNodeSet, markUserNode } from '../store.js';
+import { viewport, sceneStore, cameraView, timeline, edit, userNodeSet, markUserNode, isDescendantOrSelf } from '../store.js';
 import {
   UNIFIED_TRANSFORM_PROPS,
   _animHooks,
@@ -56,7 +56,7 @@ export function restoreClipState(clip, snap) {
 }
 
 export function createClipForObject(obj, name = '', { duration = timeline.defaultDuration || 3.0, select = true } = {}) {
-  const rawTarget = obj || sceneStore.selected || null;
+  const rawTarget = obj || sceneStore.selected || cameraView.activeSceneCam || null;
   const owner = rawTarget ? timeline.resolveClipOwner(rawTarget) : null;
   const clip = timeline.createClip(owner, name, { duration, select });
   syncSceneClipListToStore();
@@ -136,47 +136,39 @@ export function syncUserObjectsAfterEval(updatedObjects = []) {
   return changed;
 }
 
+function syncActiveCameraViewAfterEval(updatedObjects = []) {
+  const cam = cameraView.activeSceneCam;
+  if (!cam || !Array.isArray(updatedObjects) || !updatedObjects.length) return;
+  const affected = updatedObjects.some((obj) => isDescendantOrSelf(cam, obj));
+  if (!affected) return;
+  if (viewport.controls && viewport.controls.camera === cam && !viewport.controls._didInteract) {
+    const dist = Math.max(2, Math.min(24, viewport.controls.radius || 6));
+    viewport.controls.syncTargetFromCamera(dist, { preservePose: true });
+  }
+  _animHooks.updateViewfinderOverlay?.();
+}
+
 export function evaluateClipAt(clip, time) {
   const updatedObjects = timeline.evaluateClipAt(clip, time, viewport.scene);
   syncUserObjectsAfterEval(updatedObjects);
-  if (
-    cameraView.activeSceneCam &&
-    viewport.controls &&
-    updatedObjects.includes(cameraView.activeSceneCam)
-  ) {
-    viewport.controls.syncFromCamera();
-    _animHooks.updateViewfinderOverlay?.();
-  }
+  syncActiveCameraViewAfterEval(updatedObjects);
 }
 
 export function evaluateActiveAnimationsAt(time) {
   const updatedObjects = timeline.evaluateAt(time, sceneStore.userObjects, viewport.scene);
   syncUserObjectsAfterEval(updatedObjects);
-  if (
-    cameraView.activeSceneCam &&
-    viewport.controls &&
-    updatedObjects.includes(cameraView.activeSceneCam)
-  ) {
-    viewport.controls.syncFromCamera();
-    _animHooks.updateViewfinderOverlay?.();
-  }
+  syncActiveCameraViewAfterEval(updatedObjects);
   _animHooks.syncTransformInputs?.();
   _animHooks.syncCameraHelperSelection?.();
   _animHooks.syncAnimatedUI?.(updatedObjects);
 }
 
 export function setTimelineTime(t) {
+  _animHooks.flushCameraControlSession?.();
   _uiHooks.flushAutoKeyframeSessions?.();
   const updatedObjects = timeline.setCurrentTime(t, sceneStore.userObjects, viewport.scene);
   syncUserObjectsAfterEval(updatedObjects);
-  if (
-    cameraView.activeSceneCam &&
-    viewport.controls &&
-    updatedObjects.includes(cameraView.activeSceneCam)
-  ) {
-    viewport.controls.syncFromCamera();
-    _animHooks.updateViewfinderOverlay?.();
-  }
+  syncActiveCameraViewAfterEval(updatedObjects);
   _animHooks.syncTransformInputs?.();
   _animHooks.syncCameraHelperSelection?.();
   _animHooks.syncAnimatedUI?.(updatedObjects);
@@ -194,7 +186,7 @@ export function jumpToZeroTime() {
 }
 
 export function jumpPrevKeyframe() {
-  const kfs = timeline.getKeyframeTimesForSelection(sceneStore.selected);
+  const kfs = timeline.getKeyframeTimesForSelection(sceneStore.selected || cameraView.activeSceneCam);
   if (!kfs.length) return;
   const cur = timeline.currentTime;
   for (let i = kfs.length - 1; i >= 0; i--) {
@@ -207,7 +199,7 @@ export function jumpPrevKeyframe() {
 }
 
 export function jumpNextKeyframe() {
-  const kfs = timeline.getKeyframeTimesForSelection(sceneStore.selected);
+  const kfs = timeline.getKeyframeTimesForSelection(sceneStore.selected || cameraView.activeSceneCam);
   if (!kfs.length) return;
   const cur = timeline.currentTime;
   for (let i = 0; i < kfs.length; i++) {
@@ -220,7 +212,10 @@ export function jumpNextKeyframe() {
 }
 
 export function setTimelinePlaying(play) {
-  if (play) _uiHooks.flushAutoKeyframeSessions?.();
+  if (play) {
+    _animHooks.flushCameraControlSession?.();
+    _uiHooks.flushAutoKeyframeSessions?.();
+  }
   const res = timeline.setPlaying(play, sceneStore.userObjects, sceneStore.animations);
   if (play && res.empty) {
     setStatus('Agrega al menos 2 keyframes para reproducir la animación.');
@@ -239,14 +234,7 @@ export function getTimelinePlaybackDuration() {
 export function stepAnimationTimeline(dt) {
   const stepRes = timeline.step(dt, sceneStore.userObjects, sceneStore.animations, viewport.scene);
   syncUserObjectsAfterEval(stepRes.updatedObjects);
-  if (
-    cameraView.activeSceneCam &&
-    viewport.controls &&
-    stepRes.updatedObjects.includes(cameraView.activeSceneCam)
-  ) {
-    viewport.controls.syncFromCamera();
-    _animHooks.updateViewfinderOverlay?.();
-  }
+  syncActiveCameraViewAfterEval(stepRes.updatedObjects);
   _animHooks.syncTransformInputs?.();
   _animHooks.syncCameraHelperSelection?.();
   _animHooks.syncAnimatedUI?.(stepRes.updatedObjects);

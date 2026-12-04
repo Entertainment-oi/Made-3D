@@ -1,4 +1,4 @@
-import { PerspectiveCamera } from '../made3d.module.js';
+import { PerspectiveCamera, HistoryManager } from '../made3d.module.js';
 import { CameraHelper } from '../src/modules/helpers.js';
 import { dom, DEFAULT_HUD_HINT, setStatus, downloadBlob } from './dom.js';
 import {
@@ -10,16 +10,125 @@ import {
   getCameraMeta,
   setCameraMeta,
   isInScene,
+  snapshotLocal,
+  cloneLocalState,
 } from './store.js';
+import { history } from './history.js';
 import { syncCameraHelperSelection, selectObject } from './viewport.js';
-import { syncSelectedUI, renderObjectList, closeAllPopovers, syncViewCameraQuickBtn } from './inspectorUI.js';
+import {
+  syncSelectedUI,
+  syncTransformInputs,
+  renderObjectList,
+  closeAllPopovers,
+  syncViewCameraQuickBtn,
+} from './inspectorUI.js';
 import { registerUserObject, captureSceneLightingOverrides } from './sceneActions.js';
 import {
   getMaxSceneAnimationDuration,
   beginCameraTimelinePlayback,
   stepCameraTimelinePlayback,
   closeTimelineSubpopovers,
+  recordAutoKeyframeIfNeeded,
 } from './animationController.js';
+
+const _camCtrlSession = {
+  controls: null,
+  cam: null,
+  before: null,
+  waitingDamping: false,
+};
+
+function commitCameraControlSession() {
+  const cam = _camCtrlSession.cam;
+  const before = _camCtrlSession.before;
+  _camCtrlSession.cam = null;
+  _camCtrlSession.before = null;
+  _camCtrlSession.waitingDamping = false;
+  if (!cam || !before || !isInScene(cam)) return false;
+
+  const after = snapshotLocal(cam);
+  if (!HistoryManager.hasTransformChanged(before, after, { includePivot: false })) {
+    return false;
+  }
+
+  history.runGrouped('Mover cámara', () => {
+    history.push({
+      type: 'transform',
+      os: [cam],
+      before: [cloneLocalState(before)],
+      after: [cloneLocalState(after)],
+    });
+    recordAutoKeyframeIfNeeded([cam], { beforeList: [before], afterList: [after] });
+  });
+  history.updateButtons();
+  if (sceneStore.selected === cam) syncTransformInputs();
+  return true;
+}
+
+export function bindCameraViewControls(controls) {
+  if (!controls || _camCtrlSession.controls === controls) return;
+  _camCtrlSession.controls = controls;
+
+  controls.on('start', () => {
+    const cam = cameraView.activeSceneCam;
+    if (!cam || cameraView.camViewLocked || controls.camera !== cam) return;
+    if (_camCtrlSession.cam && _camCtrlSession.cam !== cam) {
+      commitCameraControlSession();
+    }
+    if (!_camCtrlSession.cam) {
+      _camCtrlSession.cam = cam;
+      _camCtrlSession.before = snapshotLocal(cam);
+    }
+    _camCtrlSession.waitingDamping = false;
+  });
+
+  controls.on('end', () => {
+    const cam = _camCtrlSession.cam;
+    if (!cam || controls.camera !== cam) {
+      _camCtrlSession.cam = null;
+      _camCtrlSession.before = null;
+      _camCtrlSession.waitingDamping = false;
+      return;
+    }
+    const hasDamping =
+      controls.enableDamping &&
+      (Math.abs(controls._dTheta || 0) >= 1e-5 || Math.abs(controls._dPhi || 0) >= 1e-5);
+    if (hasDamping) {
+      _camCtrlSession.waitingDamping = true;
+    } else {
+      commitCameraControlSession();
+    }
+  });
+}
+
+export function updateCameraViewControlSession() {
+  if (!_camCtrlSession.waitingDamping || !_camCtrlSession.cam) return false;
+  const controls = _camCtrlSession.controls || viewport.controls;
+  if (!controls || controls.camera !== _camCtrlSession.cam) {
+    return commitCameraControlSession();
+  }
+  if (
+    !controls._didInteract &&
+    Math.abs(controls._dTheta || 0) < 1e-5 &&
+    Math.abs(controls._dPhi || 0) < 1e-5
+  ) {
+    return commitCameraControlSession();
+  }
+  return false;
+}
+
+export function flushPendingCameraControlSession() {
+  if (!_camCtrlSession.cam) return false;
+  const controls = _camCtrlSession.controls || viewport.controls;
+  if (controls && controls.camera === _camCtrlSession.cam) {
+    controls._dTheta = 0;
+    controls._dPhi = 0;
+    controls._didInteract = false;
+    controls._hasSession = false;
+    controls.update();
+  }
+  return commitCameraControlSession();
+}
 
 const _previewState = {
   url: null,
@@ -214,7 +323,11 @@ export function updateSceneCameraProps(cam) {
 }
 
 export function setCamViewLocked(locked) {
-  cameraView.camViewLocked = Boolean(locked);
+  const nextLocked = Boolean(locked);
+  if (nextLocked) {
+    flushPendingCameraControlSession();
+  }
+  cameraView.camViewLocked = nextLocked;
   if (dom.sceneCamLock) dom.sceneCamLock.checked = cameraView.camViewLocked;
   if (viewport.controls) viewport.controls.enabled = !(cameraView.activeSceneCam && cameraView.camViewLocked);
   if (cameraView.activeSceneCam) updateViewfinderOverlay();
@@ -222,6 +335,7 @@ export function setCamViewLocked(locked) {
 
 export function enterCameraView(cam) {
   if (!cam || !cam.isCamera) return;
+  flushPendingCameraControlSession();
   if (!cameraView.activeSceneCam) {
     cameraView.editorViewSnapshot = {
       position: viewport.camera.position.clone(),
@@ -248,7 +362,7 @@ export function enterCameraView(cam) {
     : 6;
   const dist = Math.max(2, Math.min(24, baseDist || 6));
   viewport.controls.camera = cam;
-  viewport.controls.syncTargetFromCamera(dist);
+  viewport.controls.syncTargetFromCamera(dist, { preservePose: true });
   viewport.controls.enabled = !cameraView.camViewLocked;
 
   if (viewport.gizmo) {
@@ -273,6 +387,7 @@ export function enterCameraView(cam) {
 
 export function exitCameraView({ restoreSnapshot = true } = {}) {
   if (!cameraView.activeSceneCam) return;
+  flushPendingCameraControlSession();
   const prevCam = cameraView.activeSceneCam;
   cameraView.activeSceneCam = null;
   if (dom.cameraViewfinder) dom.cameraViewfinder.hidden = true;

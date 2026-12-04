@@ -6,7 +6,7 @@ import {
   getLogicalViewportSize,
 } from '../../made3d.module.js';
 import { dom, setStatus } from '../dom.js';
-import { viewport, sceneStore, timeline, animState } from '../store.js';
+import { viewport, sceneStore, cameraView, timeline, animState } from '../store.js';
 import { history } from '../history.js';
 import {
   MIN_PX_PER_SEC,
@@ -68,7 +68,7 @@ export function bindAnimationUI() {
   dom.btnAnimMgrClose?.addEventListener('click', () => closeTimelineSubpopovers());
 
   dom.btnAnimCreate?.addEventListener('click', () => {
-    const rawTarget = sceneStore.selected || sceneStore.userObjects[0];
+    const rawTarget = sceneStore.selected || cameraView.activeSceneCam || sceneStore.userObjects[0];
     const owner = rawTarget ? timeline.resolveClipOwner(rawTarget) : null;
     if (!owner) {
       setStatus('Agrega o selecciona un objeto primero.', true);

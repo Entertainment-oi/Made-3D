@@ -215,8 +215,8 @@ export function bindGizmoControls() {
       }
       o.updateMatrixWorld();
       if (cameraView.activeSceneCam === o && !cameraView.camViewLocked) {
-        if (mode === 'rotate') viewport.controls.syncTargetFromCamera(Math.max(0.5, viewport.controls.radius || 6));
-        else viewport.controls.syncFromCamera();
+        if (mode === 'rotate') viewport.controls.syncTargetFromCamera(Math.max(0.5, viewport.controls.radius || 6), { preservePose: true });
+        else viewport.controls.syncFromCamera({ preservePose: true });
       }
     });
 

@@ -89,12 +89,17 @@ function cancelActiveGizmoDrag() {
   if (dom.gizmoReadout) dom.gizmoReadout.hidden = true;
 }
 
+function prepareBeforeHistoryNav() {
+  cancelActiveGizmoDrag();
+  history._hooks.flushCameraControlSession?.();
+}
+
 export const history = new HistoryManager({
   getScene: () => viewport.scene,
   hooks: {
     onStatus: (message) => setStatus(message),
-    onBeforeUndo: cancelActiveGizmoDrag,
-    onBeforeRedo: cancelActiveGizmoDrag,
+    onBeforeUndo: prepareBeforeHistoryNav,
+    onBeforeRedo: prepareBeforeHistoryNav,
 
     captureSceneMeta: () => ({
       mixer: sceneStore.mixer,
@@ -178,8 +183,13 @@ export const history = new HistoryManager({
           viewport.gizmo.visible = !(cameraView.activeSceneCam && sceneStore.selected === cameraView.activeSceneCam);
         }
       }
-      if (cameraView.activeSceneCam && cmd.os.includes(cameraView.activeSceneCam) && viewport.controls) {
-        viewport.controls.syncFromCamera();
+      if (
+        cameraView.activeSceneCam &&
+        cmd.os.some((obj) => isDescendantOrSelf(cameraView.activeSceneCam, obj)) &&
+        viewport.controls
+      ) {
+        const dist = Math.max(2, Math.min(24, viewport.controls.radius || 6));
+        viewport.controls.syncTargetFromCamera(dist, { preservePose: true });
       }
       history._hooks.syncTransformInputs?.();
     },

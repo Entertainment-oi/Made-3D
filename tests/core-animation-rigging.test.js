@@ -3344,8 +3344,248 @@ test('Plantilla de proyecto nuevo "rig" genera modelo humanoide IK listo para po
   assert.ok(footL.getWorldPosition(new Vec3()).distanceTo(footTarget) < 1e-2);
 });
 
+test('OrbitControls emite start/end en interacción real, preserva roll/pose animada y soporta cámaras con padre', () => {
+  const listeners = new Map();
+  const fakeDom = {
+    style: {},
+    clientHeight: 600,
+    addEventListener(type, fn) {
+      if (!listeners.has(type)) listeners.set(type, []);
+      listeners.get(type).push(fn);
+    },
+    removeEventListener() {},
+  };
 
+  const scene = new Scene();
+  const rigRoot = new Object3D();
+  rigRoot.name = 'DollyRig';
+  rigRoot.position.set(2, 0, 0);
+  rigRoot.rotation.y = Math.PI * 0.5;
+  scene.add(rigRoot);
 
+  const cam = new PerspectiveCamera(50, 16 / 9, 0.1, 200);
+  cam.position.set(0, 1, 5);
+  cam.rotation.set(-0.15, 0.25, 0.45); // Incluye roll Z
+  rigRoot.add(cam);
+  scene.updateMatrixWorld(true);
 
+  const ctrl = new OrbitControls(cam, fakeDom);
+  let startCount = 0;
+  let endCount = 0;
+  ctrl.on('start', () => { startCount += 1; });
+  ctrl.on('end', () => { endCount += 1; });
 
+  const qBefore = cam.quaternion.clone();
+  const pBefore = cam.position.clone();
+  ctrl.syncTargetFromCamera(6, { preservePose: true });
+  const changed = ctrl.update();
+  assert.equal(changed, false, 'update() sin cambios no debe alterar ni emitir change');
+  assert.ok(Math.abs(Math.abs(cam.quaternion.dot(qBefore)) - 1) < 1e-6, 'roll Z y rotación deben mantenerse intactos');
+  assert.ok(cam.position.distanceTo(pBefore) < 1e-6);
 
+  // Tap sin movimiento no emite start ni end
+  ctrl._onDown({ pointerId: 1, pointerType: 'mouse', button: 0, clientX: 100, clientY: 100 });
+  ctrl._onUp({ pointerId: 1 });
+  assert.equal(startCount, 0);
+  assert.equal(endCount, 0);
+
+  // Arrastre real emite start una vez y end al soltar
+  ctrl._onDown({ pointerId: 2, pointerType: 'mouse', button: 0, clientX: 100, clientY: 100 });
+  ctrl._onMove({ pointerId: 2, pointerType: 'mouse', clientX: 140, clientY: 115, shiftKey: false });
+  ctrl._onMove({ pointerId: 2, pointerType: 'mouse', clientX: 170, clientY: 120, shiftKey: false });
+  assert.equal(startCount, 1);
+  assert.equal(endCount, 0);
+  ctrl._onUp({ pointerId: 2 });
+  assert.equal(endCount, 1);
+
+  // Rueda emite start y end y actualiza el zoom
+  ctrl._onWheel({ deltaY: -120, deltaMode: 0, preventDefault() {} });
+  assert.equal(startCount, 2);
+  assert.equal(endCount, 2);
+});
+
+test('Animación de cámara: auto-keyframe FOV/pose, helper, vista de cámara y guardado en proyecto', async () => {
+  const { AnimationTimeline } = await loadAnimation();
+  const { serializeStudioScene, restoreProjectSceneData } = await import('../editor/projectSerializer.js');
+  const storeMod = await import('../editor/store.js');
+  const camViewMod = await import('../editor/cameraView.js');
+  const animCtrl = await import('../editor/animationController.js');
+  const { history } = await import('../editor/history.js');
+
+  const scene = new Scene();
+  const viewCam = new PerspectiveCamera(50, 16 / 9, 0.05, 800);
+  const sceneCam = new PerspectiveCamera(45, 16 / 9, 0.1, 300);
+  sceneCam.name = 'CamAnimada';
+  sceneCam.position.set(0, 2, 8);
+  sceneCam.rotation.set(0, 0, 0.2);
+  const helper = new CameraHelper(sceneCam);
+  sceneCam.add(helper);
+  scene.add(sceneCam);
+
+  // 1. AnimationTimeline.recordAutoKeyframe usa position, quaternion y fov para cámaras
+  const tl = new AnimationTimeline();
+  tl.autoKeyframe = true;
+  const beforeSnap = HistoryManager.snapshotTransform(sceneCam);
+  sceneCam.position.set(3, 4, 6);
+  sceneCam.rotation.set(-0.2, 0.4, 0.5);
+  sceneCam.fov = 65;
+  const afterSnap = HistoryManager.snapshotTransform(sceneCam);
+
+  const recRes = tl.recordAutoKeyframe([sceneCam], { beforeList: [beforeSnap], afterList: [afterSnap], time: 1.0 });
+  assert.equal(recRes.length, 1);
+  assert.deepEqual(recRes[0].properties, ['position', 'quaternion', 'fov']);
+  assert.equal(recRes[0].clip.tracks.some((tr) => tr.name.endsWith('.scale')), false);
+
+  // Keyframe inicial en 0s con otro FOV y posición
+  sceneCam.position.set(0, 2, 8);
+  sceneCam.rotation.set(0, 0, 0);
+  sceneCam.fov = 35;
+  tl.insertKeyframe(sceneCam, 0, { properties: ['position', 'quaternion', 'fov'] });
+
+  // Evaluar en 0.5s debe interpolar posición, rotación y FOV (y actualizar helper)
+  const projSpyBefore = helper.linesMesh.geometry.attributes.position.array.slice();
+  tl.evaluateAt(0.5, [sceneCam], scene);
+  assert.ok(Math.abs(sceneCam.position.x - 1.5) < 1e-4);
+  assert.ok(Math.abs(sceneCam.fov - 50) < 1e-3);
+  const projSpyAfter = helper.linesMesh.geometry.attributes.position.array;
+  const helperUpdated = projSpyBefore.some((v, i) => Math.abs(v - projSpyAfter[i]) > 1e-5);
+  assert.equal(helperUpdated, true, 'CameraHelper debe actualizar su frustum al animar fov');
+
+  // 2. Ida y vuelta .made3d preserva cámara y sus pistas animadas (incluyendo fov)
+  const serialized = serializeStudioScene({
+    viewport: { scene, perspCam: viewCam, orthoHalfH: 5.5 },
+    sceneStore: {
+      userObjects: [sceneCam],
+      spinObjects: new Set(),
+      objectCounter: 0,
+      folderCounter: 0,
+      cameraCounter: 1,
+      lightCounter: 0,
+      grid: { visible: true },
+      floor: { visible: true },
+      animations: [recRes[0].clip],
+    },
+    lighting: { fogColorHex: '#000000', fogEnabled: false, fogFar: 38, neutralMode: true },
+    cameraView: { activeSceneCam: null },
+    timeline: tl,
+    getCameraMeta: () => ({ showThirds: true, includeGrid: false }),
+  });
+
+  const restoredScene = new Scene();
+  const restoredTl = new AnimationTimeline();
+  const restoredStore = {
+    userObjects: [],
+    spinObjects: new Set(),
+    objectCounter: 0,
+    folderCounter: 0,
+    cameraCounter: 0,
+    lightCounter: 0,
+    grid: { visible: true },
+    floor: { visible: true },
+    animations: [],
+  };
+  await restoreProjectSceneData(serialized, {
+    viewport: {
+      scene: restoredScene,
+      perspCam: viewCam,
+      orthoCam: null,
+      camera: viewCam,
+      controls: { camera: viewCam, target: { set() {} }, syncFromCamera() {} },
+    },
+    sceneStore: restoredStore,
+    lighting: { fogColorHex: '#000000', fogEnabled: false, fogFar: 38, neutralMode: true },
+    cameraView: {},
+    timeline: restoredTl,
+  });
+
+  const restoredCam = restoredStore.userObjects[0];
+  assert.ok(restoredCam && restoredCam.isCamera);
+  assert.equal(restoredTl.allClips.length, 1);
+  restoredTl.evaluateAt(1.0, restoredStore.userObjects, restoredScene);
+  assert.ok(Math.abs(restoredCam.position.x - 3) < 1e-3);
+  assert.ok(Math.abs(restoredCam.fov - 65) < 1e-2);
+
+  // 3. Integración editor: OrbitControls dentro de vista cámara graba historial + auto-keyframe y keyframe manual funciona sin selección en outliner
+  const prevScene = storeMod.viewport.scene;
+  const prevCam = storeMod.viewport.camera;
+  const prevPersp = storeMod.viewport.perspCam;
+  const prevCtrl = storeMod.viewport.controls;
+  const prevMode = storeMod.viewport.appMode;
+  const prevUserObjs = storeMod.sceneStore.userObjects;
+  const prevSelected = storeMod.sceneStore.selected;
+  const prevSelectedList = storeMod.sceneStore.selectedList;
+  const prevActiveSceneCam = storeMod.cameraView.activeSceneCam;
+  const prevLocked = storeMod.cameraView.camViewLocked;
+  const prevAutoKf = storeMod.timeline.autoKeyframe;
+  const prevTlTime = storeMod.timeline.currentTime;
+
+  const fakeDom = {
+    style: {},
+    clientHeight: 500,
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  const liveCam = new PerspectiveCamera(48, 16 / 9, 0.1, 200);
+  liveCam.name = 'CamActiva';
+  liveCam.position.set(0, 2, 6);
+  liveCam.rotation.set(0, 0, 0.3);
+  const liveScene = new Scene();
+  liveScene.add(liveCam);
+  const liveCtrl = new OrbitControls(liveCam, fakeDom);
+  liveCtrl.enableDamping = false;
+  liveCtrl.syncTargetFromCamera(6, { preservePose: true });
+
+  try {
+    history.clear();
+    storeMod.timeline.clearAllClips();
+    storeMod.viewport.scene = liveScene;
+    storeMod.viewport.camera = viewCam;
+    storeMod.viewport.perspCam = viewCam;
+    storeMod.viewport.controls = liveCtrl;
+    storeMod.viewport.appMode = 'animacion';
+    storeMod.sceneStore.userObjects = [liveCam];
+    storeMod.sceneStore.selected = null; // Nada seleccionado en outliner, pero estamos dentro de vista cámara
+    storeMod.sceneStore.selectedList = [];
+    storeMod.cameraView.activeSceneCam = liveCam;
+    storeMod.cameraView.camViewLocked = false;
+    storeMod.timeline.autoKeyframe = true;
+    storeMod.timeline.currentTime = 0;
+
+    camViewMod.bindCameraViewControls(liveCtrl);
+    // Keyframe manual en 0s usando fallback a activeSceneCam
+    animCtrl.toggleKeyframeAtCurrentTime();
+    let clip = animCtrl.getActiveClipForObject(liveCam);
+    assert.ok(clip, 'toggleKeyframeAtCurrentTime debe crear clip para activeSceneCam aunque no esté seleccionada');
+    assert.ok(clip.tracks.some((tr) => tr.name.endsWith('.fov')), 'keyframe de cámara debe incluir pista fov');
+
+    // Mover timeline a 1.0s y orbitar cámara dentro de Vista Cámara
+    animCtrl.setTimelineTime(1.0);
+    liveCtrl._onDown({ pointerId: 5, pointerType: 'mouse', button: 0, clientX: 100, clientY: 100 });
+    liveCtrl._onMove({ pointerId: 5, pointerType: 'mouse', clientX: 190, clientY: 130, shiftKey: false });
+    liveCtrl.update();
+    liveCtrl._onUp({ pointerId: 5 });
+
+    assert.ok(history.canUndo, 'arrastrar en Vista Cámara debe registrar historial Undo');
+    assert.ok(clip.getKeyframeTimes().some((t) => Math.abs(t - 1.0) < 1e-3), 'arrastrar en Vista Cámara con Auto-KF debe grabar keyframe en 1.0s');
+
+    // Deshacer debe restaurar la pose anterior de la cámara sin perder consistencia de OrbitControls
+    const posMoved = liveCam.position.clone();
+    history.undo();
+    assert.ok(liveCam.position.distanceTo(posMoved) > 1e-3, 'Undo debe revertir movimiento realizado dentro de Vista Cámara');
+  } finally {
+    history.clear();
+    storeMod.timeline.clearAllClips();
+    storeMod.viewport.scene = prevScene;
+    storeMod.viewport.camera = prevCam;
+    storeMod.viewport.perspCam = prevPersp;
+    storeMod.viewport.controls = prevCtrl;
+    storeMod.viewport.appMode = prevMode;
+    storeMod.sceneStore.userObjects = prevUserObjs;
+    storeMod.sceneStore.selected = prevSelected;
+    storeMod.sceneStore.selectedList = prevSelectedList;
+    storeMod.cameraView.activeSceneCam = prevActiveSceneCam;
+    storeMod.cameraView.camViewLocked = prevLocked;
+    storeMod.timeline.autoKeyframe = prevAutoKf;
+    storeMod.timeline.currentTime = prevTlTime;
+  }
+});

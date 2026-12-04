@@ -1,6 +1,6 @@
 import { isCssLandscape90, getLogicalViewportSize } from '../../made3d.module.js';
 import { dom, setStatus } from '../dom.js';
-import { viewport, sceneStore, timeline, animState } from '../store.js';
+import { viewport, sceneStore, cameraView, timeline, animState } from '../store.js';
 import { syncRangeVisual } from '../ui/rangeControls.js';
 import { prepareVirtualKeyboardInput } from '../ui/virtualKeyboard.js';
 import {
@@ -286,14 +286,15 @@ export function syncAnimationHeader() {
   const ctx = getEffectiveClipContext();
   const clip = ctx.clip;
   const dur = getActiveClipDuration();
+  const activeTarget = sceneStore.selected || cameraView.activeSceneCam;
 
   if (dom.animTlClipLabel) {
     if (clip) {
       const displayNode = ctx.filterTarget || ctx.owner;
       const ownerPrefix = displayNode?.name ? `${displayNode.name} · ` : '';
       dom.animTlClipLabel.textContent = `${ownerPrefix}${clip.name || 'Animación'}`;
-    } else if (sceneStore.selected) {
-      dom.animTlClipLabel.textContent = `${sceneStore.selected.name || 'Objeto'} · Sin clip`;
+    } else if (activeTarget) {
+      dom.animTlClipLabel.textContent = `${activeTarget.name || 'Objeto'} · Sin clip`;
     } else {
       dom.animTlClipLabel.textContent = 'Sin animación';
     }
@@ -302,9 +303,10 @@ export function syncAnimationHeader() {
   const onKf = isPlayheadOnKeyframe(clip, timeline.currentTime, null);
   if (dom.btnTlKeyframe) {
     dom.btnTlKeyframe.classList.toggle('has-keyframe', onKf);
+    const kfDesc = activeTarget?.isCamera ? 'posición, rotación y FOV' : 'posición, rotación y escala';
     dom.btnTlKeyframe.title = onKf
       ? 'Quitar keyframe en el tiempo actual'
-      : 'Insertar keyframe (posición, rotación y escala) en el tiempo actual';
+      : `Insertar keyframe (${kfDesc}) en el tiempo actual`;
   }
 
   if (dom.btnTlPlay) {
@@ -324,12 +326,14 @@ export function syncAnimationHeader() {
   }
 
   const activeInterp = getClipInterpolation(clip);
-  document.querySelectorAll('#anim-curve-popover [data-anim-interp]').forEach((btn) => {
-    btn.classList.toggle('is-active', btn.dataset.animInterp === activeInterp);
-  });
+  if (typeof document !== 'undefined') {
+    document.querySelectorAll('#anim-curve-popover [data-anim-interp]').forEach((btn) => {
+      btn.classList.toggle('is-active', btn.dataset.animInterp === activeInterp);
+    });
+  }
 
   if (dom.animSetSpeed) {
-    if (document.activeElement !== dom.animSetSpeed) {
+    if (typeof document === 'undefined' || document.activeElement !== dom.animSetSpeed) {
       dom.animSetSpeed.value = String(timeline.speed);
     }
     syncRangeVisual(dom.animSetSpeed);
@@ -337,7 +341,7 @@ export function syncAnimationHeader() {
   if (dom.animSetSpeedVal) {
     dom.animSetSpeedVal.textContent = `${timeline.speed.toFixed(2)}×`;
   }
-  if (dom.animSetDuration && document.activeElement !== dom.animSetDuration) {
+  if (dom.animSetDuration && (typeof document === 'undefined' || document.activeElement !== dom.animSetDuration)) {
     dom.animSetDuration.value = formatDurationNumber(dur);
   }
   if (dom.animSetLoop) dom.animSetLoop.value = timeline.loopMode;
@@ -373,7 +377,7 @@ function startInlineClipRename(clip, nameSpan) {
 export function renderAnimationManagerList() {
   const listEl = dom.animManagerList;
   if (!listEl) return;
-  const selected = sceneStore.selected;
+  const selected = sceneStore.selected || cameraView.activeSceneCam;
   const effectiveOwner = selected ? timeline.resolveClipOwner(selected) : null;
 
   if (dom.animMgrOwner) {
@@ -472,15 +476,16 @@ export function renderAnimationManagerList() {
 }
 
 export function syncAnimationUI() {
-  if (sceneStore.selected !== animUiState.lastSyncedSelection) {
-    animUiState.lastSyncedSelection = sceneStore.selected;
-    timeline.syncForSelection(sceneStore.selected);
-  } else if (viewport.appMode === 'animacion' && sceneStore.selected) {
-    const resolved = timeline.resolveClipContext(sceneStore.selected);
+  const targetSel = sceneStore.selected || cameraView.activeSceneCam || null;
+  if (targetSel !== animUiState.lastSyncedSelection) {
+    animUiState.lastSyncedSelection = targetSel;
+    timeline.syncForSelection(targetSel);
+  } else if (viewport.appMode === 'animacion' && targetSel) {
+    const resolved = timeline.resolveClipContext(targetSel);
     const curOwner = getClipOwner(timeline.currentClip);
-    if (resolved.clip && curOwner !== sceneStore.selected && resolved.owner !== curOwner) {
+    if (resolved.clip && curOwner !== targetSel && resolved.owner !== curOwner) {
       timeline.currentClip = resolved.clip;
-    } else if (!resolved.clip && timeline.currentClip && curOwner !== sceneStore.selected) {
+    } else if (!resolved.clip && timeline.currentClip && curOwner !== targetSel) {
       timeline.currentClip = null;
     }
   }
@@ -495,7 +500,7 @@ export function syncAnimationUI() {
   }
   syncAnimationHeader();
   renderAnimationManagerList();
-  if (viewport.appMode === 'animacion') {
+  if (viewport.appMode === 'animacion' && typeof requestAnimationFrame === 'function') {
     requestAnimationFrame(drawTimelineCanvas);
   }
 }

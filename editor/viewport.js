@@ -36,7 +36,7 @@ import {
   cloneLocalState,
 } from './store.js';
 import { history } from './history.js';
-import { updateViewfinderOverlay, exitCameraView } from './cameraView.js';
+import { updateViewfinderOverlay, exitCameraView, bindCameraViewControls } from './cameraView.js';
 import { syncSculptUI, setSculptMode } from './sculptController.js';
 import { setEditMode, syncEditUI } from './editController.js';
 import { syncSelectedUI, syncGizmoXyzPanel, syncViewCameraQuickBtn, renderObjectList } from './inspectorUI.js';
@@ -564,6 +564,7 @@ export async function initEngine(backendPref = 'auto') {
   controls.dampingFactor = 0.18;
   controls.update();
   viewport.controls = controls;
+  bindCameraViewControls(controls);
 
   const picker = new Picker(viewport.renderer.domElement);
   viewport.picker = picker;
@@ -695,6 +696,7 @@ export async function switchRenderBackend(backendPref = 'auto') {
   nextCtrl.enabled = !(cameraView.activeSceneCam && cameraView.camViewLocked);
   nextCtrl.update();
   viewport.controls = nextCtrl;
+  bindCameraViewControls(nextCtrl);
 
   if (viewport.picker) viewport.picker.dom = nextCanvas;
   viewport.scene?.invalidateMaterials();

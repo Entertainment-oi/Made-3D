@@ -624,12 +624,14 @@ export class AnimationTimeline {
 
     list.forEach((obj, idx) => {
       if (!obj) return;
+      const isCam = Boolean(obj.isCamera && Number.isFinite(obj.fov));
+      const unifiedProps = isCam ? ['position', 'quaternion', 'fov'] : ['position', 'quaternion', 'scale'];
       let props = properties;
       if (!props && Array.isArray(beforeList) && Array.isArray(afterList) && beforeList[idx] && afterList[idx]) {
         const changed = AnimationClip.detectChangedProperties(beforeList[idx], afterList[idx]);
         if (!changed.length) return;
         if (unified) {
-          props = ['position', 'quaternion', 'scale'];
+          props = unifiedProps;
         } else if (Array.isArray(toolProperties) && toolProperties.length === 1) {
           props = changed.includes(toolProperties[0]) ? toolProperties : changed;
         } else {
@@ -637,8 +639,8 @@ export class AnimationTimeline {
         }
       } else if (!props) {
         props = unified
-          ? ['position', 'quaternion', 'scale']
-          : (Array.isArray(toolProperties) && toolProperties.length ? toolProperties : null) || ['position', 'quaternion', 'scale'];
+          ? unifiedProps
+          : (Array.isArray(toolProperties) && toolProperties.length ? toolProperties : null) || unifiedProps;
       }
       if (!props || !props.length) return;
       const res = this.insertKeyframe(obj, time, { properties: props });

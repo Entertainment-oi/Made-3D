@@ -29,6 +29,8 @@ import {
   exitCameraView,
   stopCameraVideo,
   updateVideoRecordingUI,
+  updateCameraViewControlSession,
+  flushPendingCameraControlSession,
 } from './editor/cameraView.js';
 import {
   syncSculptUI,
@@ -108,6 +110,7 @@ setAnimationHooks({
   syncTransformInputs,
   updateViewfinderOverlay,
   syncCameraHelperSelection,
+  flushCameraControlSession: flushPendingCameraControlSession,
   syncAnimatedUI: (updatedObjects) => {
     syncAnimatedInspectorValues(updatedObjects);
     syncAnimatedSettingsLights();
@@ -139,6 +142,7 @@ history.setHooks({
     }),
   exitCameraView,
   stopCameraVideo,
+  flushCameraControlSession: flushPendingCameraControlSession,
   syncAnimationUI,
   restoreAnimClip: restoreClipState,
   captureAnimState: captureAnimStateSnapshot,
@@ -202,6 +206,7 @@ scheduler.register('cameraViewfinder', (_dt, ctx) => {
     if (!cameraView.camViewLocked && viewport.controls.update()) {
       if (sceneStore.selected === cam) syncTransformInputs();
     }
+    updateCameraViewControlSession();
     const vf = updateViewfinderOverlay();
     if (vf && cameraView.viewCam) {
       cameraView.viewCam.syncFromViewfinder(cam, vf.vpW, vf.vpH, vf.frameH);

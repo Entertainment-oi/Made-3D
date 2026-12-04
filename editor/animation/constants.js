@@ -1,4 +1,4 @@
-import { sceneStore, timeline } from '../store.js';
+import { sceneStore, cameraView, timeline } from '../store.js';
 
 export const MIN_PX_PER_SEC = 4;
 export const MAX_PX_PER_SEC = 1600;
@@ -69,6 +69,7 @@ export const _animHooks = {
   updateViewfinderOverlay: null,
   syncCameraHelperSelection: null,
   syncAnimatedUI: null,
+  flushCameraControlSession: null,
 };
 
 export const _uiHooks = {
@@ -88,8 +89,9 @@ export function setAnimationHooks(hooks = {}) {
 }
 
 export function getEffectiveClipContext() {
-  if (sceneStore.selected) {
-    const resolved = timeline.resolveClipContext(sceneStore.selected);
+  const target = sceneStore.selected || cameraView.activeSceneCam;
+  if (target) {
+    const resolved = timeline.resolveClipContext(target);
     if (resolved.clip === timeline.currentClip) return resolved;
   }
   return {

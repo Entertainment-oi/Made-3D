@@ -2661,6 +2661,101 @@ test('GizmoMade3d/GizmoClassic interceptan flechas, cajas, anillos ortográficos
     const gPick = editor._pickGizmo(orthoCam, ptEditZ.x, ptEditZ.y, false);
     assert.equal(gPick?.shape?.key, 'z', 'MeshEditor debe seleccionar el anillo Z en cámara ortográfica');
 
+    // 8. En perspectiva fuera del centro, la mitad frontal activa usa la vista real al pivote (-F.view), coincide 1:1 con lo dibujado y la parte trasera semi-transparente no se selecciona
+    const perspRotCam = new PerspectiveCamera(50, 800 / 600, 0.1, 100);
+    perspRotCam.position.set(0, 2, 6);
+    perspRotCam.lookAt(0, 0, 0);
+    perspRotCam.updateMatrixWorld(true);
+    perspRotCam.updateProjection();
+    const offDom = makeDom();
+    offDom.clientWidth = 800;
+    offDom.clientHeight = 600;
+    offDom.getBoundingClientRect = () => ({ left: 0, top: 0, width: 800, height: 600 });
+    const offControls = new OrbitControls(perspRotCam, offDom);
+    const offGizmo = new GizmoMade3d(perspRotCam, offDom, {
+      controls: offControls,
+      overlay: { width: 800, height: 600, style: {}, getContext: () => fakeCtx },
+      mode: 'rotate',
+    });
+    const offMesh = new Mesh(new BoxGeometry(1, 1, 1), new StandardMaterial());
+    offMesh.position.set(3.2, 1.8, 0);
+    offMesh.updateMatrixWorld(true);
+    offGizmo.attach(offMesh);
+
+    const FOff = offGizmo._frame();
+    const shapesOff = offGizmo._shapes(FOff);
+    const zRingOff = shapesOff.find((s) => s.key === 'z' && s.kind === 'ring');
+    assert.ok(zRingOff && Array.isArray(zRingOff.segFront) && zRingOff.segFront.length === 64);
+    // El segmento hacia el lado cercano a la cámara (-X desde x=3.2 -> índice 31) debe ser frontal (activo), y el opuesto (índice 63) trasero
+    assert.equal(zRingOff.segFront[31], true, 'El lado del anillo Z orientado hacia la cámara debe estar activo');
+    assert.equal(zRingOff.segFront[63], false, 'El lado del anillo Z opuesto a la cámara debe quedar semi-transparente');
+
+    // Buscar un punto claramente en la mitad trasera de alguno de los anillos sin otros arcos frontales cerca: NO debe seleccionarse
+    let pureBackPt = null;
+    for (const ring of shapesOff) {
+      if (ring.kind !== 'ring' || ring.key === 'view') continue;
+      for (let i = 0; i < 64; i++) {
+        if (ring.segFront[i]) continue;
+        const mx = (ring.pts[i].x + ring.pts[i + 1].x) * 0.5;
+        const my = (ring.pts[i].y + ring.pts[i + 1].y) * 0.5;
+        const nearAnyFront = shapesOff.some((other) => {
+          if (other.kind !== 'ring') return false;
+          for (let j = 0; j < 64; j++) {
+            if (!other.segFront[j]) continue;
+            const ox = (other.pts[j].x + other.pts[j + 1].x) * 0.5;
+            const oy = (other.pts[j].y + other.pts[j + 1].y) * 0.5;
+            if (Math.hypot(ox - mx, oy - my) < 16) return true;
+          }
+          return false;
+        });
+        if (!nearAnyFront) { pureBackPt = { x: mx, y: my }; break; }
+      }
+      if (pureBackPt) break;
+    }
+    assert.ok(pureBackPt, 'Debe existir un segmento trasero aislado en los anillos del gizmo');
+    assert.equal(offGizmo._pick(pureBackPt.x, pureBackPt.y, false), null, 'La parte trasera semi-transparente no debe seleccionarse');
+
+    // Todo segmento frontal brillante (y transición segFront) coincide exactamente con distToShape
+    for (const key of ['x', 'y', 'z']) {
+      const ring = shapesOff.find((s) => s.key === key && s.kind === 'ring');
+      for (let i = 0; i < 64; i++) {
+        const mx = (ring.pts[i].x + ring.pts[i + 1].x) * 0.5;
+        const my = (ring.pts[i].y + ring.pts[i + 1].y) * 0.5;
+        const onlySelfDist = offGizmo._renderer2d.distToShape(ring, mx, my);
+        if (ring.segFront[i]) {
+          assert.ok(onlySelfDist < 1e-3, `Segmento frontal ${key}[${i}] debe ser exactamente seleccionable`);
+        }
+      }
+    }
+
+    // Seleccionar la mitad frontal brillante del anillo Z debe rotar la malla sin mover la cámara
+    const zFrontIdx = 31;
+    const zFx = (zRingOff.pts[zFrontIdx].x + zRingOff.pts[zFrontIdx + 1].x) * 0.5;
+    const zFy = (zRingOff.pts[zFrontIdx].y + zRingOff.pts[zFrontIdx + 1].y) * 0.5;
+    const az0 = offControls.azimuth;
+    const qOff0 = offMesh.quaternion.clone();
+    offDom.dispatch('pointerdown', { pointerId: 15, pointerType: 'mouse', button: 0, clientX: zFx, clientY: zFy });
+    assert.equal(offGizmo.drag?.key, 'z', 'Agarrar la parte frontal activa del anillo Z debe iniciar rotación');
+    offDom.dispatch('pointermove', { pointerId: 15, pointerType: 'mouse', clientX: zFx + 5, clientY: zFy - 35 });
+    assert.ok(Math.abs(offMesh.quaternion.dot(qOff0)) < 0.999, 'Arrastrar la parte frontal activa debe rotar la malla');
+    assert.equal(offControls.azimuth, az0, 'La cámara no debe rotar al arrastrar la parte activa');
+    offDom.dispatch('pointerup', { pointerId: 15, pointerType: 'mouse', button: 0, clientX: zFx + 5, clientY: zFy - 35 });
+
+    // Confirmar en pickFromShapes que un anillo solo trasero devuelve null
+    const backOnlyRing = {
+      key: 'z',
+      kind: 'ring',
+      f: 1,
+      pts: [
+        { x: 100, y: 96, w: 8, front: false },
+        { x: 100, y: 104, w: 8, front: false },
+      ],
+      segFront: [false],
+    };
+    assert.equal(offGizmo._renderer2d.pickFromShapes([backOnlyRing], 100, 100, false), null, 'Arco trasero oculto no debe ser seleccionable');
+
+    offGizmo.dispose();
+    offControls.dispose();
     editor.detach();
     gizmo.dispose();
     controls.dispose();

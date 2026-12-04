@@ -152,19 +152,34 @@ export class GizmoRenderer2D {
       }
     } else {
       const isOrtho = gizmo.camera.fov === undefined;
+      const useEye = !isOrtho && F.view.lengthSq() > 1e-8;
+      const ex = useEye ? -F.view.x : F.back.x;
+      const ey = useEye ? -F.view.y : F.back.y;
+      const ez = useEye ? -F.view.z : F.back.z;
       const ring = (key, u, v, n, R, c, f, z) => {
         const pts = [];
+        const segFront = [];
         for (let i = 0; i <= 64; i++) {
           const t = (i / 64) * Math.PI * 2;
           const ox = u.x * Math.cos(t) * R * L + v.x * Math.sin(t) * R * L;
           const oy = u.y * Math.cos(t) * R * L + v.y * Math.sin(t) * R * L;
           const oz = u.z * Math.cos(t) * R * L + v.z * Math.sin(t) * R * L;
           const pp = pr(_tmpVec.set(P.x + ox, P.y + oy, P.z + oz));
-          const frontDepth = ox * F.back.x + oy * F.back.y + oz * F.back.z >= -1e-4;
-          pp.front = key === 'view' || (isOrtho ? frontDepth : (pp.w < p0.w || (pp.w > 0.01 && frontDepth)));
+          const frontDepth = ox * ex + oy * ey + oz * ez >= -1e-4;
+          const inFrontOfCam = isOrtho || pp.w > 0.01;
+          pp.front = inFrontOfCam && (key === 'view' || frontDepth);
           pts.push(pp);
         }
-        S.push({ key, kind: 'ring', c, f, n, pts, z });
+        for (let i = 0; i < 64; i++) {
+          const tm = ((i + 0.5) / 64) * Math.PI * 2;
+          const mx = u.x * Math.cos(tm) * R * L + v.x * Math.sin(tm) * R * L;
+          const my = u.y * Math.cos(tm) * R * L + v.y * Math.sin(tm) * R * L;
+          const mz = u.z * Math.cos(tm) * R * L + v.z * Math.sin(tm) * R * L;
+          const segInFrontOfCam = isOrtho || (pts[i].w > 0.01 && pts[i + 1].w > 0.01);
+          const segDepth = mx * ex + my * ey + mz * ez >= -1e-4;
+          segFront.push(segInFrontOfCam && (key === 'view' || segDepth));
+        }
+        S.push({ key, kind: 'ring', c, f, n, pts, segFront, z });
       };
       ring('view', F.right, F.up, F.back, k.viewR, k.viewC, k.viewF, p0.w + 1);
       if (on('x')) ring('x', ax.y, ax.z, ax.x, k.ringR, COL.x, 1, p0.w);
@@ -238,7 +253,11 @@ export class GizmoRenderer2D {
     }
     let d = Infinity;
     for (let i = 0; i < s.pts.length - 1; i++) {
-      if (s.pts[i].front || s.pts[i + 1].front) d = Math.min(d, seg(s.pts[i].x, s.pts[i].y, s.pts[i + 1].x, s.pts[i + 1].y));
+      const a = s.pts[i];
+      const b = s.pts[i + 1];
+      if (a.w <= 0.01 || b.w <= 0.01) continue;
+      const isFront = s.segFront ? s.segFront[i] : (a.front && b.front);
+      if (isFront) d = Math.min(d, seg(a.x, a.y, b.x, b.y));
     }
     return d;
   }
@@ -434,9 +453,12 @@ export class GizmoRenderer2D {
         c.globalAlpha = ga * (front ? 1 : 0.25);
         c.beginPath();
         for (let i = 0; i < s.pts.length - 1; i++) {
-          if (s.pts[i].front === front) {
-            c.moveTo(s.pts[i].x, s.pts[i].y);
-            c.lineTo(s.pts[i + 1].x, s.pts[i + 1].y);
+          const a = s.pts[i];
+          const b = s.pts[i + 1];
+          const isFront = s.segFront ? s.segFront[i] : a.front;
+          if (a.w > 0.01 && b.w > 0.01 && isFront === front) {
+            c.moveTo(a.x, a.y);
+            c.lineTo(b.x, b.y);
           }
         }
         c.stroke();

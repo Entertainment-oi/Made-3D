@@ -121,12 +121,27 @@ export function setWorldTransform(o, worldPivotPos, worldQuat) {
 
 export function initRotateDrag(d, axis, F, ray, ringRadius = 1) {
   d.A = axis;
-  const nDot = ray && ray.direction ? Math.abs(ray.direction.dot(d.A)) : 0;
-  if (nDot >= 0.14) {
-    const h = planeHit(F.P, d.A, ray);
-    if (h) {
-      d.v0 = h.sub(F.P).normalize();
-      return true;
+  const den = ray && ray.direction ? ray.direction.dot(d.A) : 0;
+  const nDot = Math.abs(den);
+  if (nDot >= 0.14 && ray && ray.origin) {
+    const s =
+      ((F.P.x - ray.origin.x) * d.A.x +
+        (F.P.y - ray.origin.y) * d.A.y +
+        (F.P.z - ray.origin.z) * d.A.z) /
+      den;
+    if (s > 0) {
+      const h = V(
+        ray.origin.x + ray.direction.x * s,
+        ray.origin.y + ray.direction.y * s,
+        ray.origin.z + ray.direction.z * s
+      );
+      const rel = h.sub(F.P);
+      const lenSq = rel.lengthSq();
+      const maxR = Math.max(1e-3, ringRadius) * 4;
+      if (lenSq > 1e-8 && lenSq <= maxR * maxR) {
+        d.v0 = rel.normalize();
+        return true;
+      }
     }
   }
   const edgePlaneN = F.back.clone();
@@ -161,9 +176,22 @@ export function stepRotateDrag(d, ray, snapStep = null) {
     a = delta / d.edgeRadius;
     d.acc = a;
   } else {
-    const h = planeHit(d.P0, d.A, ray);
-    if (!h) return null;
-    h.sub(d.P0).normalize();
+    const den = ray && ray.direction ? ray.direction.dot(d.A) : 0;
+    if (Math.abs(den) < 1e-6) return null;
+    const s =
+      ((d.P0.x - ray.origin.x) * d.A.x +
+        (d.P0.y - ray.origin.y) * d.A.y +
+        (d.P0.z - ray.origin.z) * d.A.z) /
+      den;
+    if (s <= 0) return null;
+    const h = _tmpTarget.set(
+      ray.origin.x + ray.direction.x * s,
+      ray.origin.y + ray.direction.y * s,
+      ray.origin.z + ray.direction.z * s
+    );
+    h.sub(d.P0);
+    if (h.lengthSq() < 1e-8) return null;
+    h.normalize();
     const raw = Math.atan2(d.A.dot(_tmpVec.crossVectors(d.v0, h)), d.v0.dot(h));
     let da = raw - d.raw;
     if (da > Math.PI) da -= 2 * Math.PI;

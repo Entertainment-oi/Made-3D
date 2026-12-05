@@ -1525,7 +1525,7 @@ window.addEventListener('resize', () => {
 // Sección 4: Información
 // ============================================================
 function initInfoSection() {
-  const versionText = `v${VERSION || '0.1.0'}`;
+  const versionText = `v${VERSION || '0.1.0'} Beta`;
   const heroVersionEl = document.getElementById('info-app-version');
   const detailVersionEl = document.getElementById('info-detail-version');
   if (heroVersionEl) heroVersionEl.textContent = versionText;
@@ -1644,7 +1644,7 @@ if (_preload) {
   });
 } else {
   initPWA({
-    onInstalled: () => showToast('Made3D Studio instalada correctamente.'),
+    onInstalled: () => showToast('Made3D Studio Beta instalada correctamente.'),
   });
   ensureScreenCornersPrompt({
     onChange: () => {

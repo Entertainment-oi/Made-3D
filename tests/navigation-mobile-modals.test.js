@@ -1343,3 +1343,28 @@ test('settings includes Información section with Entertainment-oi creator attri
   assert.match(settingsJs, /initInfoSection\(\);/);
   assert.match(settingsJs, /btn-info-copy-creator/);
 });
+
+test('Beta branding appears across titles, headers, boot loaders, PWA manifest, and settings', () => {
+  const indexHtml = readRoot('index.html');
+  const studioHtml = readRoot('studio.html');
+  const settingsHtml = readRoot('settings.html');
+  const manifestJson = JSON.parse(readRoot('manifest.json'));
+  const viteConfig = readRoot('vite.config.js');
+  const settingsJs = readRoot('settings.js');
+
+  assert.match(indexHtml, /<title>Made3D Studio Beta — Proyectos<\/title>/);
+  assert.match(indexHtml, /class="brand-beta-badge">Beta<\/span>/);
+  assert.match(studioHtml, /<title>Made3D Studio Beta<\/title>/);
+  assert.match(studioHtml, /class="brand-beta-badge">Beta<\/span>/);
+  assert.match(settingsHtml, /<title>Made3D Studio Beta — Configuración<\/title>/);
+  assert.match(settingsHtml, /class="brand-beta-badge">Beta<\/span>/);
+  assert.match(settingsHtml, /id="info-app-version"[^>]*>v0\.1\.0 Beta</);
+
+  assert.equal(manifestJson.name, 'Made3D Studio Beta');
+  assert.equal(manifestJson.short_name, 'Made3D Beta');
+  assert.ok(manifestJson.short_name.length <= 12);
+  assert.match(viteConfig, /name:\s*'Made3D Studio Beta'/);
+  assert.match(viteConfig, /short_name:\s*'Made3D Beta'/);
+  assert.match(settingsJs, /Beta/);
+});
+

@@ -57,8 +57,8 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: './',
-          name: 'Made3D Studio',
-          short_name: 'Made3D',
+          name: 'Made3D Studio Beta',
+          short_name: 'Made3D Beta',
           description:
             'Estudio 3D interactivo WebGL2 y WebGPU con modelado, esculpido, animación y exportación.',
           theme_color: '#0d0e12',

@@ -147,7 +147,7 @@ function showIOSInstallModal() {
     backdrop.setAttribute('aria-labelledby', 'pwa-ios-title');
     backdrop.innerHTML = `
       <div class="pwa-ios-card">
-        <h3 id="pwa-ios-title">Instalar Made3D Studio en iPhone / iPad</h3>
+        <h3 id="pwa-ios-title">Instalar Made3D Studio Beta en iPhone / iPad</h3>
         <p>
           1. Toca el botón <strong>Compartir</strong> en la barra de Safari.<br />
           2. Desliza y pulsa <strong>Añadir a pantalla de inicio</strong>.

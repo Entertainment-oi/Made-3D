@@ -36,6 +36,24 @@ import {
   countLayoutCustomizations,
   isDefaultLayoutStructure,
   applyLayoutConfigToDom,
+  APP_WORKSPACES,
+  MODE_LAYOUT_BAR_META,
+  ALL_MODE_BAR_IDS,
+  MODE_LAYOUT_ITEM_META,
+  ALL_MODE_ITEM_IDS,
+  getModeBarsForWorkspace,
+  getModeItemsForWorkspace,
+  findModeItemIndex,
+  updateModeBarConfig,
+  resetModeBar,
+  flipModeBarsSide,
+  moveModeItemToIndex,
+  shiftModeItem,
+  updateModeItemStyle,
+  resetModeItem,
+  resetWorkspaceModeLayout,
+  countModeCustomizations,
+  isBarCollapsible,
 } from '../editor/ui/layoutConfig.js';
 import {
   readEditorLayoutMode,
@@ -633,3 +651,368 @@ test('CSS compacts topbar and [data-layout-id] topbar buttons on vertical mobile
   assert.match(layoutCss, /@media\s*\(max-width:\s*560px\)[\s\S]*html:not\(\.is-mobile-landscape-90\)\s+#topbar-left\s+\[data-layout-id\]/);
   assert.match(layoutCss, /@media\s*\(max-width:\s*390px\)[\s\S]*html:not\(\.is-mobile-landscape-90\)\s+#topbar-right\s+\.top-icon-btn\[data-layout-id\]:not\(\[data-le-label="show"\]\)[\s\S]*width:\s*calc\(21px/);
 });
+
+test('multi-mode layout defaults cover all workspaces, 13 bars/widgets, and all mode items with zero initial customizations', () => {
+  const cfg = createDefaultLayoutConfig('horizontal');
+  assert.equal(APP_WORKSPACES.length, 6);
+  assert.equal(ALL_MODE_BAR_IDS.length, 13);
+  assert.ok(ALL_MODE_ITEM_IDS.length >= 50);
+  assert.equal(countLayoutCustomizations(cfg), 0);
+  assert.equal(countModeCustomizations(cfg), 0);
+
+  for (const barId of ALL_MODE_BAR_IDS) {
+    assert.ok(cfg.modeBars[barId], `missing modeBar ${barId}`);
+    assert.deepEqual(cfg.modeBars[barId].items, [...MODE_LAYOUT_BAR_META[barId].defaultItems]);
+  }
+  for (const itemId of ALL_MODE_ITEM_IDS) {
+    assert.ok(cfg.modeItems[itemId], `missing modeItem ${itemId}`);
+    assert.equal(cfg.modeItems[itemId].scale, 1);
+  }
+
+  assert.deepEqual(getModeBarsForWorkspace('esqueleto', 'fk'), ['rig-tool-bar']);
+  assert.deepEqual(getModeBarsForWorkspace('esqueleto', 'weights'), ['rig-weights-bar']);
+  assert.deepEqual(getModeBarsForWorkspace('esqueleto', 'ik'), ['rig-ik-bar', 'ik-view-gizmo']);
+  assert.ok(getModeItemsForWorkspace('modelar').includes('sculpt-tool-draw'));
+  assert.ok(getModeItemsForWorkspace('modelar').includes('sculpt-param-radius'));
+});
+
+test('updateModeBarConfig enforces allowedAnchors, hideable guard, bounds clamping, and auto orientation', () => {
+  let cfg = createDefaultLayoutConfig('horizontal');
+
+  // Moving a supportsOrient bar to top-center auto-switches orientation to horizontal
+  cfg = updateModeBarConfig(cfg, 'sculpt-brush-bar', {
+    anchor: 'top-center',
+    scale: 3,
+    opacity: 0.05,
+    offsetX: 500,
+    offsetY: -500,
+    hidden: true, // hideable: false -> ignored
+  });
+  assert.equal(cfg.modeBars['sculpt-brush-bar'].anchor, 'top-center');
+  assert.equal(cfg.modeBars['sculpt-brush-bar'].orientation, 'horizontal');
+  assert.equal(cfg.modeBars['sculpt-brush-bar'].scale, 1.35);
+  assert.equal(cfg.modeBars['sculpt-brush-bar'].opacity, 0.25);
+  assert.equal(cfg.modeBars['sculpt-brush-bar'].offsetX, 140);
+  assert.equal(cfg.modeBars['sculpt-brush-bar'].offsetY, -140);
+  assert.equal(cfg.modeBars['sculpt-brush-bar'].hidden, false);
+
+  // Moving back to right auto-switches orientation to vertical
+  cfg = updateModeBarConfig(cfg, 'sculpt-brush-bar', { anchor: 'right' });
+  assert.equal(cfg.modeBars['sculpt-brush-bar'].orientation, 'vertical');
+
+  // Hideable widgets (paint-uv-card, ik-view-gizmo, anim-top-left) can be hidden
+  cfg = updateModeBarConfig(cfg, 'paint-uv-card', { hidden: true });
+  assert.equal(cfg.modeBars['paint-uv-card'].hidden, true);
+
+  // anim-timeline disallows 'left' / 'right' and keeps defaultAnchor fallback
+  cfg = updateModeBarConfig(cfg, 'anim-timeline', { anchor: 'left' });
+  assert.equal(cfg.modeBars['anim-timeline'].anchor, 'bottom-center');
+  cfg = updateModeBarConfig(cfg, 'anim-timeline', { anchor: 'top-center' });
+  assert.equal(cfg.modeBars['anim-timeline'].anchor, 'top-center');
+
+  cfg = resetModeBar(cfg, 'sculpt-brush-bar');
+  assert.equal(cfg.modeBars['sculpt-brush-bar'].anchor, 'left');
+  assert.equal(cfg.modeBars['sculpt-brush-bar'].offsetX, 0);
+});
+
+test('flipModeBarsSide mirrors left/right anchors and X offsets for left-handed ergonomics', () => {
+  let cfg = createDefaultLayoutConfig('horizontal');
+  cfg = updateModeBarConfig(cfg, 'sculpt-brush-bar', { offsetX: 24 });
+  cfg = updateModeBarConfig(cfg, 'sculpt-params-bar', { offsetX: -12 });
+
+  cfg = flipModeBarsSide(cfg, 'modelar');
+  assert.equal(cfg.modeBars['sculpt-brush-bar'].anchor, 'right');
+  assert.equal(cfg.modeBars['sculpt-brush-bar'].offsetX, -24);
+  assert.equal(cfg.modeBars['sculpt-params-bar'].anchor, 'left');
+  assert.equal(cfg.modeBars['sculpt-params-bar'].offsetX, 12);
+});
+
+test('mode item reordering, fixedOrder lock on btn-tl-keyframe, styling, and JSON round-trip work cleanly', () => {
+  let cfg = createDefaultLayoutConfig('horizontal');
+
+  cfg = moveModeItemToIndex(cfg, 'btn-tl-play', 0);
+  assert.equal(cfg.modeBars['anim-timeline'].items[0], 'btn-tl-play');
+
+  // btn-tl-keyframe has fixedOrder: true and must stay anchored at the end
+  cfg = moveModeItemToIndex(cfg, 'btn-tl-keyframe', 0);
+  const tlItems = cfg.modeBars['anim-timeline'].items;
+  assert.equal(tlItems[tlItems.length - 1], 'btn-tl-keyframe');
+
+  cfg = shiftModeItem(cfg, 'btn-tl-play', 1);
+  assert.equal(findModeItemIndex(cfg, 'btn-tl-play').index, 1);
+
+  cfg = updateModeItemStyle(cfg, 'sculpt-param-radius', {
+    scale: 1.25,
+    length: 1.4,
+    opacity: 0.75,
+    hidden: true,
+    labelMode: 'hide',
+  });
+  assert.equal(cfg.modeItems['sculpt-param-radius'].scale, 1.25);
+  assert.equal(cfg.modeItems['sculpt-param-radius'].length, 1.4);
+  assert.equal(cfg.modeItems['sculpt-param-radius'].opacity, 0.75);
+  assert.equal(cfg.modeItems['sculpt-param-radius'].hidden, true);
+
+  // Serialization round-trip preserves both General and mode layouts
+  const json = serializeLayoutConfigJson(cfg);
+  const parsed = parseLayoutConfigJson(json, 'horizontal');
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.config.modeBars['anim-timeline'].items[1], 'btn-tl-play');
+  assert.equal(parsed.config.modeItems['sculpt-param-radius'].length, 1.4);
+  assert.ok(countModeCustomizations(parsed.config, 'animacion') >= 1);
+  assert.ok(countModeCustomizations(parsed.config, 'modelar') >= 1);
+
+  cfg = resetModeItem(cfg, 'sculpt-param-radius');
+  assert.equal(cfg.modeItems['sculpt-param-radius'].scale, 1);
+  assert.equal(cfg.modeItems['sculpt-param-radius'].hidden, false);
+
+  cfg = resetWorkspaceModeLayout(cfg, 'animacion');
+  assert.equal(countModeCustomizations(cfg, 'animacion'), 0);
+});
+
+test('applyLayoutConfigToDom applies custom mode bars, CSS vars, order, and editor hidden markers', () => {
+  const layoutDom = createFakeLayoutDom();
+  const sculptBar = createFakeEl('sculpt-brush-bar');
+  const drawBtn = createFakeEl('sculpt-tool-draw');
+  const carveBtn = createFakeEl('sculpt-tool-carve');
+  sculptBar.appendChild(drawBtn);
+  sculptBar.appendChild(carveBtn);
+
+  const uvCard = createFakeEl('paint-uv-card');
+
+  const baseGetById = layoutDom.doc.getElementById;
+  layoutDom.doc.getElementById = (id) => {
+    if (id === 'sculpt-brush-bar') return sculptBar;
+    if (id === 'sculpt-tool-draw') return drawBtn;
+    if (id === 'sculpt-tool-carve') return carveBtn;
+    if (id === 'paint-uv-card') return uvCard;
+    return baseGetById(id);
+  };
+  const baseQuerySelector = layoutDom.doc.querySelector;
+  layoutDom.doc.querySelector = (sel) => {
+    if (sel === '#sculpt-tool-draw') return drawBtn;
+    if (sel === '#sculpt-tool-carve') return carveBtn;
+    if (sel === '#paint-uv-card') return uvCard;
+    return baseQuerySelector(sel);
+  };
+
+  let cfg = createDefaultLayoutConfig('horizontal');
+  cfg = updateModeBarConfig(cfg, 'sculpt-brush-bar', {
+    anchor: 'top-center',
+    scale: 1.15,
+    opacity: 0.85,
+    offsetX: 14,
+    offsetY: -8,
+  });
+  cfg = moveModeItemToIndex(cfg, 'sculpt-tool-carve', 0);
+  cfg = updateModeItemStyle(cfg, 'sculpt-tool-carve', { scale: 1.2, length: 1.3 });
+  cfg = updateModeBarConfig(cfg, 'paint-uv-card', { hidden: true });
+
+  applyLayoutConfigToDom(cfg, layoutDom.doc, { isLayoutEditor: true });
+
+  assert.equal(sculptBar.dataset.leBarPos, 'top-center');
+  assert.equal(sculptBar.dataset.leBarOrient, 'horizontal');
+  assert.equal(sculptBar.style.vars['--le-bar-scale'], '1.15');
+  assert.equal(sculptBar.style.vars['--le-bar-opacity'], '0.85');
+  assert.equal(sculptBar.style.vars['--le-bar-ox'], '14px');
+  assert.equal(sculptBar.style.vars['--le-bar-oy'], '-8px');
+  assert.equal(sculptBar.children[0], carveBtn);
+  assert.equal(carveBtn.style.vars['--le-scale'], '1.2');
+  assert.equal(carveBtn.style.vars['--le-btn-len'], '1.3');
+  assert.equal(uvCard.dataset.leBarHidden, 'true');
+  assert.equal(uvCard.dataset.leBarEditorHidden, 'true');
+});
+
+test('isBarCollapsible handles auto corner/top rules, explicit overrides, widget guard, and JSON round-trip', () => {
+  let cfg = createDefaultLayoutConfig('horizontal');
+  assert.equal(isBarCollapsible('bottom-dock', cfg), false);
+  assert.equal(isBarCollapsible('sculpt-brush-bar', cfg), false);
+  assert.equal(isBarCollapsible('edit-sel-bar', cfg), false);
+  assert.equal(isBarCollapsible('anim-timeline', cfg), false);
+  assert.equal(isBarCollapsible('paint-uv-card', cfg), false);
+
+  // Placing long bars / dock into top corners enables collapsible automatically under 'auto'
+  cfg = setGizmoDockPosition(cfg, 'top-left');
+  assert.equal(isBarCollapsible('bottom-dock', cfg), true);
+  cfg = updateLayoutContainerStyle(cfg, 'bottom-dock', { collapsible: 'off' });
+  assert.equal(isBarCollapsible('bottom-dock', cfg), false);
+  cfg = setGizmoDockPosition(cfg, 'bottom-center');
+  cfg = updateLayoutContainerStyle(cfg, 'bottom-dock', { collapsible: 'on', collapsed: true });
+  assert.equal(isBarCollapsible('bottom-dock', cfg), true);
+
+  cfg = updateModeBarConfig(cfg, 'sculpt-brush-bar', { anchor: 'top-right' });
+  assert.equal(isBarCollapsible('sculpt-brush-bar', cfg), true);
+  cfg = updateModeBarConfig(cfg, 'anim-timeline', { anchor: 'top-center', collapsed: true });
+  assert.equal(isBarCollapsible('anim-timeline', cfg), true);
+
+  // Short bar edit-sel-bar only collapses when explicitly set to 'on'
+  cfg = updateModeBarConfig(cfg, 'edit-sel-bar', { collapsible: 'on' });
+  assert.equal(isBarCollapsible('edit-sel-bar', cfg), true);
+
+  // Widgets remain non-collapsible even if 'on' is passed
+  cfg = updateModeBarConfig(cfg, 'paint-uv-card', { collapsible: 'on', collapsed: true });
+  assert.equal(isBarCollapsible('paint-uv-card', cfg), false);
+  assert.equal(cfg.modeBars['paint-uv-card'].collapsed, false);
+
+  const parsed = parseLayoutConfigJson(serializeLayoutConfigJson(cfg), 'horizontal');
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.config.containerStyles['bottom-dock'].collapsible, 'on');
+  assert.equal(parsed.config.containerStyles['bottom-dock'].collapsed, true);
+  assert.equal(parsed.config.modeBars['anim-timeline'].collapsed, true);
+  assert.ok(countLayoutCustomizations(parsed.config) >= 3);
+});
+
+test('applyLayoutConfigToDom injects collapse toggle button, honors initial collapsed state, and preserves user toggles across resyncs', () => {
+  function createRichEl(id = '', tagName = 'div') {
+    const base = createFakeEl(id);
+    const listeners = new Map();
+    const attrs = new Map();
+    let labelEl = null;
+    const rich = {
+      ...base,
+      tagName: tagName.toUpperCase(),
+      className: '',
+      title: '',
+      textContent: '',
+      set innerHTML(val) {
+        if (String(val).includes('le-bar-collapse-label')) {
+          labelEl = createRichEl('', 'span');
+          labelEl.className = 'le-bar-collapse-label';
+        }
+      },
+      get firstElementChild() {
+        return rich.children[0] || null;
+      },
+      get lastElementChild() {
+        return rich.children[rich.children.length - 1] || null;
+      },
+      get nextElementSibling() {
+        if (!rich.parentElement) return null;
+        const idx = rich.parentElement.children.indexOf(rich);
+        return idx >= 0 ? rich.parentElement.children[idx + 1] || null : null;
+      },
+      setAttribute(k, v) {
+        attrs.set(k, String(v));
+      },
+      getAttribute(k) {
+        return attrs.get(k) ?? null;
+      },
+      addEventListener(type, fn) {
+        if (!listeners.has(type)) listeners.set(type, []);
+        listeners.get(type).push(fn);
+      },
+      dispatch(type) {
+        for (const fn of listeners.get(type) || []) {
+          fn({ preventDefault() {}, stopPropagation() {} });
+        }
+      },
+      remove() {
+        if (rich.parentElement) {
+          const idx = rich.parentElement.children.indexOf(rich);
+          if (idx >= 0) rich.parentElement.children.splice(idx, 1);
+          rich.parentElement = null;
+        }
+      },
+      querySelector(sel) {
+        if (sel === '.le-bar-collapse-label') return labelEl;
+        if (sel.includes('.le-bar-collapse-btn')) {
+          return rich.children.find((c) => String(c.className).includes('le-bar-collapse-btn')) || null;
+        }
+        return null;
+      },
+      querySelectorAll(sel) {
+        if (sel === '.seg-btn[data-mode]') return [];
+        return [];
+      },
+    };
+    rich.appendChild = (child) => {
+      if (child.parentElement) {
+        const idx = child.parentElement.children.indexOf(child);
+        if (idx >= 0) child.parentElement.children.splice(idx, 1);
+      }
+      child.parentElement = rich;
+      rich.children.push(child);
+      return child;
+    };
+    rich.insertBefore = (newNode, refNode) => {
+      if (newNode.parentElement) {
+        const idx = newNode.parentElement.children.indexOf(newNode);
+        if (idx >= 0) newNode.parentElement.children.splice(idx, 1);
+      }
+      newNode.parentElement = rich;
+      const refIdx = refNode ? rich.children.indexOf(refNode) : -1;
+      if (refIdx >= 0) rich.children.splice(refIdx, 0, newNode);
+      else rich.children.push(newNode);
+      return newNode;
+    };
+    return rich;
+  }
+
+  const dom = createFakeLayoutDom();
+  const richDock = createRichEl('bottom-dock');
+  const richSep = createRichEl('dock-undo-sep');
+  richDock.appendChild(richSep);
+  dom.viewportWrap.appendChild(richDock);
+
+  const sculptBar = createRichEl('sculpt-brush-bar');
+  const drawBtn = createRichEl('sculpt-tool-draw', 'button');
+  sculptBar.appendChild(drawBtn);
+
+  const origGetById = dom.doc.getElementById;
+  dom.doc.getElementById = (id) => {
+    if (id === 'bottom-dock') return richDock;
+    if (id === 'dock-undo-sep') return richSep;
+    if (id === 'sculpt-brush-bar') return sculptBar;
+    if (id === 'sculpt-tool-draw') return drawBtn;
+    return origGetById(id);
+  };
+  const origQuery = dom.doc.querySelector;
+  dom.doc.querySelector = (sel) => {
+    if (sel === '#sculpt-tool-draw') return drawBtn;
+    return origQuery(sel);
+  };
+  dom.doc.createElement = (tag) => createRichEl('', tag);
+
+  let cfg = createDefaultLayoutConfig('horizontal');
+  cfg = setGizmoDockPosition(cfg, 'top-left');
+  cfg = updateModeBarConfig(cfg, 'sculpt-brush-bar', {
+    anchor: 'top-right',
+    collapsed: true,
+  });
+
+  applyLayoutConfigToDom(cfg, dom.doc, { isLayoutEditor: false });
+
+  const dockToggle = richDock.querySelector(':scope > .le-bar-collapse-btn');
+  const sculptToggle = sculptBar.querySelector(':scope > .le-bar-collapse-btn');
+  assert.ok(dockToggle, 'bottom-dock at top-left must receive a collapse button');
+  assert.ok(sculptToggle, 'sculpt-brush-bar at top-right must receive a collapse button');
+  assert.equal(richDock.classList.contains('is-bar-collapsed'), false);
+  assert.equal(sculptBar.classList.contains('is-bar-collapsed'), true);
+  assert.equal(sculptToggle.getAttribute('aria-expanded'), 'false');
+
+  // Simulate user expanding sculptBar in live studio
+  sculptToggle.dispatch('click');
+  assert.equal(sculptBar.classList.contains('is-bar-collapsed'), false);
+  assert.equal(sculptToggle.getAttribute('aria-expanded'), 'true');
+
+  // Resync (as done on window resize/focus) must preserve user's expanded toggle
+  applyLayoutConfigToDom(cfg, dom.doc, { isLayoutEditor: false });
+  assert.equal(sculptBar.classList.contains('is-bar-collapsed'), false);
+});
+
+test('layout editor removes floating quick-nav banner and disables topbar mode dropdown trigger', () => {
+  const editorSrc = fs.readFileSync(path.join(ROOT_DIR, 'editor/ui/layoutEditor.js'), 'utf8');
+  assert.doesNotMatch(editorSrc, /le-mode-banner/);
+  const sandboxBlock = editorSrc.match(/const ALLOWED_IN_SANDBOX_CLICK = \[([\s\S]*?)\]\.join/);
+  assert.ok(sandboxBlock, 'ALLOWED_IN_SANDBOX_CLICK must exist');
+  assert.doesNotMatch(sandboxBlock[1], /#btn-nav-mode/);
+  assert.doesNotMatch(sandboxBlock[1], /#menu-mode/);
+  assert.match(sandboxBlock[1], /\.le-bar-collapse-btn/);
+
+  const cssSrc = fs.readFileSync(path.join(ROOT_DIR, 'styles/layout-editor.css'), 'utf8');
+  assert.doesNotMatch(cssSrc, /\.le-mode-banner/);
+  assert.match(cssSrc, /\.le-bar-collapse-btn/);
+  assert.match(cssSrc, /\.is-bar-collapsed/);
+});
+
+

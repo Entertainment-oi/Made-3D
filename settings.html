@@ -333,6 +333,23 @@
               </svg>
               <span>Editor</span>
             </button>
+
+            <button
+              type="button"
+              id="tab-informacion"
+              class="settings-nav-item"
+              role="tab"
+              aria-selected="false"
+              aria-controls="section-informacion"
+              data-settings-section="informacion"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+                <circle cx="12" cy="12" r="9" />
+                <path d="M12 16v-4" />
+                <circle cx="12" cy="8" r="1" fill="currentColor" stroke="none" />
+              </svg>
+              <span>Información</span>
+            </button>
           </nav>
         </aside>
 
@@ -782,6 +799,91 @@
               </div>
 
               <div id="editor-profiles-grid" class="editor-profiles-grid" role="list"></div>
+            </article>
+          </section>
+
+          <!-- Sección 4: Información -->
+          <section
+            id="section-informacion"
+            class="settings-panel"
+            role="tabpanel"
+            aria-labelledby="tab-informacion"
+            data-settings-panel="informacion"
+            hidden
+          >
+            <div class="settings-panel-head">
+              <div>
+                <h1 class="settings-panel-title">Información</h1>
+                <p class="settings-panel-desc">Créditos, autoría y detalles técnicos de Made3D Studio.</p>
+              </div>
+            </div>
+
+            <article class="settings-card info-hero-card">
+              <div class="info-hero-row">
+                <div class="info-brand-mark">
+                  <img src="./icon.svg" alt="Logo de Made3D Studio" />
+                </div>
+                <div class="info-hero-copy">
+                  <div class="info-hero-title-row">
+                    <h2 class="settings-card-title">Made3D Studio</h2>
+                    <span id="info-app-version" class="settings-badge">v0.1.0</span>
+                  </div>
+                  <p class="settings-card-subtitle">
+                    Creado por <strong class="info-creator-name">Entertainment-oi</strong> · Estudio 3D en tiempo real para WebGPU y WebGL2.
+                  </p>
+                </div>
+              </div>
+
+              <div class="info-creator-banner">
+                <div class="info-creator-meta">
+                  <span class="info-creator-label">Creador</span>
+                  <strong class="info-creator-handle">Entertainment-oi</strong>
+                  <span class="info-creator-repo">Repositorio: Entertainment-oi/Made-3D</span>
+                </div>
+                <button type="button" id="btn-info-copy-creator" class="hub-btn is-sm">
+                  Copiar usuario
+                </button>
+              </div>
+            </article>
+
+            <article class="settings-card">
+              <div class="settings-card-head">
+                <div>
+                  <h2 class="settings-card-title">Detalles del proyecto</h2>
+                  <p class="settings-card-subtitle">Resumen de arquitectura y capacidades integradas en la aplicación.</p>
+                </div>
+              </div>
+
+              <div class="info-meta-grid">
+                <div class="info-meta-item">
+                  <span class="info-meta-label">Creado por</span>
+                  <strong class="info-meta-value">Entertainment-oi</strong>
+                </div>
+                <div class="info-meta-item">
+                  <span class="info-meta-label">Repositorio origen</span>
+                  <strong class="info-meta-value is-mono">Entertainment-oi/Made-3D</strong>
+                </div>
+                <div class="info-meta-item">
+                  <span class="info-meta-label">Versión</span>
+                  <strong id="info-detail-version" class="info-meta-value is-mono">v0.1.0</strong>
+                </div>
+                <div class="info-meta-item">
+                  <span class="info-meta-label">Motor gráfico</span>
+                  <strong class="info-meta-value">Made3D Engine (WebGPU + WebGL2)</strong>
+                </div>
+                <div class="info-meta-item">
+                  <span class="info-meta-label">Herramientas</span>
+                  <strong class="info-meta-value">Modelado, Esculpido, Pintura UV, Rigging y Animación</strong>
+                </div>
+                <div class="info-meta-item">
+                  <span class="info-meta-label">Plataforma</span>
+                  <strong class="info-meta-value">ES Modules · Vite · PWA multiplataforma</strong>
+                </div>
+              </div>
+
+              <p class="settings-hint">
+                Made3D Studio ha sido creado por Entertainment-oi para diseñar, editar, texturizar y animar escenas 3D directamente desde escritorio o teléfono móvil.
+              </p>
             </article>
           </section>
         </main>

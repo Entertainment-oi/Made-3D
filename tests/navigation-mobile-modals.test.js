@@ -1331,6 +1331,15 @@ test('sw.js preserves CSS Accept headers, rejects non-CSS MIME in cache, and vit
   assert.equal(finalCssRes.body, 'body{color:#fff}');
 });
 
+test('settings includes Información section with Entertainment-oi creator attribution', () => {
+  const settingsHtml = readRoot('settings.html');
+  assert.match(settingsHtml, /id="tab-informacion"[^>]*data-settings-section="informacion"/);
+  assert.match(settingsHtml, /id="section-informacion"[^>]*data-settings-panel="informacion"/);
+  assert.match(settingsHtml, /Creado por[\s\S]*Entertainment-oi/);
+  assert.match(settingsHtml, /Entertainment-oi\/Made-3D/);
 
-
-
+  const settingsJs = readRoot('settings.js');
+  assert.match(settingsJs, /function initInfoSection\(\)/);
+  assert.match(settingsJs, /initInfoSection\(\);/);
+  assert.match(settingsJs, /btn-info-copy-creator/);
+});

@@ -211,11 +211,20 @@ function positionPaintBrushFlyout() {
     innerWidth: window.innerWidth,
   });
   if (!wrapRect.width || !wrapRect.height || !btnRect.height) return;
-  const centerY = btnRect.top + btnRect.height * 0.5 - wrapRect.top;
+  const flyW = flyout.offsetWidth || 248;
   const estH = flyout.offsetHeight || 240;
+  const btnRelLeft = btnRect.left - wrapRect.left;
+  const btnRelRight = btnRect.right - wrapRect.left;
+  const onRightSide = btnRelLeft + btnRect.width * 0.5 > wrapRect.width * 0.55;
+  let nextLeft = onRightSide ? btnRelLeft - flyW - 10 : btnRelRight + 10;
+  nextLeft = Math.max(10, Math.min(Math.max(10, wrapRect.width - flyW - 10), nextLeft));
+
+  const centerY = btnRect.top + btnRect.height * 0.5 - wrapRect.top;
   const minCenter = estH * 0.5 + 10;
   const maxCenter = Math.max(minCenter, wrapRect.height - estH * 0.5 - 66);
   const clamped = Math.max(minCenter, Math.min(maxCenter, centerY));
+  flyout.style.left = `${Math.round(nextLeft)}px`;
+  flyout.style.right = 'auto';
   flyout.style.top = `${Math.round(clamped)}px`;
   flyout.style.transform = 'translateY(-50%)';
 }

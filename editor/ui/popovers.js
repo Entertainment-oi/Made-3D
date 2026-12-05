@@ -152,6 +152,9 @@ export function syncAppModeUI(mode = null) {
   if (isAnim) {
     requestAnimationFrame(() => drawTimelineCanvas());
   }
+  if (typeof window !== 'undefined' && typeof CustomEvent === 'function') {
+    window.dispatchEvent(new CustomEvent('made3d:app-mode-change', { detail: { mode: activeMode } }));
+  }
 }
 
 export function bindPopoverNav() {

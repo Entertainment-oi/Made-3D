@@ -9,6 +9,7 @@ import {
   sampleColorWheelPoint,
 } from './src/modules/paint.js';
 import {
+  VERSION,
   clientToLocalPoint,
   isMobilePhoneDevice,
 } from './made3d.module.js';
@@ -1520,12 +1521,51 @@ window.addEventListener('resize', () => {
   if (_activeSection === 'tema') _renderThemeWheelFn();
 });
 
+// ============================================================
+// Sección 4: Información
+// ============================================================
+function initInfoSection() {
+  const versionText = `v${VERSION || '0.1.0'}`;
+  const heroVersionEl = document.getElementById('info-app-version');
+  const detailVersionEl = document.getElementById('info-detail-version');
+  if (heroVersionEl) heroVersionEl.textContent = versionText;
+  if (detailVersionEl) detailVersionEl.textContent = versionText;
+
+  const copyBtn = document.getElementById('btn-info-copy-creator');
+  copyBtn?.addEventListener('click', async () => {
+    const creator = 'Entertainment-oi';
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(creator);
+        showToast(`Usuario "${creator}" copiado al portapapeles.`);
+        return;
+      }
+    } catch (_) {}
+
+    try {
+      const tmp = document.createElement('textarea');
+      tmp.value = creator;
+      tmp.setAttribute('readonly', 'true');
+      tmp.style.position = 'fixed';
+      tmp.style.opacity = '0';
+      document.body.appendChild(tmp);
+      tmp.select();
+      document.execCommand('copy');
+      tmp.remove();
+      showToast(`Usuario "${creator}" copiado.`);
+    } catch (_) {
+      showToast('No se pudo copiar automáticamente: Entertainment-oi', true);
+    }
+  });
+}
+
 // Arranque inicial
 const _preload = isPreloadMode();
 verifyOrientationBeforeSwitch();
 initStorageSection();
 initThemeSection();
 initEditorSection();
+initInfoSection();
 bindRangeControls();
 bindWebControls();
 bindVirtualKeyboard();

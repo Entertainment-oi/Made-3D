@@ -253,8 +253,13 @@ export function syncRigUI() {
     ed.enterWeightPaint(ctx);
   }
 
+  const editorWeightsPreview = Boolean(
+    viewport.isLayoutEditor && active && viewport._leRigSubmode === 'weights'
+  );
+  const showWeightsBar = Boolean(active && (ed.weightPaint || editorWeightsPreview));
+
   if (dom.rigToolBar) dom.rigToolBar.hidden = !active;
-  if (dom.rigWeightsBar) dom.rigWeightsBar.hidden = !(active && ed.weightPaint);
+  if (dom.rigWeightsBar) dom.rigWeightsBar.hidden = !showWeightsBar;
   if (dom.rigIkBar) dom.rigIkBar.hidden = true;
   if (dom.ikViewGizmo) dom.ikViewGizmo.hidden = true;
 
@@ -263,8 +268,8 @@ export function syncRigUI() {
   if (dom.btnRigMagnet) dom.btnRigMagnet.classList.toggle('is-active', ed.magnet);
   if (dom.btnRigBind) dom.btnRigBind.disabled = !ctx.mesh || ctx.allBones.length === 0;
   if (dom.btnRigWeights) {
-    dom.btnRigWeights.disabled = !ctx.hasSkinnedWeights;
-    dom.btnRigWeights.classList.toggle('is-active', active && ed.weightPaint);
+    dom.btnRigWeights.disabled = !ctx.hasSkinnedWeights && !viewport.isLayoutEditor;
+    dom.btnRigWeights.classList.toggle('is-active', showWeightsBar);
   }
   if (dom.btnRigSmoothWeights) {
     dom.btnRigSmoothWeights.classList.toggle('is-active', ed.weightBrushMode === 'smooth');
@@ -331,6 +336,9 @@ function activateFkRigMode(preferredRoot = null) {
 
   rig.active = true;
   rig.rigger.setEnabled(!viewport.isLayoutEditor);
+  if (viewport._leRigSubmode !== 'weights') {
+    viewport._leRigSubmode = 'fk';
+  }
 
   if (viewport.controls) {
     viewport.controls.enabled = !(cameraView.activeSceneCam && cameraView.camViewLocked);
@@ -345,12 +353,55 @@ function activateFkRigMode(preferredRoot = null) {
   }
 }
 
+export function setRigLayoutSubmode(submode = 'fk') {
+  const targetSub = submode === 'weights' || submode === 'ik' ? submode : 'fk';
+  const ctx = getRigContext();
+
+  if (targetSub === 'ik') {
+    if (!isIkSetupActive()) {
+      pauseAnimationsForRig();
+      if (cameraView.activeSceneCam) exitCameraView();
+      if (edit.active) setEditMode(false);
+      if (sculpt.active) setSculptMode(false);
+      if (paint.active) history._hooks.setPaintMode?.(false);
+      enterIkSetupMode(ctx.root || null);
+    } else {
+      viewport._leRigSubmode = 'ik';
+      syncIkSetupUI();
+    }
+    return true;
+  }
+
+  if (isIkSetupActive()) {
+    cancelIkSetupMode({ stayInRigMode: true });
+  }
+
+  viewport._leRigSubmode = targetSub;
+  if (!rig.active) {
+    activateFkRigMode(ctx.root || null);
+  }
+  const ed = rig.rigger;
+  if (targetSub === 'weights') {
+    if (ctx.hasSkinnedWeights) {
+      ed.setWeightPaint(true, ctx, viewport.scene);
+    }
+  } else if (ed.weightPaint) {
+    ed.setWeightPaint(false, ctx, viewport.scene);
+  }
+
+  syncAppModeUI('esqueleto');
+  syncRigUI();
+  syncGizmoXyzPanel();
+  return true;
+}
+
 export function setRigMode(enabled, options = {}) {
   const next = Boolean(enabled);
   const wasActive = rig.active;
 
   if (!next) {
     closeRigModeChoiceModal();
+    viewport._leRigSubmode = null;
     if (isIkSetupActive()) {
       cancelIkSetupMode();
       return;
@@ -391,24 +442,32 @@ export function setRigMode(enabled, options = {}) {
   }
 
   const ctx = getRigContext();
-  if (!ctx.root || !ctx.meshes.length) {
+  if ((!ctx.root || !ctx.meshes.length) && !viewport.isLayoutEditor) {
     setStatus('Selecciona o agrega primero un modelo 3D para configurar el esqueleto.', true);
     syncAppModeUI(viewport.appMode || 'pose');
     return;
   }
 
   if (!options.skipPrompt) {
-    const hasExistingRig = ctx.allBones.length > 0 || ctx.hasSkinnedWeights || hasAnyIkRig(ctx.root);
-    openRigModeChoiceModal(ctx.root, hasExistingRig);
+    const hasExistingRig = ctx.root
+      ? ctx.allBones.length > 0 || ctx.hasSkinnedWeights || hasAnyIkRig(ctx.root)
+      : false;
+    openRigModeChoiceModal(ctx.root || null, hasExistingRig);
     return;
   }
 
   if (options.rigKind === 'ik') {
-    enterIkSetupMode(ctx.root);
+    enterIkSetupMode(ctx.root || null);
     return;
   }
 
-  activateFkRigMode(ctx.root);
+  if (options.rigKind === 'weights') {
+    viewport._leRigSubmode = 'weights';
+  }
+  activateFkRigMode(ctx.root || null);
+  if (options.rigKind === 'weights') {
+    syncRigUI();
+  }
 }
 
 export function renderRigOverlay(camera) {
@@ -449,13 +508,13 @@ export function bindRigControls() {
   dom.btnRigChoiceFk?.addEventListener('click', () => {
     const target = _pendingRigRoot || getRigContext().root;
     closeRigModeChoiceModal();
-    if (target) activateFkRigMode(target);
+    if (target || viewport.isLayoutEditor) activateFkRigMode(target || null);
   });
 
   dom.btnRigChoiceIk?.addEventListener('click', () => {
     const target = _pendingRigRoot || getRigContext().root;
     closeRigModeChoiceModal();
-    if (target) enterIkSetupMode(target);
+    if (target || viewport.isLayoutEditor) enterIkSetupMode(target || null);
   });
 
   dom.btnRigChoiceCancel?.addEventListener('click', closeRigModeChoiceModal);

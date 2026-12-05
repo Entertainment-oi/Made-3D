@@ -242,13 +242,13 @@ export function setEditMode(enabled) {
     }
 
     const candidate = getEditablePrimaryMesh();
-    if (!candidate) {
+    if (!candidate && !viewport.isLayoutEditor) {
       setStatus('Selecciona o crea una malla editable primero.', true);
       syncAppModeUI(sculpt.active ? 'modelar' : paint.active ? 'pintar' : rig.active ? 'esqueleto' : viewport.appMode === 'animacion' ? 'animacion' : 'pose');
       return false;
     }
 
-    if (sceneStore.selected !== candidate) {
+    if (candidate && sceneStore.selected !== candidate) {
       sceneStore.selected = candidate;
       sceneStore.selectedList = [candidate];
       if (viewport.gizmo) viewport.gizmo.attach(candidate);
@@ -256,7 +256,7 @@ export function setEditMode(enabled) {
       syncSelectedUI();
     }
 
-    edit.editor.setMesh(candidate);
+    edit.editor.setMesh(candidate || null);
     if (viewport.gizmo) {
       edit.editor.setSpace(viewport.gizmo.space);
       edit.editor.setSnap(viewport.snapOn);

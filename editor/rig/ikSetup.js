@@ -473,13 +473,14 @@ export function toggleIkSetupMirror() {
 }
 
 export function enterIkSetupMode(targetRoot) {
-  if (!targetRoot) {
-    setStatus('No hay ningún modelo válido para configurar IK.', true);
-    return false;
-  }
-  const meshes = collectRigMeshes(targetRoot);
-  if (!meshes.length) {
-    setStatus('Selecciona un modelo con malla 3D para configurar el esqueleto IK.', true);
+  const meshes = targetRoot ? collectRigMeshes(targetRoot) : [];
+  if ((!targetRoot || !meshes.length) && !viewport.isLayoutEditor) {
+    setStatus(
+      !targetRoot
+        ? 'No hay ningún modelo válido para configurar IK.'
+        : 'Selecciona un modelo con malla 3D para configurar el esqueleto IK.',
+      true
+    );
     return false;
   }
 
@@ -513,32 +514,38 @@ export function enterIkSetupMode(targetRoot) {
   };
 
   ikSetupState.active = true;
-  ikSetupState.targetRoot = targetRoot;
+  ikSetupState.targetRoot = meshes.length ? targetRoot : null;
   ikSetupState.dragMarkerId = null;
   ikSetupState.hoverMarkerId = null;
   ikSetupState.userEditedMarkers = false;
-  ikSetupState.mirror = targetRoot.userData?.ikRig?.mirror !== false;
+  ikSetupState.mirror = targetRoot?.userData?.ikRig?.mirror !== false;
+  viewport._leRigSubmode = 'ik';
 
-  resetSkinnedMeshesToBindPoseForSetup(targetRoot);
-  setSceneIsolation(targetRoot, true);
+  if (ikSetupState.targetRoot && !viewport.isLayoutEditor) {
+    resetSkinnedMeshesToBindPoseForSetup(ikSetupState.targetRoot);
+    setSceneIsolation(ikSetupState.targetRoot, true);
+  }
 
   rig.active = true;
   rig.rigger.setBoneTool(false, viewport.scene);
   rig.rigger.setWeightPaint(false, null, viewport.scene);
   rig.rigger.setEnabled(false);
 
-  if (ctrl) {
-    ctrl.enabled = true;
-    ctrl.enableDamping = false;
+  if (ikSetupState.targetRoot && !viewport.isLayoutEditor) {
+    if (ctrl) {
+      ctrl.enabled = true;
+      ctrl.enableDamping = false;
+    }
+    frameOrthoCameraToTarget(0, Math.PI * 0.5);
+    if (viewport.gizmo) {
+      viewport.gizmo.camera = viewport.orthoCam;
+    }
+    const loaded = loadMarkersFromExistingRig(ikSetupState.targetRoot);
+    ikSetupState.markers = loaded || buildTemplateMarkersInCurrentView();
+    ikSetupState.userEditedMarkers = Boolean(loaded);
+  } else {
+    ikSetupState.markers = [];
   }
-  frameOrthoCameraToTarget(0, Math.PI * 0.5);
-  if (viewport.gizmo) {
-    viewport.gizmo.camera = viewport.orthoCam;
-  }
-
-  const loaded = loadMarkersFromExistingRig(targetRoot);
-  ikSetupState.markers = loaded || buildTemplateMarkersInCurrentView();
-  ikSetupState.userEditedMarkers = Boolean(loaded);
 
   syncAppModeUI('esqueleto');
   if (dom.rigToolBar) dom.rigToolBar.hidden = true;
@@ -546,7 +553,9 @@ export function enterIkSetupMode(targetRoot) {
   syncIkSetupUI();
   resizeRenderer();
 
-  setStatus('Modo IK 2D: acomoda los puntos sobre tu personaje y pulsa Aceptar.');
+  if (!viewport.isLayoutEditor) {
+    setStatus('Modo IK 2D: acomoda los puntos sobre tu personaje y pulsa Aceptar.');
+  }
   return true;
 }
 
@@ -610,7 +619,7 @@ function exitIkSetupCommon({ restorePose = false } = {}) {
   resizeRenderer();
 }
 
-export function cancelIkSetupMode() {
+export function cancelIkSetupMode({ stayInRigMode = false } = {}) {
   if (!ikSetupState.active) return false;
   const prevAppMode = ikSetupState.snapshot?.prevAppMode || 'pose';
   const prevSelected = ikSetupState.snapshot?.prevSelected;
@@ -618,8 +627,11 @@ export function cancelIkSetupMode() {
 
   exitIkSetupCommon({ restorePose: true });
 
-  rig.active = false;
-  rig.rigger.setEnabled(false);
+  if (!stayInRigMode) {
+    viewport._leRigSubmode = null;
+    rig.active = false;
+    rig.rigger.setEnabled(false);
+  }
 
   if (prevSelected && isInScene(prevSelected)) {
     sceneStore.selected = prevSelected;
@@ -631,12 +643,16 @@ export function cancelIkSetupMode() {
     viewport.gizmo.visible = Boolean(sceneStore.selected);
   }
 
-  const fallbackMode = prevAppMode === 'esqueleto' ? 'pose' : prevAppMode;
-  syncAppModeUI(fallbackMode);
+  if (!stayInRigMode) {
+    const fallbackMode = prevAppMode === 'esqueleto' ? 'pose' : prevAppMode;
+    syncAppModeUI(fallbackMode);
+  }
   syncSelectedUI();
   syncGizmoXyzPanel();
   renderObjectList();
-  setStatus('Configuración IK cancelada.');
+  if (!stayInRigMode) {
+    setStatus('Configuración IK cancelada.');
+  }
   return true;
 }
 

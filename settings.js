@@ -361,7 +361,7 @@ function initStorageSection() {
     if (hintEl) {
       if (!isFolderMode) {
         hintEl.textContent =
-          'De forma predeterminada Made3D guarda tus proyectos y controles internamente en el navegador y descarga las exportaciones de forma normal.';
+          'Tus proyectos y controles se guardan internamente en el navegador y las exportaciones se descargan normal. Se recomienda usar una carpeta del dispositivo para respaldarlos en proyectos/, controles/ y exportaciones/.';
       } else if (canOpenStandaloneForPicker) {
         hintEl.textContent =
           'El navegador bloquea el selector de carpetas cuando la web está dentro de una vista embebida (iframe). Ábrela en una pestaña nueva para elegir una carpeta del dispositivo, o sigue usando el guardado en el navegador.';
@@ -516,7 +516,7 @@ function initStorageSection() {
   btnBrowser?.addEventListener('click', async () => {
     writeStoragePreferences({ mode: 'browser' });
     await refreshStorageStatus();
-    showToast('Almacenamiento cambiado a Navegador (predeterminado).');
+    showToast('Almacenamiento cambiado a En el navegador.');
   });
 
   btnFolder?.addEventListener('click', async () => {

@@ -71,6 +71,24 @@ export function readStoragePreferences(
   }
 }
 
+export function hasExplicitStoragePreference(
+  storage = typeof localStorage !== 'undefined' ? localStorage : null
+) {
+  if (!storage || typeof storage.getItem !== 'function') return false;
+  try {
+    const raw = storage.getItem(STORAGE_PREFS_KEY);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw);
+    return Boolean(
+      parsed &&
+        typeof parsed === 'object' &&
+        (parsed.mode === 'browser' || parsed.mode === 'folder')
+    );
+  } catch (_) {
+    return false;
+  }
+}
+
 export function writeStoragePreferences(
   patchOrPrefs,
   storage = typeof localStorage !== 'undefined' ? localStorage : null

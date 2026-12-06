@@ -20,9 +20,11 @@ import {
   syncThemeAcrossTabs,
 } from './editor/ui/themePreferences.js';
 import { initPWA } from './editor/ui/pwa.js';
+import { ensureInitialStoragePrompt } from './editor/ui/storagePrompt.js';
 import {
   ui,
   state,
+  showToast,
   closeModal,
   closeAllModals,
 } from './editor/hub/state.js';
@@ -133,14 +135,33 @@ function bindEvents() {
     for (const h of _scrollbarHandles) h?.sync?.();
   };
 
+  const syncInitialPrompts = () => {
+    if (isPreloadMode()) return;
+    const cornersModal = ensureScreenCornersPrompt({
+      onChange: () => requestAnimationFrame(syncAllScrollbars),
+      onSelect: () => syncInitialPrompts(),
+    });
+    if (cornersModal) return;
+    ensureInitialStoragePrompt({
+      onSelect: async (res) => {
+        if (res?.mode === 'folder') {
+          await refreshProjects();
+          const folderLabel = res.folderName ? `"${res.folderName}"` : 'del dispositivo';
+          showToast(`Carpeta ${folderLabel} conectada con proyectos/, controles/ y exportaciones/.`);
+        } else {
+          showToast('Guardado en el navegador activado.');
+        }
+        requestAnimationFrame(syncAllScrollbars);
+      },
+    });
+  };
+
   const resyncOnReturn = (ev) => {
     dragDepth = 0;
     if (ui.dropOverlay) ui.dropOverlay.hidden = true;
     verifyOrientationBeforeSwitch();
     applyThemeToDocument();
-    if (!isPreloadMode()) {
-      ensureScreenCornersPrompt({ onChange: () => requestAnimationFrame(syncAllScrollbars) });
-    }
+    syncInitialPrompts();
     if (ev && ev.persisted) {
       finishPageBoot({ immediate: true });
     }
@@ -212,9 +233,10 @@ function bindEvents() {
   bindWebControls();
   bindVirtualKeyboard();
   _scrollbarHandles = bindScrollbars(['.hub-scroll', '.hub-modal-card'], { axis: 'y' });
+  return syncInitialPrompts;
 }
 
-bindEvents();
+const syncInitialPrompts = bindEvents();
 const _preload = isPreloadMode();
 if (!_preload) {
   initPWA();
@@ -223,6 +245,6 @@ await refreshProjects();
 if (_preload) {
   notifyPreloadReady('projects');
 } else {
-  ensureScreenCornersPrompt({ onChange: () => requestAnimationFrame(syncAllScrollbars) });
+  syncInitialPrompts();
   requestAnimationFrame(() => finishPageBoot());
 }

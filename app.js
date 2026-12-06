@@ -1,5 +1,5 @@
 import { SkeletonHelper } from './src/modules/rigging.js';
-import { dom } from './editor/dom.js';
+import { dom, setStatus } from './editor/dom.js';
 import {
   clock,
   viewport,
@@ -80,6 +80,7 @@ import {
   syncThemeAcrossTabs,
 } from './editor/ui/themePreferences.js';
 import { initPWA } from './editor/ui/pwa.js';
+import { ensureInitialStoragePrompt } from './editor/ui/storagePrompt.js';
 import {
   applyLayoutConfigToDom,
   readLayoutConfig,
@@ -301,14 +302,31 @@ const handleCornerPromptChange = () => {
   requestAnimationFrame(() => resizeRenderer());
 };
 
+const syncStudioInitialPrompts = () => {
+  if (_preload || _layoutEditorMode) return;
+  const cornersModal = ensureScreenCornersPrompt({
+    onChange: handleCornerPromptChange,
+    onSelect: () => syncStudioInitialPrompts(),
+  });
+  if (cornersModal) return;
+  ensureInitialStoragePrompt({
+    onSelect: (res) => {
+      if (res?.mode === 'folder') {
+        const folderLabel = res.folderName ? `"${res.folderName}"` : 'del dispositivo';
+        setStatus(`Carpeta ${folderLabel} conectada (proyectos/, controles/, exportaciones/).`);
+      } else {
+        setStatus('Guardado en el navegador activado.');
+      }
+    },
+  });
+};
+
 const resyncStudioOnReturn = (ev) => {
   const hadRotate = document.documentElement.classList.contains('is-mobile-landscape-90');
   verifyOrientationBeforeSwitch();
   const hasRotate = document.documentElement.classList.contains('is-mobile-landscape-90');
   applyThemeToDocument();
-  if (!_preload) {
-    ensureScreenCornersPrompt({ onChange: handleCornerPromptChange });
-  }
+  syncStudioInitialPrompts();
   syncSavedStudioLayout();
   if (
     hadRotate !== hasRotate ||
@@ -386,12 +404,12 @@ if (await initEngine()) {
     }
 
     scheduler.start();
-    ensureScreenCornersPrompt({ onChange: handleCornerPromptChange });
+    syncStudioInitialPrompts();
     requestAnimationFrame(() => finishPageBoot());
   }
 } else if (_preload) {
   notifyPreloadReady('studio', { engineOk: false });
 } else {
-  ensureScreenCornersPrompt({ onChange: handleCornerPromptChange });
+  syncStudioInitialPrompts();
   finishPageBoot();
 }

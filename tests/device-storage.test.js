@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {
   REQUIRED_STORAGE_FOLDERS,
   readStoragePreferences,
+  hasExplicitStoragePreference,
   writeStoragePreferences,
   isCrossOriginIframe,
   getDeviceFolderCapability,
@@ -20,6 +21,9 @@ import {
   syncAllExistingToDeviceFolder,
   readProjectsFromDeviceFolder,
 } from '../editor/deviceStorage.js';
+import { ensureInitialStoragePrompt } from '../editor/ui/storagePrompt.js';
+import fs from 'node:fs';
+import path from 'node:path';
 
 function createMemoryStorage() {
   const map = new Map();
@@ -392,4 +396,193 @@ test('cross-origin iframe blocks showDirectoryPicker cleanly without throwing Se
   assert.equal(fallbackRes.ok, true);
   assert.equal(fallbackRes.folderName, 'AndroidDocs');
 });
+
+test('hasExplicitStoragePreference distinguishes unconfigured users from explicit choices', () => {
+  const mem = createMemoryStorage();
+  assert.equal(hasExplicitStoragePreference(mem), false);
+
+  mem.setItem('made3d_storage_mode_v1', 'not-json');
+  assert.equal(hasExplicitStoragePreference(mem), false);
+
+  writeStoragePreferences({ mode: 'browser' }, mem);
+  assert.equal(hasExplicitStoragePreference(mem), true);
+
+  writeStoragePreferences({ mode: 'folder', folderName: 'MiCarpeta' }, mem);
+  assert.equal(hasExplicitStoragePreference(mem), true);
+});
+
+test('ensureInitialStoragePrompt asks unconfigured users, highlights folder as Recomendado, and creates subfolders on folder choice', async () => {
+  function createMockDom() {
+    const doc = {
+      head: null,
+      body: null,
+      createElement: null,
+      getElementById: null,
+    };
+    const makeEl = (tagName = 'div') => {
+      const attrs = new Map();
+      const listeners = new Map();
+      const el = {
+        tagName: String(tagName).toUpperCase(),
+        id: '',
+        className: '',
+        hidden: false,
+        disabled: false,
+        href: '',
+        textContent: '',
+        style: {},
+        children: [],
+        dataset: {},
+        ownerDocument: doc,
+        classList: {
+          toggle: () => {},
+          remove: () => {},
+          add: () => {},
+        },
+        setAttribute: (k, v) => attrs.set(k, String(v)),
+        getAttribute: (k) => attrs.get(k) ?? null,
+        appendChild: (child) => {
+          el.children.push(child);
+          return child;
+        },
+        addEventListener: (type, fn) => {
+          if (!listeners.has(type)) listeners.set(type, new Set());
+          listeners.get(type).add(fn);
+        },
+        async trigger(type) {
+          for (const fn of listeners.get(type) || []) {
+            await fn({ type, target: el });
+          }
+        },
+        querySelector: (sel) => el._selectors?.get(sel) || null,
+        set innerHTML(val) {
+          el._innerHTML = String(val);
+          if (el.id === 'm3d-storage-setup-modal') {
+            const folderBtn = makeEl('button');
+            folderBtn.id = 'btn-initial-storage-folder';
+            const browserBtn = makeEl('button');
+            browserBtn.id = 'btn-initial-storage-browser';
+            const statusEl = makeEl('p');
+            statusEl.id = 'm3d-storage-status';
+            el._selectors = new Map([
+              ['#btn-initial-storage-folder', folderBtn],
+              ['#btn-initial-storage-browser', browserBtn],
+              ['#m3d-storage-status', statusEl],
+            ]);
+          }
+        },
+        get innerHTML() {
+          return el._innerHTML || '';
+        },
+      };
+      return el;
+    };
+    doc.head = makeEl('head');
+    doc.body = makeEl('body');
+    doc.createElement = (tag) => makeEl(tag);
+    doc.getElementById = (id) =>
+      doc.body.children.find((c) => c.id === id) ||
+      doc.head.children.find((c) => c.id === id) ||
+      null;
+    return doc;
+  }
+
+  // 1) Skips in preload mode
+  const mem1 = createMemoryStorage();
+  const docPreload = createMockDom();
+  const preloadModal = ensureInitialStoragePrompt({
+    doc: docPreload,
+    win: { location: { search: '?made3d_preload=1', href: 'https://example.test/' } },
+    storage: mem1,
+  });
+  assert.equal(preloadModal, null);
+
+  // 2) Choosing browser persists choice and suppresses future prompts
+  const docBrowser = createMockDom();
+  let browserSelected = null;
+  const winBrowser = {
+    location: { search: '', href: 'https://example.test/' },
+    showDirectoryPicker: async () => createMockDirectoryHandle('Ignored'),
+    addEventListener: () => {},
+  };
+  winBrowser.self = winBrowser;
+  winBrowser.top = winBrowser;
+
+  const modal1 = ensureInitialStoragePrompt({
+    doc: docBrowser,
+    win: winBrowser,
+    storage: mem1,
+    onSelect: (res) => {
+      browserSelected = res;
+    },
+  });
+  assert.ok(modal1);
+  assert.match(modal1.innerHTML, /Recomendado/);
+  assert.match(modal1.innerHTML, /Por qué es mejor guardarlo en una carpeta/);
+  assert.equal(/pestaña nueva/i.test(modal1.innerHTML), false);
+  assert.match(modal1.innerHTML, /proyectos\/.*controles\/.*exportaciones\//);
+
+  await modal1.querySelector('#btn-initial-storage-browser').trigger('click');
+  assert.equal(modal1.hidden, true);
+  assert.equal(browserSelected?.mode, 'browser');
+  assert.equal(hasExplicitStoragePreference(mem1), true);
+  assert.equal(readStoragePreferences(mem1).mode, 'browser');
+
+  assert.equal(
+    ensureInitialStoragePrompt({ doc: docBrowser, win: winBrowser, storage: mem1 }),
+    null
+  );
+
+  // 3) Choosing folder picks directory, creates subfolders, syncs projects/controls, and persists folder mode
+  const mem2 = createMemoryStorage();
+  const docFolder = createMockDom();
+  const mockRoot = createMockDirectoryHandle('MisModelos3D');
+  let folderSelected = null;
+  const winFolder = {
+    location: { search: '', href: 'https://example.test/' },
+    showDirectoryPicker: async () => mockRoot,
+    addEventListener: () => {},
+  };
+  winFolder.self = winFolder;
+  winFolder.top = winFolder;
+
+  const modal2 = ensureInitialStoragePrompt({
+    doc: docFolder,
+    win: winFolder,
+    storage: mem2,
+    listProjectsFn: async () => [{ id: 'p_init', name: 'Cubo Demo', sceneData: { nodes: [] } }],
+    saveProjectFn: async (p) => p,
+    readLayoutProfilesFn: (mode) => ({
+      activeProfileId: 'default',
+      profiles: [{ id: 'default', name: 'Predeterminado', mode }],
+    }),
+    pickFolderFn: ({ win, storage }) =>
+      pickDeviceFolderAndPrepare({ win, storage, persistHandle: false }),
+    onSelect: (res) => {
+      folderSelected = res;
+    },
+  });
+  assert.ok(modal2);
+
+  await modal2.querySelector('#btn-initial-storage-folder').trigger('click');
+  assert.equal(modal2.hidden, true);
+  assert.equal(folderSelected?.mode, 'folder');
+  assert.equal(folderSelected?.folderName, 'MisModelos3D');
+  assert.equal(readStoragePreferences(mem2).mode, 'folder');
+  assert.equal(mockRoot._dirs.get('proyectos')._files.size, 1);
+  assert.equal(mockRoot._dirs.get('controles')._files.size, 2);
+  assert.equal(mockRoot._dirs.has('exportaciones'), true);
+
+  // 4) Integration wiring check across entry points and settings
+  const rootDir = path.resolve('.');
+  const projectsJs = fs.readFileSync(path.join(rootDir, 'projects.js'), 'utf8');
+  const appJs = fs.readFileSync(path.join(rootDir, 'app.js'), 'utf8');
+  const settingsHtml = fs.readFileSync(path.join(rootDir, 'settings.html'), 'utf8');
+  const swJs = fs.readFileSync(path.join(rootDir, 'sw.js'), 'utf8');
+  assert.match(projectsJs, /ensureInitialStoragePrompt/);
+  assert.match(appJs, /ensureInitialStoragePrompt/);
+  assert.match(settingsHtml, /Carpeta del dispositivo \(Recomendado\)/);
+  assert.match(swJs, /storagePrompt\.js/);
+});
+
 

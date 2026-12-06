@@ -1,4 +1,4 @@
-const CACHE_NAME = 'made3d-studio-static-v11';
+const CACHE_NAME = 'made3d-studio-static-v12';
 
 const CORE_PRECACHE_ASSETS = [
   './',
@@ -30,6 +30,7 @@ const CORE_PRECACHE_ASSETS = [
   './editor/ui/pageTransition.js',
   './editor/ui/mobileLandscape.js',
   './editor/ui/pwa.js',
+  './editor/ui/storagePrompt.js',
   './editor/ui/themePreferences.js',
   './editor/ui/layoutConfig.js',
   './editor/ui/scrollbars.js',

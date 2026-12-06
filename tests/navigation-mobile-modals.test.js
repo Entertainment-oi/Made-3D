@@ -1371,3 +1371,36 @@ test('Beta branding appears across titles, headers, boot loaders, PWA manifest, 
   assert.match(infoJs, /Beta/);
 });
 
+test('all SVG and PWA icon references resolve directly to existing files in public/ for GitHub Pages and Vite', () => {
+  for (const page of ['index.html', 'studio.html', 'settings.html']) {
+    const html = readRoot(page);
+    assert.match(html, /href="\.\/public\/icon\.svg"/, `${page} favicon must point to ./public/icon.svg`);
+    assert.match(html, /href="\.\/public\/apple-touch-icon\.png"/, `${page} apple-touch-icon must point to ./public/apple-touch-icon.png`);
+    assert.match(html, /src="\.\/public\/icon\.svg"/, `${page} logo img must point to ./public/icon.svg`);
+    assert.doesNotMatch(html, /(href|src)="\.\/(icon\.svg|apple-touch-icon\.png)"/, `${page} must not use missing root icon paths`);
+  }
+
+  const manifestJson = JSON.parse(readRoot('manifest.json'));
+  for (const icon of manifestJson.icons || []) {
+    assert.ok(icon.src.startsWith('public/'), `manifest icon ${icon.src} must point to public/`);
+    assert.equal(fs.existsSync(path.join(ROOT_DIR, icon.src)), true, `Missing manifest icon file ${icon.src}`);
+  }
+
+  const swCode = readRoot('sw.js');
+  for (const asset of [
+    './public/icon.svg',
+    './public/apple-touch-icon.png',
+    './public/pwa-192x192.png',
+    './public/pwa-512x512.png',
+    './public/pwa-maskable-512x512.png',
+  ]) {
+    assert.ok(swCode.includes(`'${asset}'`), `sw.js must precache ${asset}`);
+    assert.equal(fs.existsSync(path.join(ROOT_DIR, asset.slice(2))), true, `Missing precached file ${asset}`);
+  }
+
+  const viteCode = readRoot('vite.config.js');
+  assert.match(viteCode, /made3d-public-icons/);
+  assert.match(viteCode, /src:\s*'public\/pwa-192x192\.png'/);
+});
+
+

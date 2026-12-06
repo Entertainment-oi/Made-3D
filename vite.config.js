@@ -1,14 +1,73 @@
+import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const PUBLIC_ICON_FILES = [
+  'icon.svg',
+  'apple-touch-icon.png',
+  'pwa-192x192.png',
+  'pwa-512x512.png',
+  'pwa-maskable-512x512.png',
+];
+
+function getIconMimeType(filename) {
+  if (filename.endsWith('.svg')) return 'image/svg+xml; charset=utf-8';
+  if (filename.endsWith('.png')) return 'image/png';
+  return 'application/octet-stream';
+}
 
 export default defineConfig(() => {
   return {
     base: './',
+    publicDir: false,
     plugins: [
+      {
+        name: 'made3d-public-icons',
+        configureServer(server) {
+          server.middlewares.use((req, res, next) => {
+            if ((req.method !== 'GET' && req.method !== 'HEAD') || !req.url) {
+              next();
+              return;
+            }
+            const [pathname] = req.url.split('?');
+            const cleanPath = String(pathname || '').replace(/^\/+/, '');
+            const iconName = cleanPath.startsWith('public/')
+              ? cleanPath.slice('public/'.length)
+              : cleanPath;
+            if (!PUBLIC_ICON_FILES.includes(iconName)) {
+              next();
+              return;
+            }
+            const filePath = path.resolve(__dirname, 'public', iconName);
+            if (!fs.existsSync(filePath)) {
+              next();
+              return;
+            }
+            res.statusCode = 200;
+            res.setHeader('Content-Type', getIconMimeType(iconName));
+            res.setHeader('Cache-Control', 'no-cache');
+            if (req.method === 'HEAD') {
+              res.end();
+              return;
+            }
+            res.end(fs.readFileSync(filePath));
+          });
+        },
+        generateBundle() {
+          for (const iconName of PUBLIC_ICON_FILES) {
+            const filePath = path.resolve(__dirname, 'public', iconName);
+            if (!fs.existsSync(filePath)) continue;
+            this.emitFile({
+              type: 'asset',
+              fileName: `public/${iconName}`,
+              source: fs.readFileSync(filePath),
+            });
+          }
+        },
+      },
       {
         name: 'made3d-dev-css-mime-guard',
         apply: 'serve',
@@ -48,13 +107,7 @@ export default defineConfig(() => {
         injectRegister: false,
         filename: 'sw.js',
         manifestFilename: 'manifest.json',
-        includeAssets: [
-          'icon.svg',
-          'apple-touch-icon.png',
-          'pwa-192x192.png',
-          'pwa-512x512.png',
-          'pwa-maskable-512x512.png',
-        ],
+        includeAssets: [],
         manifest: {
           id: './',
           name: 'Made3D Studio Beta',
@@ -69,19 +122,19 @@ export default defineConfig(() => {
           lang: 'es',
           icons: [
             {
-              src: 'pwa-192x192.png',
+              src: 'public/pwa-192x192.png',
               sizes: '192x192',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: 'pwa-512x512.png',
+              src: 'public/pwa-512x512.png',
               sizes: '512x512',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: 'pwa-maskable-512x512.png',
+              src: 'public/pwa-maskable-512x512.png',
               sizes: '512x512',
               type: 'image/png',
               purpose: 'maskable',

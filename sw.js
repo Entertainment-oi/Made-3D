@@ -1,4 +1,4 @@
-const CACHE_NAME = 'made3d-studio-static-v14';
+const CACHE_NAME = 'made3d-studio-static-v15';
 
 const CORE_PRECACHE_ASSETS = [
   './',
@@ -6,11 +6,11 @@ const CORE_PRECACHE_ASSETS = [
   './studio.html',
   './settings.html',
   './manifest.json',
-  './icon.svg',
-  './apple-touch-icon.png',
-  './pwa-192x192.png',
-  './pwa-512x512.png',
-  './pwa-maskable-512x512.png',
+  './public/icon.svg',
+  './public/apple-touch-icon.png',
+  './public/pwa-192x192.png',
+  './public/pwa-512x512.png',
+  './public/pwa-maskable-512x512.png',
   './pages/projects.css',
   './pages/settings.css',
   './pages/style.css',

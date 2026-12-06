@@ -575,8 +575,8 @@ test('ensureInitialStoragePrompt asks unconfigured users, highlights folder as R
 
   // 4) Integration wiring check across entry points and settings
   const rootDir = path.resolve('.');
-  const projectsJs = fs.readFileSync(path.join(rootDir, 'projects.js'), 'utf8');
-  const appJs = fs.readFileSync(path.join(rootDir, 'app.js'), 'utf8');
+  const projectsJs = fs.readFileSync(path.join(rootDir, 'pages/projects.js'), 'utf8');
+  const appJs = fs.readFileSync(path.join(rootDir, 'pages/app.js'), 'utf8');
   const settingsHtml = fs.readFileSync(path.join(rootDir, 'settings.html'), 'utf8');
   const swJs = fs.readFileSync(path.join(rootDir, 'sw.js'), 'utf8');
   assert.match(projectsJs, /ensureInitialStoragePrompt/);

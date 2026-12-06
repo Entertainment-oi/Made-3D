@@ -152,7 +152,7 @@ test('inline <head> theme bootstrap in index.html, studio.html, and settings.htm
 });
 
 test('boot loader styles use theme variables instead of hardcoded amber or dark background', () => {
-  const files = ['projects.css', 'settings.css', 'styles/mobile-landscape.css'];
+  const files = ['pages/projects.css', 'pages/settings.css', 'styles/mobile-landscape.css'];
   for (const relPath of files) {
     const css = fs.readFileSync(path.join(ROOT_DIR, relPath), 'utf8');
     const blockMatch = css.match(/\.app-boot-loader\s*\{([^}]*)\}/);
@@ -174,8 +174,8 @@ test('stylesheets do not hardcode amber tint or #fde68a outside :root token defa
     'styles/mobile-landscape.css',
     'styles/web-controls.css',
     'styles/layout-editor.css',
-    'projects.css',
-    'settings.css',
+    'pages/projects.css',
+    'pages/settings.css',
   ];
   for (const relPath of cssFiles) {
     const css = fs.readFileSync(path.join(ROOT_DIR, relPath), 'utf8');

@@ -558,14 +558,14 @@ test('HTML pages hoist all modals/overlays out of rotated shells and do not dele
 });
 
 test('CSS rotated modals, topbar flex layout, and portrait media scoping prevent clipping and 180° flips', () => {
-  const projectsCss = readRoot('projects.css');
+  const projectsCss = readRoot('pages/projects.css');
   assert.match(
     projectsCss,
     /html\.is-mobile-landscape-90 \.hub-modal,\s*html\.is-mobile-landscape-90 \.drop-overlay\s*\{[^}]*position:\s*fixed;[^}]*transform:\s*translate3d\(100vw,\s*0,\s*0\)\s*rotate\(90deg\);[^}]*backdrop-filter:\s*none;/s
   );
   assert.match(projectsCss, /html:not\(\.is-mobile-landscape-90\) \.hub-header-actions/);
 
-  const settingsCss = readRoot('settings.css');
+  const settingsCss = readRoot('pages/settings.css');
   assert.match(
     settingsCss,
     /html\.is-mobile-landscape-90 \.hub-modal\s*\{[^}]*position:\s*fixed;[^}]*transform:\s*translate3d\(100vw,\s*0,\s*0\)\s*rotate\(90deg\);[^}]*backdrop-filter:\s*none;/s
@@ -733,7 +733,7 @@ test('inline <head> boot scripts restore rounded-corner safe-area vars on phone 
 });
 
 test('CSS safe-area rounded-corner minimums protect corner buttons on all pages', () => {
-  for (const cssPath of ['projects.css', 'settings.css', 'styles/base.css']) {
+  for (const cssPath of ['pages/projects.css', 'pages/settings.css', 'styles/base.css']) {
     const css = readRoot(cssPath);
     assert.match(css, /html\.is-mobile-phone\s*\{[\s\S]*--safe-bar-top:\s*max\(var\(--safe-env-top\),\s*12px\);/);
     assert.match(css, /html\.is-mobile-landscape-90\s*\{[\s\S]*--safe-bar-top:\s*max\(var\(--safe-env-right\),\s*12px\);/);
@@ -935,14 +935,14 @@ test('service worker bumps cache version past v6, purges stale workbox caches, b
   assert.match(viteCode, /ignoreURLParametersMatching:[\s\S]*\/\^new\$\//);
 });
 
-test('app.js and settings.js initialize orientation and safe-area sync before async init or early events', () => {
-  const appCode = readRoot('app.js');
+test('pages/app.js and pages/settings.js initialize orientation and safe-area sync before async init or early events', () => {
+  const appCode = readRoot('pages/app.js');
   const verifyIdx = appCode.indexOf('verifyOrientationBeforeSwitch();');
   const initEngineIdx = appCode.indexOf('await initEngine()');
   assert.ok(verifyIdx !== -1 && initEngineIdx !== -1 && verifyIdx < initEngineIdx);
   assert.ok(appCode.indexOf('bindSafeAreaSync(') < initEngineIdx);
 
-  const settingsCode = readRoot('settings.js');
+  const settingsCode = readRoot('pages/settings.js');
   const preloadDeclIdx = settingsCode.indexOf('const _preload = isPreloadMode();');
   const resyncUseIdx = settingsCode.indexOf('const resyncSettingsOnReturn');
   assert.ok(preloadDeclIdx !== -1 && resyncUseIdx !== -1 && preloadDeclIdx < resyncUseIdx);
@@ -1313,14 +1313,14 @@ test('sw.js preserves CSS Accept headers, rejects non-CSS MIME in cache, and vit
   let installPromise = Promise.resolve();
   listeners.get('install')({ waitUntil: (p) => { installPromise = p; } });
   await installPromise;
-  const cssInstallCall = fetchCalls.find((c) => c.url.endsWith('/projects.css'));
+  const cssInstallCall = fetchCalls.find((c) => c.url.endsWith('/pages/projects.css'));
   assert.ok(cssInstallCall && cssInstallCall.accept.includes('text/css'), 'install must send Accept: text/css for CSS');
-  assert.equal(cachedEntries.has('https://aistudio.local/projects.css'), false, 'install must NOT cache text/javascript for .css');
+  assert.equal(cachedEntries.has('https://aistudio.local/pages/projects.css'), false, 'install must NOT cache text/javascript for .css');
 
   // 2) fetch must preserve Accept: text/css and recover via ?direct if a proxy/dev response returned text/javascript
   let respondPromise = null;
   listeners.get('fetch')({
-    request: new MockRequest('https://aistudio.local/projects.css', {
+    request: new MockRequest('https://aistudio.local/pages/projects.css', {
       destination: 'style',
       headers: { accept: 'text/css,*/*;q=0.1' },
     }),
@@ -1338,10 +1338,11 @@ test('settings includes Información section with Entertainment-oi creator attri
   assert.match(settingsHtml, /Creado por[\s\S]*Entertainment-oi/);
   assert.match(settingsHtml, /Entertainment-oi\/Made-3D/);
 
-  const settingsJs = readRoot('settings.js');
-  assert.match(settingsJs, /function initInfoSection\(\)/);
+  const settingsJs = readRoot('pages/settings.js');
+  const infoJs = readRoot('editor/settings/info.js');
+  assert.match(infoJs, /export function initInfoSection\(\)/);
   assert.match(settingsJs, /initInfoSection\(\);/);
-  assert.match(settingsJs, /btn-info-copy-creator/);
+  assert.match(infoJs, /btn-info-copy-creator/);
 });
 
 test('Beta branding appears across titles, headers, boot loaders, PWA manifest, and settings', () => {
@@ -1350,7 +1351,8 @@ test('Beta branding appears across titles, headers, boot loaders, PWA manifest, 
   const settingsHtml = readRoot('settings.html');
   const manifestJson = JSON.parse(readRoot('manifest.json'));
   const viteConfig = readRoot('vite.config.js');
-  const settingsJs = readRoot('settings.js');
+  const settingsJs = readRoot('pages/settings.js');
+  const infoJs = readRoot('editor/settings/info.js');
 
   assert.match(indexHtml, /<title>Made3D Studio Beta — Proyectos<\/title>/);
   assert.match(indexHtml, /class="brand-beta-badge">Beta<\/span>/);
@@ -1366,5 +1368,6 @@ test('Beta branding appears across titles, headers, boot loaders, PWA manifest, 
   assert.match(viteConfig, /name:\s*'Made3D Studio Beta'/);
   assert.match(viteConfig, /short_name:\s*'Made3D Beta'/);
   assert.match(settingsJs, /Beta/);
+  assert.match(infoJs, /Beta/);
 });
 

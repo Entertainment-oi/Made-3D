@@ -23,6 +23,7 @@ export const dom = {
   btnNavMode: el('btn-nav-mode'),
   modeBtnLabel: el('mode-btn-label'),
   btnRefreshCam: el('btn-refresh-camera'),
+  btnNavTutorial: el('btn-nav-tutorial'),
   btnNavSettings: el('btn-nav-settings'),
   btnNavOutliner: el('btn-nav-outliner'),
   popoverBackdrop: el('popover-backdrop'),

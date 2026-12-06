@@ -21,7 +21,6 @@ export const ui = {
   btnImport: document.getElementById('btn-import-files'),
   btnEmptyNew: document.getElementById('btn-empty-new'),
   btnEmptyImport: document.getElementById('btn-empty-import'),
-  btnBackStudio: document.getElementById('btn-back-studio'),
   importInput: document.getElementById('project-import-input'),
   dropOverlay: document.getElementById('drop-overlay'),
   toast: document.getElementById('hub-toast'),

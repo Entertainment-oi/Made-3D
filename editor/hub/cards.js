@@ -20,18 +20,6 @@ import {
   buildCardMetaText,
 } from './state.js';
 
-export function syncBackToStudioLink() {
-  if (!ui.btnBackStudio) return;
-  const activeExists = state.activeId && state.projects.some((p) => p.id === state.activeId);
-  if (activeExists) {
-    ui.btnBackStudio.href = `./studio.html?project=${encodeURIComponent(state.activeId)}`;
-  } else if (state.projects.length > 0) {
-    ui.btnBackStudio.href = `./studio.html?project=${encodeURIComponent(state.projects[0].id)}`;
-  } else {
-    ui.btnBackStudio.href = './studio.html?new=1';
-  }
-}
-
 export function renderStats() {
   if (!ui.stats) return;
   const total = state.projects.length;
@@ -193,7 +181,6 @@ export function createProjectCard(project) {
 export function renderProjects() {
   state.activeId = getActiveProjectId();
   renderStats();
-  syncBackToStudioLink();
 
   const items = getFilteredAndSortedProjects();
   ui.grid.innerHTML = '';

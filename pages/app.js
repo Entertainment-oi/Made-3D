@@ -1,5 +1,5 @@
-import { SkeletonHelper } from './src/modules/rigging.js';
-import { dom, setStatus } from './editor/dom.js';
+import { SkeletonHelper } from '../src/modules/rigging.js';
+import { dom, setStatus } from '../editor/dom.js';
 import {
   clock,
   viewport,
@@ -10,20 +10,21 @@ import {
   sculpt,
   edit,
   paint,
+  rig,
   debug,
   timeline,
   getCameraMeta,
   isDescendantOrSelf,
-} from './editor/store.js';
-import { SystemScheduler } from './editor/loop.js';
-import { history } from './editor/history.js';
+} from '../editor/store.js';
+import { SystemScheduler } from '../editor/loop.js';
+import { history } from '../editor/history.js';
 import {
   initEngine,
   selectObject,
   syncCameraHelperSelection,
   resizeRenderer,
   syncDetailMapsCameraState,
-} from './editor/viewport.js';
+} from '../editor/viewport.js';
 import {
   updateViewfinderOverlay,
   exitCameraView,
@@ -31,30 +32,32 @@ import {
   updateVideoRecordingUI,
   updateCameraViewControlSession,
   flushPendingCameraControlSession,
-} from './editor/cameraView.js';
+} from '../editor/cameraView.js';
 import {
+  setSculptMode,
   syncSculptUI,
   renderSculptOverlay,
-} from './editor/sculptController.js';
+} from '../editor/sculptController.js';
 import {
   setPaintMode,
   syncPaintUI,
   renderPaintOverlay,
-} from './editor/paintController.js';
+} from '../editor/paintController.js';
 import {
   setEditMode,
   syncEditUI,
   renderEditOverlay,
-} from './editor/editController.js';
+} from '../editor/editController.js';
 import {
   setRigMode,
   syncRigUI,
   renderRigOverlay,
   ensureRigWeightPaintRestored,
-} from './editor/rigController.js';
+} from '../editor/rigController.js';
+import { isIkSetupActive } from '../editor/rig/ikSetup.js';
 import {
   initStudioProject,
-} from './editor/projectController.js';
+} from '../editor/projectController.js';
 import {
   bindUI,
   syncSelectedUI,
@@ -62,36 +65,38 @@ import {
   syncAnimatedInspectorValues,
   syncAnimatedSettingsLights,
   renderObjectList,
-} from './editor/inspectorUI.js';
+} from '../editor/inspectorUI.js';
 import {
   isPreloadMode,
   notifyPreloadReady,
   finishPageBoot,
   verifyOrientationBeforeSwitch,
-} from './editor/ui/pageTransition.js';
+} from '../editor/ui/pageTransition.js';
 import {
   bindSafeAreaSync,
   SAFE_AREA_STORAGE_KEY,
   SCREEN_CORNERS_STORAGE_KEY,
   ensureScreenCornersPrompt,
-} from './editor/ui/safeArea.js';
+} from '../editor/ui/safeArea.js';
 import {
   applyThemeToDocument,
   syncThemeAcrossTabs,
-} from './editor/ui/themePreferences.js';
-import { initPWA } from './editor/ui/pwa.js';
-import { ensureInitialStoragePrompt } from './editor/ui/storagePrompt.js';
+} from '../editor/ui/themePreferences.js';
+import { initPWA } from '../editor/ui/pwa.js';
+import { ensureInitialStoragePrompt } from '../editor/ui/storagePrompt.js';
+import { initStudioTutorials } from '../editor/ui/tutorial.js';
+import { closeAllPopovers, syncAppModeUI } from '../editor/ui/popovers.js';
 import {
   applyLayoutConfigToDom,
   readLayoutConfig,
   getEffectiveStudioLayoutMode,
   LAYOUT_CONFIG_STORAGE_PREFIX,
   LAYOUT_PROFILES_STORAGE_PREFIX,
-} from './editor/ui/layoutConfig.js';
+} from '../editor/ui/layoutConfig.js';
 import {
   getLayoutEditorMode,
   initLayoutEditor,
-} from './editor/ui/layoutEditor.js';
+} from '../editor/ui/layoutEditor.js';
 import {
   bindAnimationUI,
   syncAnimationUI,
@@ -102,7 +107,7 @@ import {
   captureAnimStateSnapshot,
   restoreAnimStateSnapshot,
   setAnimationHooks,
-} from './editor/animationController.js';
+} from '../editor/animationController.js';
 
 applyThemeToDocument();
 syncThemeAcrossTabs();
@@ -302,6 +307,56 @@ const handleCornerPromptChange = () => {
   requestAnimationFrame(() => resizeRenderer());
 };
 
+const activateTutorialSection = (sectionId) => {
+  closeAllPopovers();
+  if (sectionId === 'studio') {
+    if (edit.active) setEditMode(false);
+    if (sculpt.active) setSculptMode(false);
+    if (paint.active) setPaintMode(false);
+    if (rig.active) setRigMode(false);
+    syncAppModeUI('pose');
+    return true;
+  }
+  if (sectionId === 'animacion') {
+    if (edit.active) setEditMode(false);
+    if (sculpt.active) setSculptMode(false);
+    if (paint.active) setPaintMode(false);
+    if (rig.active) setRigMode(false);
+    syncAppModeUI('animacion');
+    return true;
+  }
+  if (sectionId === 'modelar') {
+    setSculptMode(true);
+    return Boolean(sculpt.active);
+  }
+  if (sectionId === 'edicion') {
+    setEditMode(true);
+    return Boolean(edit.active);
+  }
+  if (sectionId === 'pintar') {
+    setPaintMode(true);
+    return Boolean(paint.active);
+  }
+  if (sectionId === 'esqueleto') {
+    setRigMode(true);
+    return Boolean(
+      rig.active ||
+        isIkSetupActive() ||
+        (dom.rigModeChoiceModal && !dom.rigModeChoiceModal.hidden)
+    );
+  }
+  return true;
+};
+
+const studioTutorials =
+  !_preload && !_layoutEditorMode
+    ? initStudioTutorials({
+        triggerBtn: dom.btnNavTutorial,
+        activateSection: activateTutorialSection,
+        getActiveMode: () => viewport.appMode || 'pose',
+      })
+    : null;
+
 const syncStudioInitialPrompts = () => {
   if (_preload || _layoutEditorMode) return;
   const cornersModal = ensureScreenCornersPrompt({
@@ -309,7 +364,7 @@ const syncStudioInitialPrompts = () => {
     onSelect: () => syncStudioInitialPrompts(),
   });
   if (cornersModal) return;
-  ensureInitialStoragePrompt({
+  const storageModal = ensureInitialStoragePrompt({
     onSelect: (res) => {
       if (res?.mode === 'folder') {
         const folderLabel = res.folderName ? `"${res.folderName}"` : 'del dispositivo';
@@ -317,8 +372,11 @@ const syncStudioInitialPrompts = () => {
       } else {
         setStatus('Guardado en el navegador activado.');
       }
+      studioTutorials?.maybeShowWelcome();
     },
   });
+  if (storageModal) return;
+  studioTutorials?.maybeShowWelcome();
 };
 
 const resyncStudioOnReturn = (ev) => {

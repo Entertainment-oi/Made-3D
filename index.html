@@ -214,7 +214,7 @@
         } catch (_) {}
       })();
     </script>
-    <link rel="stylesheet" href="./projects.css" />
+    <link rel="stylesheet" href="./pages/projects.css" />
   </head>
   <body>
     <div id="app-boot-loader" class="app-boot-loader" role="status" aria-live="polite" aria-label="Cargando gestor de proyectos">
@@ -277,12 +277,19 @@
             <span>Nuevo proyecto</span>
           </button>
 
-          <a id="btn-back-studio" href="./studio.html" class="hub-btn">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M15 18l-6-6 6-6" />
+          <button
+            type="button"
+            id="btn-hub-tutorial"
+            class="hub-btn hub-gear-btn"
+            title="Tutoriales y guías paso a paso"
+            aria-label="Tutoriales"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
+              <line x1="12" y1="17" x2="12.01" y2="17" />
             </svg>
-            <span class="hub-btn-label-hide-sm">Ir al estudio</span>
-          </a>
+          </button>
 
           <a
             href="./settings.html"
@@ -514,6 +521,6 @@
 
     <div id="hub-toast" class="hub-toast" role="status" aria-live="polite" hidden></div>
 
-    <script type="module" src="./projects.js"></script>
+    <script type="module" src="./pages/projects.js"></script>
   </body>
 </html>

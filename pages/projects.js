@@ -1,34 +1,35 @@
-import { bindRangeControls } from './editor/ui/rangeControls.js';
-import { bindWebControls } from './editor/ui/webControls.js';
-import { bindVirtualKeyboard } from './editor/ui/virtualKeyboard.js';
-import { bindScrollbars } from './editor/ui/scrollbars.js';
+import { bindRangeControls } from '../editor/ui/rangeControls.js';
+import { bindWebControls } from '../editor/ui/webControls.js';
+import { bindVirtualKeyboard } from '../editor/ui/virtualKeyboard.js';
+import { bindScrollbars } from '../editor/ui/scrollbars.js';
 import {
   isPreloadMode,
   notifyPreloadReady,
   finishPageBoot,
   navigateWithPreload,
   verifyOrientationBeforeSwitch,
-} from './editor/ui/pageTransition.js';
+} from '../editor/ui/pageTransition.js';
 import {
   bindSafeAreaSync,
   SAFE_AREA_STORAGE_KEY,
   SCREEN_CORNERS_STORAGE_KEY,
   ensureScreenCornersPrompt,
-} from './editor/ui/safeArea.js';
+} from '../editor/ui/safeArea.js';
 import {
   applyThemeToDocument,
   syncThemeAcrossTabs,
-} from './editor/ui/themePreferences.js';
-import { initPWA } from './editor/ui/pwa.js';
-import { ensureInitialStoragePrompt } from './editor/ui/storagePrompt.js';
+} from '../editor/ui/themePreferences.js';
+import { initPWA } from '../editor/ui/pwa.js';
+import { ensureInitialStoragePrompt } from '../editor/ui/storagePrompt.js';
+import { initProjectsTutorials } from '../editor/ui/tutorial.js';
 import {
   ui,
   state,
   showToast,
   closeModal,
   closeAllModals,
-} from './editor/hub/state.js';
-import { renderProjects, refreshProjects } from './editor/hub/cards.js';
+} from '../editor/hub/state.js';
+import { renderProjects, refreshProjects } from '../editor/hub/cards.js';
 import {
   openNewProjectModal,
   handleCreateNewProject,
@@ -37,8 +38,8 @@ import {
   handleExportGlb,
   handleExportGltf,
   handleConfirmDelete,
-} from './editor/hub/modals.js';
-import { handleImportFiles } from './editor/hub/importExport.js';
+} from '../editor/hub/modals.js';
+import { handleImportFiles } from '../editor/hub/importExport.js';
 
 applyThemeToDocument();
 syncThemeAcrossTabs();
@@ -135,6 +136,12 @@ function bindEvents() {
     for (const h of _scrollbarHandles) h?.sync?.();
   };
 
+  const projectsTutorials = !isPreloadMode()
+    ? initProjectsTutorials({
+        triggerBtn: document.getElementById('btn-hub-tutorial'),
+      })
+    : null;
+
   const syncInitialPrompts = () => {
     if (isPreloadMode()) return;
     const cornersModal = ensureScreenCornersPrompt({
@@ -142,7 +149,7 @@ function bindEvents() {
       onSelect: () => syncInitialPrompts(),
     });
     if (cornersModal) return;
-    ensureInitialStoragePrompt({
+    const storageModal = ensureInitialStoragePrompt({
       onSelect: async (res) => {
         if (res?.mode === 'folder') {
           await refreshProjects();
@@ -152,8 +159,11 @@ function bindEvents() {
           showToast('Guardado en el navegador activado.');
         }
         requestAnimationFrame(syncAllScrollbars);
+        projectsTutorials?.maybeShowWelcome();
       },
     });
+    if (storageModal) return;
+    projectsTutorials?.maybeShowWelcome();
   };
 
   const resyncOnReturn = (ev) => {
@@ -186,18 +196,6 @@ function bindEvents() {
       message: 'Abriendo configuración...',
       preloadMessage: 'Verificando orientación y cargando configuración...',
       nextBootMessage: 'Abriendo configuración...',
-    });
-  });
-
-  ui.btnBackStudio?.addEventListener('click', (e) => {
-    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-    e.preventDefault();
-    const targetHref = ui.btnBackStudio.getAttribute('href') || './studio.html';
-    void navigateWithPreload(targetHref, {
-      targetKind: 'studio',
-      message: 'Abriendo estudio 3D...',
-      preloadMessage: 'Verificando orientación y cargando escena...',
-      nextBootMessage: 'Abriendo estudio 3D...',
     });
   });
 

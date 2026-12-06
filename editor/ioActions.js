@@ -6,6 +6,7 @@ import {
   loadGLTFLoader,
   loadOBJLoader,
   loadDRACOLoader,
+  loadPrismaLoader,
   loadZipLoader,
   loadKTX2Loader,
   loadGLTFExporter,
@@ -504,6 +505,9 @@ export async function handleModelFiles(fileList) {
 
   const mainModel =
     files.find((f) => /\.(glb|gltf)$/i.test(f.name)) ||
+    files.find((f) => /\.(prisma|prisma3d)$/i.test(f.name)) ||
+    files.find((f) => /(^|\/)project\.proj$/i.test(f.relativePath || f.name)) ||
+    files.find((f) => /\.proj$/i.test(f.name)) ||
     files.find((f) => /\.drc$/i.test(f.name)) ||
     files.find((f) => /\.obj$/i.test(f.name)) ||
     null;
@@ -601,7 +605,7 @@ export async function handleModelFiles(fileList) {
   }
 
   if (!mainModel) {
-    setStatus('Selecciona un archivo .glb, .gltf, .drc, .obj, .zip, .ktx2 o imagen (.png, .jpg, .webp).', true);
+    setStatus('Selecciona un archivo .glb, .gltf, .prisma, .drc, .obj, .zip, .ktx2 o imagen (.png, .jpg, .webp).', true);
     return;
   }
 
@@ -612,7 +616,13 @@ export async function handleModelFiles(fileList) {
     let root = null;
     let clips = [];
 
-    if (/\.drc$/i.test(mainModel.name)) {
+    if (/\.(prisma|prisma3d|proj)$/i.test(mainModel.name)) {
+      const { PrismaLoader } = await loadPrismaLoader();
+      const loader = new PrismaLoader();
+      const prisma = await loader.loadFile(mainModel, extras);
+      root = prisma.scene;
+      clips = prisma.animations || [];
+    } else if (/\.drc$/i.test(mainModel.name)) {
       if (!viewport.dracoLoader) {
         const { DRACOLoader } = await loadDRACOLoader();
         viewport.dracoLoader = new DRACOLoader();

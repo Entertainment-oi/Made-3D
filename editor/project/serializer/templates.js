@@ -17,6 +17,7 @@ import {
   loadGLTFLoader,
   loadOBJLoader,
   loadDRACOLoader,
+  loadPrismaLoader,
   loadZipLoader,
   loadGLTFExporter,
 } from '../../../made3d.module.js';
@@ -348,18 +349,31 @@ export async function buildProjectFromModelFiles(fileList) {
 
   const mainModel =
     files.find((f) => /\.(glb|gltf)$/i.test(f.name)) ||
+    files.find((f) => /\.(prisma|prisma3d)$/i.test(f.name)) ||
+    files.find((f) => /(^|\/)project\.proj$/i.test(f.relativePath || f.name)) ||
+    files.find((f) => /\.proj$/i.test(f.name)) ||
     files.find((f) => /\.drc$/i.test(f.name)) ||
     files.find((f) => /\.obj$/i.test(f.name)) ||
     null;
   if (!mainModel) {
-    throw new Error('Selecciona un archivo .glb, .gltf, .drc, .obj o .zip con un modelo 3D.');
+    throw new Error('Selecciona un archivo .glb, .gltf, .prisma, .drc, .obj o .zip con un modelo 3D.');
   }
 
   const extras = files.filter((f) => f !== mainModel);
   let root = null;
   let clips = [];
+  let explicitProjectName = null;
 
-  if (/\.drc$/i.test(mainModel.name)) {
+  if (/\.(prisma|prisma3d|proj)$/i.test(mainModel.name)) {
+    const { PrismaLoader } = await loadPrismaLoader();
+    const loader = new PrismaLoader();
+    const prisma = await loader.loadFile(mainModel, extras);
+    root = prisma.scene;
+    clips = prisma.animations || [];
+    if (prisma.meta?.projectName) {
+      explicitProjectName = String(prisma.meta.projectName).trim();
+    }
+  } else if (/\.drc$/i.test(mainModel.name)) {
     const { DRACOLoader } = await loadDRACOLoader();
     const loader = new DRACOLoader();
     const geo = await loader.decodeGeometry(await mainModel.arrayBuffer());
@@ -391,7 +405,7 @@ export async function buildProjectFromModelFiles(fileList) {
       node.receiveShadow = true;
     }
   });
-  root.name = mainModel.name.replace(/\.[^.]+$/, '') || 'Modelo importado';
+  root.name = explicitProjectName || mainModel.name.replace(/\.[^.]+$/, '') || 'Modelo importado';
 
   const scene = new Scene();
   scene.add(root);

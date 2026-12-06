@@ -24,6 +24,8 @@ import {
   OBJLoader,
   KTX2Loader,
   DRACOLoader,
+  PrismaLoader,
+  ZipLoader,
   encodeDraco,
   optimizeGeometry,
   getMadeOptimizeCapabilities,
@@ -35,6 +37,7 @@ import {
   hasMadeTextureBinary,
   getMadeTextureCapabilities,
 } from '../src/modules/loaders.js';
+import { buildProjectFromModelFiles } from '../editor/project/serializer/templates.js';
 import { chooseTargetFromCaps } from '../src/libs/made-texture/made_texture.js';
 import { GLTFExporter, OBJExporter } from '../src/modules/exporters.js';
 
@@ -786,3 +789,240 @@ test('Object3D.getPrimaryMaterial, GLTFExporter y OBJExporter manejan arreglos d
   assert.ok(mtl.includes('newmtl OroArray'));
   assert.ok(mtl.includes('Kd 1.0000'));
 });
+
+function encodeTestMsgPack(val, chunks = []) {
+  if (val === null || val === undefined) {
+    chunks.push(Uint8Array.of(0xc0));
+    return chunks;
+  }
+  if (val === false) { chunks.push(Uint8Array.of(0xc2)); return chunks; }
+  if (val === true) { chunks.push(Uint8Array.of(0xc3)); return chunks; }
+  if (typeof val === 'number') {
+    if (Number.isInteger(val) && val >= 0 && val <= 127) {
+      chunks.push(Uint8Array.of(val));
+    } else {
+      const b = new ArrayBuffer(5);
+      new DataView(b).setUint8(0, 0xca);
+      new DataView(b).setFloat32(1, val, false);
+      chunks.push(new Uint8Array(b));
+    }
+    return chunks;
+  }
+  if (typeof val === 'string') {
+    const strBytes = Buffer.from(val, 'utf8');
+    if (strBytes.length <= 31) {
+      chunks.push(Uint8Array.of(0xa0 | strBytes.length));
+    } else if (strBytes.length <= 255) {
+      chunks.push(Uint8Array.of(0xd9, strBytes.length));
+    } else {
+      const hdr = new ArrayBuffer(3);
+      new DataView(hdr).setUint8(0, 0xda);
+      new DataView(hdr).setUint16(1, strBytes.length, false);
+      chunks.push(new Uint8Array(hdr));
+    }
+    chunks.push(new Uint8Array(strBytes));
+    return chunks;
+  }
+  if (Array.isArray(val)) {
+    if (val.length <= 15) {
+      chunks.push(Uint8Array.of(0x90 | val.length));
+    } else {
+      const hdr = new ArrayBuffer(3);
+      new DataView(hdr).setUint8(0, 0xdc);
+      new DataView(hdr).setUint16(1, val.length, false);
+      chunks.push(new Uint8Array(hdr));
+    }
+    for (const item of val) encodeTestMsgPack(item, chunks);
+    return chunks;
+  }
+  const keys = Object.keys(val);
+  if (keys.length <= 15) {
+    chunks.push(Uint8Array.of(0x80 | keys.length));
+  } else {
+    const hdr = new ArrayBuffer(3);
+    new DataView(hdr).setUint8(0, 0xde);
+    new DataView(hdr).setUint16(1, keys.length, false);
+    chunks.push(new Uint8Array(hdr));
+  }
+  for (const k of keys) {
+    encodeTestMsgPack(k, chunks);
+    encodeTestMsgPack(val[k], chunks);
+  }
+  return chunks;
+}
+
+function buildPrismaBinaryPayload(val) {
+  const header = Uint8Array.of(0x14, 0xd3, 0x82, 0x1b);
+  const parts = [header, ...encodeTestMsgPack(val)];
+  return Buffer.concat(parts.map((p) => Buffer.from(p)));
+}
+
+function buildTestZip(entries, { prismaMagic = false } = {}) {
+  const localParts = [];
+  const centralParts = [];
+  let offset = 0;
+
+  for (const { path, bytes } of entries) {
+    const nameBuf = Buffer.from(path, 'utf8');
+    const dataBuf = Buffer.from(bytes);
+    const localHdr = Buffer.alloc(30);
+    localHdr.writeUInt32LE(0x04034b50, 0);
+    localHdr.writeUInt16LE(20, 4);
+    localHdr.writeUInt16LE(0, 8); // store
+    localHdr.writeUInt32LE(dataBuf.length, 18);
+    localHdr.writeUInt32LE(dataBuf.length, 22);
+    localHdr.writeUInt16LE(nameBuf.length, 26);
+
+    const centralHdr = Buffer.alloc(46);
+    centralHdr.writeUInt32LE(0x02014b50, 0);
+    centralHdr.writeUInt16LE(20, 4);
+    centralHdr.writeUInt16LE(20, 6);
+    centralHdr.writeUInt16LE(0, 10);
+    centralHdr.writeUInt32LE(dataBuf.length, 20);
+    centralHdr.writeUInt32LE(dataBuf.length, 24);
+    centralHdr.writeUInt16LE(nameBuf.length, 28);
+    centralHdr.writeUInt32LE(offset, 42);
+
+    localParts.push(localHdr, nameBuf, dataBuf);
+    centralParts.push(centralHdr, nameBuf);
+    offset += 30 + nameBuf.length + dataBuf.length;
+  }
+
+  const centralBuf = Buffer.concat(centralParts);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(entries.length, 8);
+  eocd.writeUInt16LE(entries.length, 10);
+  eocd.writeUInt32LE(centralBuf.length, 12);
+  eocd.writeUInt32LE(offset, 16);
+
+  const out = Buffer.concat([...localParts, centralBuf, eocd]);
+  if (prismaMagic && out.length >= 4) {
+    out[0] = 0x60; // Firma característica de .prisma
+  }
+  return new Uint8Array(out);
+}
+
+test('PrismaLoader y ZipLoader importan archivos .prisma (con firma 0x60), materiales, texturas y animaciones', async () => {
+  const objId = '0a166150a6ca4ff3a9c7f417551c048b';
+  const matId = 'f175707c464c461eab37fd151a26f08b';
+  const clipId = '0b0f53cf14fb45daa089d5710b67e5d8';
+  const rootFolder = '44e5e3d94d6b4e45a86b8f9ab953aeb3';
+
+  const projPayload = buildPrismaBinaryPayload([
+    [1280, 720, 30, -1, -1, -1, [0.7, 0.8, 0.8, 1], [0.6, 0.7, 0.7, 1], 1, 1],
+    [
+      [
+        objId,
+        'Cubo',
+        [
+          [
+            'PTransform',
+            [
+              ['localPosition', '{"x":0.0,"y":0.0,"z":0.0}', 'Vector3'],
+              ['localEulerAnglesHint', '{"x":0.0,"y":90.0,"z":0.0}', 'Vector3'],
+              ['localScale', '{"x":1.0,"y":1.0,"z":1.0}', 'Vector3'],
+            ],
+          ],
+          [
+            'PMeshRenderer',
+            [
+              ['materials', JSON.stringify({ ids: [matId] }), 'PMaterial[]'],
+              ['isSkinned', 'False', 'Boolean'],
+            ],
+          ],
+          [
+            'Primitives.PrimitiveBox',
+            [['Segments', '{"x":1.0,"y":1.0,"z":1.0}', 'Vector3']],
+          ],
+        ],
+        null,
+        true,
+        null,
+        'preset1',
+        null,
+        true,
+      ],
+    ],
+    [
+      [
+        matId,
+        'MaterialPrueba',
+        [
+          ['color', '{"r":1.0,"g":0.5,"b":0.25,"a":1.0}', 'Color'],
+          ['texture', './res/tex.jpg', 'Texture2D'],
+          ['specular', '0.4', 'Single'],
+          ['glossiness', '0.5', 'Single'],
+          ['alpha', '1', 'Single'],
+          ['pixelBlending', 'False', 'Boolean'],
+          ['cullMode', 'Off', 'PCullMode'],
+        ],
+        'shader1',
+        'PShaderLit',
+        objId,
+      ],
+    ],
+    [
+      [objId, [[clipId, 'Animación', 0, 0, 1.0, 0, [], [0, 0, 0], 0, true, 0, null, [1, 1, 1], 1, 999999]], []],
+    ],
+    1.5,
+  ]);
+
+  const clipPayload = buildPrismaBinaryPayload([
+    clipId,
+    'Animación',
+    {
+      [`${objId}/transform.localPosition`]: [
+        [
+          [[[0, 0, 0, 0, 0, 0, 0], [1, 0, 0, 0, 0, 0, 0]], 8, 8],
+          [[[0, 0, 0, 0, 0, 0, 0], [1, 2.5, 0, 0, 0, 0, 0]], 8, 8],
+          [[[0, 0, 0, 0, 0, 0, 0], [1, 0, 0, 0, 0, 0, 0]], 8, 8],
+        ],
+        null,
+      ],
+    },
+    1.0,
+  ]);
+
+  const prismaBytes = buildTestZip(
+    [
+      { path: `${rootFolder}/.meta`, bytes: Buffer.from(JSON.stringify({ projectName: 'Cubo Prisma' })) },
+      { path: `${rootFolder}/project.proj`, bytes: projPayload },
+      { path: `${rootFolder}/clip/${clipId}.pclip`, bytes: clipPayload },
+      { path: `${rootFolder}/res/tex.jpg`, bytes: Uint8Array.of(0xff, 0xd8, 0xff, 0xd9) },
+    ],
+    { prismaMagic: true }
+  );
+
+  // ZipLoader acepta directamente archivos .prisma con firma 0x60
+  const unzipped = await new ZipLoader().parse(prismaBytes);
+  assert.equal(unzipped.length, 4);
+
+  const loader = new PrismaLoader();
+  const res = await loader.parse(prismaBytes);
+  assert.equal(res.scene.name, 'Cubo Prisma');
+  assert.equal(res.scene.children.length, 1);
+
+  const cubo = res.scene.children[0];
+  assert.equal(cubo.name, 'Cubo');
+  assert.ok(cubo.isMesh);
+  assert.equal(cubo.geometry.attributes.position.count, 24);
+  assert.equal(cubo.material.side, 'double');
+  assert.ok(cubo.material.color.r > 0.9 && cubo.material.color.g < 0.6);
+  assert.ok(cubo.material.map);
+  assert.equal(cubo.material.map.magFilter, 'nearest');
+  assert.ok(Math.abs(cubo.rotation.y - Math.PI / 2) < 1e-4);
+
+  assert.equal(res.animations.length, 1);
+  res.animations[0].evaluateAt(1.0, res.scene);
+  assert.ok(Math.abs(cubo.position.y - 2.5) < 1e-4);
+
+  // Flujo completo del gestor de proyectos (incluyendo .zip envolviendo un .prisma)
+  const outerZip = buildTestZip([{ path: 'escena.prisma', bytes: prismaBytes }]);
+  const outerFiles = await new ZipLoader().parse(outerZip);
+  const built = await buildProjectFromModelFiles(outerFiles);
+  assert.equal(built.name, 'Cubo Prisma');
+  assert.equal(built.clipCount, 1);
+  assert.equal(built.sceneData.nodes.length, 1);
+});
+

@@ -157,12 +157,18 @@ export class ZipLoader {
   }
 
   async parse(data) {
-    const bytes =
+    let bytes =
       data instanceof Uint8Array
         ? data
         : data instanceof ArrayBuffer
         ? new Uint8Array(data)
         : new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+    // Los archivos .prisma de Prisma 3D reemplazan el primer byte 'P' (0x50) del primer header ZIP por 0x60.
+    if (bytes.byteLength >= 4 && bytes[0] === 0x60 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04) {
+      const normalizedZip = bytes.slice();
+      normalizedZip[0] = 0x50;
+      bytes = normalizedZip;
+    }
     const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 
     const eocdOff = findEOCD(dv, bytes.byteLength);

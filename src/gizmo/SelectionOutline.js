@@ -660,7 +660,7 @@ export class SelectionOutline {
         if (skin) {
           mesh.skeleton.updateOnce(renderer._frame);
           const sk = mesh.skeleton;
-          const r = sk.radius + mesh.skinPad * sk.maxScale;
+          const r = Math.max(0.01, sk.radius + mesh.skinPad * sk.maxScale);
           if (!this._frustum.intersectsSphere(sk.center.x, sk.center.y, sk.center.z, r)) continue;
           this._projectSphereNdc(sk.center.x, sk.center.y, sk.center.z, r, camera, bounds);
         } else {

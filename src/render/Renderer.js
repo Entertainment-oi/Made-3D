@@ -857,10 +857,11 @@ export class Renderer {
       scene.traverse((o) => {
         if (!o) return;
         if (o.isGizmo || o.isTransformGizmo) {
-          hidden.push([o, o._vis, true]);
+          hidden.push([o, o._vis, true, o.outline]);
           o._vis = false;
+          o.outline = false;
         } else if (o.isSkeletonHelper || o.isCameraHelper || (o.isGridHelper && !includeGrid)) {
-          hidden.push([o, o.visible, false]);
+          hidden.push([o, o.visible, false, undefined]);
           o.visible = false;
         }
       });
@@ -937,9 +938,13 @@ export class Renderer {
         this.backend.endOffscreenCapture();
       }
       for (let i = 0; i < hidden.length; i++) {
-        const [o, vis, isGizmo] = hidden[i];
-        if (isGizmo) o._vis = vis;
-        else o.visible = vis;
+        const [o, vis, isGizmo, prevOutline] = hidden[i];
+        if (isGizmo) {
+          o._vis = vis;
+          if (prevOutline !== undefined) o.outline = prevOutline;
+        } else {
+          o.visible = vis;
+        }
       }
       if (camera.fov !== undefined) {
         camera.aspect = prevAspect;

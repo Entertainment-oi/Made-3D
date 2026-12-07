@@ -37,6 +37,7 @@ let _dragRow = null;
 let _dropTargetEl = null;
 let _pointerDragging = false;
 let _suppressNextClick = false;
+let _outlinerDirty = false;
 
 function isInternalHelper(node) {
   if (!node) return true;
@@ -60,22 +61,37 @@ function getVisibleChildren(node) {
   return node.children.filter((ch) => !isInternalHelper(ch));
 }
 
-function hasNonBoneDescendant(node) {
-  for (const ch of getVisibleChildren(node)) {
-    if (!ch.isBone) return true;
-    if (hasNonBoneDescendant(ch)) return true;
+function hasNonBoneDescendant(node, memo) {
+  if (!node) return false;
+  if (memo && memo.has(node)) return memo.get(node);
+  let res = false;
+  const ch = node.children;
+  if (Array.isArray(ch)) {
+    for (let i = 0; i < ch.length; i++) {
+      const c = ch[i];
+      if (isInternalHelper(c)) continue;
+      if (!c.isBone || hasNonBoneDescendant(c, memo)) {
+        res = true;
+        break;
+      }
+    }
   }
-  return false;
+  if (memo) memo.set(node, res);
+  return res;
 }
 
-function isNodeExpanded(node, children) {
+function isNodeExpanded(node, children, memo) {
   if (!children.length) return false;
   if (_collapsedNodes.has(node)) return !_collapsedNodes.get(node);
   if (sceneStore.selected && sceneStore.selected !== node && isDescendantOrSelf(sceneStore.selected, node)) {
     return true;
   }
   if (node.isBone) {
-    return children.some((ch) => !ch.isBone || hasNonBoneDescendant(ch));
+    for (let i = 0; i < children.length; i++) {
+      const ch = children[i];
+      if (!ch.isBone || hasNonBoneDescendant(ch, memo)) return true;
+    }
+    return false;
   }
   return true;
 }
@@ -231,8 +247,19 @@ function startInlineRename(obj, nameSpan) {
   input.addEventListener('blur', () => commit(true));
 }
 
+export function renderObjectListIfDirty() {
+  if (_outlinerDirty) {
+    renderObjectList();
+  }
+}
+
 export function renderObjectList() {
   if (!dom.objectList) return;
+  if (dom.menuOutliner && dom.menuOutliner.hidden) {
+    _outlinerDirty = true;
+    return;
+  }
+  _outlinerDirty = false;
   dom.objectList.innerHTML = '';
 
   const roots = getRootObjects();
@@ -245,10 +272,11 @@ export function renderObjectList() {
   }
 
   const isMulti = sceneStore.selectedList.length > 1 || Boolean(viewport.gizmo?.multiSelectMode);
+  const nonBoneMemo = new WeakMap();
 
   const appendNodeRow = (obj, depth) => {
     const children = getVisibleChildren(obj);
-    const expanded = isNodeExpanded(obj, children);
+    const expanded = isNodeExpanded(obj, children, nonBoneMemo);
     const isSel = obj === sceneStore.selected || sceneStore.selectedList.includes(obj);
 
     const isVisible = obj.isLight ? isLightEnabled(obj) : obj.visible !== false;

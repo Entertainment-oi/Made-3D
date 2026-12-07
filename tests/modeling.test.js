@@ -39,7 +39,7 @@ import {
   weldObjectMesh,
 } from '../src/modules/modeling.js';
 import { Sculptor, SCULPT_TOOLS } from '../src/modules/sculpt.js';
-import { drawLightsOverlay, SelectionOutline, GizmoRenderer2D, beginDrag } from '../src/modules/gizmo.js';
+import { drawLightsOverlay, SelectionOutline, GizmoBase, GizmoRenderer2D, beginDrag } from '../src/modules/gizmo.js';
 
 function countNonFlatEdges(em) {
   return em.getEdges().filter((e) => e.faces.length !== 2).length;
@@ -1455,4 +1455,82 @@ test('catmullClarkStep interpola UVs por esquina de cara sin desgarrar ni invert
     assert.ok(Math.abs(area2) > 1e-4, `Cara ${fi} no debe colapsar UVs por costura`);
   }
 });
+
+test('GizmoBase soporta outlinerMode "gpu" y outlineWhenHidden manteniendo modo "canvas" por defecto', () => {
+  const noop = () => {};
+  const fakeDom = {
+    clientWidth: 800,
+    clientHeight: 450,
+    width: 800,
+    height: 450,
+    offsetLeft: 0,
+    offsetTop: 0,
+    style: {},
+    parentNode: null,
+    addEventListener: noop,
+    removeEventListener: noop,
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, height: 450 }),
+  };
+  const fakeOverlay = {
+    width: 800,
+    height: 450,
+    style: {},
+    getContext: () => ({
+      setTransform: noop,
+      clearRect: noop,
+      save: noop,
+      restore: noop,
+      beginPath: noop,
+      arc: noop,
+      fill: noop,
+      stroke: noop,
+      setLineDash: noop,
+    }),
+  };
+  const cam = new PerspectiveCamera(50, 16 / 9, 0.1, 100);
+  cam.position.set(0, 2, 5);
+  cam.lookAt(0, 0, 0);
+  cam.updateMatrixWorld();
+
+  const defaultGizmo = new GizmoBase(cam, fakeDom, { overlay: fakeOverlay });
+  assert.equal(defaultGizmo.outliner.mode, 'canvas');
+  assert.equal(defaultGizmo.outlineWhenHidden, false);
+  defaultGizmo.dispose();
+
+  const gpuGizmo = new GizmoBase(cam, fakeDom, {
+    overlay: fakeOverlay,
+    outlinerMode: 'gpu',
+    outlineWhenHidden: true,
+  });
+  assert.equal(gpuGizmo.outliner.mode, 'gpu');
+  assert.equal(gpuGizmo.outlineWhenHidden, true);
+
+  const box = new Mesh(new BoxGeometry(1, 1, 1), new StandardMaterial({ color: 0xffffff }));
+  box.updateMatrixWorld();
+  gpuGizmo.attach(box);
+  gpuGizmo.visible = false;
+
+  let outlineCalls = 0;
+  const fakeRenderer = {
+    _frameId: 1,
+    _frame: 1,
+    domElement: { width: 800, height: 450 },
+    pixelRatio: 1,
+    isContextLost: () => false,
+    _isGpuSkin: () => false,
+    _hasMorph: () => false,
+    renderOutline: () => { outlineCalls++; },
+  };
+  gpuGizmo.onAfterRender(fakeRenderer, null, cam);
+  assert.equal(outlineCalls, 1, 'outlineWhenHidden debe permitir contorno GPU con gizmo oculto');
+
+  // Si outline=false (como durante renderToCanvas), no debe dibujar contorno GPU
+  gpuGizmo.outline = false;
+  fakeRenderer._frameId = 2;
+  gpuGizmo.onAfterRender(fakeRenderer, null, cam);
+  assert.equal(outlineCalls, 1);
+
+  gpuGizmo.dispose();
+});
+
 

@@ -216,12 +216,17 @@ export function drawRigOverlay(rigger, c, camera, W, H, bones = []) {
     const boneSet = new Set(bones);
     const pA = { x: 0, y: 0, w: 0 };
     const pB = { x: 0, y: 0, w: 0 };
+    const diaNormal = [];
+    const diaActive = [];
+    const linNormal = [];
+    const linActive = [];
 
     c.save();
     c.lineCap = 'round';
     c.lineJoin = 'round';
 
-    for (const b of bones) {
+    for (let i = 0; i < bones.length; i++) {
+      const b = bones[i];
       if (!b || !b.visible) continue;
       b.updateWorldMatrix(true, false);
       const hb = _vC.setFromMatrixPosition(b.matrixWorld);
@@ -233,7 +238,11 @@ export function drawRigOverlay(rigger, c, camera, W, H, bones = []) {
           const isSel = rigger.weightPaint
             ? rigger.selectedBone === b.parent
             : rigger.activeTipBone === b.parent || rigger.selectedBone === b.parent;
-          drawBoneDiamond(c, pA.x, pA.y, pB.x, pB.y, isSel);
+          const dx = pB.x - pA.x, dy = pB.y - pA.y;
+          const len = Math.hypot(dx, dy);
+          const seg = { ax: pA.x, ay: pA.y, bx: pB.x, by: pB.y, dx, dy, len };
+          if (len >= 10) (isSel ? diaActive : diaNormal).push(seg);
+          else (isSel ? linActive : linNormal).push(seg);
         }
       }
 
@@ -243,13 +252,64 @@ export function drawRigOverlay(rigger, c, camera, W, H, bones = []) {
           const isSel = rigger.weightPaint
             ? rigger.selectedBone === b
             : rigger.activeTipBone === b || rigger.selectedBone === b;
-          drawBoneDiamond(c, pA.x, pA.y, pB.x, pB.y, isSel);
+          const dx = pB.x - pA.x, dy = pB.y - pA.y;
+          const len = Math.hypot(dx, dy);
+          const seg = { ax: pA.x, ay: pA.y, bx: pB.x, by: pB.y, dx, dy, len };
+          if (len >= 10) (isSel ? diaActive : diaNormal).push(seg);
+          else (isSel ? linActive : linNormal).push(seg);
         }
       }
     }
 
+    const drawDiaBatch = (list, active) => {
+      if (!list.length) return;
+      c.beginPath();
+      const maxK = active ? 5.6 : 4.2;
+      for (let i = 0; i < list.length; i++) {
+        const s = list[i];
+        const nx = -s.dy / s.len, ny = s.dx / s.len;
+        const k = clamp(s.len * 0.08, 2.5, maxK);
+        const mx = s.ax + s.dx * 0.22, my = s.ay + s.dy * 0.22;
+        c.moveTo(s.ax, s.ay);
+        c.lineTo(mx + nx * k, my + ny * k);
+        c.lineTo(s.bx, s.by);
+        c.lineTo(mx - nx * k, my - ny * k);
+        c.closePath();
+      }
+      c.fillStyle = active ? 'rgba(255, 170, 64, 0.28)' : 'rgba(94, 234, 212, 0.18)';
+      c.fill();
+      c.lineWidth = active ? 3.8 : 3.0;
+      c.strokeStyle = 'rgba(10, 14, 20, 0.75)';
+      c.stroke();
+      c.lineWidth = active ? 2.1 : 1.5;
+      c.strokeStyle = active ? '#ffaa40' : '#5eead4';
+      c.stroke();
+    };
+    const drawLinBatch = (list, active) => {
+      if (!list.length) return;
+      c.beginPath();
+      for (let i = 0; i < list.length; i++) {
+        const s = list[i];
+        c.moveTo(s.ax, s.ay);
+        c.lineTo(s.bx, s.by);
+      }
+      c.lineWidth = 3.2;
+      c.strokeStyle = 'rgba(10, 14, 20, 0.75)';
+      c.stroke();
+      c.lineWidth = 1.6;
+      c.strokeStyle = active ? '#ffaa40' : '#5eead4';
+      c.stroke();
+    };
+
+    drawDiaBatch(diaNormal, false);
+    drawLinBatch(linNormal, false);
+    drawDiaBatch(diaActive, true);
+    drawLinBatch(linActive, true);
+
     const endpoints = getScreenEndpoints(bones, camera, W, H);
-    for (const ep of endpoints) {
+    const epBase = [], epTips = [], epIk = new Map(), epSelected = [];
+    for (let i = 0; i < endpoints.length; i++) {
+      const ep = endpoints[i];
       const isSelectedTip =
         rigger.boneTool &&
         rigger.activeTipBone === ep.bone &&
@@ -258,23 +318,50 @@ export function drawRigOverlay(rigger, c, camera, W, H, bones = []) {
         rigger.weightPaint &&
         rigger.selectedBone === ep.displayBone;
       const ikHex = getIkBoneColor(ep.bone);
-
-      const r = isSelectedTip ? 6.5 : ikHex ? 5.2 : ep.isTip ? 4.6 : 4.2;
+      if (isSelectedTip || isSelectedWeight) {
+        epSelected.push({ ep, isSelectedTip, ikHex });
+      } else if (ikHex) {
+        let arr = epIk.get(ikHex);
+        if (!arr) { arr = []; epIk.set(ikHex, arr); }
+        arr.push(ep);
+      } else if (ep.isTip) {
+        epTips.push(ep);
+      } else {
+        epBase.push(ep);
+      }
+    }
+    const drawCircleBatch = (list, radius, fillCol) => {
+      if (!list.length) return;
       c.beginPath();
-      c.arc(ep.x, ep.y, r, 0, Math.PI * 2);
-      c.fillStyle = ikHex || (isSelectedTip || isSelectedWeight ? '#ffaa40' : ep.isTip ? '#5eead4' : '#38bdf8');
+      for (let i = 0; i < list.length; i++) {
+        const ep = list[i];
+        c.moveTo(ep.x + radius, ep.y);
+        c.arc(ep.x, ep.y, radius, 0, Math.PI * 2);
+      }
+      c.fillStyle = fillCol;
       c.strokeStyle = 'rgba(10, 14, 20, 0.9)';
       c.lineWidth = 1.6;
       c.fill();
       c.stroke();
-
-      if (isSelectedTip || isSelectedWeight) {
-        c.beginPath();
-        c.arc(ep.x, ep.y, 10, 0, Math.PI * 2);
-        c.strokeStyle = 'rgba(255, 170, 64, 0.85)';
-        c.lineWidth = 1.4;
-        c.stroke();
-      }
+    };
+    drawCircleBatch(epBase, 4.2, '#38bdf8');
+    drawCircleBatch(epTips, 4.6, '#5eead4');
+    for (const [ikHex, list] of epIk) drawCircleBatch(list, 5.2, ikHex);
+    for (let i = 0; i < epSelected.length; i++) {
+      const { ep, isSelectedTip, ikHex } = epSelected[i];
+      const r = isSelectedTip ? 6.5 : ikHex ? 5.2 : ep.isTip ? 4.6 : 4.2;
+      c.beginPath();
+      c.arc(ep.x, ep.y, r, 0, Math.PI * 2);
+      c.fillStyle = ikHex || '#ffaa40';
+      c.strokeStyle = 'rgba(10, 14, 20, 0.9)';
+      c.lineWidth = 1.6;
+      c.fill();
+      c.stroke();
+      c.beginPath();
+      c.arc(ep.x, ep.y, 10, 0, Math.PI * 2);
+      c.strokeStyle = 'rgba(255, 170, 64, 0.85)';
+      c.lineWidth = 1.4;
+      c.stroke();
     }
     c.restore();
   }

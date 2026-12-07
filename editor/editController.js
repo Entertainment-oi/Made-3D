@@ -278,6 +278,7 @@ export function setEditMode(enabled) {
     const rigHidingGizmo = rig.active && (rig.rigger.boneTool || rig.rigger.weightPaint);
     viewport.gizmo.enabled = !viewport.isLayoutEditor && !next && !sculpt.active && !paint.active && !rigHidingGizmo;
     viewport.gizmo.visible = !next && !sculpt.active && !paint.active && !rigHidingGizmo && !(cameraView.activeSceneCam && sceneStore.selected === cameraView.activeSceneCam);
+    viewport.gizmo.outlineWhenHidden = !next;
     if (!next) {
       document.querySelectorAll('.seg-btn[data-mode]').forEach((btn) => {
         btn.classList.toggle('is-active', btn.dataset.mode === viewport.gizmo.mode);
@@ -486,7 +487,7 @@ export function renderEditOverlay(camera) {
     const H = dom.editOverlay.height / dpr;
     ctx.save();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    if (!edit.active && viewport.gizmo && !viewport.gizmo._vis && viewport.gizmo.outline && sceneStore.selectedList.length) {
+    if (!edit.active && viewport.gizmo && !viewport.gizmo._vis && viewport.gizmo.outline && viewport.gizmo.outliner?.mode !== 'gpu' && sceneStore.selectedList.length) {
       const multiSelect = Boolean(viewport.gizmo.multiSelectMode || sceneStore.selectedList.length > 1);
       viewport.gizmo.outliner.drawCanvas(ctx, camera, sceneStore.selectedList, W, H, {
         multiSelect,

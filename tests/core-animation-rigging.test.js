@@ -3892,3 +3892,146 @@ test('Mejoras de rigging: IK invariante a escala + Soft-IK, pesos sin fuga later
   }
 });
 
+test('SkeletonHelper preserva _rigCache en setTarget repetido, precalcula niveles y agrupa draw2D en lotes', async () => {
+  const { Bone, Skeleton, SkinnedMesh, SkeletonHelper } = await loadRigging();
+
+  const root = new Object3D();
+  const rootBone = new Bone();
+  rootBone.name = 'Root';
+  rootBone.length = 1;
+  const childBone = new Bone();
+  childBone.name = 'Spine';
+  childBone.position.set(0, 1, 0);
+  childBone.length = 1;
+  const tipBone = new Bone();
+  tipBone.name = 'Head';
+  tipBone.position.set(0, 1, 0);
+  tipBone.length = 0.8;
+  rootBone.add(childBone);
+  childBone.add(tipBone);
+  root.add(rootBone);
+
+  const geo = new Geometry();
+  geo.setAttribute('position', new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]), 3);
+  geo.setAttribute('skinIndex', new Float32Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), 4);
+  geo.setAttribute('skinWeight', new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]), 4);
+  const sk = new Skeleton([rootBone, childBone, tipBone]);
+  const mesh = new SkinnedMesh(geo, new StandardMaterial({ color: 0xffffff }));
+  mesh.bind(sk);
+  root.add(mesh);
+  root.updateMatrixWorld(true);
+
+  const helper = new SkeletonHelper(root);
+  const initialCache = helper._rigCache;
+  assert.ok(initialCache);
+  assert.equal(initialCache.bones.length, 3);
+  assert.equal(initialCache.levelMap.get(rootBone), 0);
+  assert.equal(initialCache.levelMap.get(childBone), 1);
+  assert.equal(initialCache.levelMap.get(tipBone), 2);
+
+  // Llamadas repetidas por cuadro desde GizmoRenderer2D.draw2D no deben reconstruir _rigCache
+  helper.setTarget(root);
+  assert.equal(helper._rigCache, initialCache);
+  helper.setTarget([root, mesh]);
+  const multiCache = helper._rigCache;
+  assert.notEqual(multiCache, initialCache);
+  helper.setTarget([root, mesh]);
+  assert.equal(helper._rigCache, multiCache, 'Array con mismos elementos debe reutilizar _rigCache');
+
+  // invalidateRig sí debe limpiar la caché
+  helper.invalidateRig();
+  assert.equal(helper._rigCache, null);
+
+  // draw2D debe agrupar segmentos y articulaciones normales en pocos flush de beginPath
+  const cam = new PerspectiveCamera(50, 16 / 9, 0.1, 100);
+  cam.position.set(0, 1.5, 6);
+  cam.lookAt(0, 1, 0);
+  cam.updateMatrixWorld();
+  cam.updateViewMatrix();
+
+  let beginCount = 0;
+  let fillCount = 0;
+  let strokeCount = 0;
+  const noop = () => {};
+  const mockCtx = {
+    save: noop,
+    restore: noop,
+    setLineDash: noop,
+    closePath: noop,
+    moveTo: noop,
+    lineTo: noop,
+    arc: noop,
+    beginPath() { beginCount++; },
+    fill() { fillCount++; },
+    stroke() { strokeCount++; },
+    strokeStyle: '',
+    fillStyle: '',
+    lineWidth: 1,
+    lineCap: 'butt',
+    lineJoin: 'miter',
+    shadowBlur: 0,
+  };
+
+  assert.equal(helper.draw2D(mockCtx, cam, 800, 450), true);
+  assert.ok(beginCount <= 6, `Se esperaba dibujo agrupado en pocos lotes, pero hubo ${beginCount} beginPath`);
+  assert.ok(fillCount >= 3 && strokeCount >= 3);
+  assert.equal(helper._rigScreens.joints.length, 3);
+  assert.equal(helper._rigScreens.segs.length, 3);
+  assert.equal(helper._rigScreens.tails.length, 1);
+
+  const jointHit = helper.pickScreen(helper._rigScreens.joints[2].x, helper._rigScreens.joints[2].y, false);
+  assert.ok(jointHit && jointHit.bone === tipBone);
+  assert.equal(jointHit.level, 2);
+});
+
+test('SkinnedMesh.raycast reutiliza vertices deformados cuando las matrices de huesos no cambian y recalcula al mover huesos', async () => {
+  const { Bone, Skeleton, SkinnedMesh } = await loadRigging();
+
+  const tri = new Geometry();
+  tri.setAttribute('position', new Float32Array([-1, -1, 0, 1, -1, 0, 0, 1, 0]), 3);
+  tri.setAttribute('normal', new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1]), 3);
+  tri.setAttribute('skinIndex', new Float32Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), 4);
+  tri.setAttribute('skinWeight', new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]), 4);
+  const b = new Bone();
+  const sk = new Skeleton([b]);
+  const sm = new SkinnedMesh(tri, new StandardMaterial({ color: 0xffffff }));
+  sm.add(b);
+  sm.bind(sk);
+  sm.updateWorldMatrix(true, true);
+
+  let skinCalls = 0;
+  const origCompute = sm.computeSkinnedWorld.bind(sm);
+  sm.computeSkinnedWorld = (out, count) => {
+    skinCalls++;
+    return origCompute(out, count);
+  };
+
+  const rc = new Raycaster();
+  rc.ray.origin.set(0, 0, 5);
+  rc.ray.direction.set(0, 0, -1);
+
+  const h1 = [];
+  sm.raycast(rc, h1);
+  assert.equal(h1.length, 1);
+  assert.equal(skinCalls, 1);
+
+  // Segundo tap con la misma pose: sk.update() interno no debe disparar de nuevo computeSkinnedWorld
+  const h2 = [];
+  sm.raycast(rc, h2);
+  assert.equal(h2.length, 1);
+  assert.equal(skinCalls, 1);
+
+  // Al mover el hueso sí debe recalcular y detectar el impacto en la nueva posición
+  b.position.set(10, 0, 0);
+  const h3 = [];
+  sm.raycast(rc, h3);
+  assert.equal(h3.length, 0);
+
+  rc.ray.origin.set(10, 0, 5);
+  const h4 = [];
+  sm.raycast(rc, h4);
+  assert.equal(h4.length, 1);
+  assert.equal(skinCalls, 2);
+});
+
+

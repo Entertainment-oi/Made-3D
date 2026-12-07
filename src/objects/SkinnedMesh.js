@@ -398,20 +398,36 @@ export class SkinnedMesh extends Mesh {
         if (this._worldBindMat[i] !== be[i]) { bindDirty = true; break; }
       }
     }
+    const bm = sk.boneMatrices;
+    const bmLen = bm ? bm.length : 0;
+    let bonesDirty = this._worldSkeleton !== sk || !this._worldBoneMats || this._worldBoneMats.length !== bmLen;
+    if (!bonesDirty && bmLen > 0) {
+      const prevBm = this._worldBoneMats;
+      for (let i = 0; i < bmLen; i++) {
+        if (prevBm[i] !== bm[i]) { bonesDirty = true; break; }
+      }
+    }
     if (
       bindDirty ||
-      this._worldVersion !== sk.version ||
+      bonesDirty ||
       this._worldCount !== n ||
       this._worldPosAttr !== posAttr ||
       this._worldPosVer !== posAttr.version
     ) {
       this.computeSkinnedWorld(this._world, n);
       this._worldVersion = sk.version;
+      this._worldSkeleton = sk;
       this._worldCount = n;
       this._worldPosAttr = posAttr;
       this._worldPosVer = posAttr.version;
       if (!this._worldBindMat) this._worldBindMat = new Float32Array(16);
       this._worldBindMat.set(be);
+      if (bmLen > 0) {
+        if (!this._worldBoneMats || this._worldBoneMats.length !== bmLen) {
+          this._worldBoneMats = new Float32Array(bmLen);
+        }
+        this._worldBoneMats.set(bm);
+      }
     }
     intersectGeometry(raycaster, intersects, geo, this.matrixWorld, this, null, this._world);
   }

@@ -50,7 +50,7 @@ import { getSculptTargets } from '../editor/sculptController.js';
 import { getPaintTargets } from '../editor/paintController.js';
 import { getEditableTargets } from '../editor/edit/mergeTargets.js';
 import { Object3D } from '../made3d.module.js';
-import { renderObjectList } from '../editor/ui/outliner.js';
+import { renderObjectList, renderObjectListIfDirty } from '../editor/ui/outliner.js';
 
 test('GPUBackend diferencia cacheKey de pipeline cuando cambia USE_NEUTRAL', () => {
   const captured = [];
@@ -289,6 +289,57 @@ test('outliner respeta isLightEnabled/setLightVisibility para luces en modo neut
     sceneStore.userObjects = prevUserObjects;
     sceneStore.selected = prevSelected;
     dom.objectList = prevObjectList;
+    if (prevDoc === undefined) delete globalThis.document;
+    else globalThis.document = prevDoc;
+  }
+});
+
+test('renderObjectList difiere reconstrucción DOM si menuOutliner está oculto y renderObjectListIfDirty la ejecuta al abrir', () => {
+  const prevDoc = globalThis.document;
+  const prevScene = viewport.scene;
+  const prevUserObjects = sceneStore.userObjects;
+  const prevSelected = sceneStore.selected;
+  const prevObjectList = dom.objectList;
+  const prevMenuOutliner = dom.menuOutliner;
+
+  const makeEl = (tag) => ({
+    tagName: tag.toUpperCase(),
+    className: '',
+    textContent: '',
+    style: { setProperty() {} },
+    children: [],
+    hidden: false,
+    set innerHTML(v) { if (v === '') this.children = []; },
+    appendChild(c) { this.children.push(c); },
+    append(...cs) { this.children.push(...cs); },
+    addEventListener() {},
+  });
+  globalThis.document = { createElement: makeEl };
+
+  const scene = new Scene();
+  const obj = new Object3D();
+  obj.name = 'Proto';
+  scene.add(obj);
+
+  viewport.scene = scene;
+  sceneStore.userObjects = [obj];
+  sceneStore.selected = obj;
+  dom.objectList = makeEl('ul');
+  dom.menuOutliner = { hidden: true };
+
+  try {
+    renderObjectList();
+    assert.equal(dom.objectList.children.length, 0, 'No debe reconstruir DOM mientras menuOutliner está oculto');
+
+    dom.menuOutliner.hidden = false;
+    renderObjectListIfDirty();
+    assert.equal(dom.objectList.children.length, 1, 'Debe reconstruir DOM al abrir menuOutliner');
+  } finally {
+    viewport.scene = prevScene;
+    sceneStore.userObjects = prevUserObjects;
+    sceneStore.selected = prevSelected;
+    dom.objectList = prevObjectList;
+    dom.menuOutliner = prevMenuOutliner;
     if (prevDoc === undefined) delete globalThis.document;
     else globalThis.document = prevDoc;
   }

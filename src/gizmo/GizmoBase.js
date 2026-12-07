@@ -69,7 +69,8 @@ export class GizmoBase extends Object3D {
     this.shift = false;
     this.maxPixelRatio = o.maxPixelRatio ?? 2;
     this.outline = o.outline !== false;
-    this.outliner = new SelectionOutline();
+    this.outlineWhenHidden = Boolean(o.outlineWhenHidden);
+    this.outliner = new SelectionOutline(o.outlinerMode ? { mode: o.outlinerMode } : undefined);
     this._renderer2d = new GizmoRenderer2D();
 
     this.objects = [];
@@ -487,7 +488,8 @@ export class GizmoBase extends Object3D {
 
   onAfterRender(renderer, scene, camera) {
     if (this.outliner.mode !== 'gpu') return;
-    if (camera !== this.camera || !this.outline || !this._vis || !this.objects.length) return;
+    if (camera !== this.camera || !this.outline || !this.objects.length) return;
+    if (!this._vis && !this.outlineWhenHidden) return;
     const fid = renderer && renderer._frameId;
     if (fid !== undefined && fid === this._lastGpuOutlineFrame) return;
     this._lastGpuOutlineFrame = fid;
@@ -569,7 +571,7 @@ export class GizmoBase extends Object3D {
   _pick(x, y, touch) { return this._renderer2d.pick(this, x, y, touch, this._ray(x, y).direction); }
 
   draw(renderer = null) {
-    if (this.outliner.mode === 'gpu' && renderer && !renderer.isContextLost?.() && typeof renderer.renderOutline === 'function' && this.outline && this._vis && this.objects.length) {
+    if (this.outliner.mode === 'gpu' && renderer && !renderer.isContextLost?.() && typeof renderer.renderOutline === 'function' && this.outline && (this._vis || this.outlineWhenHidden) && this.objects.length) {
       const fid = renderer._frameId;
       if (fid === undefined || fid !== this._lastGpuOutlineFrame) {
         this._lastGpuOutlineFrame = fid;

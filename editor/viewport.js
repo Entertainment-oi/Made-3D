@@ -338,6 +338,8 @@ export function buildGizmo(style) {
     space: prevSpace,
     editPivot: prevEditPivot,
     trackHistory: false,
+    outlinerMode: typeof viewport.renderer?.renderOutline === 'function' ? 'gpu' : 'canvas',
+    outlineWhenHidden: !edit.active,
   });
   gizmo.setSnap(viewport.snapOn);
 

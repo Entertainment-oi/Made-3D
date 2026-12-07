@@ -113,7 +113,37 @@ export function collectRigFromTarget(target, sceneRoot = null) {
     walk(o);
   }
 
-  return { bones: Array.from(boneSet), boneSet, selectedBones };
+  const levelMap = new Map();
+  const getLevel = (b) => {
+    if (!b || !b.isBone) return 0;
+    const cached = levelMap.get(b);
+    if (cached !== undefined) return cached;
+    const lv = b.parent && b.parent.isBone ? getLevel(b.parent) + 1 : 0;
+    levelMap.set(b, lv);
+    return lv;
+  };
+  const bones = Array.from(boneSet);
+  for (let i = 0; i < bones.length; i++) getLevel(bones[i]);
+
+  return { bones, boneSet, selectedBones, levelMap };
+}
+
+function hasVisibleChildBone(bone, boneSet) {
+  const ch = bone.children;
+  for (let i = 0; i < ch.length; i++) {
+    const c = ch[i];
+    if (c.isBone && c.visible && boneSet.has(c)) return true;
+  }
+  return false;
+}
+
+function isSameRigTarget(a, b) {
+  if (a === b) return true;
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
 }
 
 /**
@@ -218,14 +248,18 @@ export class SkeletonHelper extends Object3D {
   }
 
   setTarget(target) {
-    this.target = target || null;
+    const next = target || null;
+    if (isSameRigTarget(this.target, next) && this._rigCache) {
+      if (this.autoHide) this.visible = this._rigCache.bones.length > 0;
+      return this;
+    }
+    this.target = next;
     this._rigCache = null;
     this._rigTargetSig = '';
     this._lastSig = '';
     this._rigScreens = null;
-    if (!target) {
+    if (!next) {
       this.bones = [];
-      this._rigScreens = null;
       if (this.autoHide) this.visible = false;
       return this;
     }
@@ -273,7 +307,7 @@ export class SkeletonHelper extends Object3D {
       if (hx < minX) minX = hx; if (hx > maxX) maxX = hx;
       if (hy < minY) minY = hy; if (hy > maxY) maxY = hy;
       if (hz < minZ) minZ = hz; if (hz > maxZ) maxZ = hz;
-      const hasChildBone = b.children.some((c) => c.isBone && c.visible && boneSet.has(c));
+      const hasChildBone = hasVisibleChildBone(b, boneSet);
       if (!hasChildBone && b.length && !isIkBone(b)) {
         const tail = b.getWorldTail(_v1);
         poseHash = (poseHash * 16777619) ^ (Math.round(tail.x * 1e4) + Math.round(tail.y * 1e4) * 3 + Math.round(tail.z * 1e4) * 7);
@@ -304,7 +338,7 @@ export class SkeletonHelper extends Object3D {
         const d = Math.hypot(hb[0] - hp[0], hb[1] - hp[1], hb[2] - hp[2]);
         if (d > 1e-6) { lenSum += d; lenCount++; }
       }
-      const hasChildBone = b.children.some((c) => c.isBone && c.visible && boneSet.has(c));
+      const hasChildBone = hasVisibleChildBone(b, boneSet);
       if (!hasChildBone && b.length && !bIsIk) {
         const tail = b.getWorldTail(_v1);
         segs.push({ ax: hb[0], ay: hb[1], az: hb[2], bx: tail.x, by: tail.y, bz: tail.z, active: activeSet.has(b) });
@@ -389,7 +423,7 @@ export class SkeletonHelper extends Object3D {
       return false;
     }
 
-    const { bones, boneSet, selectedBones } = rig;
+    const { bones, boneSet, selectedBones, levelMap } = rig;
     const heads = new Map();
     const joints = [];
     const segs = [];
@@ -402,8 +436,7 @@ export class SkeletonHelper extends Object3D {
       const hx = e[12], hy = e[13], hz = e[14];
       heads.set(b, [hx, hy, hz]);
       projectPoint(_v1.set(hx, hy, hz), camera, W, H, this._projA);
-      let level = 0, pa = b.parent;
-      while (pa) { if (pa.isBone) level++; pa = pa.parent; }
+      const level = levelMap ? (levelMap.get(b) ?? 0) : 0;
       joints.push({
         bone: b,
         x: this._projA.x,
@@ -433,7 +466,7 @@ export class SkeletonHelper extends Object3D {
           });
         }
       }
-      const hasChildBone = b.children.some((ch) => ch.isBone && ch.visible && boneSet.has(ch));
+      const hasChildBone = hasVisibleChildBone(b, boneSet);
       if (!hasChildBone && b.length && !bIsIk) {
         const tail = b.getWorldTail(_v2);
         if (projectSegment(hb[0], hb[1], hb[2], tail.x, tail.y, tail.z, camera, W, H, this._projA, this._projB)) {
@@ -446,8 +479,7 @@ export class SkeletonHelper extends Object3D {
             active, hovered,
           });
           if (this._projB.w > 0.01) {
-            let level = 0, pa = b.parent;
-            while (pa) { if (pa.isBone) level++; pa = pa.parent; }
+            const level = levelMap ? (levelMap.get(b) ?? 0) : 0;
             tails.push({
               bone: b,
               x: this._projB.x,
@@ -470,82 +502,179 @@ export class SkeletonHelper extends Object3D {
     c.setLineDash([]);
     c.shadowBlur = 0;
 
+    // Agrupar segmentos por estado (normal -> hover -> active) para reducir cientos de flush de Canvas 2D a < 10
+    const diaNormal = [], diaHover = [], diaActive = [];
+    const linNormal = [], linHover = [], linActive = [];
     for (let i = 0; i < segs.length; i++) {
       const s = segs[i];
       const dx = s.bx - s.ax, dy = s.by - s.ay;
       const len = Math.hypot(dx, dy);
-      const strokeCol = s.active ? _ORANGE_ACTIVE : s.hovered ? _HOT : '#5eead4';
-      const fillCol = s.active ? 'rgba(255, 170, 64, 0.24)' : s.hovered ? 'rgba(255, 214, 10, 0.22)' : 'rgba(94, 234, 212, 0.16)';
+      s._dx = dx;
+      s._dy = dy;
+      s._len = len;
       if (len >= 10) {
-        const ux = dx / len, uy = dy / len;
-        const nx = -uy, ny = ux;
-        const k = _clamp(len * 0.075, 2.4, s.active ? 5.2 : 3.8);
+        if (s.active) diaActive.push(s);
+        else if (s.hovered) diaHover.push(s);
+        else diaNormal.push(s);
+      } else {
+        if (s.active) linActive.push(s);
+        else if (s.hovered) linHover.push(s);
+        else linNormal.push(s);
+      }
+    }
+
+    const drawDiamondBatch = (list, strokeCol, fillCol, outerW, innerW, maxK) => {
+      if (!list.length) return;
+      c.beginPath();
+      for (let i = 0; i < list.length; i++) {
+        const s = list[i];
+        const len = s._len, dx = s._dx, dy = s._dy;
+        const nx = -dy / len, ny = dx / len;
+        const k = _clamp(len * 0.075, 2.4, maxK);
         const mx = s.ax + dx * 0.2, my = s.ay + dy * 0.2;
-        c.beginPath();
         c.moveTo(s.ax, s.ay);
         c.lineTo(mx + nx * k, my + ny * k);
         c.lineTo(s.bx, s.by);
         c.lineTo(mx - nx * k, my - ny * k);
         c.closePath();
-        c.fillStyle = fillCol;
-        c.fill();
-        c.lineWidth = s.active ? 3.8 : 3.0;
-        c.strokeStyle = 'rgba(10, 14, 20, 0.72)';
-        c.stroke();
-        c.lineWidth = s.active ? 2.0 : 1.45;
-        c.strokeStyle = strokeCol;
-        c.stroke();
-      } else {
-        c.beginPath(); c.moveTo(s.ax, s.ay); c.lineTo(s.bx, s.by);
-        c.lineWidth = 3.2; c.strokeStyle = 'rgba(10, 14, 20, 0.72)'; c.stroke();
-        c.lineWidth = 1.6; c.strokeStyle = strokeCol; c.stroke();
       }
-    }
+      c.fillStyle = fillCol;
+      c.fill();
+      c.lineWidth = outerW;
+      c.strokeStyle = 'rgba(10, 14, 20, 0.72)';
+      c.stroke();
+      c.lineWidth = innerW;
+      c.strokeStyle = strokeCol;
+      c.stroke();
+    };
 
+    const drawLineBatch = (list, strokeCol) => {
+      if (!list.length) return;
+      c.beginPath();
+      for (let i = 0; i < list.length; i++) {
+        const s = list[i];
+        c.moveTo(s.ax, s.ay);
+        c.lineTo(s.bx, s.by);
+      }
+      c.lineWidth = 3.2;
+      c.strokeStyle = 'rgba(10, 14, 20, 0.72)';
+      c.stroke();
+      c.lineWidth = 1.6;
+      c.strokeStyle = strokeCol;
+      c.stroke();
+    };
+
+    drawDiamondBatch(diaNormal, '#5eead4', 'rgba(94, 234, 212, 0.16)', 3.0, 1.45, 3.8);
+    drawLineBatch(linNormal, '#5eead4');
+    drawDiamondBatch(diaHover, _HOT, 'rgba(255, 214, 10, 0.22)', 3.0, 1.45, 3.8);
+    drawLineBatch(linHover, _HOT);
+    drawDiamondBatch(diaActive, _ORANGE_ACTIVE, 'rgba(255, 170, 64, 0.24)', 3.8, 2.0, 5.2);
+    drawLineBatch(linActive, _ORANGE_ACTIVE);
+
+    // Puntas terminales (tails): lote único para normales y resaltadas encima
+    const tailsSpecial = [];
+    let hasNormalTails = false;
     for (let i = 0; i < tails.length; i++) {
       const tp = tails[i];
-      const tr = tp.hovered ? 5.2 : tp.active ? 4.8 : 3.8;
+      if (tp.hovered || tp.active) tailsSpecial.push(tp);
+      else hasNormalTails = true;
+    }
+    if (hasNormalTails) {
       c.beginPath();
-      c.arc(tp.x, tp.y, tr, 0, 7);
-      c.fillStyle = tp.hovered ? _HOT : tp.active ? _ORANGE_ACTIVE : '#5eead4';
+      for (let i = 0; i < tails.length; i++) {
+        const tp = tails[i];
+        if (tp.hovered || tp.active) continue;
+        c.moveTo(tp.x + 3.8, tp.y);
+        c.arc(tp.x, tp.y, 3.8, 0, Math.PI * 2);
+      }
+      c.fillStyle = '#5eead4';
       c.strokeStyle = 'rgba(10, 14, 20, 0.88)';
       c.lineWidth = 1.5;
       c.fill();
       c.stroke();
-      if (tp.hovered || tp.active) {
-        c.beginPath();
-        c.arc(tp.x, tp.y, tr + 3.2, 0, 7);
-        c.strokeStyle = tp.hovered ? 'rgba(255, 214, 10, 0.78)' : 'rgba(255, 170, 64, 0.72)';
-        c.lineWidth = 1.2;
-        c.stroke();
-      }
+    }
+    for (let i = 0; i < tailsSpecial.length; i++) {
+      const tp = tailsSpecial[i];
+      const tr = tp.hovered ? 5.2 : 4.8;
+      c.beginPath();
+      c.arc(tp.x, tp.y, tr, 0, Math.PI * 2);
+      c.fillStyle = tp.hovered ? _HOT : _ORANGE_ACTIVE;
+      c.strokeStyle = 'rgba(10, 14, 20, 0.88)';
+      c.lineWidth = 1.5;
+      c.fill();
+      c.stroke();
+      c.beginPath();
+      c.arc(tp.x, tp.y, tr + 3.2, 0, Math.PI * 2);
+      c.strokeStyle = tp.hovered ? 'rgba(255, 214, 10, 0.78)' : 'rgba(255, 170, 64, 0.72)';
+      c.lineWidth = 1.2;
+      c.stroke();
     }
 
+    // Articulaciones (joints): lote único para huesos normales, por color para IK base, y resaltados encima
+    const jointsNormal = [];
+    const jointsIkByCol = new Map();
+    const jointsSpecial = [];
     for (let i = 0; i < joints.length; i++) {
       const j = joints[i];
       if (j.w <= 0.01) continue;
       const isHover = hoverBone === j.bone;
       const ikHex = getIkBoneColor(j.bone);
-      const r = ikHex
-        ? (j.selected ? 6.8 : isHover ? 6.0 : 5.0)
-        : (j.selected ? 5.8 : isHover ? 5.0 : 3.8);
-      if (ikHex && (j.selected || isHover)) {
+      if (j.selected || isHover) {
+        jointsSpecial.push({ j, isHover, ikHex });
+      } else if (ikHex) {
+        let bucket = jointsIkByCol.get(ikHex);
+        if (!bucket) { bucket = []; jointsIkByCol.set(ikHex, bucket); }
+        bucket.push(j);
+      } else {
+        jointsNormal.push(j);
+      }
+    }
+    if (jointsNormal.length) {
+      c.beginPath();
+      for (let i = 0; i < jointsNormal.length; i++) {
+        const j = jointsNormal[i];
+        c.moveTo(j.x + 3.8, j.y);
+        c.arc(j.x, j.y, 3.8, 0, Math.PI * 2);
+      }
+      c.fillStyle = '#38bdf8';
+      c.strokeStyle = 'rgba(10, 14, 20, 0.92)';
+      c.lineWidth = 1.6;
+      c.fill();
+      c.stroke();
+    }
+    for (const [ikHex, list] of jointsIkByCol) {
+      c.beginPath();
+      for (let i = 0; i < list.length; i++) {
+        const j = list[i];
+        c.moveTo(j.x + 5.0, j.y);
+        c.arc(j.x, j.y, 5.0, 0, Math.PI * 2);
+      }
+      c.fillStyle = ikHex;
+      c.strokeStyle = 'rgba(10, 14, 20, 0.92)';
+      c.lineWidth = 1.8;
+      c.fill();
+      c.stroke();
+    }
+    for (let i = 0; i < jointsSpecial.length; i++) {
+      const { j, isHover, ikHex } = jointsSpecial[i];
+      const r = ikHex ? (j.selected ? 6.8 : 6.0) : (j.selected ? 5.8 : 5.0);
+      if (ikHex) {
         c.beginPath();
-        c.arc(j.x, j.y, r + 3.4, 0, 7);
+        c.arc(j.x, j.y, r + 3.4, 0, Math.PI * 2);
         c.strokeStyle = j.selected ? 'rgba(255, 255, 255, 0.9)' : 'rgba(255, 214, 10, 0.85)';
         c.lineWidth = 1.6;
         c.stroke();
       }
       c.beginPath();
-      c.arc(j.x, j.y, r, 0, 7);
-      c.fillStyle = ikHex || (j.selected ? _ORANGE_ACTIVE : isHover ? _HOT : '#38bdf8');
+      c.arc(j.x, j.y, r, 0, Math.PI * 2);
+      c.fillStyle = ikHex || (j.selected ? _ORANGE_ACTIVE : _HOT);
       c.strokeStyle = 'rgba(10, 14, 20, 0.92)';
       c.lineWidth = ikHex ? 1.8 : 1.6;
       c.fill();
       c.stroke();
       if (j.selected) {
         c.beginPath();
-        c.arc(j.x, j.y, 2.0, 0, 7);
+        c.arc(j.x, j.y, 2.0, 0, Math.PI * 2);
         c.fillStyle = '#ffffff';
         c.fill();
       }
@@ -558,6 +687,7 @@ export class SkeletonHelper extends Object3D {
   pickScreen(x, y, touch = false) {
     const rs = this._rigScreens;
     if (!rs) return null;
+    const levelMap = this._rigCache?.levelMap;
     const jTol = touch ? 18 : 10;
     const sTol = touch ? 16 : 9;
     const jointHits = [];
@@ -600,8 +730,12 @@ export class SkeletonHelper extends Object3D {
       if (s.bone.isPickable ? !s.bone.isPickable() : (s.bone.userData && s.bone.userData.pickable === false)) continue;
       const { d } = pointSegment2D(x, y, s.ax, s.ay, s.bx, s.by);
       if (d <= sTol) {
-        let lvl = 0, p = s.bone.parent;
-        while (p) { if (p.isBone) lvl++; p = p.parent; }
+        let lvl = levelMap ? levelMap.get(s.bone) : undefined;
+        if (lvl === undefined) {
+          lvl = 0;
+          let p = s.bone.parent;
+          while (p) { if (p.isBone) lvl++; p = p.parent; }
+        }
         segHits.push({ bone: s.bone, px: d, level: lvl });
       }
     }

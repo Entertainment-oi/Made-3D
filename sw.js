@@ -1,4 +1,4 @@
-const CACHE_NAME = 'made3d-studio-static-v17';
+const CACHE_NAME = 'made3d-studio-static-v18';
 
 const CORE_PRECACHE_ASSETS = [
   './',
@@ -43,6 +43,12 @@ const CORE_PRECACHE_ASSETS = [
   './editor/ui/rangeControls.js',
   './editor/ui/webControls.js',
   './editor/ui/virtualKeyboard.js',
+  './editor/media/chromaKey.js',
+  './editor/media/videoSegments.js',
+  './editor/media/videoRuntime.js',
+  './editor/media/audioRuntime.js',
+  './editor/media/audioExport.js',
+  './editor/media/mediaModal.js',
 ];
 
 function isCssPathname(pathname) {

@@ -5,6 +5,7 @@ import { SkinnedMesh } from '../objects/SkinnedMesh.js';
 import { Skeleton } from '../objects/Skeleton.js';
 import { Bone } from '../objects/Bone.js';
 import { Geometry } from '../geometry/Geometry.js';
+import { TextGeometry } from '../geometry/TextGeometry.js';
 import {
   BoxGeometry,
   SphereGeometry,
@@ -27,6 +28,9 @@ import {
   AnimationClip,
   VectorKeyframeTrack,
   QuaternionKeyframeTrack,
+  NumberKeyframeTrack,
+  ColorKeyframeTrack,
+  BooleanKeyframeTrack,
 } from '../animation/AnimationClip.js';
 import { createTwoBoneChainData } from '../objects/rigging/ikSolver.js';
 import { computeBounds as computeExactBounds, autoScaleObject } from '../core/autoScale.js';
@@ -457,6 +461,27 @@ function buildPrismaGeometry(componentsMap) {
       const h = Number(props.Height ?? props.height) || 1;
       return new PyramidGeometry(r, h, 4);
     }
+    if (
+      lower === 'ptext' ||
+      lower === 'text' ||
+      lower === 'text3d' ||
+      lower === 'textmesh' ||
+      lower.includes('ptext') ||
+      lower.includes('text3d') ||
+      lower.includes('textmesh')
+    ) {
+      const textStr = String(props.Text ?? props.text ?? props.Value ?? props.value ?? 'Texto');
+      const size = Math.max(0.05, Number(props.Size ?? props.size ?? props.FontSize ?? props.fontSize) || 0.72);
+      const depth = Math.max(0.01, Number(props.Depth ?? props.depth ?? props.Extrude ?? props.extrude ?? props.Thickness ?? props.thickness) || 0.16);
+      const align = String(props.Align ?? props.align ?? 'center').toLowerCase();
+      return new TextGeometry(textStr, {
+        size,
+        depth,
+        align: align === 'left' || align === 'right' ? align : 'center',
+        letterSpacing: Number(props.LetterSpacing ?? props.letterSpacing) || 0,
+        lineHeight: Number(props.LineHeight ?? props.lineHeight) || 1.18,
+      });
+    }
     if (lower.includes('mesh') && !lower.includes('meshrenderer')) {
       const custom = buildCustomMeshGeometry(props);
       if (custom) return custom;
@@ -742,24 +767,122 @@ function evalAnimationCurve(curve, time) {
   return Number(last[1]) || 0;
 }
 
-function collectCurveTimes(curves = []) {
-  const raw = [];
+function collectSampledCurveTimes(curves = [], { maxDepth = 3, relTol = 0.015 } = {}) {
+  const baseTimes = [];
+  let minVal = Infinity;
+  let maxVal = -Infinity;
+  let hasCurveTangents = false;
+
   for (const curve of curves) {
     const kfs = Array.isArray(curve) && Array.isArray(curve[0]) ? curve[0] : [];
     for (const kf of kfs) {
-      if (Array.isArray(kf) && Number.isFinite(Number(kf[0]))) {
-        raw.push(Math.max(0, Number(kf[0])));
+      if (!Array.isArray(kf)) continue;
+      const t = Number(kf[0]);
+      const v = Number(kf[1]);
+      if (Number.isFinite(t)) baseTimes.push(Math.max(0, t));
+      if (Number.isFinite(v)) {
+        if (v < minVal) minVal = v;
+        if (v > maxVal) maxVal = v;
+      }
+      if (Number.isFinite(Number(kf[2])) || Number.isFinite(Number(kf[3]))) {
+        hasCurveTangents = true;
       }
     }
   }
-  raw.sort((a, b) => a - b);
+
+  baseTimes.sort((a, b) => a - b);
+  const anchors = [];
+  for (const t of baseTimes) {
+    if (!anchors.length || Math.abs(t - anchors[anchors.length - 1]) > 1e-5) {
+      anchors.push(t);
+    }
+  }
+  if (!hasCurveTangents || anchors.length < 2) return anchors;
+
+  const spanScale = Math.max(1, Number.isFinite(maxVal - minVal) ? maxVal - minVal : 1);
+  const tol = spanScale * relTol;
+  const out = [];
+
+  const subdivide = (t0, t1, depth) => {
+    if (depth >= maxDepth || t1 - t0 <= 1 / 60) return;
+    const mid = (t0 + t1) * 0.5;
+    const q1 = t0 + (t1 - t0) * 0.25;
+    const q3 = t0 + (t1 - t0) * 0.75;
+    let maxDev = 0;
+    for (let c = 0; c < curves.length; c++) {
+      const curve = curves[c];
+      if (!Array.isArray(curve) || !Array.isArray(curve[0]) || curve[0].length < 2) continue;
+      const v0 = evalAnimationCurve(curve, t0);
+      const v1 = evalAnimationCurve(curve, t1);
+      const vMid = evalAnimationCurve(curve, mid);
+      const vQ1 = evalAnimationCurve(curve, q1);
+      const vQ3 = evalAnimationCurve(curve, q3);
+      const dev = Math.max(
+        Math.abs(vMid - (v0 + v1) * 0.5),
+        Math.abs(vQ1 - (v0 * 0.75 + v1 * 0.25)),
+        Math.abs(vQ3 - (v0 * 0.25 + v1 * 0.75))
+      );
+      if (dev > maxDev) maxDev = dev;
+    }
+    if (maxDev > tol) {
+      subdivide(t0, mid, depth + 1);
+      out.push(mid);
+      subdivide(mid, t1, depth + 1);
+    }
+  };
+
+  for (let i = 0; i < anchors.length - 1; i++) {
+    out.push(anchors[i]);
+    subdivide(anchors[i], anchors[i + 1], 0);
+  }
+  out.push(anchors[anchors.length - 1]);
+  out.sort((a, b) => a - b);
+
   const uniq = [];
-  for (const t of raw) {
+  for (const t of out) {
     if (!uniq.length || Math.abs(t - uniq[uniq.length - 1]) > 1e-5) {
       uniq.push(t);
     }
   }
   return uniq;
+}
+
+function parsePrismaColorValue(raw, fallback = null) {
+  if (!raw || typeof raw !== 'object') return fallback;
+  const r = Number(raw.r);
+  const g = Number(raw.g);
+  const b = Number(raw.b);
+  if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b)) return fallback;
+  return new Color(Math.max(0, Math.min(1, r)), Math.max(0, Math.min(1, g)), Math.max(0, Math.min(1, b)));
+}
+
+function parsePrismaEnvironment(sceneSettings) {
+  if (!Array.isArray(sceneSettings)) return null;
+  const flatProps = {};
+  for (const item of sceneSettings) {
+    if (!Array.isArray(item)) continue;
+    if (typeof item[0] === 'string') {
+      const hint = item.length >= 3 ? String(item[2] || '') : '';
+      flatProps[item[0]] = parsePrismaValue(item[1], hint);
+    } else if (Array.isArray(item[0])) {
+      Object.assign(flatProps, extractPropsMap(item));
+    }
+  }
+  if (!Object.keys(flatProps).length) return null;
+  const bg = parsePrismaColorValue(flatProps.backgroundColor ?? flatProps.skyColor ?? flatProps.clearColor);
+  const ambient = parsePrismaColorValue(flatProps.ambientColor ?? flatProps.ambientLight);
+  const fogColor = parsePrismaColorValue(flatProps.fogColor);
+  const fogEnabled = Boolean(flatProps.fog ?? flatProps.fogEnabled);
+  return {
+    backgroundColor: bg ? bg.getHex() : null,
+    ambientColor: ambient ? ambient.getHex() : null,
+    fogEnabled,
+    fogColor: fogColor ? fogColor.getHex() : null,
+    fogDensity: Number.isFinite(Number(flatProps.fogDensity)) ? Number(flatProps.fogDensity) : null,
+    fogNear: Number.isFinite(Number(flatProps.fogStart ?? flatProps.fogNear)) ? Number(flatProps.fogStart ?? flatProps.fogNear) : null,
+    fogFar: Number.isFinite(Number(flatProps.fogEnd ?? flatProps.fogFar)) ? Number(flatProps.fogEnd ?? flatProps.fogFar) : null,
+    raw: flatProps,
+  };
 }
 
 async function loadTextureFromFile(file, opts = {}) {
@@ -941,7 +1064,7 @@ export class PrismaLoader {
         const matName = String(matEntry[1] || 'Material');
         const props = extractPropsMap(matEntry[2]);
 
-        const col = props.color || {};
+        const col = props.color || props.albedoColor || props._Color || {};
         const r = Number.isFinite(Number(col.r)) ? Number(col.r) : 1;
         const g = Number.isFinite(Number(col.g)) ? Number(col.g) : 1;
         const b = Number.isFinite(Number(col.b)) ? Number(col.b) : 1;
@@ -950,32 +1073,114 @@ export class PrismaLoader {
         const opacity = Math.max(0, Math.min(1, colorAlpha * alphaProp));
 
         const glossiness = Math.max(0, Math.min(1, Number(props.glossiness) || 0));
+        const hasExplicitMetal = props.metallic !== undefined || props.metalness !== undefined || props._Metallic !== undefined;
+        const rawMetal = Number(props.metallic ?? props.metalness ?? props._Metallic ?? 0);
+        const metalness = Number.isFinite(rawMetal) ? Math.max(0, Math.min(1, rawMetal)) : 0;
+
+        const hasExplicitRough = props.roughness !== undefined || props._Roughness !== undefined || props.smoothness !== undefined;
+        let roughness;
+        if (props.roughness !== undefined || props._Roughness !== undefined) {
+          roughness = Math.max(0.04, Math.min(1, Number(props.roughness ?? props._Roughness) || 0.5));
+        } else if (props.smoothness !== undefined) {
+          roughness = Math.max(0.04, Math.min(1, 1 - (Number(props.smoothness) || 0)));
+        } else {
+          roughness = Math.max(0.08, 1 - glossiness * 0.88);
+        }
+
         const specular = Math.max(0, Math.min(1, Number(props.specular) || 0));
         const pixelBlending = props.pixelBlending !== false;
+        const alphaCutoff = Number(props.alphaCutoff ?? props.alphaTest ?? props.cutoff ?? 0);
+
+        const emCol = props.emissive ?? props.emission ?? props.emissionColor ?? props._EmissionColor ?? null;
+        const emIntensity = Number.isFinite(Number(props.emissiveIntensity ?? props.emissionIntensity))
+          ? Math.max(0, Number(props.emissiveIntensity ?? props.emissionIntensity))
+          : 1;
+        let emissive = 0x000000;
+        if (emCol && typeof emCol === 'object') {
+          emissive = new Color(
+            Math.max(0, Math.min(1, (Number(emCol.r) || 0) * emIntensity)),
+            Math.max(0, Math.min(1, (Number(emCol.g) || 0) * emIntensity)),
+            Math.max(0, Math.min(1, (Number(emCol.b) || 0) * emIntensity))
+          );
+        } else if (Number.isFinite(Number(emCol)) && Number(emCol) > 0) {
+          emissive = Number(emCol);
+        }
+
+        const texPath = typeof props.texture === 'string'
+          ? props.texture
+          : typeof props.albedoMap === 'string'
+          ? props.albedoMap
+          : typeof props.mainTex === 'string'
+          ? props.mainTex
+          : null;
+        const normalPath = typeof props.normalMap === 'string'
+          ? props.normalMap
+          : typeof props.bumpMap === 'string'
+          ? props.bumpMap
+          : null;
+        const metalMapPath = typeof props.metallicMap === 'string'
+          ? props.metallicMap
+          : typeof props.metalnessMap === 'string'
+          ? props.metalnessMap
+          : null;
+        const roughMapPath = typeof props.roughnessMap === 'string' ? props.roughnessMap : null;
+        const mrMapPath = typeof props.metallicRoughnessMap === 'string' ? props.metallicRoughnessMap : null;
+        const emissiveMapPath = typeof props.emissiveMap === 'string'
+          ? props.emissiveMap
+          : typeof props.emissionMap === 'string'
+          ? props.emissionMap
+          : null;
+        const aoMapPath = typeof props.aoMap === 'string'
+          ? props.aoMap
+          : typeof props.occlusionMap === 'string'
+          ? props.occlusionMap
+          : null;
+
+        const hasPbr = Boolean(
+          hasExplicitMetal ||
+          hasExplicitRough ||
+          metalMapPath ||
+          roughMapPath ||
+          mrMapPath ||
+          aoMapPath ||
+          normalPath ||
+          emissiveMapPath
+        );
 
         const mat = new StandardMaterial({
           name: matName,
           color: new Color(r, g, b),
+          emissive,
           opacity,
           transparent: opacity < 0.999,
-          roughness: Math.max(0.08, 1 - glossiness * 0.88),
-          metalness: 0,
+          alphaTest: Number.isFinite(alphaCutoff) && alphaCutoff > 0 ? Math.max(0, Math.min(1, alphaCutoff)) : 0,
+          hasPbr,
+          roughness,
+          metalness,
           specular: specular > 0 ? specular : 0.25,
           shininess: Math.round(8 + glossiness * 90),
+          aoMapIntensity: Number.isFinite(Number(props.aoIntensity ?? props.occlusionStrength))
+            ? Math.max(0, Number(props.aoIntensity ?? props.occlusionStrength))
+            : 1,
         });
         mat.name = matName;
+        if (Number.isFinite(Number(props.normalScale))) {
+          const ns = Number(props.normalScale);
+          mat.normalScale?.set(ns, ns);
+        }
 
         const cullMode = String(props.cullMode || 'Back');
         if (cullMode === 'Off') mat.side = 'double';
         else if (cullMode === 'Front') mat.side = 'back';
         else mat.side = 'front';
 
-        if (typeof props.texture === 'string') {
-          mat.map = await resolveTexture(props.texture, 'srgb', pixelBlending);
-        }
-        if (typeof props.normalMap === 'string') {
-          mat.normalMap = await resolveTexture(props.normalMap, 'linear', pixelBlending);
-        }
+        if (texPath) mat.map = await resolveTexture(texPath, 'srgb', pixelBlending);
+        if (normalPath) mat.normalMap = await resolveTexture(normalPath, 'linear', pixelBlending);
+        if (metalMapPath) mat.metalnessMap = await resolveTexture(metalMapPath, 'linear', pixelBlending);
+        if (roughMapPath) mat.roughnessMap = await resolveTexture(roughMapPath, 'linear', pixelBlending);
+        if (mrMapPath) mat.metallicRoughnessMap = await resolveTexture(mrMapPath, 'linear', pixelBlending);
+        if (emissiveMapPath) mat.emissiveMap = await resolveTexture(emissiveMapPath, 'srgb', pixelBlending);
+        if (aoMapPath) mat.aoMap = await resolveTexture(aoMapPath, 'linear', pixelBlending);
 
         materialsById.set(matId, mat);
       }
@@ -1048,6 +1253,7 @@ export class PrismaLoader {
     root.name = String(meta?.projectName || fallbackName || 'Proyecto Prisma 3D').trim() || 'Proyecto Prisma 3D';
     root.userData.prismaProject = {
       settings: sceneSettings,
+      environment: parsePrismaEnvironment(sceneSettings),
       meta,
     };
 
@@ -1138,9 +1344,27 @@ export class PrismaLoader {
             break;
           }
         }
+        const textProps =
+          compMap.get('PText') ||
+          compMap.get('Text3D') ||
+          compMap.get('TextMesh') ||
+          compMap.get('Text') ||
+          null;
+        if (textProps && mat === defaultMaterial && textProps.color && typeof textProps.color === 'object') {
+          mat = defaultMaterial.clone({
+            color: parsePrismaColorValue(textProps.color, new Color(0xf8fafc)).getHex(),
+          });
+        }
         node = new Mesh(primitiveGeo, mat);
         node.castShadow = true;
         node.receiveShadow = true;
+        if (textProps) {
+          node.userData.prismaText = {
+            text: String(textProps.Text ?? textProps.text ?? textProps.Value ?? textProps.value ?? ''),
+            size: Number(textProps.Size ?? textProps.size ?? textProps.FontSize ?? textProps.fontSize) || 0.72,
+            depth: Number(textProps.Depth ?? textProps.depth ?? textProps.Extrude ?? textProps.extrude ?? textProps.Thickness ?? textProps.thickness) || 0.16,
+          };
+        }
       } else if (lightProps) {
         const col = lightProps.color || {};
         const hex = new Color(
@@ -1268,8 +1492,11 @@ export class PrismaLoader {
     // Configurar IK de Prisma (IK.Spine, IK.LookAt, IK.Arm, IK.Leg) sobre ikRig compatible con Made3D
     const prismaIkChains = [];
     const prismaIkMarkers = [];
+    const prismaTwistConstraints = [];
+    const prismaLookAtConstraints = [];
     const usedChainIds = new Set();
     const seenMarkerIds = new Set();
+    const seenTwistBones = new Set();
     const markIkBone = (bone, metaPatch) => {
       if (!bone || !bone.isBone) return;
       if (!bone.userData) bone.userData = {};
@@ -1282,6 +1509,40 @@ export class PrismaLoader {
       bone.updateWorldMatrix(true, false);
       const lp = bone.getWorldPosition(new Vec3());
       prismaIkMarkers.push({ id, localPos: [lp.x, lp.y, lp.z] });
+    };
+    const computeLocalBoneAxis = (sourceBone, nextBone) => {
+      if (!sourceBone || !nextBone) return [0, 1, 0];
+      sourceBone.updateWorldMatrix(true, false);
+      nextBone.updateWorldMatrix(true, false);
+      const sp = sourceBone.getWorldPosition(new Vec3());
+      const np = nextBone.getWorldPosition(new Vec3());
+      const dirW = new Vec3().subVectors(np, sp);
+      if (dirW.lengthSq() < 1e-8) return [0, 1, 0];
+      const qInv = sourceBone.getWorldQuaternion(new Quat()).invert();
+      dirW.applyQuaternion(qInv).normalize();
+      return [dirW.x, dirW.y, dirW.z];
+    };
+    const registerTwistConstraint = (twistBone, sourceBone, nextBone, factor = 0.5) => {
+      if (!twistBone || !sourceBone || twistBone === sourceBone || seenTwistBones.has(twistBone)) return;
+      seenTwistBones.add(twistBone);
+      prismaTwistConstraints.push({
+        twistBone,
+        sourceBone,
+        factor: Number.isFinite(Number(factor)) ? Number(factor) : 0.5,
+        axisLocal: computeLocalBoneAxis(sourceBone, nextBone),
+        bindSourceQuat: [
+          sourceBone.quaternion.x,
+          sourceBone.quaternion.y,
+          sourceBone.quaternion.z,
+          sourceBone.quaternion.w,
+        ],
+        bindTwistQuat: [
+          twistBone.quaternion.x,
+          twistBone.quaternion.y,
+          twistBone.quaternion.z,
+          twistBone.quaternion.w,
+        ],
+      });
     };
 
     for (const [, compMap] of nodeComponents.entries()) {
@@ -1316,6 +1577,21 @@ export class PrismaLoader {
           markIkBone(topB, { ikId: 'head_top', ikRole: 'twist', ikColor: 'blue', pickable: false });
           topB.pickable = false;
         }
+        const targetId = lookAtProps.Target?.id ?? lookAtProps.LookAtTarget?.id ?? lookAtProps.target?.id;
+        const targetBone = targetId ? objectsById.get(targetId) : null;
+        if (headB && targetBone && targetBone !== headB) {
+          const maxDeg = Number(lookAtProps.MaxAngle ?? lookAtProps.maxAngle);
+          prismaLookAtConstraints.push({
+            bone: headB,
+            targetBone,
+            weight: Number.isFinite(Number(lookAtProps.Weight ?? lookAtProps.weight))
+              ? Math.max(0, Math.min(1, Number(lookAtProps.Weight ?? lookAtProps.weight)))
+              : 1,
+            maxAngleRad: Number.isFinite(maxDeg) ? Math.max(0.05, maxDeg * DEG2RAD) : Math.PI * 0.45,
+            forwardLocal: [0, 0, 1],
+            bindLocalQuat: [headB.quaternion.x, headB.quaternion.y, headB.quaternion.z, headB.quaternion.w],
+          });
+        }
       }
     }
 
@@ -1341,11 +1617,17 @@ export class PrismaLoader {
         if (bShoulder && bShoulder !== b0) {
           markIkBone(bShoulder, { ikRole: 'spine', ikSide: side, ikColor: 'blue' });
         }
-        for (const twistRef of [ikProps.Bone0Twist, ikProps.Bone1Twist]) {
-          const tb = objectsById.get(twistRef?.id);
+
+        const twistPairs = [
+          { ref: ikProps.Bone0Twist, src: b0, next: b1, factor: ikProps.TwistFactor0 ?? 0.5 },
+          { ref: ikProps.Bone1Twist, src: b1, next: b2, factor: ikProps.TwistFactor1 ?? 0.5 },
+        ];
+        for (const tp of twistPairs) {
+          const tb = objectsById.get(tp.ref?.id);
           if (tb && tb !== b0 && tb !== b1 && tb !== b2) {
             markIkBone(tb, { ikRole: 'twist', ikSide: side, ikChainId: chainId, pickable: false });
             tb.pickable = false;
+            registerTwistConstraint(tb, tp.src, tp.next, tp.factor);
           }
         }
 
@@ -1390,12 +1672,14 @@ export class PrismaLoader {
       }
     }
 
-    if (prismaIkChains.length > 0) {
+    if (prismaIkChains.length > 0 || prismaTwistConstraints.length > 0 || prismaLookAtConstraints.length > 0) {
       root.userData.ikRig = {
         version: 1,
         mirror: true,
         chains: prismaIkChains,
         markers: prismaIkMarkers,
+        ...(prismaTwistConstraints.length ? { twistConstraints: prismaTwistConstraints } : {}),
+        ...(prismaLookAtConstraints.length ? { lookAtConstraints: prismaLookAtConstraints } : {}),
       };
     }
 
@@ -1435,6 +1719,131 @@ export class PrismaLoader {
       if (!clipOrder.includes(cid)) clipOrder.push(cid);
     }
 
+    const addEulerTrack = (clip, targetNode, targetPrefix, c0, c1, c2) => {
+      const curves = [c0, c1, c2];
+      const times = collectSampledCurveTimes(curves);
+      if (!times.length) return;
+      const vals = new Float32Array(times.length * 4);
+      const q = new Quat();
+      let prevX = 0, prevY = 0, prevZ = 0, prevW = 1;
+      for (let i = 0; i < times.length; i++) {
+        const t = times[i];
+        unityEulerDegToQuat(
+          evalAnimationCurve(c0, t),
+          evalAnimationCurve(c1, t),
+          evalAnimationCurve(c2, t),
+          q
+        );
+        if (i > 0 && q.x * prevX + q.y * prevY + q.z * prevZ + q.w * prevW < 0) {
+          q.set(-q.x, -q.y, -q.z, -q.w);
+        }
+        vals[i * 4] = q.x;
+        vals[i * 4 + 1] = q.y;
+        vals[i * 4 + 2] = q.z;
+        vals[i * 4 + 3] = q.w;
+        prevX = q.x; prevY = q.y; prevZ = q.z; prevW = q.w;
+      }
+      const track = new QuaternionKeyframeTrack(`${targetPrefix}.quaternion`, times, vals, 'linear');
+      track.target = targetNode;
+      track.property = 'quaternion';
+      clip.addTrack(track);
+    };
+
+    const addQuatTrack = (clip, targetNode, targetPrefix, c0, c1, c2, c3) => {
+      const curves = [c0, c1, c2, c3];
+      const times = collectSampledCurveTimes(curves);
+      if (!times.length) return;
+      const vals = new Float32Array(times.length * 4);
+      const q = new Quat();
+      let prevX = 0, prevY = 0, prevZ = 0, prevW = 1;
+      for (let i = 0; i < times.length; i++) {
+        const t = times[i];
+        q.set(
+          evalAnimationCurve(c0, t),
+          evalAnimationCurve(c1, t),
+          evalAnimationCurve(c2, t),
+          evalAnimationCurve(c3, t)
+        ).normalize();
+        if (i > 0 && q.x * prevX + q.y * prevY + q.z * prevZ + q.w * prevW < 0) {
+          q.set(-q.x, -q.y, -q.z, -q.w);
+        }
+        vals[i * 4] = q.x;
+        vals[i * 4 + 1] = q.y;
+        vals[i * 4 + 2] = q.z;
+        vals[i * 4 + 3] = q.w;
+        prevX = q.x; prevY = q.y; prevZ = q.z; prevW = q.w;
+      }
+      const track = new QuaternionKeyframeTrack(`${targetPrefix}.quaternion`, times, vals, 'linear');
+      track.target = targetNode;
+      track.property = 'quaternion';
+      clip.addTrack(track);
+    };
+
+    const addVec3Track = (clip, targetNode, targetPrefix, property, c0, c1, c2, fallback = [0, 0, 0]) => {
+      const curves = [c0, c1, c2].filter(Boolean);
+      const times = collectSampledCurveTimes(curves);
+      if (!times.length) return;
+      const vals = new Float32Array(times.length * 3);
+      for (let i = 0; i < times.length; i++) {
+        const t = times[i];
+        vals[i * 3] = c0 ? evalAnimationCurve(c0, t) : fallback[0];
+        vals[i * 3 + 1] = c1 ? evalAnimationCurve(c1, t) : fallback[1];
+        vals[i * 3 + 2] = c2 ? evalAnimationCurve(c2, t) : fallback[2];
+      }
+      const track = new VectorKeyframeTrack(`${targetPrefix}.${property}`, times, vals, 'linear');
+      track.target = targetNode;
+      track.property = property;
+      clip.addTrack(track);
+    };
+
+    const addColorTrack = (clip, targetNode, targetPrefix, property, c0, c1, c2) => {
+      const curves = [c0, c1, c2].filter(Boolean);
+      const times = collectSampledCurveTimes(curves);
+      if (!times.length) return;
+      const vals = new Float32Array(times.length * 3);
+      for (let i = 0; i < times.length; i++) {
+        const t = times[i];
+        vals[i * 3] = c0 ? Math.max(0, Math.min(1, evalAnimationCurve(c0, t))) : 1;
+        vals[i * 3 + 1] = c1 ? Math.max(0, Math.min(1, evalAnimationCurve(c1, t))) : 1;
+        vals[i * 3 + 2] = c2 ? Math.max(0, Math.min(1, evalAnimationCurve(c2, t))) : 1;
+      }
+      const track = new ColorKeyframeTrack(`${targetPrefix}.${property}`, times, vals, 'linear');
+      track.target = targetNode;
+      track.property = property;
+      clip.addTrack(track);
+    };
+
+    const addNumberTrack = (clip, targetNode, targetPrefix, property, curve, transformVal = null) => {
+      const times = collectSampledCurveTimes([curve]);
+      if (!times.length) return;
+      const vals = new Float32Array(times.length);
+      for (let i = 0; i < times.length; i++) {
+        const v = evalAnimationCurve(curve, times[i]);
+        vals[i] = transformVal ? transformVal(v) : v;
+      }
+      const track = new NumberKeyframeTrack(`${targetPrefix}.${property}`, times, vals, 'linear');
+      track.target = targetNode;
+      track.property = property;
+      clip.addTrack(track);
+    };
+
+    const addBooleanTrack = (clip, targetNode, targetPrefix, property, curve) => {
+      const kfs = Array.isArray(curve?.[0]) ? curve[0] : [];
+      if (!kfs.length) return;
+      const times = [];
+      const vals = [];
+      for (const kf of kfs) {
+        if (!Array.isArray(kf) || !Number.isFinite(Number(kf[0]))) continue;
+        times.push(Math.max(0, Number(kf[0])));
+        vals.push(Number(kf[1]) >= 0.5 ? 1 : 0);
+      }
+      if (!times.length) return;
+      const track = new BooleanKeyframeTrack(`${targetPrefix}.${property}`, times, vals, 'step');
+      track.target = targetNode;
+      track.property = property;
+      clip.addTrack(track);
+    };
+
     for (const cid of clipOrder) {
       const rawClip = clipsById.get(cid);
       if (!rawClip) continue;
@@ -1442,6 +1851,7 @@ export class PrismaLoader {
       const trackMap = rawClip[2] || {};
       const explicitDuration = Number(rawClip[3]);
       const clip = new AnimationClip(clipName, Number.isFinite(explicitDuration) && explicitDuration > 0 ? explicitDuration : -1);
+      const splitComponentGroups = new Map();
 
       for (const [trackKey, trackPayload] of Object.entries(trackMap)) {
         if (!Array.isArray(trackPayload) || !Array.isArray(trackPayload[0])) continue;
@@ -1452,89 +1862,87 @@ export class PrismaLoader {
         const targetNode = objectsById.get(targetId);
         if (!targetNode) continue;
 
-        const curves = trackPayload[0];
-        if (!Array.isArray(curves) || curves.length < 3) continue;
-        const times = collectCurveTimes(curves);
-        if (!times.length) continue;
+        const curves = Array.isArray(trackPayload[0][0]) && typeof trackPayload[0][0][0] === 'number'
+          ? [trackPayload[0]]
+          : trackPayload[0];
+        if (!Array.isArray(curves) || !curves.length) continue;
 
         const targetPrefix = targetNode.name || `Obj_${targetNode.id}`;
+        const lowerProp = propPath.toLowerCase();
 
-        if (propPath === 'transform.localPosition' || propPath === 'transform.position') {
-          const vals = new Float32Array(times.length * 3);
-          for (let i = 0; i < times.length; i++) {
-            const t = times[i];
-            vals[i * 3] = evalAnimationCurve(curves[0], t);
-            vals[i * 3 + 1] = evalAnimationCurve(curves[1], t);
-            vals[i * 3 + 2] = evalAnimationCurve(curves[2], t);
-          }
-          const track = new VectorKeyframeTrack(`${targetPrefix}.position`, times, vals, 'linear');
-          track.target = targetNode;
-          track.property = 'position';
-          clip.addTrack(track);
-        } else if (propPath === 'transform.localScale' || propPath === 'transform.scale') {
-          const vals = new Float32Array(times.length * 3);
-          for (let i = 0; i < times.length; i++) {
-            const t = times[i];
-            vals[i * 3] = evalAnimationCurve(curves[0], t);
-            vals[i * 3 + 1] = evalAnimationCurve(curves[1], t);
-            vals[i * 3 + 2] = evalAnimationCurve(curves[2], t);
-          }
-          const track = new VectorKeyframeTrack(`${targetPrefix}.scale`, times, vals, 'linear');
-          track.target = targetNode;
-          track.property = 'scale';
-          clip.addTrack(track);
-        } else if (propPath === 'transform.localRotation' || propPath === 'transform.rotation') {
-          if (curves.length >= 4) {
-            const vals = new Float32Array(times.length * 4);
-            const q = new Quat();
-            let prevX = 0, prevY = 0, prevZ = 0, prevW = 1;
-            for (let i = 0; i < times.length; i++) {
-              const t = times[i];
-              q.set(
-                evalAnimationCurve(curves[0], t),
-                evalAnimationCurve(curves[1], t),
-                evalAnimationCurve(curves[2], t),
-                evalAnimationCurve(curves[3], t)
-              ).normalize();
-              if (i > 0 && q.x * prevX + q.y * prevY + q.z * prevZ + q.w * prevW < 0) {
-                q.set(-q.x, -q.y, -q.z, -q.w);
-              }
-              vals[i * 4] = q.x;
-              vals[i * 4 + 1] = q.y;
-              vals[i * 4 + 2] = q.z;
-              vals[i * 4 + 3] = q.w;
-              prevX = q.x; prevY = q.y; prevZ = q.z; prevW = q.w;
+        if (lowerProp === 'transform.localposition' || lowerProp === 'transform.position') {
+          if (curves.length >= 3) addVec3Track(clip, targetNode, targetPrefix, 'position', curves[0], curves[1], curves[2]);
+        } else if (lowerProp === 'transform.localscale' || lowerProp === 'transform.scale') {
+          if (curves.length >= 3) addVec3Track(clip, targetNode, targetPrefix, 'scale', curves[0], curves[1], curves[2], [1, 1, 1]);
+        } else if (lowerProp === 'transform.localrotation' || lowerProp === 'transform.rotation') {
+          if (curves.length >= 4) addQuatTrack(clip, targetNode, targetPrefix, curves[0], curves[1], curves[2], curves[3]);
+        } else if (lowerProp === 'transform.localeulerangleshint' || lowerProp === 'transform.localeulerangles') {
+          if (curves.length >= 3) addEulerTrack(clip, targetNode, targetPrefix, curves[0], curves[1], curves[2]);
+        } else if (
+          lowerProp === 'visible' ||
+          lowerProp === 'active' ||
+          lowerProp === 'enabled' ||
+          lowerProp === 'gameobject.m_isactive' ||
+          lowerProp.endsWith('.m_isactive') ||
+          lowerProp.endsWith('.active') ||
+          lowerProp.endsWith('.visible')
+        ) {
+          addBooleanTrack(clip, targetNode, targetPrefix, 'visible', curves[0]);
+        } else if (lowerProp === 'fov' || lowerProp === 'fieldofview' || lowerProp === 'camera.fov' || lowerProp === 'camera.fieldofview' || lowerProp === 'pcamera.fov' || lowerProp === 'pcamera.fieldofview') {
+          addNumberTrack(clip, targetNode, targetPrefix, 'fov', curves[0]);
+        } else if (lowerProp === 'intensity' || lowerProp === 'light.intensity' || lowerProp === 'plight.intensity') {
+          addNumberTrack(clip, targetNode, targetPrefix, 'intensity', curves[0]);
+        } else if (lowerProp === 'light.color' || lowerProp === 'plight.color' || (lowerProp === 'color' && targetNode.isLight)) {
+          if (curves.length >= 3) addColorTrack(clip, targetNode, targetPrefix, 'color', curves[0], curves[1], curves[2]);
+        } else if (lowerProp === 'material.color' || lowerProp === 'material._color' || lowerProp === 'pmeshrenderer.material.color' || lowerProp === 'renderer.material.color' || (lowerProp === 'color' && targetNode.isMesh)) {
+          if (curves.length >= 3) addColorTrack(clip, targetNode, targetPrefix, 'material.color', curves[0], curves[1], curves[2]);
+          if (curves.length >= 4) addNumberTrack(clip, targetNode, targetPrefix, 'material.opacity', curves[3], (v) => Math.max(0, Math.min(1, v)));
+        } else if (lowerProp === 'material.opacity' || lowerProp === 'material.alpha' || lowerProp === 'alpha' || lowerProp === 'opacity') {
+          addNumberTrack(clip, targetNode, targetPrefix, 'material.opacity', curves[0], (v) => Math.max(0, Math.min(1, v)));
+        } else if (lowerProp === 'material.emissive' || lowerProp === 'material.emissioncolor' || lowerProp === 'material._emissioncolor') {
+          if (curves.length >= 3) addColorTrack(clip, targetNode, targetPrefix, 'material.emissive', curves[0], curves[1], curves[2]);
+        } else if (lowerProp === 'material.roughness' || lowerProp === 'material.smoothness' || lowerProp === 'material.glossiness') {
+          const invert = !lowerProp.endsWith('roughness');
+          addNumberTrack(clip, targetNode, targetPrefix, 'material.roughness', curves[0], (v) => {
+            const c = Math.max(0, Math.min(1, v));
+            return invert ? 1 - c : c;
+          });
+        } else if (lowerProp === 'material.metalness' || lowerProp === 'material.metallic' || lowerProp === 'material._metallic') {
+          addNumberTrack(clip, targetNode, targetPrefix, 'material.metalness', curves[0], (v) => Math.max(0, Math.min(1, v)));
+        } else {
+          // Agrupar pistas escalares por componente (.x/.y/.z/.w o .r/.g/.b/.a)
+          const compMatch = lowerProp.match(/^(.*)\.(x|y|z|w|r|g|b|a)$/);
+          if (compMatch) {
+            const baseProp = compMatch[1];
+            const axis = compMatch[2];
+            const gKey = `${targetId}|${baseProp}`;
+            let grp = splitComponentGroups.get(gKey);
+            if (!grp) {
+              grp = { targetNode, targetPrefix, baseProp, axes: {} };
+              splitComponentGroups.set(gKey, grp);
             }
-            const track = new QuaternionKeyframeTrack(`${targetPrefix}.quaternion`, times, vals, 'linear');
-            track.target = targetNode;
-            track.property = 'quaternion';
-            clip.addTrack(track);
+            grp.axes[axis] = curves[0];
           }
-        } else if (propPath === 'transform.localEulerAnglesHint' || propPath === 'transform.localEulerAngles') {
-          const vals = new Float32Array(times.length * 4);
-          const q = new Quat();
-          let prevX = 0, prevY = 0, prevZ = 0, prevW = 1;
-          for (let i = 0; i < times.length; i++) {
-            const t = times[i];
-            unityEulerDegToQuat(
-              evalAnimationCurve(curves[0], t),
-              evalAnimationCurve(curves[1], t),
-              evalAnimationCurve(curves[2], t),
-              q
-            );
-            if (i > 0 && q.x * prevX + q.y * prevY + q.z * prevZ + q.w * prevW < 0) {
-              q.set(-q.x, -q.y, -q.z, -q.w);
-            }
-            vals[i * 4] = q.x;
-            vals[i * 4 + 1] = q.y;
-            vals[i * 4 + 2] = q.z;
-            vals[i * 4 + 3] = q.w;
-            prevX = q.x; prevY = q.y; prevZ = q.z; prevW = q.w;
-          }
-          const track = new QuaternionKeyframeTrack(`${targetPrefix}.quaternion`, times, vals, 'linear');
-          track.target = targetNode;
-          track.property = 'quaternion';
-          clip.addTrack(track);
+        }
+      }
+
+      for (const grp of splitComponentGroups.values()) {
+        const { targetNode, targetPrefix, baseProp, axes } = grp;
+        if (baseProp === 'transform.localposition' || baseProp === 'transform.position') {
+          addVec3Track(clip, targetNode, targetPrefix, 'position', axes.x, axes.y, axes.z);
+        } else if (baseProp === 'transform.localscale' || baseProp === 'transform.scale') {
+          addVec3Track(clip, targetNode, targetPrefix, 'scale', axes.x, axes.y, axes.z, [1, 1, 1]);
+        } else if (baseProp === 'transform.localrotation' || baseProp === 'transform.rotation') {
+          if (axes.x && axes.y && axes.z && axes.w) addQuatTrack(clip, targetNode, targetPrefix, axes.x, axes.y, axes.z, axes.w);
+        } else if (baseProp === 'transform.localeulerangleshint' || baseProp === 'transform.localeulerangles') {
+          addEulerTrack(clip, targetNode, targetPrefix, axes.x, axes.y, axes.z);
+        } else if (baseProp === 'light.color' || baseProp === 'plight.color' || (baseProp === 'color' && targetNode.isLight)) {
+          addColorTrack(clip, targetNode, targetPrefix, 'color', axes.r, axes.g, axes.b);
+        } else if (baseProp === 'material.color' || baseProp === 'material._color' || baseProp === 'renderer.material.color' || (baseProp === 'color' && targetNode.isMesh)) {
+          addColorTrack(clip, targetNode, targetPrefix, 'material.color', axes.r, axes.g, axes.b);
+          if (axes.a) addNumberTrack(clip, targetNode, targetPrefix, 'material.opacity', axes.a, (v) => Math.max(0, Math.min(1, v)));
+        } else if (baseProp === 'material.emissive' || baseProp === 'material.emissioncolor' || baseProp === 'material._emissioncolor') {
+          addColorTrack(clip, targetNode, targetPrefix, 'material.emissive', axes.r, axes.g, axes.b);
         }
       }
 

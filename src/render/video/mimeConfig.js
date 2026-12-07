@@ -70,7 +70,59 @@ export function pickVideoMimeType(preferred = 'auto') {
   return { mimeType: '', extension: 'webm' };
 }
 
-export async function pickWebCodecsConfig(width, height, fps, bitrate, preferred = 'auto', mode = 'realtime') {
+export async function pickAudioWebCodecsConfig(
+  mux = 'mp4',
+  sampleRate = 48000,
+  channels = 2,
+  bitrate = 128_000
+) {
+  if (
+    typeof AudioEncoder !== 'function' ||
+    typeof AudioData !== 'function' ||
+    typeof AudioEncoder.isConfigSupported !== 'function'
+  ) {
+    return null;
+  }
+
+  const ch = Math.max(1, Math.min(2, Math.round(channels) || 2));
+  const sr = Math.max(8000, Math.round(sampleRate) || 48000);
+  const candidates =
+    mux === 'mp4'
+      ? [
+          { codec: 'mp4a.40.2', mux: 'mp4', sampleRate: sr, numberOfChannels: ch, bitrate },
+          { codec: 'mp4a.40.2', mux: 'mp4', sampleRate: 48000, numberOfChannels: ch, bitrate: 96_000 },
+          { codec: 'mp4a.40.2', mux: 'mp4', sampleRate: 44100, numberOfChannels: ch, bitrate: 96_000 },
+        ]
+      : [
+          { codec: 'opus', mux: 'webm', sampleRate: 48000, numberOfChannels: ch, bitrate },
+          { codec: 'opus', mux: 'webm', sampleRate: 48000, numberOfChannels: 2, bitrate: 96_000 },
+        ];
+
+  for (const cfg of candidates) {
+    try {
+      const res = await AudioEncoder.isConfigSupported(cfg);
+      if (res && res.supported) {
+        return {
+          mux: cfg.mux,
+          config: res.config || cfg,
+        };
+      }
+    } catch (_) {
+      // continuar con siguiente variante
+    }
+  }
+  return null;
+}
+
+export async function pickWebCodecsConfig(
+  width,
+  height,
+  fps,
+  bitrate,
+  preferred = 'auto',
+  mode = 'realtime',
+  opts = {}
+) {
   if (typeof VideoEncoder !== 'function' || typeof VideoFrame !== 'function' || typeof VideoEncoder.isConfigSupported !== 'function') {
     return null;
   }
@@ -118,6 +170,15 @@ export async function pickWebCodecsConfig(width, height, fps, bitrate, preferred
   ];
 
   const mobile = isMobileBrowser();
+  let preferWebMForAudio = false;
+  if (opts?.hasAudio && (!preferred || preferred === 'auto')) {
+    const mp4Aud = await pickAudioWebCodecsConfig('mp4');
+    if (!mp4Aud) {
+      const webmAud = await pickAudioWebCodecsConfig('webm');
+      if (webmAud) preferWebMForAudio = true;
+    }
+  }
+
   let list;
   if (preferred === 'mp4' || preferred === 'video/mp4') {
     list = [
@@ -128,10 +189,10 @@ export async function pickWebCodecsConfig(width, height, fps, bitrate, preferred
       ...vp8Set(mobile ? 'no-preference' : 'prefer-hardware'),
       ...vp8Set(mobile ? 'prefer-hardware' : 'no-preference'),
     ];
-  } else if (preferred === 'webm' || preferred === 'video/webm') {
+  } else if (preferred === 'webm' || preferred === 'video/webm' || preferWebMForAudio) {
     list = mobile
-      ? [...vp9Set('prefer-hardware'), ...vp9Set('no-preference'), ...vp8Set('no-preference'), ...vp8Set('prefer-hardware')]
-      : [...vp8Set('prefer-hardware'), ...vp8Set('no-preference'), ...vp9Set('prefer-hardware'), ...vp9Set('no-preference')];
+      ? [...vp9Set('prefer-hardware'), ...vp9Set('no-preference'), ...vp8Set('no-preference'), ...vp8Set('prefer-hardware'), ...avcSet('prefer-hardware', 'avc')]
+      : [...vp8Set('prefer-hardware'), ...vp8Set('no-preference'), ...vp9Set('prefer-hardware'), ...vp9Set('no-preference'), ...avcSet('prefer-hardware', 'avc')];
   } else if (preferred === 'webm-vp9' || preferred === 'video/webm;codecs=vp9') {
     list = [...vp9Set('prefer-hardware'), ...vp9Set('no-preference'), ...vp8Set('no-preference')];
   } else if (preferred === 'webm-vp8' || preferred === 'video/webm;codecs=vp8') {

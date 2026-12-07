@@ -5,6 +5,8 @@ export const MAX_PX_PER_SEC = 1600;
 export const LONG_PRESS_MS = 460;
 export const LONG_PRESS_MOVE_PX = 6;
 export const RULER_H = 24;
+export const VIDEO_ROW_H = 44;
+export const AUDIO_ROW_H = 38;
 
 export const UNIFIED_TRANSFORM_PROPS = ['position', 'quaternion', 'scale'];
 
@@ -59,6 +61,7 @@ export const PROP_LABELS = {
   'material.autoAnimate': 'Animación automática',
   'material.progress': 'Progreso Dissolve',
   'material.edgeColor': 'Color brasa',
+  'audio.volume': 'Volumen de audio',
 };
 
 export const PENCIL_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>`;

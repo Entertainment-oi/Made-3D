@@ -7,6 +7,7 @@ import {
   sceneStore,
   cameraView,
   recorder,
+  timeline,
   getCameraMeta,
   setCameraMeta,
   isInScene,
@@ -30,6 +31,15 @@ import {
   closeTimelineSubpopovers,
   recordAutoKeyframeIfNeeded,
 } from './animationController.js';
+import {
+  hasAudibleSceneAudio,
+  stopAllAudioMediaPlayback,
+} from './media/audioRuntime.js';
+import {
+  renderSceneAudioMixBuffer,
+  encodeAudioBufferToWebCodecs,
+  createRealtimeAudioStreamBundle,
+} from './media/audioExport.js';
 
 const _camCtrlSession = {
   controls: null,
@@ -553,6 +563,8 @@ export async function stopCameraVideo({ cancel = false } = {}) {
   const wasFixed = recorder.mode === 'fixed';
   if (cancel) {
     rec.cancel();
+    timeline.playing = false;
+    stopAllAudioMediaPlayback();
     recorder.instance = null;
     recorder.camera = null;
     recorder.duration = 0;
@@ -570,6 +582,8 @@ export async function stopCameraVideo({ cancel = false } = {}) {
 
   const cam = recorder.camera;
   recorder.stopping = true;
+  timeline.playing = false;
+  stopAllAudioMediaPlayback();
   updateVideoRecordingUI();
 
   try {
@@ -581,13 +595,14 @@ export async function stopCameraVideo({ cancel = false } = {}) {
       const realFps = res.duration > 0 ? (count / res.duration).toFixed(1) : res.fps;
       const engTag = res.encoder === 'webcodecs' ? 'WebCodecs' : 'MediaRecorder';
       const fmtTag = (res.extension || '').toUpperCase();
+      const audTag = res.audioIncluded ? ' · Audio' : '';
       const mbStr = (res.blob.size / (1024 * 1024)).toFixed(2);
       openRenderPreview({
         kind: 'video',
         blob: res.blob,
         filename,
         title: `Video · ${cam?.name || 'Cámara'}`,
-        metaText: `${res.width}×${res.height} · ${res.duration.toFixed(1)}s · ${count} f · ${realFps} fps · ${engTag}${fmtTag ? ' ' + fmtTag : ''} · ${mbStr} MB`,
+        metaText: `${res.width}×${res.height} · ${res.duration.toFixed(1)}s · ${count} f · ${realFps} fps · ${engTag}${fmtTag ? ' ' + fmtTag : ''}${audTag} · ${mbStr} MB`,
       });
       setStatus(`Video listo para previsualizar y descargar (${filename})`);
     } else {
@@ -620,6 +635,7 @@ export async function stopCameraVideo({ cancel = false } = {}) {
 async function runFixedVideoLoop(rec, duration) {
   const sched = viewport.scheduler;
   if (sched && sched.running) sched.stop();
+  stopAllAudioMediaPlayback();
   const hasAnimPlayback = recorder.autoAnimStop || getMaxSceneAnimationDuration() > 0;
 
   try {
@@ -679,6 +695,7 @@ export async function startCameraVideo(cam) {
   const requestedMode = dom.sceneCamVideoMode?.value === 'realtime' ? 'realtime' : 'fixed';
   const includeGrid = Boolean(getCameraMeta(cam).includeGrid);
   const maxAnimDur = getMaxSceneAnimationDuration();
+  const sceneHasAudio = hasAudibleSceneAudio(sceneStore.userObjects, timeline);
 
   recorder.starting = true;
   try {
@@ -690,13 +707,38 @@ export async function startCameraVideo(cam) {
       neutralLighting: false,
       onBeforeCapture: captureSceneLightingOverrides,
       viewportCamera: cameraView.activeSceneCam ? cameraView.viewCam : viewport.camera,
+      hasAudio: sceneHasAudio,
+      createAudioBuffer: sceneHasAudio
+        ? (finalDur) =>
+            renderSceneAudioMixBuffer(sceneStore.userObjects, {
+              duration: finalDur,
+              speed: timeline.speed || 1,
+              timeline,
+              startTimelineTime: 0,
+            })
+        : null,
+      encodeAudioBuffer: sceneHasAudio ? encodeAudioBufferToWebCodecs : null,
     });
     await rec.prepare();
     if (rec.mode === 'fixed' && !rec._useWebCodecs) {
       rec.mode = 'realtime';
     }
+    if (sceneHasAudio && !rec._useWebCodecs) {
+      const rtBundle = createRealtimeAudioStreamBundle(sceneStore.userObjects, {
+        getTimelineTime: () => timeline.currentTime,
+        getSpeed: () => timeline.speed || 1,
+        getIsPlaying: () => true,
+      });
+      if (rtBundle) {
+        rec.realtimeAudioTrack = rtBundle.audioTrack;
+        rec.onRealtimeAudioCleanup = () => rtBundle.stop();
+      }
+    }
     if (maxAnimDur > 0) {
       beginCameraTimelinePlayback();
+      if (rec.mode === 'realtime') {
+        timeline.playing = true;
+      }
     }
     rec.start();
     recorder.instance = rec;
@@ -712,8 +754,9 @@ export async function startCameraVideo(cam) {
     const durTxt = duration > 0 ? `${duration}s` : (recorder.autoAnimStop ? `auto ${maxAnimDur.toFixed(1)}s` : 'manual');
     const engTxt = rec.encoderType === 'webcodecs' ? 'WebCodecs' : 'MediaRecorder';
     const modeTxt = rec.mode === 'fixed' ? 'fluido FPS fijos' : 'tiempo real';
+    const audTxt = sceneHasAudio ? ' · con audio' : '';
     setStatus(
-      `Grabando video de "${cam.name || 'Cámara'}" (${rec.width}×${rec.height} @ ${fps} fps · .${rec.extension} · ${engTxt} · ${modeTxt} · ${durTxt})...`
+      `Grabando video de "${cam.name || 'Cámara'}" (${rec.width}×${rec.height} @ ${fps} fps · .${rec.extension} · ${engTxt} · ${modeTxt} · ${durTxt}${audTxt})...`
     );
     if (rec.mode === 'fixed') {
       runFixedVideoLoop(rec, recorder.autoAnimStop ? recorder.targetAnimDuration : duration);

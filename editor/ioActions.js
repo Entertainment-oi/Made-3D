@@ -14,18 +14,43 @@ import {
   loadAnimation,
 } from '../made3d.module.js';
 import { dom, setStatus, downloadBlob } from './dom.js';
-import { viewport, sceneStore, lighting } from './store.js';
+import { viewport, sceneStore, lighting, timeline } from './store.js';
 import { history } from './history.js';
 import { selectObject, focusOnObject } from './viewport.js';
-import { syncSelectedUI } from './inspectorUI.js';
-import { registerUserObject, addPrimitive, playAnimationClip, setNeutralLightingMode } from './sceneActions.js';
+import { syncSelectedUI, syncAppModeUI } from './inspectorUI.js';
+import { registerUserObject, playAnimationClip, setNeutralLightingMode } from './sceneActions.js';
 import {
   getAllSceneClips,
   getClipOwner,
   getClipKeyframeTimes,
   registerImportedClips,
   recordAutoKeyframeIfNeeded,
+  setTimelineTime,
+  syncAnimationUI,
 } from './animationController.js';
+import { openMediaEditorModal } from './media/mediaModal.js';
+import {
+  createImageMediaPlane,
+  createVideoMediaPlane,
+  updateImageMediaPlane,
+  updateVideoMediaPlane,
+  getMediaRuntime,
+  syncAllVideoMediaFrames,
+  requestVideoFilmstripThumbnails,
+  readFileAsDataUrl,
+  loadImageElement,
+  loadVideoElement,
+  restoreMediaNodeRuntime,
+} from './media/videoRuntime.js';
+import { getVideoMediaTotalEnd } from './media/videoSegments.js';
+import { renderSourceToChromaCanvas } from './media/chromaKey.js';
+import {
+  isAudioFile,
+  readFileAsArrayBuffer,
+  arrayBufferToDataUrl,
+  tryExtractAudioFromMediaFile,
+  createAudioMediaNode,
+} from './media/audioRuntime.js';
 
 export function buildExportTarget() {
   const scope = dom.exportScope?.value;
@@ -514,6 +539,14 @@ export async function handleModelFiles(fileList) {
   const ktx2File = !mainModel ? files.find((f) => /\.ktx2$/i.test(f.name)) : null;
 
   const imgFile = !mainModel && !ktx2File ? files.find((f) => /\.(png|jpe?g|webp|gif|bmp)$/i.test(f.name)) : null;
+  const videoFile =
+    !mainModel && !ktx2File && !imgFile
+      ? files.find((f) => /\.(mp4|webm|mov|m4v|ogv)$/i.test(f.name))
+      : null;
+  const audioFile =
+    !mainModel && !ktx2File && !imgFile && !videoFile
+      ? files.find((f) => isAudioFile(f))
+      : null;
 
   if (!mainModel && ktx2File) {
     setStatus(`Transcodificando textura KTX2: ${ktx2File.name}...`);
@@ -536,6 +569,7 @@ export async function handleModelFiles(fileList) {
         recordAutoKeyframeIfNeeded([sceneStore.selected], { properties: ['material.map'] });
         setStatus(`Textura KTX2 aplicada a ${sceneStore.selected.name || 'selección'}: ${ktx2File.name} (${dims}, ${fmtTag})`);
       } else {
+        const { addPrimitive } = await import('./sceneActions.js');
         const mesh = addPrimitive('box', {
           name: ktx2File.name.replace(/\.ktx2$/i, '') || 'Cubo KTX2',
           color: 0xffffff,
@@ -554,49 +588,58 @@ export async function handleModelFiles(fileList) {
   }
 
   if (!mainModel && imgFile) {
-    setStatus(`Cargando imagen como textura: ${imgFile.name}...`);
+    setStatus(`Abriendo editor de imagen: ${imgFile.name}...`);
     try {
-      const tex = await new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => {
-          const img = new Image();
-          img.onload = () => {
-            const t = new Texture(img, {
-              width: img.naturalWidth || img.width,
-              height: img.naturalHeight || img.height,
-              colorSpace: 'srgb',
-              name: imgFile.name,
-              userData: { customName: imgFile.name },
-            });
-            t.needsUpdate = true;
-            resolve(t);
-          };
-          img.onerror = () => reject(new Error(`No se pudo decodificar la imagen "${imgFile.name}".`));
-          img.src = reader.result;
-        };
-        reader.onerror = () => reject(new Error(`Error leyendo "${imgFile.name}".`));
-        reader.readAsDataURL(imgFile);
+      const dataUrl = await readFileAsDataUrl(imgFile);
+      const img = await loadImageElement(dataUrl);
+      const selectedMats = sceneStore.selected?.collectMaterials?.() || [];
+      const choice = await openMediaEditorModal({
+        kind: 'image',
+        source: img,
+        fileName: imgFile.name,
+        hasSelectedMesh: selectedMats.length > 0,
       });
+      if (!choice?.confirmed) {
+        setStatus('Importación de imagen cancelada.');
+        return;
+      }
 
-      const mats = sceneStore.selected?.collectMaterials?.() || [];
-      if (mats.length) {
-        for (const mat of mats) {
+      if (choice.targetMode === 'texture' && selectedMats.length) {
+        const cv = document.createElement('canvas');
+        renderSourceToChromaCanvas(img, cv, { ...choice.chroma, opacity: 1, maxDim: 2048 });
+        const tex = new Texture(cv, {
+          width: cv.width || img.naturalWidth || img.width,
+          height: cv.height || img.naturalHeight || img.height,
+          colorSpace: 'srgb',
+          name: imgFile.name,
+          userData: { customName: imgFile.name, isChromaMediaTexture: true },
+        });
+        tex.needsUpdate = true;
+        for (const mat of selectedMats) {
           if ('map' in mat) mat.map = tex;
+          if (choice.chroma?.preset && choice.chroma.preset !== 'none') {
+            mat.transparent = true;
+          }
+          if (typeof mat.setOpacity === 'function') mat.setOpacity(choice.opacity);
+          else mat.opacity = choice.opacity;
         }
         syncSelectedUI();
-        recordAutoKeyframeIfNeeded([sceneStore.selected], { properties: ['material.map'] });
+        recordAutoKeyframeIfNeeded([sceneStore.selected], { properties: ['material.map', 'material.opacity'] });
         setStatus(`Textura "${imgFile.name}" aplicada a ${sceneStore.selected.name || 'selección'}.`);
       } else {
-        const mesh = addPrimitive('box', {
-          name: imgFile.name.replace(/\.[^.]+$/, '') || 'Cubo textura',
-          color: 0xffffff,
-          shininess: 24,
-          recordHistory: true,
+        const prevSelected = sceneStore.selected;
+        const plane = createImageMediaPlane({
+          image: img,
+          name: imgFile.name,
+          dataUrl,
+          chroma: choice.chroma,
+          opacity: choice.opacity,
         });
-        mesh.material.map = tex;
-        syncSelectedUI();
-        focusOnObject(mesh);
-        setStatus(`Cubo creado con textura "${imgFile.name}".`);
+        const reg = registerUserObject(plane, plane.name, true);
+        if (reg?.cmd) reg.cmd.prevSelected = prevSelected;
+        selectObject(plane);
+        focusOnObject(plane);
+        setStatus(`Imagen importada: ${plane.name}`);
       }
     } catch (err) {
       setStatus(err.message || `Error al cargar imagen "${imgFile.name}".`, true);
@@ -604,8 +647,138 @@ export async function handleModelFiles(fileList) {
     return;
   }
 
+  if (!mainModel && videoFile) {
+    setStatus(`Cargando video: ${videoFile.name}...`);
+    try {
+      const [dataUrl, arrayBuffer] = await Promise.all([
+        readFileAsDataUrl(videoFile),
+        readFileAsArrayBuffer(videoFile),
+      ]);
+      const [videoEl, extractedAudio] = await Promise.all([
+        loadVideoElement(dataUrl),
+        tryExtractAudioFromMediaFile(videoFile, arrayBuffer),
+      ]);
+      const choice = await openMediaEditorModal({
+        kind: 'video',
+        source: videoEl,
+        fileName: videoFile.name,
+        hasAudioTrack: Boolean(extractedAudio),
+        initialExtractAudio: true,
+      });
+      if (!choice?.confirmed) {
+        setStatus('Importación de video cancelada.');
+        return;
+      }
+
+      const prevSelected = sceneStore.selected;
+      const dur = Math.max(0.2, Number(videoEl.duration) || 3.0);
+      const plane = createVideoMediaPlane({
+        videoEl,
+        name: videoFile.name,
+        dataUrl,
+        chroma: choice.chroma,
+        opacity: choice.opacity,
+        duration: dur,
+        width: videoEl.videoWidth || 1280,
+        height: videoEl.videoHeight || 720,
+      });
+
+      let audioNode = null;
+      if (choice.extractAudio && extractedAudio) {
+        audioNode = createAudioMediaNode({
+          audioBuffer: extractedAudio.audioBuffer,
+          dataUrl,
+          mimeType: videoFile.type || 'video/mp4',
+          name: `${plane.name} (Audio)`,
+          duration: Math.max(dur, extractedAudio.duration),
+          peaks: extractedAudio.peaks,
+          linkedVideoName: videoFile.name,
+        });
+        history.runGrouped(`Importar ${plane.name}`, () => {
+          const regV = registerUserObject(plane, plane.name, true);
+          if (regV?.cmd) regV.cmd.prevSelected = prevSelected;
+          const regA = registerUserObject(audioNode, audioNode.name, true);
+          if (regA?.cmd) regA.cmd.prevSelected = prevSelected;
+        });
+      } else {
+        const reg = registerUserObject(plane, plane.name, true);
+        if (reg?.cmd) reg.cmd.prevSelected = prevSelected;
+      }
+
+      const totalEnd = getVideoMediaTotalEnd(plane.userData.videoMedia);
+      const audioEnd = audioNode ? getVideoMediaTotalEnd(audioNode.userData.audioMedia) : 0;
+      const maxEnd = Math.max(totalEnd, audioEnd);
+      if (maxEnd > 0.2 && maxEnd > (timeline.defaultDuration || 0)) {
+        timeline.defaultDuration = maxEnd;
+      }
+
+      selectObject(plane);
+      focusOnObject(plane);
+      syncAllVideoMediaFrames(viewport.scene, 0, false);
+
+      const sampleCount = Math.min(18, Math.max(4, Math.ceil(totalEnd * 1.5)));
+      const thumbTimes = Array.from({ length: sampleCount }, (_, i) => (i / sampleCount) * totalEnd);
+      requestVideoFilmstripThumbnails(plane, thumbTimes, () => syncAnimationUI());
+
+      if (choice.openAnimation !== false) {
+        if (viewport.appMode !== 'animacion') {
+          syncAppModeUI('animacion');
+        }
+        setTimelineTime(0);
+      } else {
+        syncAnimationUI();
+      }
+      setStatus(
+        `Video importado: ${plane.name} (${maxEnd.toFixed(1)}s${audioNode ? ' · con pista de audio' : ''})`
+      );
+    } catch (err) {
+      setStatus(err?.message || `Error al cargar video "${videoFile.name}".`, true);
+    }
+    return;
+  }
+
+  if (!mainModel && audioFile) {
+    setStatus(`Cargando audio: ${audioFile.name}...`);
+    try {
+      const buffer = await readFileAsArrayBuffer(audioFile);
+      const extracted = await tryExtractAudioFromMediaFile(audioFile, buffer);
+      if (!extracted) {
+        throw new Error(`No se pudo decodificar la pista de audio de "${audioFile.name}".`);
+      }
+      const mimeType = audioFile.type || 'audio/mpeg';
+      const dataUrl = arrayBufferToDataUrl(buffer, mimeType);
+      const audioNode = createAudioMediaNode({
+        audioBuffer: extracted.audioBuffer,
+        dataUrl,
+        mimeType,
+        name: audioFile.name,
+        duration: extracted.duration,
+        peaks: extracted.peaks,
+      });
+
+      const prevSelected = sceneStore.selected;
+      const reg = registerUserObject(audioNode, audioNode.name, true);
+      if (reg?.cmd) reg.cmd.prevSelected = prevSelected;
+
+      const totalEnd = getVideoMediaTotalEnd(audioNode.userData.audioMedia);
+      if (totalEnd > 0.2 && totalEnd > (timeline.defaultDuration || 0)) {
+        timeline.defaultDuration = totalEnd;
+      }
+
+      selectObject(audioNode);
+      if (viewport.appMode !== 'animacion') {
+        syncAppModeUI('animacion');
+      }
+      setTimelineTime(0);
+      setStatus(`Audio importado: ${audioNode.name} (${totalEnd.toFixed(1)}s)`);
+    } catch (err) {
+      setStatus(err?.message || `Error al cargar audio "${audioFile.name}".`, true);
+    }
+    return;
+  }
+
   if (!mainModel) {
-    setStatus('Selecciona un archivo .glb, .gltf, .prisma, .drc, .obj, .zip, .ktx2 o imagen (.png, .jpg, .webp).', true);
+    setStatus('Selecciona un archivo .glb, .gltf, .prisma, .drc, .obj, .zip, .ktx2, imagen (.png, .jpg, .webp), video (.mp4, .webm) o audio (.mp3, .wav, .ogg).', true);
     return;
   }
 
@@ -710,4 +883,56 @@ export async function handleModelFiles(fileList) {
   } catch (err) {
     setStatus(`Error al cargar: ${err.message}`, true);
   }
+}
+
+export async function openMediaEditorForNode(node) {
+  const meta = node?.userData?.videoMedia || node?.userData?.imageMedia;
+  if (!meta) return false;
+  const isVideo = Boolean(node.userData.videoMedia);
+
+  let rt = getMediaRuntime(node);
+  if (!rt) {
+    await restoreMediaNodeRuntime(node, timeline.currentTime);
+    rt = getMediaRuntime(node);
+  }
+  const source = isVideo ? rt?.videoEl : rt?.sourceImage;
+  if (!source) {
+    setStatus('No hay fuente multimedia cargada para editar.', true);
+    return false;
+  }
+
+  const prevSnapshot = {
+    chroma: { ...(meta.chroma || {}) },
+    opacity: node.material?.opacity ?? meta.opacity ?? 1,
+  };
+
+  const applyPatch = (patch) => {
+    if (isVideo) updateVideoMediaPlane(node, patch);
+    else updateImageMediaPlane(node, patch);
+  };
+
+  const res = await openMediaEditorModal({
+    kind: isVideo ? 'video' : 'image',
+    source,
+    fileName: meta.name || node.name || (isVideo ? 'Video' : 'Imagen'),
+    initialChroma: prevSnapshot.chroma,
+    initialOpacity: prevSnapshot.opacity,
+    editExisting: true,
+    onLiveUpdate: applyPatch,
+  });
+
+  if (!res?.confirmed) {
+    applyPatch(prevSnapshot);
+    if (isVideo) syncAllVideoMediaFrames(node, timeline.currentTime, false);
+    return false;
+  }
+
+  applyPatch({ chroma: res.chroma, opacity: res.opacity });
+  if (isVideo) syncAllVideoMediaFrames(node, timeline.currentTime, false);
+  syncSelectedUI();
+  if (Math.abs(prevSnapshot.opacity - res.opacity) > 0.005) {
+    recordAutoKeyframeIfNeeded([node], { properties: ['material.opacity'] });
+  }
+  setStatus(`Ajustes de fondo y opacidad guardados en "${node.name || 'medio'}".`);
+  return true;
 }

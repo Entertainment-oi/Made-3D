@@ -1,6 +1,6 @@
 import { Quat } from '../math/Quat.js';
 
-const NESTED_PROP_PREFIXES = ['.material.', '.shadow.'];
+const NESTED_PROP_PREFIXES = ['.material.', '.shadow.', '.audio.'];
 
 export const BOOLEAN_PROPS = new Set([
   'visible',
@@ -66,6 +66,7 @@ export const NUMBER_PROPS = new Set([
   'material.speed',
   'material.edgeWidth',
   'material.noiseScale',
+  'audio.volume',
 ]);
 
 export function evalInterp(interpolation, t) {
@@ -161,6 +162,12 @@ export function readObjectPropertyValues(obj, property) {
     const r = obj.shadow?.radius;
     return typeof r === 'number' && Number.isFinite(r) ? [r] : null;
   }
+  if (property === 'audio.volume') {
+    const am = obj.userData?.audioMedia;
+    if (!am) return null;
+    const vol = Number(am.volume ?? 1);
+    return [Number.isFinite(vol) ? Math.max(0, Math.min(2, vol)) : 1];
+  }
   if (property.startsWith('material.')) {
     const slot = property.slice('material.'.length);
     const mat = getPrimaryMat(obj);
@@ -252,6 +259,13 @@ export function applyAnimatedProperty(obj, property, evaluatedValue) {
     const nextR = Number(evaluatedValue);
     if (!obj.shadow || !Number.isFinite(nextR)) return false;
     obj.shadow.radius = nextR;
+    return true;
+  }
+  if (property === 'audio.volume') {
+    const am = obj.userData?.audioMedia;
+    const nextVol = Number(evaluatedValue);
+    if (!am || !Number.isFinite(nextVol)) return false;
+    am.volume = Math.max(0, Math.min(2, nextVol));
     return true;
   }
   if (property.startsWith('material.')) {

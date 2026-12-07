@@ -8,6 +8,7 @@ import {
   applyAnimatedProperty,
   evaluateTrackWithParentGuard,
 } from './AnimationClip.js';
+import { refreshSkeletonsForRoot } from '../objects/rigging/ikSolver.js';
 
 const _v3 = { x: 0, y: 0, z: 0, set(x, y, z) { this.x = x; this.y = y; this.z = z; return this; } };
 const _c3 = new Color();
@@ -333,6 +334,22 @@ export class AnimationMixer {
     }
     for (const obj of touchedObjects) {
       obj.updateWorldMatrix(true, true);
+    }
+    if (touchedObjects.size) {
+      const ikRoots = new Set();
+      for (const obj of touchedObjects) {
+        let cur = obj;
+        while (cur) {
+          const rig = cur.userData?.ikRig;
+          if (rig && ((rig.twistConstraints && rig.twistConstraints.length) || (rig.lookAtConstraints && rig.lookAtConstraints.length))) {
+            ikRoots.add(cur);
+          }
+          cur = cur.parent;
+        }
+      }
+      for (const ikRoot of ikRoots) {
+        refreshSkeletonsForRoot(ikRoot);
+      }
     }
   }
 

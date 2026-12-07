@@ -343,6 +343,10 @@ export function renderObjectList() {
         ? ' is-folder'
         : obj.isBone
         ? ' is-bone'
+        : obj.userData?.audioMedia
+        ? ' is-audio'
+        : obj.userData?.videoMedia
+        ? ' is-video'
         : obj.isLight
         ? ' is-light'
         : obj.isCamera

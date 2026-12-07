@@ -1,4 +1,4 @@
-// Muxadores binarios sin dependencias externas para WebCodecs (MP4 ISO-BMFF H.264 y WebM EBML VP8/VP9).
+// Muxadores binarios sin dependencias externas para WebCodecs (MP4 ISO-BMFF H.264/AAC y WebM EBML VP8/VP9/Opus).
 
 const ASCII = (s) => {
   const out = new Uint8Array(s.length);
@@ -29,6 +29,14 @@ function i16(v) {
 
 function u32(v) {
   return new Uint8Array([(v >>> 24) & 0xff, (v >>> 16) & 0xff, (v >>> 8) & 0xff, v & 0xff]);
+}
+
+function u32le(v) {
+  return new Uint8Array([v & 0xff, (v >>> 8) & 0xff, (v >>> 16) & 0xff, (v >>> 24) & 0xff]);
+}
+
+function u16le(v) {
+  return new Uint8Array([v & 0xff, (v >>> 8) & 0xff]);
 }
 
 function u64(v) {
@@ -68,6 +76,59 @@ const IDENTITY_MATRIX = concatBytes([
   u32(0), u32(0x00010000), u32(0),
   u32(0), u32(0), u32(0x40000000),
 ]);
+
+const AAC_SAMPLE_RATES = [
+  96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350,
+];
+
+function buildAacAudioSpecificConfig(sampleRate = 48000, channels = 2) {
+  let freqIdx = AAC_SAMPLE_RATES.indexOf(Math.round(sampleRate));
+  if (freqIdx < 0) freqIdx = 3; // 48000 default
+  const chCfg = Math.max(1, Math.min(7, Math.round(channels) || 2));
+  const val = ((2 & 0x1f) << 11) | ((freqIdx & 0x0f) << 7) | ((chCfg & 0x0f) << 3);
+  return u16(val);
+}
+
+function buildEsdsBox(audioSpecificConfig, avgBitrate = 128000) {
+  const asc = audioSpecificConfig && audioSpecificConfig.byteLength
+    ? audioSpecificConfig
+    : buildAacAudioSpecificConfig(48000, 2);
+
+  // DecoderSpecificInfo (tag 0x05)
+  const dsi = concatBytes([
+    new Uint8Array([0x05, asc.byteLength & 0x7f]),
+    asc,
+  ]);
+
+  // DecoderConfigDescriptor (tag 0x04)
+  const dcdPayload = concatBytes([
+    new Uint8Array([0x40, 0x15, 0x00, 0x00, 0x00]), // MPEG-4 Audio (0x40), AudioStream (0x15), bufferSizeDB
+    u32(avgBitrate),
+    u32(avgBitrate),
+    dsi,
+  ]);
+  const dcd = concatBytes([
+    new Uint8Array([0x04, dcdPayload.byteLength & 0x7f]),
+    dcdPayload,
+  ]);
+
+  // SLConfigDescriptor (tag 0x06)
+  const sl = new Uint8Array([0x06, 0x01, 0x02]);
+
+  // ES_Descriptor (tag 0x03)
+  const esPayload = concatBytes([
+    u16(2), // ES_ID
+    new Uint8Array([0x00]), // flags
+    dcd,
+    sl,
+  ]);
+  const esDesc = concatBytes([
+    new Uint8Array([0x03, esPayload.byteLength & 0x7f]),
+    esPayload,
+  ]);
+
+  return mp4FullBox('esds', 0, 0, esDesc);
+}
 
 /**
  * Extrae o construye un registro `avcC` si el navegador entrega start-codes Annex-B.
@@ -125,7 +186,6 @@ function isValidAvccSample(bytes) {
 }
 
 function annexBToAvccSample(bytes, stripParamSets = false) {
-  // Si parece start-code Annex-B (00 00 00 01 o 00 00 01), convertir a NALUs con prefijo de 4 bytes.
   const isAnnexB =
     (bytes.length >= 4 && bytes[0] === 0 && bytes[1] === 0 && bytes[2] === 0 && bytes[3] === 1) ||
     (bytes.length >= 3 && bytes[0] === 0 && bytes[1] === 0 && bytes[2] === 1);
@@ -222,10 +282,10 @@ function stripAvccParamSets(bytes) {
 }
 
 /**
- * Muxador ISO-BMFF MP4 (faststart) para video H.264 proveniente de WebCodecs VideoEncoder.
+ * Muxador ISO-BMFF MP4 (faststart) para video H.264 + audio AAC opcional proveniente de WebCodecs.
  */
 export class MP4Muxer {
-  constructor({ width, height, fps = 30, avcFormat = 'auto' }) {
+  constructor({ width, height, fps = 30, avcFormat = 'auto', audioSampleRate = 48000, audioChannels = 2 }) {
     this.width = width;
     this.height = height;
     this.fps = Math.max(1, fps || 30);
@@ -233,7 +293,19 @@ export class MP4Muxer {
     this.avcC = null;
     this._isAvcc = avcFormat === 'avc';
     this.samples = [];
+    this.audioSamples = [];
+    this.audioSampleRate = Math.max(8000, Math.round(audioSampleRate || 48000));
+    this.audioChannels = Math.max(1, Math.min(2, Math.round(audioChannels || 2)));
+    this.audioSpecificConfig = null;
     this.totalMdatBytes = 0;
+  }
+
+  setAudioConfig({ sampleRate, channels, description } = {}) {
+    if (sampleRate > 0) this.audioSampleRate = Math.round(sampleRate);
+    if (channels > 0) this.audioChannels = Math.max(1, Math.min(2, Math.round(channels)));
+    if (description) {
+      this.audioSpecificConfig = new Uint8Array(description).slice();
+    }
   }
 
   addVideoChunk(chunk, meta) {
@@ -274,6 +346,168 @@ export class MP4Muxer {
     this.totalMdatBytes += data.byteLength;
   }
 
+  addAudioChunk(chunk, meta) {
+    if (meta?.decoderConfig) {
+      if (meta.decoderConfig.sampleRate > 0) this.audioSampleRate = Math.round(meta.decoderConfig.sampleRate);
+      if (meta.decoderConfig.numberOfChannels > 0) {
+        this.audioChannels = Math.max(1, Math.min(2, Math.round(meta.decoderConfig.numberOfChannels)));
+      }
+      if (meta.decoderConfig.description && !this.audioSpecificConfig) {
+        this.audioSpecificConfig = new Uint8Array(meta.decoderConfig.description).slice();
+      }
+    }
+    if (!chunk || !chunk.byteLength) return;
+    const data = new Uint8Array(chunk.byteLength);
+    chunk.copyTo(data);
+    this.audioSamples.push({
+      data,
+      timestampUs: Math.max(0, Number(chunk.timestamp) || 0),
+      durationUs: Math.max(0, Number(chunk.duration) || 0),
+    });
+    this.totalMdatBytes += data.byteLength;
+  }
+
+  _buildAudioTrackMeta() {
+    const an = this.audioSamples.length;
+    if (!an) return null;
+
+    const audioTs = this.audioSampleRate;
+    const defaultDelta = 1024;
+    const deltas = new Array(an);
+    let totalAudioTicks = 0;
+
+    const rawTicks = new Array(an);
+    let minTicks = Infinity;
+    for (let i = 0; i < an; i++) {
+      const tk = Math.round((this.audioSamples[i].timestampUs * audioTs) / 1_000_000);
+      rawTicks[i] = tk;
+      if (tk < minTicks) minTicks = tk;
+    }
+    if (minTicks > 0 && Number.isFinite(minTicks)) {
+      for (let i = 0; i < an; i++) rawTicks[i] -= minTicks;
+    }
+
+    for (let i = 0; i < an - 1; i++) {
+      const diff = rawTicks[i + 1] - rawTicks[i];
+      deltas[i] = diff > 0 ? diff : defaultDelta;
+      totalAudioTicks += deltas[i];
+    }
+    const lastDurTicks = this.audioSamples[an - 1].durationUs > 0
+      ? Math.max(1, Math.round((this.audioSamples[an - 1].durationUs * audioTs) / 1_000_000))
+      : defaultDelta;
+    deltas[an - 1] = lastDurTicks;
+    totalAudioTicks += deltas[an - 1];
+
+    const sttsRuns = [];
+    for (let i = 0; i < an; i++) {
+      const d = deltas[i];
+      if (sttsRuns.length && sttsRuns[sttsRuns.length - 1].delta === d) {
+        sttsRuns[sttsRuns.length - 1].count++;
+      } else {
+        sttsRuns.push({ count: 1, delta: d });
+      }
+    }
+    const sttsBuf = new Uint8Array(4 + sttsRuns.length * 8);
+    const sttsDv = new DataView(sttsBuf.buffer);
+    sttsDv.setUint32(0, sttsRuns.length, false);
+    for (let i = 0; i < sttsRuns.length; i++) {
+      sttsDv.setUint32(4 + i * 8, sttsRuns[i].count, false);
+      sttsDv.setUint32(8 + i * 8, sttsRuns[i].delta, false);
+    }
+
+    const stszBuf = new Uint8Array(8 + an * 4);
+    const stszDv = new DataView(stszBuf.buffer);
+    stszDv.setUint32(0, 0, false);
+    stszDv.setUint32(4, an, false);
+    for (let i = 0; i < an; i++) {
+      stszDv.setUint32(8 + i * 4, this.audioSamples[i].data.byteLength, false);
+    }
+
+    const stscBuf = concatBytes([u32(1), u32(1), u32(1), u32(1)]);
+    const asc = this.audioSpecificConfig || buildAacAudioSpecificConfig(this.audioSampleRate, this.audioChannels);
+    const mp4aBox = mp4Box(
+      'mp4a',
+      new Uint8Array(6),
+      u16(1), // data_reference_index
+      new Uint8Array(8),
+      u16(this.audioChannels),
+      u16(16), // sampleSize
+      u16(0),
+      u16(0),
+      u32((this.audioSampleRate << 16) >>> 0),
+      buildEsdsBox(asc, 128000)
+    );
+
+    const stsd = mp4FullBox('stsd', 0, 0, u32(1), mp4aBox);
+    const stts = mp4FullBox('stts', 0, 0, sttsBuf);
+    const stsc = mp4FullBox('stsc', 0, 0, stscBuf);
+    const stsz = mp4FullBox('stsz', 0, 0, stszBuf);
+    const movieDurationTicks = Math.max(1, Math.round((totalAudioTicks * this.timescale) / audioTs));
+
+    return {
+      count: an,
+      audioTs,
+      totalAudioTicks,
+      movieDurationTicks,
+      buildTrak: (audioOffsets) => {
+        const stcoBuf = new Uint8Array(4 + an * 4);
+        const stcoDv = new DataView(stcoBuf.buffer);
+        stcoDv.setUint32(0, an, false);
+        for (let i = 0; i < an; i++) stcoDv.setUint32(4 + i * 4, audioOffsets[i], false);
+        const stco = mp4FullBox('stco', 0, 0, stcoBuf);
+
+        const stbl = mp4Box('stbl', stsd, stts, stsc, stsz, stco);
+        const urlBox = mp4FullBox('url ', 0, 1);
+        const dref = mp4FullBox('dref', 0, 0, u32(1), urlBox);
+        const dinf = mp4Box('dinf', dref);
+        const smhd = mp4FullBox('smhd', 0, 0, u16(0), u16(0));
+        const minf = mp4Box('minf', smhd, dinf, stbl);
+
+        const mdhd = mp4FullBox(
+          'mdhd',
+          0,
+          0,
+          u32(0),
+          u32(0),
+          u32(audioTs),
+          u32(totalAudioTicks),
+          u16(0x55c4),
+          u16(0)
+        );
+        const hdlr = mp4FullBox(
+          'hdlr',
+          0,
+          0,
+          u32(0),
+          ASCII('soun'),
+          new Uint8Array(12),
+          ASCII('SoundHandler\0')
+        );
+        const mdia = mp4Box('mdia', mdhd, hdlr, minf);
+
+        const tkhd = mp4FullBox(
+          'tkhd',
+          0,
+          3,
+          u32(0),
+          u32(0),
+          u32(2), // track_ID = 2
+          u32(0),
+          u32(movieDurationTicks),
+          new Uint8Array(8),
+          u16(0),
+          u16(0),
+          u16(0x0100), // volume = 1.0
+          u16(0),
+          IDENTITY_MATRIX,
+          u32(0),
+          u32(0)
+        );
+        return mp4Box('trak', tkhd, mdia);
+      },
+    };
+  }
+
   finalize() {
     const n = this.samples.length;
     if (!n) return new Uint8Array(0);
@@ -282,7 +516,6 @@ export class MP4Muxer {
     const avcCBytes = this.avcC || new Uint8Array([1, 0x42, 0xc0, defLvl, 0xff, 0xe1, 0, 0, 1, 0, 0]);
     const ts = this.timescale;
 
-    // Convertir timestamps en microsegundos a ticks de 90kHz y detectar reordenamiento (B-frames)
     const rawPts = new Array(n);
     let minPts = Infinity;
     let hasReordered = false;
@@ -355,7 +588,6 @@ export class MP4Muxer {
       : (n > 1 ? Math.max(1, Math.round(totalDuration / (n - 1))) : defaultDelta);
     totalDuration += deltas[n - 1];
 
-    // Compresión RLE para stts
     const sttsRuns = [];
     for (let i = 0; i < n; i++) {
       const d = deltas[i];
@@ -373,7 +605,6 @@ export class MP4Muxer {
       sttsDv.setUint32(8 + i * 8, sttsRuns[i].delta, false);
     }
 
-    // Keyframes para stss
     const syncIndices = [];
     for (let i = 0; i < n; i++) {
       if (this.samples[i].isKey) syncIndices.push(i + 1);
@@ -385,19 +616,16 @@ export class MP4Muxer {
       stssDv.setUint32(4 + i * 4, syncIndices[i], false);
     }
 
-    // stsz
     const stszBuf = new Uint8Array(8 + n * 4);
     const stszDv = new DataView(stszBuf.buffer);
-    stszDv.setUint32(0, 0, false); // sample_size variable
+    stszDv.setUint32(0, 0, false);
     stszDv.setUint32(4, n, false);
     for (let i = 0; i < n; i++) {
       stszDv.setUint32(8 + i * 4, this.samples[i].data.byteLength, false);
     }
 
-    // stsc: 1 sample por chunk para máxima compatibilidad en reproductores móviles/escritorio
     const stscBuf = concatBytes([u32(1), u32(1), u32(1), u32(1)]);
 
-    // avc1 visual sample entry
     const compressorName = new Uint8Array(32);
     const label = 'Made3D Video';
     compressorName[0] = label.length;
@@ -406,7 +634,7 @@ export class MP4Muxer {
     const avc1Box = mp4Box(
       'avc1',
       new Uint8Array(6),
-      u16(1), // data_reference_index
+      u16(1),
       new Uint8Array(16),
       u16(this.width),
       u16(this.height),
@@ -436,11 +664,14 @@ export class MP4Muxer {
       ASCII('mp41')
     );
 
-    const buildMoov = (chunkOffsets) => {
+    const audioMeta = this._buildAudioTrackMeta();
+    const movieDuration = audioMeta ? Math.max(totalDuration, audioMeta.movieDurationTicks) : totalDuration;
+
+    const buildMoov = (videoOffsets, audioOffsets = null) => {
       const stcoBuf = new Uint8Array(4 + n * 4);
       const stcoDv = new DataView(stcoBuf.buffer);
       stcoDv.setUint32(0, n, false);
-      for (let i = 0; i < n; i++) stcoDv.setUint32(4 + i * 4, chunkOffsets[i], false);
+      for (let i = 0; i < n; i++) stcoDv.setUint32(4 + i * 4, videoOffsets[i], false);
       const stco = mp4FullBox('stco', 0, 0, stcoBuf);
 
       const stblParts = [stsd, stts];
@@ -463,7 +694,7 @@ export class MP4Muxer {
         u32(0),
         u32(ts),
         u32(totalDuration),
-        u16(0x55c4), // 'und'
+        u16(0x55c4),
         u16(0)
       );
       const hdlr = mp4FullBox(
@@ -480,7 +711,7 @@ export class MP4Muxer {
       const tkhd = mp4FullBox(
         'tkhd',
         0,
-        3, // track_enabled | track_in_movie
+        3,
         u32(0),
         u32(0),
         u32(1),
@@ -519,30 +750,44 @@ export class MP4Muxer {
         u32(0),
         u32(0),
         u32(ts),
-        u32(totalDuration),
+        u32(movieDuration),
         u32(0x00010000),
         u16(0x0100),
         new Uint8Array(10),
         IDENTITY_MATRIX,
         new Uint8Array(24),
-        u32(2)
+        u32(audioMeta ? 3 : 2)
       );
 
-      return mp4Box('moov', mvhd, trak);
+      const traks = [mvhd, trak];
+      if (audioMeta && audioOffsets) {
+        traks.push(audioMeta.buildTrak(audioOffsets));
+      }
+      return mp4Box('moov', ...traks);
     };
 
-    // Calcular tamaño fijo de moov para emitir MP4 faststart (ftyp -> moov -> mdat)
-    const dummyOffsets = new Array(n).fill(0);
-    const probeMoov = buildMoov(dummyOffsets);
+    const dummyVideoOffsets = new Array(n).fill(0);
+    const dummyAudioOffsets = audioMeta ? new Array(audioMeta.count).fill(0) : null;
+    const probeMoov = buildMoov(dummyVideoOffsets, dummyAudioOffsets);
     const mdatDataStart = ftyp.byteLength + probeMoov.byteLength + 8;
 
-    const realOffsets = new Array(n);
+    const realVideoOffsets = new Array(n);
     let cur = mdatDataStart;
     for (let i = 0; i < n; i++) {
-      realOffsets[i] = cur;
+      realVideoOffsets[i] = cur;
       cur += this.samples[i].data.byteLength;
     }
-    const moov = buildMoov(realOffsets);
+
+    let realAudioOffsets = null;
+    if (audioMeta) {
+      realAudioOffsets = new Array(audioMeta.count);
+      for (let i = 0; i < audioMeta.count; i++) {
+        realAudioOffsets[i] = cur;
+        cur += this.audioSamples[i].data.byteLength;
+      }
+    }
+
+    const moov = buildMoov(realVideoOffsets, realAudioOffsets);
 
     const mdat = new Uint8Array(8 + this.totalMdatBytes);
     const mdatSz = mdat.byteLength;
@@ -550,22 +795,29 @@ export class MP4Muxer {
     mdat[1] = (mdatSz >>> 16) & 0xff;
     mdat[2] = (mdatSz >>> 8) & 0xff;
     mdat[3] = mdatSz & 0xff;
-    mdat[4] = 0x6d; // 'm'
-    mdat[5] = 0x64; // 'd'
-    mdat[6] = 0x61; // 'a'
-    mdat[7] = 0x74; // 't'
+    mdat[4] = 0x6d;
+    mdat[5] = 0x64;
+    mdat[6] = 0x61;
+    mdat[7] = 0x74;
     let mOff = 8;
     for (let i = 0; i < n; i++) {
       const s = this.samples[i].data;
       mdat.set(s, mOff);
       mOff += s.byteLength;
     }
+    if (audioMeta) {
+      for (let i = 0; i < audioMeta.count; i++) {
+        const s = this.audioSamples[i].data;
+        mdat.set(s, mOff);
+        mOff += s.byteLength;
+      }
+    }
 
     return concatBytes([ftyp, moov, mdat]);
   }
 }
 
-// ───────── WebM EBML Muxer (VP8 / VP9) ─────────
+// ───────── WebM EBML Muxer (VP8 / VP9 + Opus opcional) ─────────
 
 function ebmlVint(val) {
   let len = 1;
@@ -610,17 +862,41 @@ function ebmlStr(idBytes, str) {
   return ebmlElem(idBytes, ASCII(str));
 }
 
+function buildOpusHead(channels = 2, sampleRate = 48000) {
+  return concatBytes([
+    ASCII('OpusHead'),
+    new Uint8Array([1, Math.max(1, Math.min(2, channels))]),
+    u16le(0), // pre-skip
+    u32le(sampleRate),
+    u16le(0), // gain
+    new Uint8Array([0]), // mapping family
+  ]);
+}
+
 /**
- * Muxador EBML WebM para video VP8/VP9 proveniente de WebCodecs VideoEncoder.
+ * Muxador EBML WebM para video VP8/VP9 + audio Opus opcional proveniente de WebCodecs.
  */
 export class WebMMuxer {
-  constructor({ width, height, fps = 30, codec = 'V_VP8' }) {
+  constructor({ width, height, fps = 30, codec = 'V_VP8', audioSampleRate = 48000, audioChannels = 2 }) {
     this.width = width;
     this.height = height;
     this.fps = Math.max(1, fps || 30);
     this.codec = codec;
     this.chunks = [];
+    this.audioChunks = [];
     this._firstTsUs = null;
+    this._firstAudioTsUs = null;
+    this.audioSampleRate = Math.max(8000, Math.round(audioSampleRate || 48000));
+    this.audioChannels = Math.max(1, Math.min(2, Math.round(audioChannels || 2)));
+    this.audioCodecPrivate = null;
+  }
+
+  setAudioConfig({ sampleRate, channels, description } = {}) {
+    if (sampleRate > 0) this.audioSampleRate = Math.round(sampleRate);
+    if (channels > 0) this.audioChannels = Math.max(1, Math.min(2, Math.round(channels)));
+    if (description) {
+      this.audioCodecPrivate = new Uint8Array(description).slice();
+    }
   }
 
   addVideoChunk(chunk) {
@@ -635,6 +911,7 @@ export class WebMMuxer {
     const tsUs = prev ? Math.max(prev.tsUs, normTsUs) : normTsUs;
     const tsMs = prev ? Math.max(prev.tsMs, rawTsMs) : rawTsMs;
     this.chunks.push({
+      track: 1,
       data,
       tsUs,
       tsMs,
@@ -643,17 +920,54 @@ export class WebMMuxer {
     });
   }
 
+  addAudioChunk(chunk, meta) {
+    if (meta?.decoderConfig) {
+      if (meta.decoderConfig.sampleRate > 0) this.audioSampleRate = Math.round(meta.decoderConfig.sampleRate);
+      if (meta.decoderConfig.numberOfChannels > 0) {
+        this.audioChannels = Math.max(1, Math.min(2, Math.round(meta.decoderConfig.numberOfChannels)));
+      }
+      if (meta.decoderConfig.description && !this.audioCodecPrivate) {
+        this.audioCodecPrivate = new Uint8Array(meta.decoderConfig.description).slice();
+      }
+    }
+    if (!chunk || !chunk.byteLength) return;
+    const data = new Uint8Array(chunk.byteLength);
+    chunk.copyTo(data);
+    const rawTsUs = Math.max(0, Number(chunk.timestamp) || 0);
+    if (this._firstAudioTsUs === null) this._firstAudioTsUs = rawTsUs;
+    const normTsUs = Math.max(0, rawTsUs - this._firstAudioTsUs);
+    const rawTsMs = Math.max(0, Math.round(normTsUs / 1000));
+    const prev = this.audioChunks.length ? this.audioChunks[this.audioChunks.length - 1] : null;
+    const tsUs = prev ? Math.max(prev.tsUs, normTsUs) : normTsUs;
+    const tsMs = prev ? Math.max(prev.tsMs, rawTsMs) : rawTsMs;
+    this.audioChunks.push({
+      track: 2,
+      data,
+      tsUs,
+      tsMs,
+      durationUs: Math.max(0, Number(chunk.duration) || 0),
+      isKey: true,
+    });
+  }
+
   finalize() {
     const n = this.chunks.length;
     if (!n) return new Uint8Array(0);
 
-    const last = this.chunks[n - 1];
-    const lastDurUs = last.durationUs > 0
-      ? last.durationUs
+    const lastVideo = this.chunks[n - 1];
+    const lastVideoDurUs = lastVideo.durationUs > 0
+      ? lastVideo.durationUs
       : (n > 1
-          ? Math.max(1_000_000 / this.fps, last.tsUs / (n - 1))
+          ? Math.max(1_000_000 / this.fps, lastVideo.tsUs / (n - 1))
           : 1_000_000 / this.fps);
-    const durationMs = Math.max(1, Math.round((last.tsUs + lastDurUs) / 1000));
+    let maxEndUs = lastVideo.tsUs + lastVideoDurUs;
+    if (this.audioChunks.length) {
+      const lastAud = this.audioChunks[this.audioChunks.length - 1];
+      const audEndUs = lastAud.tsUs + (lastAud.durationUs > 0 ? lastAud.durationUs : 20000);
+      if (audEndUs > maxEndUs) maxEndUs = audEndUs;
+    }
+
+    const durationMs = Math.max(1, Math.round(maxEndUs / 1000));
     const defaultDurationNs = Math.max(1, Math.round(1_000_000_000 / this.fps));
 
     const ebmlHeader = ebmlElem(
@@ -687,7 +1001,7 @@ export class WebMMuxer {
       ])
     );
 
-    const trackEntry = ebmlElem(
+    const videoTrackEntry = ebmlElem(
       [0xae],
       concatBytes([
         ebmlUint([0xd7], 1),
@@ -700,9 +1014,40 @@ export class WebMMuxer {
       ])
     );
 
-    const tracks = ebmlElem([0x16, 0x54, 0xae, 0x6b], trackEntry);
+    const trackParts = [videoTrackEntry];
+    if (this.audioChunks.length) {
+      const audioElem = ebmlElem(
+        [0xe1],
+        concatBytes([
+          ebmlFloat64([0xb5], this.audioSampleRate),
+          ebmlUint([0x9f], this.audioChannels),
+          ebmlUint([0x62, 0x64], 16),
+        ])
+      );
+      const opusPrivate = this.audioCodecPrivate && this.audioCodecPrivate.byteLength
+        ? this.audioCodecPrivate
+        : buildOpusHead(this.audioChannels, this.audioSampleRate);
+      const audioTrackEntry = ebmlElem(
+        [0xae],
+        concatBytes([
+          ebmlUint([0xd7], 2),
+          ebmlUint([0x73, 0xc5], 2),
+          ebmlUint([0x83], 2), // Audio
+          ebmlUint([0x9c], 0),
+          ebmlStr([0x86], 'A_OPUS'),
+          ebmlElem([0x63, 0xa2], opusPrivate),
+          audioElem,
+        ])
+      );
+      trackParts.push(audioTrackEntry);
+    }
 
-    // Agrupar en Clusters (nuevo cluster en keyframes o cada 4000 ms)
+    const tracks = ebmlElem([0x16, 0x54, 0xae, 0x6b], concatBytes(trackParts));
+
+    const merged = this.audioChunks.length
+      ? [...this.chunks, ...this.audioChunks].sort((a, b) => (a.tsMs - b.tsMs) || (a.track - b.track))
+      : this.chunks;
+
     const clusterElems = [];
     let clusterStartMs = 0;
     let clusterParts = [];
@@ -713,17 +1058,18 @@ export class WebMMuxer {
       clusterParts = [];
     };
 
-    for (let i = 0; i < n; i++) {
-      const c = this.chunks[i];
+    for (let i = 0; i < merged.length; i++) {
+      const c = merged[i];
+      const isVideoKey = c.track === 1 && c.isKey;
       const rel = c.tsMs - clusterStartMs;
-      if (!clusterParts.length || (c.isKey && rel >= 500) || rel > 4000 || rel < 0) {
+      if (!clusterParts.length || (isVideoKey && rel >= 500) || rel > 4000 || rel < 0) {
         flushCluster();
         clusterStartMs = c.tsMs;
         clusterParts.push(ebmlUint([0xe7], clusterStartMs));
       }
       const relTime = Math.max(-32768, Math.min(32767, c.tsMs - clusterStartMs));
       const blockHeader = concatBytes([
-        new Uint8Array([0x81]), // track 1 VINT
+        new Uint8Array([c.track === 2 ? 0x82 : 0x81]),
         i16(relTime),
         new Uint8Array([c.isKey ? 0x80 : 0x00]),
       ]);
@@ -738,4 +1084,4 @@ export class WebMMuxer {
   }
 }
 
-export { concatBytes, u64 };
+export { concatBytes, u64, buildAacAudioSpecificConfig, buildOpusHead };

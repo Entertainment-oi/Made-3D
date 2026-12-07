@@ -6,6 +6,8 @@ import {
   _uiHooks,
   animUiState,
 } from './constants.js';
+import { syncAllVideoMediaFrames } from '../media/videoRuntime.js';
+import { syncAllAudioMediaPlayback, stopAllAudioMediaPlayback } from '../media/audioRuntime.js';
 
 export function snapTimelineTime(t) {
   return timeline.snapTime(t);
@@ -150,12 +152,16 @@ function syncActiveCameraViewAfterEval(updatedObjects = []) {
 
 export function evaluateClipAt(clip, time) {
   const updatedObjects = timeline.evaluateClipAt(clip, time, viewport.scene);
+  syncAllVideoMediaFrames(viewport.scene, time, timeline.playing);
+  syncAllAudioMediaPlayback(sceneStore.userObjects, time, timeline.playing, timeline.speed || 1);
   syncUserObjectsAfterEval(updatedObjects);
   syncActiveCameraViewAfterEval(updatedObjects);
 }
 
 export function evaluateActiveAnimationsAt(time) {
   const updatedObjects = timeline.evaluateAt(time, sceneStore.userObjects, viewport.scene);
+  syncAllVideoMediaFrames(viewport.scene, time, timeline.playing);
+  syncAllAudioMediaPlayback(sceneStore.userObjects, time, timeline.playing, timeline.speed || 1);
   syncUserObjectsAfterEval(updatedObjects);
   syncActiveCameraViewAfterEval(updatedObjects);
   _animHooks.syncTransformInputs?.();
@@ -167,6 +173,8 @@ export function setTimelineTime(t) {
   _animHooks.flushCameraControlSession?.();
   _uiHooks.flushAutoKeyframeSessions?.();
   const updatedObjects = timeline.setCurrentTime(t, sceneStore.userObjects, viewport.scene);
+  syncAllVideoMediaFrames(viewport.scene, timeline.currentTime, timeline.playing);
+  syncAllAudioMediaPlayback(sceneStore.userObjects, timeline.currentTime, timeline.playing, timeline.speed || 1);
   syncUserObjectsAfterEval(updatedObjects);
   syncActiveCameraViewAfterEval(updatedObjects);
   _animHooks.syncTransformInputs?.();
@@ -218,8 +226,10 @@ export function setTimelinePlaying(play) {
   }
   const res = timeline.setPlaying(play, sceneStore.userObjects, sceneStore.animations);
   if (play && res.empty) {
-    setStatus('Agrega al menos 2 keyframes para reproducir la animación.');
+    setStatus('Agrega al menos 2 keyframes, un video o un audio para reproducir la animación.');
   }
+  syncAllVideoMediaFrames(viewport.scene, timeline.currentTime, timeline.playing);
+  syncAllAudioMediaPlayback(sceneStore.userObjects, timeline.currentTime, timeline.playing, timeline.speed || 1);
   _uiHooks.syncAnimationHeader?.();
 }
 
@@ -233,6 +243,8 @@ export function getTimelinePlaybackDuration() {
 
 export function stepAnimationTimeline(dt) {
   const stepRes = timeline.step(dt, sceneStore.userObjects, sceneStore.animations, viewport.scene);
+  syncAllVideoMediaFrames(viewport.scene, stepRes.currentTime, stepRes.playing);
+  syncAllAudioMediaPlayback(sceneStore.userObjects, stepRes.currentTime, stepRes.playing, timeline.speed || 1);
   syncUserObjectsAfterEval(stepRes.updatedObjects);
   syncActiveCameraViewAfterEval(stepRes.updatedObjects);
   _animHooks.syncTransformInputs?.();
@@ -250,6 +262,7 @@ export function getMaxSceneAnimationDuration() {
 
 export function beginCameraTimelinePlayback() {
   timeline.playing = false;
+  stopAllAudioMediaPlayback();
   timeline.currentTime = 0;
   evaluateActiveAnimationsAt(0);
 

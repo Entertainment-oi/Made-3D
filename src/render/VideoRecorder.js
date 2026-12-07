@@ -4,6 +4,7 @@ import {
   isMobileBrowser,
   pickVideoMimeType,
   pickWebCodecsConfig,
+  pickAudioWebCodecsConfig,
   getSupportedVideoFormats,
 } from './video/mimeConfig.js';
 import { patchWebmBufferDuration, patchWebmDuration } from './video/webmPatch.js';
@@ -12,6 +13,7 @@ export {
   isMobileBrowser,
   pickVideoMimeType,
   pickWebCodecsConfig,
+  pickAudioWebCodecsConfig,
   getSupportedVideoFormats,
   patchWebmBufferDuration,
   patchWebmDuration,
@@ -40,6 +42,13 @@ export class VideoRecorder extends EventEmitter {
     this.neutralLighting = opts.neutralLighting;
     this.onBeforeCapture = typeof opts.onBeforeCapture === 'function' ? opts.onBeforeCapture : null;
     this.onAfterCapture = typeof opts.onAfterCapture === 'function' ? opts.onAfterCapture : null;
+    this.hasAudio = Boolean(opts.hasAudio);
+    this.audioBuffer = opts.audioBuffer || null;
+    this.createAudioBuffer = typeof opts.createAudioBuffer === 'function' ? opts.createAudioBuffer : null;
+    this.encodeAudioBuffer = typeof opts.encodeAudioBuffer === 'function' ? opts.encodeAudioBuffer : null;
+    this.realtimeAudioTrack = opts.realtimeAudioTrack || null;
+    this.onRealtimeAudioCleanup = typeof opts.onRealtimeAudioCleanup === 'function' ? opts.onRealtimeAudioCleanup : null;
+    this.audioIncluded = false;
 
     if (renderer && typeof renderer.clampRenderSize === 'function') {
       const clamped = renderer.clampRenderSize(width || 1920, height || 1080, {
@@ -122,7 +131,8 @@ export class VideoRecorder extends EventEmitter {
       this.fps,
       this.bitrate,
       this.preferredFormat,
-      this.mode
+      this.mode,
+      { hasAudio: this.hasAudio }
     );
     if (wc) {
       this._wcChoice = wc;
@@ -342,8 +352,15 @@ export class VideoRecorder extends EventEmitter {
       this._videoTrack = this._stream.getVideoTracks()[0] || null;
     }
 
+    if (this.realtimeAudioTrack && this._stream) {
+      try {
+        this._stream.addTrack(this.realtimeAudioTrack);
+      } catch (_) { /* ignore */ }
+    }
+
     this._chunks = [];
     const recOpts = { videoBitsPerSecond: this.bitrate };
+    if (this.realtimeAudioTrack) recOpts.audioBitsPerSecond = 128_000;
     if (this.mimeType) recOpts.mimeType = this.mimeType;
 
     try {
@@ -778,6 +795,24 @@ export class VideoRecorder extends EventEmitter {
             }
           }
           if (this._encError) throw this._encError;
+          let audioIncluded = false;
+          if (mux && (this.audioBuffer || this.createAudioBuffer) && this.encodeAudioBuffer) {
+            try {
+              const audBuf = this.audioBuffer || (await this.createAudioBuffer(finalElapsed));
+              if (audBuf) {
+                const muxKind = this._wcChoice?.mux || (this.extension === 'mp4' ? 'mp4' : 'webm');
+                audioIncluded = Boolean(
+                  await this.encodeAudioBuffer(audBuf, mux, {
+                    muxKind,
+                    targetDuration: finalElapsed,
+                  })
+                );
+              }
+            } catch (_) {
+              audioIncluded = false;
+            }
+          }
+          this.audioIncluded = audioIncluded;
           const bytes = mux ? mux.finalize() : new Uint8Array(0);
           const type = this.mimeType || (this.extension === 'mp4' ? 'video/mp4' : 'video/webm');
           const blob = new Blob([bytes], { type });
@@ -794,6 +829,7 @@ export class VideoRecorder extends EventEmitter {
             encoder: 'webcodecs',
             codec: this.codecUsed || '',
             mode: this.mode,
+            audioIncluded,
           };
           this.emit('stop', result);
           return result;
@@ -852,7 +888,9 @@ export class VideoRecorder extends EventEmitter {
           encodedFrames: this.frames,
           encoder: 'mediarecorder',
           mode: this.mode,
+          audioIncluded: Boolean(this.realtimeAudioTrack),
         };
+        this.audioIncluded = result.audioIncluded;
         this.emit('stop', result);
         resolve(result);
       };
@@ -913,6 +951,11 @@ export class VideoRecorder extends EventEmitter {
   }
 
   _cleanupStream() {
+    if (this.onRealtimeAudioCleanup) {
+      try { this.onRealtimeAudioCleanup(); } catch (_) { /* ignore */ }
+      this.onRealtimeAudioCleanup = null;
+    }
+    this.realtimeAudioTrack = null;
     if (this._stream) {
       for (const track of this._stream.getTracks()) {
         try { track.stop(); } catch (_) { /* ignore */ }

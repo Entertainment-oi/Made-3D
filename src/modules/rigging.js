@@ -35,6 +35,7 @@ export {
   solveTwoBoneChain,
   updateChainPoleFromMidWorld,
   refreshSkeletonsForRoot,
+  updateSecondaryIkConstraints,
   cloneIkRigData,
   serializeIkRigData,
   deserializeIkRigData,

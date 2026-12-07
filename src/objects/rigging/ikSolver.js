@@ -494,8 +494,149 @@ export function updateChainPoleFromMidWorld(chain, desiredMidWorld, rootNode = n
   return solveTwoBoneChain(chain, currentEndWorld, rootNode, opts);
 }
 
+const _twDelta = new Quat();
+const _twBindInv = new Quat();
+const _twTwist = new Quat();
+const _twId = new Quat();
+const _twAxis = new Vec3();
+const _laBonePos = new Vec3();
+const _laTargetPos = new Vec3();
+const _laDirW = new Vec3();
+const _laFwdW = new Vec3();
+const _laParQuat = new Quat();
+const _laDeltaW = new Quat();
+const _laBindQuat = new Quat();
+
+function swingTwistQuaternion(q, axis, out = new Quat()) {
+  const vx = q.x;
+  const vy = q.y;
+  const vz = q.z;
+  const d = vx * axis.x + vy * axis.y + vz * axis.z;
+  out.set(axis.x * d, axis.y * d, axis.z * d, q.w);
+  const lenSq = out.x * out.x + out.y * out.y + out.z * out.z + out.w * out.w;
+  if (lenSq < 1e-10) {
+    return out.identity();
+  }
+  const invLen = 1 / Math.sqrt(lenSq);
+  out.x *= invLen;
+  out.y *= invLen;
+  out.z *= invLen;
+  out.w *= invLen;
+  if (out.w < 0) {
+    out.x = -out.x;
+    out.y = -out.y;
+    out.z = -out.z;
+    out.w = -out.w;
+  }
+  return out;
+}
+
+/**
+ * Actualiza restricciones secundarias de rigging:
+ * - Twist bones (comparten fracción de torsión axial de su hueso fuente)
+ * - LookAt constraints (cabeza/cuello mirando hacia un objetivo cuando existe)
+ */
+export function updateSecondaryIkConstraints(rootNode) {
+  const rig = rootNode?.userData?.ikRig;
+  if (!rig) return false;
+  const twists = Array.isArray(rig.twistConstraints) ? rig.twistConstraints : [];
+  const lookAts = Array.isArray(rig.lookAtConstraints) ? rig.lookAtConstraints : [];
+  if (!twists.length && !lookAts.length) return false;
+
+  let changed = false;
+
+  for (let i = 0; i < lookAts.length; i++) {
+    const lc = lookAts[i];
+    if (!lc || !lc.bone || !lc.targetBone || lc.bone === lc.targetBone) continue;
+    const weight = Number.isFinite(lc.weight) ? clamp(lc.weight, 0, 1) : 1;
+    if (weight <= 1e-4) continue;
+
+    if (lc.bone.parent) lc.bone.parent.updateWorldMatrix(true, false);
+    const bq = lc.bindLocalQuat || [0, 0, 0, 1];
+    lc.bone.quaternion.set(bq[0] ?? 0, bq[1] ?? 0, bq[2] ?? 0, bq[3] ?? 1).normalize();
+    lc.bone.updateMatrixWorld(true, false);
+
+    getWorldPositionOfBone(lc.bone, _laBonePos);
+    getWorldPositionOfBone(lc.targetBone, _laTargetPos);
+    _laDirW.subVectors(_laTargetPos, _laBonePos);
+    if (_laDirW.lengthSq() < 1e-6) continue;
+    _laDirW.normalize();
+
+    const fwd = lc.forwardLocal || [0, 0, 1];
+    _laFwdW.set(fwd[0] ?? 0, fwd[1] ?? 0, fwd[2] ?? 1);
+    if (_laFwdW.lengthSq() < 1e-6) _laFwdW.set(0, 0, 1);
+    _laFwdW.normalize();
+    getWorldQuatOfBone(lc.bone, _qBoneW);
+    _laFwdW.applyQuaternion(_qBoneW).normalize();
+
+    const dot = clamp(_laFwdW.dot(_laDirW), -1, 1);
+    let angle = Math.acos(dot);
+    if (angle < 1e-4) continue;
+    const maxAngle = Number.isFinite(lc.maxAngleRad) ? lc.maxAngleRad : Math.PI * 0.45;
+    if (angle > maxAngle) angle = maxAngle;
+
+    _vA.crossVectors(_laFwdW, _laDirW);
+    if (_vA.lengthSq() < 1e-8) continue;
+    _vA.normalize();
+    _laDeltaW.setFromAxisAngle(_vA, angle * weight);
+    _qTargetW.copy(_laDeltaW).multiply(_qBoneW).normalize();
+
+    if (lc.bone.parent) {
+      getWorldQuatOfBone(lc.bone.parent, _laParQuat);
+      lc.bone.quaternion.copy(_qInv.copy(_laParQuat).invert().multiply(_qTargetW)).normalize();
+    } else {
+      lc.bone.quaternion.copy(_qTargetW);
+    }
+    lc.bone.updateMatrixWorld(true, false);
+    changed = true;
+  }
+
+  for (let i = 0; i < twists.length; i++) {
+    const tc = twists[i];
+    if (!tc || !tc.twistBone || !tc.sourceBone) continue;
+    const axisArr = tc.axisLocal || [0, 1, 0];
+    _twAxis.set(axisArr[0] ?? 0, axisArr[1] ?? 1, axisArr[2] ?? 0);
+    if (_twAxis.lengthSq() < 1e-8) _twAxis.set(0, 1, 0);
+    else _twAxis.normalize();
+
+    const sb = tc.bindSourceQuat || [0, 0, 0, 1];
+    _twBindInv.set(sb[0] ?? 0, sb[1] ?? 0, sb[2] ?? 0, sb[3] ?? 1).normalize().invert();
+    _twDelta.copy(_twBindInv).multiply(tc.sourceBone.quaternion).normalize();
+    swingTwistQuaternion(_twDelta, _twAxis, _twTwist);
+
+    const factor = Number.isFinite(tc.factor) ? tc.factor : 0.5;
+    const isChild = tc.twistBone.parent === tc.sourceBone;
+    const effWeight = isChild ? factor - 1 : factor;
+
+    const tb = tc.bindTwistQuat || [0, 0, 0, 1];
+    _laBindQuat.set(tb[0] ?? 0, tb[1] ?? 0, tb[2] ?? 0, tb[3] ?? 1).normalize();
+
+    _twId.identity();
+    if (effWeight >= 0) {
+      _twId.slerp(_twTwist, clamp(effWeight, 0, 1));
+    } else {
+      _twTwist.invert();
+      _twId.slerp(_twTwist, clamp(-effWeight, 0, 1));
+    }
+
+    tc.twistBone.quaternion.copy(_laBindQuat).multiply(_twId).normalize();
+    tc.twistBone.updateMatrixWorld(true, false);
+    changed = true;
+  }
+
+  return changed;
+}
+
 export function refreshSkeletonsForRoot(rootNode) {
   if (!rootNode || typeof rootNode.traverse !== 'function') return;
+  if (!rootNode._applyingSecondaryIk) {
+    rootNode._applyingSecondaryIk = true;
+    try {
+      updateSecondaryIkConstraints(rootNode);
+    } finally {
+      rootNode._applyingSecondaryIk = false;
+    }
+  }
   rootNode.updateMatrixWorld(true, true);
   rootNode.traverse((n) => {
     if (n.isSkinnedMesh && n.skeleton) {
@@ -536,11 +677,47 @@ export function cloneIkRigData(ikRig, boneMap) {
       }))
     : [];
 
+  const twistConstraints = Array.isArray(ikRig.twistConstraints)
+    ? ikRig.twistConstraints.map((tc) => {
+        if (!tc) return null;
+        const twistBone = boneMap?.get(tc.twistBone) || tc.twistBone;
+        const sourceBone = boneMap?.get(tc.sourceBone) || tc.sourceBone;
+        if (!twistBone || !sourceBone) return null;
+        return {
+          twistBone,
+          sourceBone,
+          factor: tc.factor ?? 0.5,
+          axisLocal: Array.isArray(tc.axisLocal) ? tc.axisLocal.slice() : [0, 1, 0],
+          bindSourceQuat: Array.isArray(tc.bindSourceQuat) ? tc.bindSourceQuat.slice() : [0, 0, 0, 1],
+          bindTwistQuat: Array.isArray(tc.bindTwistQuat) ? tc.bindTwistQuat.slice() : [0, 0, 0, 1],
+        };
+      }).filter(Boolean)
+    : [];
+
+  const lookAtConstraints = Array.isArray(ikRig.lookAtConstraints)
+    ? ikRig.lookAtConstraints.map((lc) => {
+        if (!lc) return null;
+        const bone = boneMap?.get(lc.bone) || lc.bone;
+        const targetBone = boneMap?.get(lc.targetBone) || lc.targetBone;
+        if (!bone || !targetBone) return null;
+        return {
+          bone,
+          targetBone,
+          weight: lc.weight ?? 1,
+          maxAngleRad: lc.maxAngleRad ?? Math.PI * 0.45,
+          forwardLocal: Array.isArray(lc.forwardLocal) ? lc.forwardLocal.slice() : [0, 0, 1],
+          bindLocalQuat: Array.isArray(lc.bindLocalQuat) ? lc.bindLocalQuat.slice() : [0, 0, 0, 1],
+        };
+      }).filter(Boolean)
+    : [];
+
   return {
     version: ikRig.version || 1,
     mirror: ikRig.mirror !== false,
     chains,
     markers,
+    ...(twistConstraints.length ? { twistConstraints } : {}),
+    ...(lookAtConstraints.length ? { lookAtConstraints } : {}),
   };
 }
 
@@ -575,11 +752,45 @@ export function serializeIkRigData(ikRig, getUid) {
       }))
     : [];
 
+  const twistConstraints = Array.isArray(ikRig.twistConstraints)
+    ? ikRig.twistConstraints.map((tc) => {
+        const twistUid = tc?.twistBone ? getUid(tc.twistBone) : null;
+        const sourceUid = tc?.sourceBone ? getUid(tc.sourceBone) : null;
+        if (!twistUid || !sourceUid) return null;
+        return {
+          twistUid,
+          sourceUid,
+          factor: tc.factor ?? 0.5,
+          axisLocal: Array.isArray(tc.axisLocal) ? tc.axisLocal.slice() : [0, 1, 0],
+          bindSourceQuat: Array.isArray(tc.bindSourceQuat) ? tc.bindSourceQuat.slice() : [0, 0, 0, 1],
+          bindTwistQuat: Array.isArray(tc.bindTwistQuat) ? tc.bindTwistQuat.slice() : [0, 0, 0, 1],
+        };
+      }).filter(Boolean)
+    : [];
+
+  const lookAtConstraints = Array.isArray(ikRig.lookAtConstraints)
+    ? ikRig.lookAtConstraints.map((lc) => {
+        const boneUid = lc?.bone ? getUid(lc.bone) : null;
+        const targetUid = lc?.targetBone ? getUid(lc.targetBone) : null;
+        if (!boneUid || !targetUid) return null;
+        return {
+          boneUid,
+          targetUid,
+          weight: lc.weight ?? 1,
+          maxAngleRad: lc.maxAngleRad ?? Math.PI * 0.45,
+          forwardLocal: Array.isArray(lc.forwardLocal) ? lc.forwardLocal.slice() : [0, 0, 1],
+          bindLocalQuat: Array.isArray(lc.bindLocalQuat) ? lc.bindLocalQuat.slice() : [0, 0, 0, 1],
+        };
+      }).filter(Boolean)
+    : [];
+
   return {
     version: ikRig.version || 1,
     mirror: ikRig.mirror !== false,
     chains,
     markers,
+    ...(twistConstraints.length ? { twistConstraints } : {}),
+    ...(lookAtConstraints.length ? { lookAtConstraints } : {}),
   };
 }
 
@@ -617,10 +828,44 @@ export function deserializeIkRigData(raw, byUid) {
       }))
     : [];
 
+  const twistConstraints = Array.isArray(raw.twistConstraints)
+    ? raw.twistConstraints.map((tc) => {
+        const twistBone = byUid.get(tc?.twistUid);
+        const sourceBone = byUid.get(tc?.sourceUid);
+        if (!twistBone || !sourceBone) return null;
+        return {
+          twistBone,
+          sourceBone,
+          factor: tc.factor ?? 0.5,
+          axisLocal: Array.isArray(tc.axisLocal) ? tc.axisLocal.slice() : [0, 1, 0],
+          bindSourceQuat: Array.isArray(tc.bindSourceQuat) ? tc.bindSourceQuat.slice() : [0, 0, 0, 1],
+          bindTwistQuat: Array.isArray(tc.bindTwistQuat) ? tc.bindTwistQuat.slice() : [0, 0, 0, 1],
+        };
+      }).filter(Boolean)
+    : [];
+
+  const lookAtConstraints = Array.isArray(raw.lookAtConstraints)
+    ? raw.lookAtConstraints.map((lc) => {
+        const bone = byUid.get(lc?.boneUid);
+        const targetBone = byUid.get(lc?.targetUid);
+        if (!bone || !targetBone) return null;
+        return {
+          bone,
+          targetBone,
+          weight: lc.weight ?? 1,
+          maxAngleRad: lc.maxAngleRad ?? Math.PI * 0.45,
+          forwardLocal: Array.isArray(lc.forwardLocal) ? lc.forwardLocal.slice() : [0, 0, 1],
+          bindLocalQuat: Array.isArray(lc.bindLocalQuat) ? lc.bindLocalQuat.slice() : [0, 0, 0, 1],
+        };
+      }).filter(Boolean)
+    : [];
+
   return {
     version: raw.version || 1,
     mirror: raw.mirror !== false,
     chains,
     markers,
+    ...(twistConstraints.length ? { twistConstraints } : {}),
+    ...(lookAtConstraints.length ? { lookAtConstraints } : {}),
   };
 }

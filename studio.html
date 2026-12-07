@@ -384,7 +384,7 @@
           id="model-file-input"
           class="sr-only"
           multiple
-          accept=".glb,.gltf,.prisma,.prisma3d,.proj,.pclip,.pobject,.meta,.drc,.obj,.mtl,.ktx2,.bin,.png,.jpg,.jpeg,.webp,.zip"
+          accept=".glb,.gltf,.prisma,.prisma3d,.proj,.pclip,.pobject,.meta,.drc,.obj,.mtl,.ktx2,.bin,.png,.jpg,.jpeg,.webp,.gif,.bmp,.mp4,.webm,.mov,.m4v,.ogv,.mp3,.wav,.ogg,.m4a,.aac,.flac,.weba,.opus,.zip"
         />
       </header>
 
@@ -1348,6 +1348,14 @@
               </div>
 
               <div class="anim-tl-right">
+                <div id="anim-video-tools" class="anim-video-tools" hidden>
+                  <button type="button" id="btn-media-track-switch" class="mini-btn anim-media-track-badge" title="Cambiar pista activa entre Video y Audio" hidden>Video</button>
+                  <button type="button" id="btn-video-split" class="mini-btn" title="Dividir segmento en el cabezal">Dividir</button>
+                  <button type="button" id="btn-video-cut" class="mini-btn is-danger" title="Eliminar tramo seleccionado (cortar)">Cortar tramo</button>
+                  <button type="button" id="btn-video-close-gaps" class="mini-btn" title="Juntar tramos eliminando huecos">Juntar</button>
+                  <button type="button" id="btn-video-mute" class="mini-btn" title="Silenciar o activar audio" hidden>Silenciar</button>
+                  <button type="button" id="btn-video-chroma" class="mini-btn" title="Editar fondo chroma y opacidad">Chroma</button>
+                </div>
                 <span id="anim-tl-clip-label" class="anim-tl-clip-label">Sin animación</span>
 
                 <!-- Keyframe en esquina superior derecha -->
@@ -1458,8 +1466,8 @@
             <div id="scene-sec-modelos" class="popover-body">
               <div class="menu-stack">
                 <button type="button" id="btn-import-model" class="menu-item-btn is-accent">
-                  <span>Importar modelo / textura</span>
-                  <small>.glb .gltf .prisma .drc .obj .zip</small>
+                  <span>Importar modelo / imagen / video / audio</span>
+                  <small>.glb .prisma .png .mp4 .mp3 .zip</small>
                 </button>
                 <button type="button" id="btn-export-sub-toggle" class="menu-item-btn">
                   <span>Exportar...</span>
@@ -1571,6 +1579,7 @@
                 <button type="button" class="chip-tab" data-obj-sub="text" id="tab-btn-obj-text" hidden>Texto 3D</button>
                 <button type="button" class="chip-tab" data-obj-sub="camera" id="tab-btn-obj-camera" hidden>Cámara</button>
                 <button type="button" class="chip-tab" data-obj-sub="light" id="tab-btn-obj-light" hidden>Luz</button>
+                <button type="button" class="chip-tab" data-obj-sub="audio" id="tab-btn-obj-audio" hidden>Audio</button>
                 <button type="button" class="chip-tab" data-obj-sub="folder" id="tab-btn-obj-folder" hidden>Carpeta</button>
                 <button type="button" class="chip-tab" data-obj-sub="pivot" id="tab-btn-obj-pivot">Pivote</button>
               </div>
@@ -1612,6 +1621,7 @@
                     <div class="mat-texture-actions">
                       <button type="button" id="btn-mat-texture-upload" class="action-btn">Subir imagen...</button>
                       <button type="button" id="btn-mat-texture-clear" class="action-btn" hidden>Quitar textura</button>
+                      <button type="button" id="btn-mat-edit-media" class="action-btn is-accent" hidden>Fondo / Chroma y Opacidad</button>
                     </div>
                     <input type="file" id="mat-map-file-input" class="sr-only" accept=".png,.jpg,.jpeg,.webp,.gif,.bmp,.ktx2" />
                   </div>
@@ -1852,6 +1862,17 @@
                     <label class="check-row"><input type="checkbox" id="sel-light-shadows" checked /> Proyectar sombras</label>
                     <div class="field-row"><label class="field-label" for="sel-light-shadow-soft">Suavizado <span id="sel-light-shadow-soft-val" class="val-num">1.25</span></label><input type="range" id="sel-light-shadow-soft" min="0" max="4" step="0.25" value="1.25" /></div>
                   </div>
+                </div>
+
+                <!-- Subpanel Audio -->
+                <div id="audio-group" class="obj-subpanel" data-obj-panel="audio" hidden>
+                  <div class="field-row">
+                    <label class="field-label" for="audio-volume">Volumen <span id="audio-volume-val" class="val-num">100%</span></label>
+                    <input type="range" id="audio-volume" min="0" max="200" step="1" value="100" />
+                  </div>
+                  <label class="check-row"><input type="checkbox" id="audio-muted" /> Silenciar audio (Mute)</label>
+                  <div id="audio-info" class="folder-summary-box">0.0s · 1 tramo</div>
+                  <button type="button" id="btn-audio-open-anim" class="action-btn is-accent btn-full">Editar forma de onda en Animación</button>
                 </div>
 
                 <!-- Subpanel Carpeta / Grupo -->
@@ -2272,10 +2293,104 @@
             </div>
           </div>
 
+          <!-- Mini-editor de Imagen / Video (Chroma Key + Opacidad) -->
+          <div id="media-editor-modal" class="studio-modal" role="dialog" aria-modal="true" aria-labelledby="media-editor-title" hidden>
+            <div class="studio-modal-card media-editor-card">
+              <div class="studio-modal-head">
+                <h2 id="media-editor-title" class="group-title">Importar imagen / video</h2>
+                <button type="button" id="btn-media-x" class="xyz-panel-close" aria-label="Cerrar">×</button>
+              </div>
+
+              <div class="media-preview-wrap" title="Toca sobre el fondo para elegir el color a quitar">
+                <canvas id="media-preview-canvas" class="media-preview-canvas"></canvas>
+                <span class="media-preview-tip">Toca el fondo para usar cuentagotas</span>
+              </div>
+
+              <div id="media-video-controls" class="media-video-controls" hidden>
+                <button type="button" id="btn-media-video-play" class="mini-btn is-accent">Reproducir</button>
+                <input type="range" id="media-video-scrub" min="0" max="1" step="0.02" value="0" />
+                <span id="media-video-time" class="val-num">0.0s / 0.0s</span>
+              </div>
+
+              <div class="media-editor-section">
+                <div class="media-editor-subhead">
+                  <span>Quitar fondo (Chroma / Transparencia)</span>
+                </div>
+                <div class="media-preset-grid">
+                  <button type="button" class="media-preset-btn is-active" data-media-preset="none">
+                    <span class="media-swatch is-checker"></span>
+                    <span>Original</span>
+                  </button>
+                  <button type="button" class="media-preset-btn" data-media-preset="green">
+                    <span class="media-swatch" style="background:#00b140"></span>
+                    <span>Verde</span>
+                  </button>
+                  <button type="button" class="media-preset-btn" data-media-preset="white">
+                    <span class="media-swatch" style="background:#ffffff"></span>
+                    <span>Blanco</span>
+                  </button>
+                  <button type="button" class="media-preset-btn" data-media-preset="black">
+                    <span class="media-swatch" style="background:#000000"></span>
+                    <span>Negro</span>
+                  </button>
+                  <button type="button" class="media-preset-btn" data-media-preset="blue">
+                    <span class="media-swatch" style="background:#0047bb"></span>
+                    <span>Azul</span>
+                  </button>
+                  <button type="button" class="media-preset-btn" data-media-preset="custom">
+                    <span class="media-swatch is-custom"></span>
+                    <span>Elegir</span>
+                  </button>
+                </div>
+
+                <div id="media-custom-color-row" class="field-row" hidden>
+                  <label class="field-label" for="media-custom-color">Color personalizado (o toca la imagen)</label>
+                  <input type="color" id="media-custom-color" class="input-color" value="#00b140" />
+                </div>
+
+                <div id="media-chroma-sliders" class="media-chroma-sliders" hidden>
+                  <div class="field-row">
+                    <label class="field-label" for="media-tolerance">Tolerancia de color <span id="media-tolerance-val" class="val-num">26%</span></label>
+                    <input type="range" id="media-tolerance" min="2" max="90" step="1" value="26" />
+                  </div>
+                  <div class="field-row">
+                    <label class="field-label" for="media-softness">Suavizado de borde <span id="media-softness-val" class="val-num">12%</span></label>
+                    <input type="range" id="media-softness" min="0" max="50" step="1" value="12" />
+                  </div>
+                </div>
+
+                <div class="field-row">
+                  <label class="field-label" for="media-opacity">Opacidad <span id="media-opacity-val" class="val-num">100%</span></label>
+                  <input type="range" id="media-opacity" min="0" max="100" step="1" value="100" />
+                </div>
+              </div>
+
+              <div id="media-target-section" class="media-target-section" hidden>
+                <label class="check-row"><input type="radio" name="media-target" id="media-target-plane" value="plane" checked /> Crear plano 3D con transparencia / chroma</label>
+                <label class="check-row"><input type="radio" name="media-target" id="media-target-texture" value="texture" /> Aplicar como textura al objeto seleccionado</label>
+              </div>
+
+              <label id="media-extract-audio-row" class="check-row" hidden>
+                <input type="checkbox" id="media-extract-audio-check" checked />
+                <span id="media-extract-audio-label">Importar audio del video como pista editable</span>
+              </label>
+
+              <label id="media-open-anim-row" class="check-row" hidden>
+                <input type="checkbox" id="media-open-anim-check" checked />
+                <span>Abrir en modo Animación con línea de tiempo del video</span>
+              </label>
+
+              <div class="studio-modal-foot">
+                <button type="button" id="btn-media-cancel" class="action-btn">Cancelar</button>
+                <button type="button" id="btn-media-confirm" class="action-btn is-accent">Importar</button>
+              </div>
+            </div>
+          </div>
+
           <div id="drop-overlay" class="drop-overlay" hidden>
             <div class="drop-card">
-              <h2 class="drop-title">Suelta tu archivo 3D aquí</h2>
-              <p class="drop-sub">Compatible con .glb, .gltf, .prisma, .drc, .obj/.mtl, texturas .ktx2 y paquetes .zip</p>
+              <h2 class="drop-title">Suelta tu archivo aquí</h2>
+              <p class="drop-sub">Compatible con .glb, .gltf, .prisma, .drc, .obj, imágenes (.png/.jpg/.webp), videos (.mp4/.webm), audio (.mp3/.wav/.ogg) y .zip</p>
             </div>
           </div>
 

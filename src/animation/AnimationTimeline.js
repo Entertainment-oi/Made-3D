@@ -20,6 +20,61 @@ function subtreeHasBoneOrSkinned(node) {
   return false;
 }
 
+function getNodeMediaMeta(node) {
+  return node?.userData?.videoMedia || node?.userData?.audioMedia || null;
+}
+
+function getNodeVideoMediaEnd(node) {
+  const vm = getNodeMediaMeta(node);
+  if (!vm) return 0;
+  const segments = Array.isArray(vm.segments) ? vm.segments : [];
+  if (!segments.length) return Math.max(0, Number(vm.duration) || 0);
+  let maxEnd = 0;
+  for (let i = 0; i < segments.length; i++) {
+    const seg = segments[i];
+    if (!seg) continue;
+    const start = Number(seg.timelineStart) || 0;
+    const dur = Math.max(0, (Number(seg.sourceEnd) || 0) - (Number(seg.sourceStart) || 0));
+    const end = start + dur;
+    if (end > maxEnd) maxEnd = end;
+  }
+  return Math.round(maxEnd * 1000) / 1000;
+}
+
+function collectMaxVideoDuration(roots = [], extraNode = null) {
+  let maxDur = getNodeVideoMediaEnd(extraNode);
+  const visit = (n) => {
+    if (!n) return;
+    const d = getNodeVideoMediaEnd(n);
+    if (d > maxDur) maxDur = d;
+    if (Array.isArray(n.children)) {
+      for (let i = 0; i < n.children.length; i++) visit(n.children[i]);
+    }
+  };
+  for (let i = 0; i < (roots || []).length; i++) visit(roots[i]);
+  return maxDur;
+}
+
+function rootsHaveVideoMedia(roots = [], extraNode = null) {
+  if (getNodeMediaMeta(extraNode)?.segments?.length) return true;
+  let found = false;
+  const visit = (n) => {
+    if (!n || found) return;
+    if (getNodeMediaMeta(n)?.segments?.length) {
+      found = true;
+      return;
+    }
+    if (Array.isArray(n.children)) {
+      for (let i = 0; i < n.children.length; i++) visit(n.children[i]);
+    }
+  };
+  for (let i = 0; i < (roots || []).length; i++) {
+    visit(roots[i]);
+    if (found) return true;
+  }
+  return false;
+}
+
 /**
  * Línea de tiempo de animación por objeto/hueso y clips de escena sin dependencias del DOM.
  * Gestiona clips por objeto, aislamiento por hueso/nodo seleccionado, reproducción,
@@ -43,6 +98,7 @@ export class AnimationTimeline {
     this.keyframeHitEps = opts.keyframeHitEps ?? 0.035;
     this.copiedKeyframe = null;
     this._pingPongDir = 1;
+    this.activeSelection = null;
   }
 
   snapTime(t) {
@@ -241,14 +297,26 @@ export class AnimationTimeline {
   }
 
   syncForSelection(selected = null) {
+    this.activeSelection = selected || null;
     const ctx = this.resolveClipContext(selected);
     this.currentClip = ctx.clip;
+    const videoEnd = getNodeVideoMediaEnd(selected);
+    if (videoEnd > 0.2) {
+      this.defaultDuration = videoEnd;
+      if (this.currentClip && !(this.currentClip.duration > 0)) {
+        this.currentClip.duration = videoEnd;
+      }
+    }
     return ctx;
   }
 
   getActiveDuration() {
     if (this.currentClip && this.currentClip.duration > 0) {
       return this.currentClip.duration;
+    }
+    const selVideoEnd = getNodeVideoMediaEnd(this.activeSelection);
+    if (selVideoEnd > 0.2) {
+      return selVideoEnd;
     }
     return this.defaultDuration || 3.0;
   }
@@ -457,7 +525,9 @@ export class AnimationTimeline {
 
   getMaxDuration(roots = [], extraClips = []) {
     const clips = this.collectEvaluableClips(roots, extraClips);
-    const maxDur = AnimationClip.getMaxDuration(clips);
+    const maxClipDur = AnimationClip.getMaxDuration(clips);
+    const maxVideoDur = collectMaxVideoDuration(roots, this.activeSelection);
+    const maxDur = Math.max(maxClipDur, maxVideoDur);
     const spd = this.speed > 0 ? this.speed : 1;
     return maxDur > 0 ? maxDur / spd : 0;
   }
@@ -466,12 +536,22 @@ export class AnimationTimeline {
     if (this.currentClip && this.currentClip.duration > 0) {
       return this.currentClip.duration;
     }
-    return this.getMaxDuration(roots, extraClips) || 3.0;
+    const selVideoEnd = getNodeVideoMediaEnd(this.activeSelection);
+    if (selVideoEnd > 0.2) {
+      return selVideoEnd;
+    }
+    const clips = this.collectEvaluableClips(roots, extraClips);
+    const maxClipDur = AnimationClip.getMaxDuration(clips);
+    const maxMediaDur = collectMaxVideoDuration(roots, this.activeSelection);
+    return Math.max(maxClipDur, maxMediaDur) || this.defaultDuration || 3.0;
   }
 
   hasAnyKeyframes(roots = [], extraClips = []) {
     const clips = this.collectEvaluableClips(roots, extraClips);
-    return clips.some((c) => c.tracks.some((tr) => tr.times && tr.times.length > 0));
+    if (clips.some((c) => c.tracks.some((tr) => tr.times && tr.times.length > 0))) {
+      return true;
+    }
+    return rootsHaveVideoMedia(roots, this.activeSelection);
   }
 
   setPlaying(play, roots = [], extraClips = []) {
@@ -558,7 +638,8 @@ export class AnimationTimeline {
     const createdNewClip = !clip;
     const beforeState = createdNewClip ? this.captureStateSnapshot() : null;
     if (!clip) {
-      const baseDur = this.defaultDuration || 3.0;
+      const videoEnd = getNodeVideoMediaEnd(obj);
+      const baseDur = Math.max(this.defaultDuration || 3.0, videoEnd);
       clip = this.createClip(obj, '', { duration: Math.max(baseDur, Math.ceil(time + 0.5)), select: true });
     } else {
       this.currentClip = clip;
@@ -675,7 +756,9 @@ export class AnimationTimeline {
     const createdNewClip = !clip;
     const beforeState = createdNewClip ? this.captureStateSnapshot() : null;
     if (!clip) {
-      clip = this.createClip(obj, '', { duration: Math.max(this.defaultDuration || 3.0, Math.ceil(time + 0.5)), select: true });
+      const videoEnd = getNodeVideoMediaEnd(obj);
+      const baseDur = Math.max(this.defaultDuration || 3.0, videoEnd);
+      clip = this.createClip(obj, '', { duration: Math.max(baseDur, Math.ceil(time + 0.5)), select: true });
     } else {
       this.currentClip = clip;
     }

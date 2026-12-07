@@ -108,8 +108,8 @@ export function selectObject(obj) {
   if (viewport.gizmo) {
     const rigHidingGizmo = isIkSetupActive() || (rig.active && (rig.rigger.boneTool || rig.rigger.weightPaint));
     viewport.gizmo.setMultiSelectMode?.(false);
-    viewport.gizmo.attach(obj || null);
-    viewport.gizmo.visible = !sculpt.active && !edit.active && !paint.active && !rigHidingGizmo && !(cameraView.activeSceneCam && obj === cameraView.activeSceneCam);
+    viewport.gizmo.attach(obj && !obj.isAudio ? obj : null);
+    viewport.gizmo.visible = !obj?.isAudio && !obj?.userData?.audioMedia && !sculpt.active && !edit.active && !paint.active && !rigHidingGizmo && !(cameraView.activeSceneCam && obj === cameraView.activeSceneCam);
   }
   syncCameraHelperSelection();
   syncSelectedUI();

@@ -1094,6 +1094,11 @@ input[type="range"]:disabled {
 
 .object-item-dot.is-light { background: #fde047; }
 .object-item-dot.is-camera { background: #38bdf8; }
+.object-item-dot.is-video { background: #38bdf8; border-radius: 2px; }
+.object-item-dot.is-audio {
+  background: #10b981;
+  box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.22);
+}
 .object-item-dot.is-folder {
   width: 12px;
   height: 10px;

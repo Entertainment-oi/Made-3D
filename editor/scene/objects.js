@@ -85,9 +85,19 @@ import {
   setGlobalShadowsEnabled,
   setNeutralLightingMode,
 } from './lighting.js';
+import {
+  restoreMediaNodeRuntime,
+  getMediaRuntime,
+} from '../media/videoRuntime.js';
+import {
+  restoreAudioMediaRuntime,
+  stopAllAudioMediaPlayback,
+} from '../media/audioRuntime.js';
+import { cloneVideoSegments } from '../media/videoSegments.js';
 
 export function clearUserObjects({ dispose = false, keepSceneLights = false } = {}) {
   if (viewport.gizmo?.drag) viewport.gizmo.cancel();
+  stopAllAudioMediaPlayback();
   if (stopCameraVideo) stopCameraVideo({ cancel: true });
   exitCameraView({ restoreSnapshot: false });
   if (dom.gizmoReadout) dom.gizmoReadout.hidden = true;
@@ -106,6 +116,13 @@ export function clearUserObjects({ dispose = false, keepSceneLights = false } = 
     }
     obj.traverse?.((n) => {
       if (n?.isLight) clearNodeLightVisibilityState(n);
+      const mrt = getMediaRuntime(n);
+      if (mrt?.videoEl && typeof mrt.videoEl.pause === 'function') {
+        try { mrt.videoEl.pause(); } catch {}
+      }
+      if (mrt?.thumbVideoEl && typeof mrt.thumbVideoEl.pause === 'function') {
+        try { mrt.thumbVideoEl.pause(); } catch {}
+      }
     });
     obj.removeFromParent();
     if (dispose && !obj.isLight) viewport.renderer?.disposeObject(obj);
@@ -176,6 +193,67 @@ export function duplicateSelected() {
 
   if (!copy) return;
 
+  const mediaRestores = [];
+  const audioRestores = [];
+  copy.traverse?.((node) => {
+    if (!node?.userData) return;
+    if (node.userData.imageMedia) {
+      const im = node.userData.imageMedia;
+      node.userData = {
+        ...node.userData,
+        imageMedia: {
+          ...im,
+          chroma: im.chroma ? { ...im.chroma } : undefined,
+        },
+      };
+      mediaRestores.push(node);
+    }
+    if (node.userData.videoMedia) {
+      const vm = node.userData.videoMedia;
+      const segs = cloneVideoSegments(vm.segments || []).map((s, idx) => ({
+        ...s,
+        id: `${s.id}_copy_${idx}`,
+      }));
+      node.userData = {
+        ...node.userData,
+        videoMedia: {
+          ...vm,
+          chroma: vm.chroma ? { ...vm.chroma } : undefined,
+          segments: segs,
+          selectedSegmentId: segs[0]?.id || null,
+        },
+      };
+      mediaRestores.push(node);
+    }
+    if (node.userData.audioMedia) {
+      const am = node.userData.audioMedia;
+      const segs = cloneVideoSegments(am.segments || []).map((s, idx) => ({
+        ...s,
+        id: `${s.id}_copy_${idx}`,
+      }));
+      node.isAudio = true;
+      node.pickable = false;
+      node.exportable = false;
+      node.outline = false;
+      node.userData = {
+        ...node.userData,
+        audioMedia: {
+          ...am,
+          peaks: Array.isArray(am.peaks) ? am.peaks.slice() : [],
+          segments: segs,
+          selectedSegmentId: segs[0]?.id || null,
+        },
+      };
+      audioRestores.push(node);
+    }
+  });
+  for (const mn of mediaRestores) {
+    void restoreMediaNodeRuntime(mn, timeline.currentTime || 0);
+  }
+  for (const an of audioRestores) {
+    void restoreAudioMediaRuntime(an);
+  }
+
   if (o.isCamera) {
     const meta = getCameraMeta(o);
     const helper = copy.children.find((c) => c.isCameraHelper) || null;
@@ -230,6 +308,13 @@ export function deleteSelected(explicitTarget = null) {
 
   for (const o of targets) {
     if (!isInScene(o)) continue;
+    o.traverse?.((n) => {
+      if (n?.userData?.audioMedia) stopAllAudioMediaPlayback();
+      const mrt = getMediaRuntime(n);
+      if (mrt?.videoEl && typeof mrt.videoEl.pause === 'function') {
+        try { mrt.videoEl.pause(); } catch {}
+      }
+    });
     const isBone = Boolean(o.isBone);
     if (isBone && !nextOwner) {
       nextOwner = findOwningUserRoot(o.parent) || (o.parent && o.parent !== viewport.scene ? o.parent : null);

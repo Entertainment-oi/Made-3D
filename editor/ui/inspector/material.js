@@ -5,6 +5,7 @@ import { viewport, sceneStore } from '../../store.js';
 import { getTexturePreset } from '../../sceneActions.js';
 import { recordAutoKeyframeIfNeeded, bindAutoKeyframeControl } from '../../animationController.js';
 import { syncRangeVisual } from '../rangeControls.js';
+import { openMediaEditorForNode } from '../../ioActions.js';
 
 export const PRESET_TEX_NAMES = {
   checker: 'Tablero',
@@ -38,6 +39,10 @@ export function syncMaterialTextureUI(mat) {
   }
   if (dom.btnMatTextureClear) {
     dom.btnMatTextureClear.hidden = !tex;
+  }
+  if (dom.btnMatEditMedia) {
+    const sel = sceneStore.selected;
+    dom.btnMatEditMedia.hidden = !Boolean(sel?.userData?.imageMedia || sel?.userData?.videoMedia);
   }
 }
 
@@ -377,6 +382,12 @@ export function bindMaterialInspectorControls({ onSyncSelectedUI } = {}) {
       setStatus('Textura eliminada.');
     });
 
+    dom.btnMatEditMedia?.addEventListener('click', () => {
+      const target = sceneStore.selected;
+      if (!target) return;
+      void openMediaEditorForNode(target);
+    });
+
     document.querySelectorAll('[data-mat-map]').forEach((btn) => {
       btn.addEventListener('click', () => {
         if (!sceneStore.selected) return;
@@ -486,6 +497,9 @@ export function bindMaterialInspectorControls({ onSyncSelectedUI } = {}) {
         mat.transparent = val < 0.999;
       }
     });
+    const sel = sceneStore.selected;
+    if (sel?.userData?.imageMedia) sel.userData.imageMedia.opacity = val;
+    if (sel?.userData?.videoMedia) sel.userData.videoMedia.opacity = val;
   });
   bindAutoKeyframeControl(dom.matOpacity, getSelected, 'material.opacity');
 

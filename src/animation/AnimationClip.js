@@ -23,6 +23,7 @@ import {
   ObjectKeyframeTrack,
   NumberArrayKeyframeTrack,
 } from './KeyframeTracks.js';
+import { refreshSkeletonsForRoot } from '../objects/rigging/ikSolver.js';
 
 export {
   splitTrackNameAndProperty,
@@ -431,6 +432,22 @@ export class AnimationClip {
 
     for (const obj of updated) {
       obj.updateWorldMatrix(true, true);
+    }
+    if (updated.size) {
+      const ikRoots = new Set();
+      for (const obj of updated) {
+        let cur = obj;
+        while (cur) {
+          const rig = cur.userData?.ikRig;
+          if (rig && ((rig.twistConstraints && rig.twistConstraints.length) || (rig.lookAtConstraints && rig.lookAtConstraints.length))) {
+            ikRoots.add(cur);
+          }
+          cur = cur.parent;
+        }
+      }
+      for (const ikRoot of ikRoots) {
+        refreshSkeletonsForRoot(ikRoot);
+      }
     }
     return Array.from(updated);
   }

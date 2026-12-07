@@ -50,6 +50,9 @@ import {
   deserializeGeometry,
 } from './geometry.js';
 import { serializeMaterialPool, deserializeMaterialEntry } from './materials.js';
+import { restoreMediaNodeRuntime } from '../../media/videoRuntime.js';
+import { restoreAudioMediaRuntime } from '../../media/audioRuntime.js';
+import { normalizeVideoSegments } from '../../media/videoSegments.js';
 
 export function serializeStudioScene({
   viewport,
@@ -232,6 +235,32 @@ export function serializeStudioScene({
     if (node.userData && node.userData.ikRig) {
       const serIk = serializeIkRigData(node.userData.ikRig, getUid);
       if (serIk) out.ikRig = serIk;
+    }
+    if (node.userData?.imageMedia) {
+      const im = node.userData.imageMedia;
+      out.imageMedia = {
+        ...im,
+        chroma: im.chroma ? { ...im.chroma } : null,
+        opacity: node.material?.opacity ?? im.opacity ?? 1,
+      };
+    }
+    if (node.userData?.videoMedia) {
+      const vm = node.userData.videoMedia;
+      out.videoMedia = {
+        ...vm,
+        chroma: vm.chroma ? { ...vm.chroma } : null,
+        opacity: node.material?.opacity ?? vm.opacity ?? 1,
+        segments: Array.isArray(vm.segments) ? vm.segments.map((s) => ({ ...s })) : [],
+      };
+    }
+    if (node.userData?.audioMedia) {
+      const am = node.userData.audioMedia;
+      out.isAudio = true;
+      out.audioMedia = {
+        ...am,
+        peaks: Array.isArray(am.peaks) ? am.peaks.slice() : [],
+        segments: Array.isArray(am.segments) ? am.segments.map((s) => ({ ...s })) : [],
+      };
     }
 
     if (Array.isArray(node.children)) {
@@ -440,6 +469,7 @@ export async function restoreProjectSceneData(sceneData, {
   uidToNode.set('__SCENE__', viewport.scene);
   const skinnedBindings = [];
   const ikRigRestores = [];
+  const mediaRestores = [];
 
   const buildNode = async (nd) => {
     if (!nd) return null;
@@ -553,6 +583,46 @@ export async function restoreProjectSceneData(sceneData, {
     if (nd.uid) uidToNode.set(nd.uid, obj);
     if (nd.ikRig) {
       ikRigRestores.push({ node: obj, rawIkRig: nd.ikRig });
+    }
+    if (nd.imageMedia) {
+      if (!obj.userData) obj.userData = {};
+      obj.userData.imageMedia = {
+        ...nd.imageMedia,
+        chroma: nd.imageMedia.chroma ? { ...nd.imageMedia.chroma } : undefined,
+      };
+      mediaRestores.push(obj);
+    }
+    if (nd.videoMedia) {
+      if (!obj.userData) obj.userData = {};
+      const segs = normalizeVideoSegments(nd.videoMedia.segments || [], nd.videoMedia.duration);
+      obj.userData.videoMedia = {
+        ...nd.videoMedia,
+        chroma: nd.videoMedia.chroma ? { ...nd.videoMedia.chroma } : undefined,
+        segments: segs,
+        selectedSegmentId:
+          nd.videoMedia.selectedSegmentId && segs.some((s) => s.id === nd.videoMedia.selectedSegmentId)
+            ? nd.videoMedia.selectedSegmentId
+            : (segs[0]?.id || null),
+      };
+      mediaRestores.push(obj);
+    }
+    if (nd.audioMedia) {
+      if (!obj.userData) obj.userData = {};
+      const segs = normalizeVideoSegments(nd.audioMedia.segments || [], nd.audioMedia.duration);
+      obj.isAudio = true;
+      obj.pickable = false;
+      obj.exportable = false;
+      obj.outline = false;
+      obj.userData.audioMedia = {
+        ...nd.audioMedia,
+        peaks: Array.isArray(nd.audioMedia.peaks) ? nd.audioMedia.peaks.slice() : [],
+        segments: segs,
+        selectedSegmentId:
+          nd.audioMedia.selectedSegmentId && segs.some((s) => s.id === nd.audioMedia.selectedSegmentId)
+            ? nd.audioMedia.selectedSegmentId
+            : (segs[0]?.id || null),
+      };
+      mediaRestores.push(obj);
     }
 
     for (const ch of nd.children || []) {
@@ -841,9 +911,24 @@ export async function restoreProjectSceneData(sceneData, {
     }
     timeline.currentTime = tlState.currentTime || 0;
     sceneStore.animations = timeline.getAllClips();
+    if (mediaRestores.length) {
+      await Promise.all(
+        mediaRestores.map((n) =>
+          n.userData?.audioMedia
+            ? restoreAudioMediaRuntime(n)
+            : restoreMediaNodeRuntime(n, timeline.currentTime || 0)
+        )
+      );
+    }
     if (timeline.currentTime > 0 && restoredClips.length) {
       timeline.evaluateAt(timeline.currentTime, sceneStore.userObjects, viewport.scene);
     }
+  } else if (mediaRestores.length) {
+    await Promise.all(
+      mediaRestores.map((n) =>
+        n.userData?.audioMedia ? restoreAudioMediaRuntime(n) : restoreMediaNodeRuntime(n, 0)
+      )
+    );
   }
 
   // Restaurar cámara del visor

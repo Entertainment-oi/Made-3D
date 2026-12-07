@@ -1251,4 +1251,332 @@ test('PrismaLoader importa modelos FK e IK desde .pobject con PMesh skinned, PBo
   assert.ok(Math.abs(forearmBone.quaternion.z - Math.SQRT1_2) < 1e-3);
 });
 
+test('PrismaLoader soporta PBR completo, Text3D, entorno, curvas Hermite, pistas no-transform y constraints IK Twist/LookAt', async () => {
+  const {
+    updateSecondaryIkConstraints,
+    serializeIkRigData,
+    deserializeIkRigData,
+  } = await import('../src/objects/rigging/ikSolver.js');
+  const { Quat } = await import('../made3d.module.js');
+
+  const rootObjId = 'c1111111111111111111111111111111';
+  const textId = 'c2222222222222222222222222222222';
+  const camId = 'c3333333333333333333333333333333';
+  const lightId = 'c4444444444444444444444444444444';
+  const headId = 'c5555555555555555555555555555555';
+  const targetId = 'c6666666666666666666666666666666';
+  const bUpperId = 'c7777777777777777777777777777777';
+  const bTwistId = 'c8888888888888888888888888888888';
+  const bMidId = 'c9999999999999999999999999999999';
+  const bEndId = 'caaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+  const matPbrId = 'cbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+  const clipId = 'cccccccccccccccccccccccccccccccc';
+  const rootFolder = 'cddddddddddddddddddddddddddddddd';
+
+  const projPayload = buildPrismaBinaryPayload([
+    [
+      ['backgroundColor', '{"r":0.1,"g":0.2,"b":0.3,"a":1}', 'Color'],
+      ['fogEnabled', 'True', 'Boolean'],
+      ['fogColor', '{"r":0.4,"g":0.5,"b":0.6,"a":1}', 'Color'],
+      ['fogEnd', '45', 'Single'],
+    ],
+    [
+      [
+        rootObjId,
+        'EscenaAvanzada',
+        [['PTransform', [['localPosition', '{"x":0,"y":0,"z":0}', 'Vector3']]]],
+        null,
+        true,
+        null,
+        null,
+        null,
+        true,
+      ],
+      [
+        textId,
+        'Titulo3D',
+        [
+          ['PTransform', [['localPosition', '{"x":0,"y":0,"z":0}', 'Vector3']]],
+          ['PMeshRenderer', [['materials', JSON.stringify({ ids: [matPbrId] }), 'PMaterial[]']]],
+          ['Text3D', [['Text', 'HOLA', 'String'], ['Size', '0.8', 'Single'], ['Depth', '0.25', 'Single']]],
+        ],
+        rootObjId,
+        true,
+        rootObjId,
+        null,
+        null,
+        true,
+      ],
+      [
+        camId,
+        'CamPrincipal',
+        [
+          ['PTransform', [['localPosition', '{"x":0,"y":2,"z":6}', 'Vector3']]],
+          ['PCamera', [['fov', '45', 'Single']]],
+        ],
+        rootObjId,
+        true,
+        rootObjId,
+        null,
+        null,
+        true,
+      ],
+      [
+        lightId,
+        'LuzPrincipal',
+        [
+          ['PTransform', [['localPosition', '{"x":2,"y":5,"z":2}', 'Vector3']]],
+          ['PLight', [['type', 'Point', 'String'], ['intensity', '2.0', 'Single'], ['color', '{"r":1,"g":1,"b":1,"a":1}', 'Color']]],
+        ],
+        rootObjId,
+        true,
+        rootObjId,
+        null,
+        null,
+        true,
+      ],
+      [
+        headId,
+        'Cabeza',
+        [
+          ['PTransform', [['localPosition', '{"x":0,"y":2,"z":0}', 'Vector3']]],
+          ['PBone', []],
+          [
+            'IK.LookAt',
+            [
+              ['BoneHead', JSON.stringify({ id: headId }), 'PBone'],
+              ['Target', JSON.stringify({ id: targetId }), 'PBone'],
+              ['MaxAngle', '75', 'Single'],
+              ['Weight', '1', 'Single'],
+            ],
+          ],
+        ],
+        rootObjId,
+        true,
+        rootObjId,
+        null,
+        null,
+        true,
+      ],
+      [
+        targetId,
+        'MiraTarget',
+        [
+          ['PTransform', [['localPosition', '{"x":2,"y":2,"z":2}', 'Vector3']]],
+          ['PBone', []],
+        ],
+        rootObjId,
+        true,
+        rootObjId,
+        null,
+        null,
+        true,
+      ],
+      [
+        bUpperId,
+        'ArmUpper',
+        [
+          ['PTransform', [['localPosition', '{"x":0,"y":1,"z":0}', 'Vector3']]],
+          ['PBone', []],
+          [
+            'IK.Arm',
+            [
+              ['Bone0', JSON.stringify({ id: bUpperId }), 'PBone'],
+              ['Bone1', JSON.stringify({ id: bMidId }), 'PBone'],
+              ['Bone2', JSON.stringify({ id: bEndId }), 'PBone'],
+              ['Bone0Twist', JSON.stringify({ id: bTwistId }), 'PBone'],
+              ['TwistFactor0', '0.5', 'Single'],
+            ],
+          ],
+        ],
+        rootObjId,
+        true,
+        rootObjId,
+        null,
+        null,
+        true,
+      ],
+      [
+        bTwistId,
+        'ArmTwist',
+        [
+          ['PTransform', [['localPosition', '{"x":0,"y":0.5,"z":0}', 'Vector3']]],
+          ['PBone', []],
+        ],
+        bUpperId,
+        true,
+        bUpperId,
+        null,
+        null,
+        true,
+      ],
+      [
+        bMidId,
+        'ArmFore',
+        [
+          ['PTransform', [['localPosition', '{"x":0,"y":1,"z":0}', 'Vector3']]],
+          ['PBone', []],
+        ],
+        bUpperId,
+        true,
+        bUpperId,
+        null,
+        null,
+        true,
+      ],
+      [
+        bEndId,
+        'ArmHand',
+        [
+          ['PTransform', [['localPosition', '{"x":0,"y":1,"z":0}', 'Vector3']]],
+          ['PBone', []],
+        ],
+        bMidId,
+        true,
+        bMidId,
+        null,
+        null,
+        true,
+      ],
+    ],
+    [
+      [
+        matPbrId,
+        'PBRMeta',
+        [
+          ['color', '{"r":1,"g":0.5,"b":0,"a":1}', 'Color'],
+          ['metallic', '0.85', 'Single'],
+          ['smoothness', '0.7', 'Single'],
+          ['emissive', '{"r":0.2,"g":0.4,"b":0.8,"a":1}', 'Color'],
+          ['alphaCutoff', '0.35', 'Single'],
+          ['normalMap', './res/nrm.png', 'Texture2D'],
+          ['aoMap', './res/ao.png', 'Texture2D'],
+          ['emissiveMap', './res/em.png', 'Texture2D'],
+        ],
+        'shader1',
+        'PShaderLit',
+        rootObjId,
+      ],
+    ],
+    [],
+    1.5,
+  ]);
+
+  // Curva Hermite en .pclip con tangentes no nulas (outTan=4, inTan=4 produce curva distinta de lineal en t=0.5)
+  const clipPayload = buildPrismaBinaryPayload([
+    clipId,
+    'ClipCompleto',
+    {
+      [`${textId}/transform.localPosition`]: [
+        [
+          [[[0, 0, 0, 4, 0, 0, 0], [1, 0, 4, 0, 0, 0, 0]], 8, 8],
+          [[[0, 0, 0, 0, 0, 0, 0], [1, 2, 0, 0, 0, 0, 0]], 8, 8],
+          [[[0, 0, 0, 0, 0, 0, 0], [1, 0, 0, 0, 0, 0, 0]], 8, 8],
+        ],
+        null,
+      ],
+      [`${textId}/visible`]: [[[[[0, 1, 0, 0, 0, 0, 0], [0.5, 0, 0, 0, 0, 0, 0]], 8, 8]], null],
+      [`${textId}/material.color.r`]: [[[[[0, 1, 0, 0, 0, 0, 0], [1, 0.2, 0, 0, 0, 0, 0]], 8, 8]], null],
+      [`${textId}/material.color.g`]: [[[[[0, 0.5, 0, 0, 0, 0, 0], [1, 0.8, 0, 0, 0, 0, 0]], 8, 8]], null],
+      [`${textId}/material.color.b`]: [[[[[0, 0, 0, 0, 0, 0, 0], [1, 1, 0, 0, 0, 0, 0]], 8, 8]], null],
+      [`${textId}/material.color.a`]: [[[[[0, 1, 0, 0, 0, 0, 0], [1, 0.4, 0, 0, 0, 0, 0]], 8, 8]], null],
+      [`${camId}/camera.fov`]: [[[[[0, 45, 0, 0, 0, 0, 0], [1, 75, 0, 0, 0, 0, 0]], 8, 8]], null],
+      [`${lightId}/light.intensity`]: [[[[[0, 2, 0, 0, 0, 0, 0], [1, 6, 0, 0, 0, 0, 0]], 8, 8]], null],
+      [`${lightId}/light.color`]: [
+        [
+          [[[0, 1, 0, 0, 0, 0, 0], [1, 0.25, 0, 0, 0, 0, 0]], 8, 8],
+          [[[0, 1, 0, 0, 0, 0, 0], [1, 0.5, 0, 0, 0, 0, 0]], 8, 8],
+          [[[0, 1, 0, 0, 0, 0, 0], [1, 1.0, 0, 0, 0, 0, 0]], 8, 8],
+        ],
+        null,
+      ],
+    },
+    1.0,
+  ]);
+
+  const fakePng = Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a);
+  const prismaBytes = buildTestZip(
+    [
+      { path: `${rootFolder}/.meta`, bytes: Buffer.from(JSON.stringify({ projectName: 'Avanzado' })) },
+      { path: `${rootFolder}/project.proj`, bytes: projPayload },
+      { path: `${rootFolder}/clip/${clipId}.pclip`, bytes: clipPayload },
+      { path: `${rootFolder}/res/nrm.png`, bytes: fakePng },
+      { path: `${rootFolder}/res/ao.png`, bytes: fakePng },
+      { path: `${rootFolder}/res/em.png`, bytes: fakePng },
+    ],
+    { prismaMagic: true }
+  );
+
+  const res = await new PrismaLoader().parse(prismaBytes);
+  const env = res.scene.userData.prismaProject?.environment;
+  assert.ok(env && env.fogEnabled === true);
+  assert.equal(env.fogFar, 45);
+  assert.ok(env.backgroundColor !== null);
+
+  let textNode = null;
+  let camNode = null;
+  let lightNode = null;
+  let upperBone = null;
+  let twistBone = null;
+  let headBone = null;
+  let rigHolder = null;
+  res.scene.traverse((n) => {
+    if (n.name === 'Titulo3D') textNode = n;
+    if (n.name === 'CamPrincipal') camNode = n;
+    if (n.name === 'LuzPrincipal') lightNode = n;
+    if (n.name === 'ArmUpper') upperBone = n;
+    if (n.name === 'ArmTwist') twistBone = n;
+    if (n.name === 'Cabeza') headBone = n;
+    if (n.userData?.ikRig) rigHolder = n;
+  });
+
+  assert.ok(textNode && textNode.userData?.prismaText?.text === 'HOLA');
+  assert.equal(textNode.material.hasPbr, true);
+  assert.ok(Math.abs(textNode.material.metalness - 0.85) < 1e-4);
+  assert.ok(Math.abs(textNode.material.roughness - 0.3) < 1e-4);
+  assert.ok(Math.abs(textNode.material.alphaTest - 0.35) < 1e-4);
+  assert.ok(textNode.material.normalMap && textNode.material.aoMap && textNode.material.emissiveMap);
+
+  assert.equal(res.animations.length, 1);
+  const clip = res.animations[0];
+  // En t=0.25, Hermite outTan=4/inTan=4 genera arco positivo sobre x (sin tangentes sería 0)
+  clip.evaluateAt(0.25, res.scene);
+  assert.ok(textNode.position.x > 0.15, `Hermite debe generar desplazamiento x > 0.15, obtuvo ${textNode.position.x}`);
+
+  clip.evaluateAt(1.0, res.scene);
+  assert.equal(textNode.visible, false);
+  assert.ok(Math.abs(textNode.material.color.r - 0.2) < 1e-3);
+  assert.ok(Math.abs(textNode.material.color.b - 1.0) < 1e-3);
+  assert.ok(Math.abs(textNode.material.opacity - 0.4) < 1e-3);
+  assert.ok(Math.abs(camNode.fov - 75) < 1e-3);
+  assert.ok(Math.abs(lightNode.intensity - 6) < 1e-3);
+  assert.ok(Math.abs(lightNode.color.r - 0.25) < 1e-3);
+
+  // IK Constraints: twistConstraints y lookAtConstraints + serialización ida y vuelta
+  assert.ok(rigHolder?.userData?.ikRig?.twistConstraints?.length === 1);
+  assert.ok(rigHolder?.userData?.ikRig?.lookAtConstraints?.length === 1);
+
+  upperBone.quaternion.setFromAxisAngle({ x: 0, y: 1, z: 0 }, Math.PI * 0.5);
+  upperBone.updateMatrixWorld(true, true);
+  updateSecondaryIkConstraints(rigHolder);
+  // El hueso twist debe haber acompañado parcialmente el giro longitudinal sobre Y
+  const twistQ = new Quat().copy(twistBone.quaternion);
+  assert.ok(Math.abs(twistQ.y) > 0.08, 'twistBone debe heredar fracción del giro sobre el eje del hueso');
+  // La cabeza LookAt debe haber rotado hacia MiraTarget
+  assert.ok(Math.abs(headBone.quaternion.y) > 0.05 || Math.abs(headBone.quaternion.x) > 0.01);
+
+  const uidMap = new Map();
+  let uidN = 1;
+  const getUid = (n) => {
+    if (!uidMap.has(n)) uidMap.set(n, `u${uidN++}`);
+    return uidMap.get(n);
+  };
+  const ser = serializeIkRigData(rigHolder.userData.ikRig, getUid);
+  const byUid = new Map(Array.from(uidMap.entries()).map(([n, u]) => [u, n]));
+  const deser = deserializeIkRigData(ser, byUid);
+  assert.equal(deser.twistConstraints.length, 1);
+  assert.equal(deser.lookAtConstraints.length, 1);
+});
+
+
 

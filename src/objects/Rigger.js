@@ -24,6 +24,7 @@ import {
   mirrorWorldPoint,
   orientBoneWorld,
   pickRigSurface,
+  projectScreenToWorldPlane,
   rootLocalToWorld,
   setBoneWorldPosition,
   worldToRootLocal,
@@ -1158,6 +1159,69 @@ export class Rigger {
       const isTouch = e.pointerType !== 'mouse';
 
       if (this.boneTool) {
+        const ctx = resolveContext();
+        const cam = resolveCamera();
+        let drag = null;
+        let controlsPaused = false;
+        const controlsWereEnabled = ctrl ? ctrl.enabled : true;
+
+        if (ctx && cam && ctx.allBones?.length) {
+          const { W, H } = getDims();
+          const ep = pickEndpoint2D(lx, ly, W, H, cam, ctx.allBones, { touch: isTouch });
+          if (ep && !ep.isTail && ep.bone) {
+            const bone = ep.bone;
+            bone.updateWorldMatrix(true, false);
+            const startWorld = bone.getWorldPosition(new Vec3());
+            const captureChildren = (parentBone) => {
+              const list = [];
+              if (!parentBone.children) return list;
+              for (const ch of parentBone.children) {
+                if (!ch || !ch.isBone) continue;
+                ch.updateWorldMatrix(true, false);
+                list.push({
+                  bone: ch,
+                  startWorld: ch.getWorldPosition(new Vec3()),
+                  beforePos: ch.position.clone(),
+                  beforeQuat: ch.quaternion.clone(),
+                  beforeScale: ch.scale.clone(),
+                });
+              }
+              return list;
+            };
+
+            let mirrorBone = null;
+            if (this.mirror && !isPointOnMirrorCenter(ctx.root, startWorld, ctx.mesh)) {
+              const resolved = this.resolveMirrorBone(bone, ctx.allBones, ctx.root, ctx.mesh);
+              if (resolved && resolved !== bone && this._isNodeAlive(resolved)) {
+                mirrorBone = resolved;
+                mirrorBone.updateWorldMatrix(true, false);
+              }
+            }
+
+            drag = {
+              bone,
+              startWorld,
+              beforePos: bone.position.clone(),
+              beforeQuat: bone.quaternion.clone(),
+              beforeScale: bone.scale.clone(),
+              children: captureChildren(bone),
+              mirrorBone,
+              mirrorStartWorld: mirrorBone ? mirrorBone.getWorldPosition(new Vec3()) : null,
+              beforeMirrorPos: mirrorBone ? mirrorBone.position.clone() : null,
+              beforeMirrorQuat: mirrorBone ? mirrorBone.quaternion.clone() : null,
+              beforeMirrorScale: mirrorBone ? mirrorBone.scale.clone() : null,
+              mirrorChildren: mirrorBone ? captureChildren(mirrorBone) : [],
+              didApply: false,
+            };
+
+            if (ctrl) {
+              if (typeof ctrl.cancelPointer === 'function') ctrl.cancelPointer(e.pointerId);
+              ctrl.enabled = false;
+              controlsPaused = true;
+            }
+          }
+        }
+
         this._pointerState = {
           mode: 'bone',
           id: e.pointerId,
@@ -1165,6 +1229,9 @@ export class Rigger {
           startY: ly,
           moved: false,
           isTouch,
+          drag,
+          controlsPaused,
+          controlsWereEnabled,
         };
         return;
       }
@@ -1239,6 +1306,49 @@ export class Rigger {
       const dist = Math.hypot(lx - this._pointerState.startX, ly - this._pointerState.startY);
       if (dist > 6) this._pointerState.moved = true;
 
+      if (this._pointerState.mode === 'bone' && this._pointerState.moved && this._pointerState.drag) {
+        const drag = this._pointerState.drag;
+        const ctx = resolveContext();
+        let targetWorld = null;
+        if (this.magnet && ctx?.meshes?.length) {
+          const hit = pickRigSurface(cam, ndcX, ndcY, ctx.meshes, { magnet: true });
+          if (hit) targetWorld = hit.point;
+        }
+        if (!targetWorld) {
+          targetWorld = projectScreenToWorldPlane(cam, ndcX, ndcY, drag.startWorld, new Vec3());
+        }
+
+        setBoneWorldPosition(drag.bone, targetWorld, true);
+        for (const c of drag.children) {
+          setBoneWorldPosition(c.bone, c.startWorld, true);
+        }
+
+        if (drag.mirrorBone) {
+          const mRoot = ctx?.root || ctx?.mesh || drag.bone;
+          const mWorld = mirrorWorldPoint(mRoot, targetWorld, new Vec3());
+          setBoneWorldPosition(drag.mirrorBone, mWorld, true);
+          for (const c of drag.mirrorChildren) {
+            setBoneWorldPosition(c.bone, c.startWorld, true);
+          }
+        }
+
+        if (ctx?.skinnedMeshes?.length) {
+          for (const sm of ctx.skinnedMeshes) {
+            if (sm?.skeleton) {
+              sm.skeleton.update();
+              sm.refreshSkinning();
+            }
+          }
+        }
+
+        drag.didApply = true;
+        this.activeTipBone = drag.bone;
+        this.activeTipAttach = 'head';
+        this.selectedBone = drag.bone;
+        this._invalidateScene();
+        return;
+      }
+
       if (this._pointerState.mode === 'weights' && this._pointerState.moved) {
         const ctx = resolveContext();
         const hit = ctx?.skinnedMeshes?.length
@@ -1283,15 +1393,91 @@ export class Rigger {
         if (ctrl) ctrl.enabled = st.controlsWereEnabled && resolveControlsEnabled();
       }
 
-      if (st.mode === 'bone' && !st.moved) {
-        const [lx, ly] = clientToLocalPoint(opts.referenceElement || domElement, e);
-        const { W, H } = getDims();
-        const cam = resolveCamera();
-        const ctx = resolveContext();
-        const res = this.tapBoneTool(lx, ly, W, H, cam, ctx, { touch: st.isTouch });
-        if (res.command) opts.onHistoryCommand?.(res.command);
-        if (res.message) this._emitStatus(res.message, Boolean(res.isWarn));
-        this._emitStateChange();
+      if (st.mode === 'bone') {
+        if (!st.moved) {
+          const [lx, ly] = clientToLocalPoint(opts.referenceElement || domElement, e);
+          const { W, H } = getDims();
+          const cam = resolveCamera();
+          const ctx = resolveContext();
+          const res = this.tapBoneTool(lx, ly, W, H, cam, ctx, { touch: st.isTouch });
+          if (res.command) opts.onHistoryCommand?.(res.command);
+          if (res.message) this._emitStatus(res.message, Boolean(res.isWarn));
+          this._emitStateChange();
+          return;
+        }
+        if (st.drag?.didApply) {
+          const drag = st.drag;
+          const snapshots = [
+            {
+              bone: drag.bone,
+              beforePos: drag.beforePos,
+              beforeQuat: drag.beforeQuat,
+              beforeScale: drag.beforeScale,
+              afterPos: drag.bone.position.clone(),
+              afterQuat: drag.bone.quaternion.clone(),
+              afterScale: drag.bone.scale.clone(),
+            },
+            ...drag.children.map((c) => ({
+              bone: c.bone,
+              beforePos: c.beforePos,
+              beforeQuat: c.beforeQuat,
+              beforeScale: c.beforeScale,
+              afterPos: c.bone.position.clone(),
+              afterQuat: c.bone.quaternion.clone(),
+              afterScale: c.bone.scale.clone(),
+            })),
+          ];
+          if (drag.mirrorBone) {
+            snapshots.push({
+              bone: drag.mirrorBone,
+              beforePos: drag.beforeMirrorPos,
+              beforeQuat: drag.beforeMirrorQuat,
+              beforeScale: drag.beforeMirrorScale,
+              afterPos: drag.mirrorBone.position.clone(),
+              afterQuat: drag.mirrorBone.quaternion.clone(),
+              afterScale: drag.mirrorBone.scale.clone(),
+            });
+            for (const c of drag.mirrorChildren) {
+              snapshots.push({
+                bone: c.bone,
+                beforePos: c.beforePos,
+                beforeQuat: c.beforeQuat,
+                beforeScale: c.beforeScale,
+                afterPos: c.bone.position.clone(),
+                afterQuat: c.bone.quaternion.clone(),
+                afterScale: c.bone.scale.clone(),
+              });
+            }
+          }
+
+          const applySnapshots = (useAfter) => {
+            for (const s of snapshots) {
+              s.bone.position.copy(useAfter ? s.afterPos : s.beforePos);
+              s.bone.quaternion.copy(useAfter ? s.afterQuat : s.beforeQuat);
+              s.bone.scale.copy(useAfter ? s.afterScale : s.beforeScale);
+              s.bone.updateMatrixWorld(true, true);
+            }
+            const ctx = resolveContext();
+            if (ctx?.skinnedMeshes?.length) {
+              for (const sm of ctx.skinnedMeshes) {
+                if (sm?.skeleton) {
+                  sm.skeleton.update();
+                  sm.refreshSkinning();
+                }
+              }
+            }
+            this._invalidateScene();
+          };
+
+          opts.onHistoryCommand?.({
+            type: 'rigBoneMove',
+            label: 'Mover articulación',
+            undo: () => applySnapshots(false),
+            redo: () => applySnapshots(true),
+          });
+          this._emitStatus(`Articulación reposicionada (${drag.bone.name || 'Hueso'}).`);
+          this._emitStateChange();
+        }
         return;
       }
 

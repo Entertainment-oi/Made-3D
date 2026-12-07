@@ -125,6 +125,14 @@ function getRootWorldQuat(rootNode, out = new Quat()) {
   return out.normalize();
 }
 
+function getChainWorldScale(upper, rootNode = null) {
+  const ref = upper?.parent || rootNode || upper;
+  if (!ref) return 1;
+  ref.updateWorldMatrix(true, false);
+  const s = typeof ref.matrixWorld?.getMaxScale === 'function' ? ref.matrixWorld.getMaxScale() : 1;
+  return Number.isFinite(s) && s > 1e-6 ? s : 1;
+}
+
 export function isIkBone(bone) {
   return Boolean(bone && bone.isBone && bone.userData && bone.userData.rigType === 'ik');
 }
@@ -315,6 +323,8 @@ export function createTwoBoneChainData(id, upper, mid, end, rootNode = null, opt
   const midW = getWorldQuatOfBone(mid, _qBoneW);
   const midBasisToBone = _qRef.clone().invert().multiply(midW).normalize();
 
+  const bindScale = getChainWorldScale(upper, rootNode);
+
   return {
     id,
     upper,
@@ -322,6 +332,7 @@ export function createTwoBoneChainData(id, upper, mid, end, rootNode = null, opt
     end,
     len1,
     len2,
+    bindScale,
     poleLocal: { x: poleLocal.x, y: poleLocal.y, z: poleLocal.z },
     upperBasisToBone: [upperBasisToBone.x, upperBasisToBone.y, upperBasisToBone.z, upperBasisToBone.w],
     midBasisToBone: [midBasisToBone.x, midBasisToBone.y, midBasisToBone.z, midBasisToBone.w],
@@ -345,8 +356,13 @@ export function solveTwoBoneChain(chain, targetWorldPos, rootNode = null, opts =
   getWorldPositionOfBone(mid, _p1);
   getWorldPositionOfBone(end, _p2);
 
-  const len1 = Math.max(1e-4, chain.len1 || _p0.distanceTo(_p1));
-  const len2 = Math.max(1e-4, chain.len2 || _p1.distanceTo(_p2));
+  const baseLen1 = Math.max(1e-4, chain.len1 || _p0.distanceTo(_p1));
+  const baseLen2 = Math.max(1e-4, chain.len2 || _p1.distanceTo(_p2));
+  const scaleRatio = Number.isFinite(chain.bindScale) && chain.bindScale > 1e-6
+    ? getChainWorldScale(upper, rootNode) / chain.bindScale
+    : 1;
+  const len1 = Math.max(1e-4, baseLen1 * scaleRatio);
+  const len2 = Math.max(1e-4, baseLen2 * scaleRatio);
 
   getRootWorldQuat(rootNode, _rootQuat);
   const pl = chain.poleLocal || { x: 0, y: 0, z: 1 };
@@ -365,8 +381,17 @@ export function solveTwoBoneChain(chain, targetWorldPos, rootNode = null, opts =
   }
 
   const minReach = Math.max(1e-4, Math.abs(len1 - len2) + 1e-4);
-  const maxReach = Math.max(minReach + 1e-4, (len1 + len2) * 0.9995);
-  const dist = clamp(rawDist, minReach, maxReach);
+  const totalLen = len1 + len2;
+  const maxReach = Math.max(minReach + 1e-4, totalLen * 0.9995);
+  let dist = clamp(rawDist, minReach, maxReach);
+  if (opts.softIk !== false && maxReach > minReach + 1e-4) {
+    const softStart = Math.max(minReach, totalLen * 0.975);
+    const softZone = maxReach - softStart;
+    if (softZone > 1e-6 && rawDist > softStart) {
+      const over = rawDist - softStart;
+      dist = clamp(softStart + softZone * (1 - Math.exp(-over / softZone)), minReach, maxReach);
+    }
+  }
 
   _bendDir.copy(_poleWorld).addScaledVector(_limbDir, -_poleWorld.dot(_limbDir));
   if (_bendDir.lengthSq() < 1e-6) {
@@ -496,6 +521,7 @@ export function cloneIkRigData(ikRig, boneMap) {
           end,
           len1: ch.len1,
           len2: ch.len2,
+          ...(Number.isFinite(ch.bindScale) && ch.bindScale > 0 ? { bindScale: ch.bindScale } : {}),
           poleLocal: ch.poleLocal ? { x: ch.poleLocal.x, y: ch.poleLocal.y, z: ch.poleLocal.z } : { x: 0, y: 0, z: 1 },
           upperBasisToBone: Array.isArray(ch.upperBasisToBone) ? ch.upperBasisToBone.slice() : [0, 0, 0, 1],
           midBasisToBone: Array.isArray(ch.midBasisToBone) ? ch.midBasisToBone.slice() : [0, 0, 0, 1],
@@ -534,6 +560,7 @@ export function serializeIkRigData(ikRig, getUid) {
           endUid,
           len1: ch.len1,
           len2: ch.len2,
+          ...(Number.isFinite(ch.bindScale) && ch.bindScale > 0 ? { bindScale: ch.bindScale } : {}),
           poleLocal: ch.poleLocal ? [ch.poleLocal.x, ch.poleLocal.y, ch.poleLocal.z] : [0, 0, 1],
           upperBasisToBone: Array.isArray(ch.upperBasisToBone) ? ch.upperBasisToBone.slice() : [0, 0, 0, 1],
           midBasisToBone: Array.isArray(ch.midBasisToBone) ? ch.midBasisToBone.slice() : [0, 0, 0, 1],
@@ -575,6 +602,7 @@ export function deserializeIkRigData(raw, byUid) {
           end,
           len1: ch.len1,
           len2: ch.len2,
+          ...(Number.isFinite(ch.bindScale) && ch.bindScale > 0 ? { bindScale: ch.bindScale } : {}),
           poleLocal: pl,
           upperBasisToBone: Array.isArray(ch.upperBasisToBone) ? ch.upperBasisToBone.slice() : [0, 0, 0, 1],
           midBasisToBone: Array.isArray(ch.midBasisToBone) ? ch.midBasisToBone.slice() : [0, 0, 0, 1],

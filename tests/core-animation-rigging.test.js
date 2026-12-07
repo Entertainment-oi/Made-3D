@@ -3684,3 +3684,211 @@ test('Animación de cámara: auto-keyframe FOV/pose, helper, vista de cámara y 
     storeMod.timeline.currentTime = prevTlTime;
   }
 });
+
+test('Mejoras de rigging: IK invariante a escala + Soft-IK, pesos sin fuga lateral y arrastre directo de articulaciones', async () => {
+  const {
+    Rigger,
+    Bone,
+    SkinnedMesh,
+    Skeleton,
+    computeAutoSkinWeights,
+    createTwoBoneChainData,
+    solveTwoBoneChain,
+  } = await loadRigging();
+
+  // 1) IK invariante a escala del personaje + curva suave Soft-IK en extensión máxima
+  const ikRoot = new Object3D();
+  const bUp = new Bone();
+  bUp.position.set(0, 1, 0);
+  const bMid = new Bone();
+  bMid.position.set(0, -0.5, 0);
+  const bEnd = new Bone();
+  bEnd.position.set(0, -0.5, 0);
+  ikRoot.add(bUp);
+  bUp.add(bMid);
+  bMid.add(bEnd);
+  ikRoot.updateMatrixWorld(true, true);
+
+  const chain = createTwoBoneChainData('arm_L', bUp, bMid, bEnd, ikRoot, { defaultPoleZ: -1 });
+  assert.ok(Math.abs(chain.bindScale - 1) < 1e-6);
+
+  // Escalar el modelo x2.5 después de crear el rig IK
+  ikRoot.scale.set(2.5, 2.5, 2.5);
+  ikRoot.updateMatrixWorld(true, true);
+  const scaledReachTarget = new Vec3(0, 1.0, -1.6); // dentro del alcance escalado (2.5 * 1.0 = 2.5)
+  assert.equal(solveTwoBoneChain(chain, scaledReachTarget, ikRoot, { keepEndWorldRot: true, refreshSkin: false }), true);
+  ikRoot.updateMatrixWorld(true, true);
+  assert.ok(
+    bEnd.getWorldPosition(new Vec3()).distanceTo(scaledReachTarget) < 1e-3,
+    'solveTwoBoneChain debe mantener exactitud tras escalar el modelo'
+  );
+
+  // Soft-IK evita bloqueo recto al estirar más allá del alcance
+  const farTarget = new Vec3(0, -4.0, 0);
+  solveTwoBoneChain(chain, farTarget, ikRoot, { keepEndWorldRot: true, refreshSkin: false });
+  ikRoot.updateMatrixWorld(true, true);
+  const softDist = bUp.getWorldPosition(new Vec3()).distanceTo(bEnd.getWorldPosition(new Vec3()));
+  assert.ok(softDist < (chain.len1 + chain.len2) * 2.5 * 0.9995 && softDist > (chain.len1 + chain.len2) * 2.5 * 0.975);
+
+  // 2) computeAutoSkinWeights con afinidad jerárquica/lateral evita fugas entre pierna izquierda y derecha
+  const geo = new BoxGeometry(0.42, 1.2, 0.2, 4, 8, 2);
+  const pelvis = new Bone();
+  pelvis.name = 'Pelvis';
+  pelvis.position.set(0, 0.5, 0);
+  const legL = new Bone();
+  legL.name = 'Muslo_L';
+  legL.position.set(-0.14, -0.1, 0);
+  const footL = new Bone();
+  footL.name = 'Pie_L';
+  footL.position.set(0, -0.8, 0);
+  const legR = new Bone();
+  legR.name = 'Muslo_R';
+  legR.position.set(0.14, -0.1, 0);
+  const footR = new Bone();
+  footR.name = 'Pie_R';
+  footR.position.set(0, -0.8, 0);
+  pelvis.add(legL);
+  legL.add(footL);
+  pelvis.add(legR);
+  legR.add(footR);
+
+  const skMesh = new SkinnedMesh(geo, new StandardMaterial());
+  skMesh.add(pelvis);
+  skMesh.updateMatrixWorld(true, true);
+  const bones = [pelvis, legL, footL, legR, footR];
+  const { skinIndex, skinWeight } = computeAutoSkinWeights(geo, skMesh.matrixWorld, bones);
+
+  const pos = geo.attributes.position.array;
+  let checkedLeftLeg = 0;
+  for (let v = 0; v < geo.attributes.position.count; v++) {
+    const x = pos[v * 3];
+    const y = pos[v * 3 + 1];
+    if (x <= -0.14 && y <= -0.2) {
+      let wRight = 0;
+      for (let j = 0; j < 4; j++) {
+        const bi = Math.round(skinIndex[v * 4 + j]);
+        if (bi === 3 || bi === 4) wRight += skinWeight[v * 4 + j];
+      }
+      assert.ok(wRight < 0.05, `vértice izquierdo (${x.toFixed(2)}, ${y.toFixed(2)}) no debe heredar peso derecho (${wRight})`);
+      checkedLeftLeg++;
+    }
+  }
+  assert.ok(checkedLeftLeg > 0);
+
+  // 3) Arrastre directo de articulaciones existentes en modo boneTool (con espejo y Undo/Redo)
+  const rigRoot = new Object3D();
+  const rootMesh = new Mesh(new BoxGeometry(2, 2, 2), new StandardMaterial());
+  rigRoot.add(rootMesh);
+  const jL = new Bone();
+  jL.name = 'Hombro_L';
+  jL.position.set(-0.4, 0.3, 0);
+  const jChild = new Bone();
+  jChild.name = 'Codo_L';
+  jChild.position.set(-0.3, -0.4, 0);
+  jL.add(jChild);
+  const jR = new Bone();
+  jR.name = 'Hombro_R';
+  jR.position.set(0.4, 0.3, 0);
+  rigRoot.add(jL);
+  rigRoot.add(jR);
+
+  const rigScene = new Scene();
+  rigScene.add(rigRoot);
+  rigScene.updateMatrixWorld(true, true);
+
+  const dragCam = new PerspectiveCamera(50, 1, 0.1, 100);
+  dragCam.position.set(0, 0, 5);
+  dragCam.lookAt(0, 0, 0);
+  dragCam.updateMatrixWorld(true);
+  dragCam.updateProjection();
+
+  const jEp = Rigger.getScreenEndpoints([jL, jChild, jR], dragCam, 400, 400).find((e) => e.bone === jL);
+  assert.ok(jEp);
+
+  const listeners = new Map();
+  const prevWin = globalThis.window;
+  const fakeWin = {
+    addEventListener(t, fn) {
+      if (!listeners.has(t)) listeners.set(t, []);
+      listeners.get(t).push(fn);
+    },
+    removeEventListener(t, fn) {
+      const a = listeners.get(t);
+      if (a) listeners.set(t, a.filter((x) => x !== fn));
+    },
+    dispatch(t, ev) {
+      for (const fn of listeners.get(t) || []) fn(ev);
+    },
+  };
+  const fakeDom = {
+    clientWidth: 400,
+    clientHeight: 400,
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 400, height: 400 }),
+    addEventListener(t, fn) { fakeWin.addEventListener(`dom:${t}`, fn); },
+    removeEventListener(t, fn) { fakeWin.removeEventListener(`dom:${t}`, fn); },
+  };
+  const controls = { enabled: true, cancelPointer() {} };
+  const cmds = [];
+  globalThis.window = fakeWin;
+  try {
+    const rigger = new Rigger({ enabled: true, boneTool: true, mirror: true, magnet: false });
+    rigger.attach({
+      domElement: fakeDom,
+      pointerDownTarget: fakeDom,
+      camera: dragCam,
+      controls,
+      getControlsEnabled: () => true,
+      getContext: () => Rigger.collectContext(rigRoot),
+      getScene: () => rigScene,
+      onHistoryCommand: (cmd) => cmds.push(cmd),
+    });
+
+    const childStart = jChild.getWorldPosition(new Vec3()).clone();
+    const startPosL = jL.position.clone();
+    const startPosR = jR.position.clone();
+
+    fakeWin.dispatch('dom:pointerdown', {
+      pointerId: 3,
+      pointerType: 'mouse',
+      button: 0,
+      clientX: jEp.x,
+      clientY: jEp.y,
+      target: fakeDom,
+    });
+    assert.equal(controls.enabled, false);
+
+    fakeWin.dispatch('pointermove', {
+      pointerId: 3,
+      pointerType: 'mouse',
+      clientX: jEp.x - 40,
+      clientY: jEp.y - 25,
+    });
+    fakeWin.dispatch('pointerup', {
+      pointerId: 3,
+      pointerType: 'mouse',
+      clientX: jEp.x - 40,
+      clientY: jEp.y - 25,
+    });
+
+    assert.equal(controls.enabled, true);
+    assert.equal(cmds.length, 1);
+    assert.equal(cmds[0].type, 'rigBoneMove');
+    assert.ok(jL.position.distanceTo(startPosL) > 0.05, 'articulación debe desplazarse en el viewport');
+    assert.ok(jR.position.distanceTo(startPosR) > 0.05, 'espejo derecho debe desplazarse simétricamente');
+    assert.ok(
+      jChild.getWorldPosition(new Vec3()).distanceTo(childStart) < 1e-3,
+      'mover articulación padre no debe arrastrar las articulaciones hijas'
+    );
+
+    cmds[0].undo();
+    assert.ok(jL.position.distanceTo(startPosL) < 1e-5);
+    assert.ok(jR.position.distanceTo(startPosR) < 1e-5);
+
+    cmds[0].redo();
+    assert.ok(jL.position.distanceTo(startPosL) > 0.05);
+    rigger.detach();
+  } finally {
+    globalThis.window = prevWin;
+  }
+});
+

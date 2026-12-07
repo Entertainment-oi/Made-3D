@@ -12,10 +12,67 @@ import {
   replaceObjectInHierarchy,
 } from './rigMath.js';
 
+function getBoneSideTag(bone) {
+  if (!bone) return '';
+  const uSide = bone.userData?.side;
+  if (uSide === 'L' || uSide === 'R') return uSide;
+  const name = typeof bone.name === 'string' ? bone.name : '';
+  if (!name) return '';
+  if (/(?:^|[._:\-\s])(L|Left|Izq)(?:$|[._:\-\s])/i.test(name) || /^left(?=[A-Z0-9_.\-\s]|$)/i.test(name)) {
+    return 'L';
+  }
+  if (/(?:^|[._:\-\s])(R|Right|Der)(?:$|[._:\-\s])/i.test(name) || /^right(?=[A-Z0-9_.\-\s]|$)/i.test(name)) {
+    return 'R';
+  }
+  return '';
+}
+
+function buildBoneHopMatrix(bones) {
+  const n = bones.length;
+  const indexMap = new Map();
+  const adj = new Array(n);
+  for (let i = 0; i < n; i++) {
+    indexMap.set(bones[i], i);
+    adj[i] = [];
+  }
+  for (let i = 0; i < n; i++) {
+    const p = bones[i]?.parent;
+    if (p && p.isBone) {
+      const pi = indexMap.get(p);
+      if (pi !== undefined && pi !== i) {
+        adj[i].push(pi);
+        adj[pi].push(i);
+      }
+    }
+  }
+  const dist = new Uint16Array(n * n);
+  dist.fill(0xffff);
+  const queue = new Int32Array(n);
+  for (let src = 0; src < n; src++) {
+    let head = 0;
+    let tail = 0;
+    dist[src * n + src] = 0;
+    queue[tail++] = src;
+    while (head < tail) {
+      const u = queue[head++];
+      const dNext = dist[src * n + u] + 1;
+      const neighbors = adj[u];
+      for (let k = 0; k < neighbors.length; k++) {
+        const v = neighbors[k];
+        if (dist[src * n + v] === 0xffff) {
+          dist[src * n + v] = dNext;
+          queue[tail++] = v;
+        }
+      }
+    }
+  }
+  return dist;
+}
+
 /**
  * Calcula pesos automáticos (`skinIndex`, `skinWeight` de 4 componentes) para una geometría
- * a partir de una lista de huesos usando margen Voronoi en distancia al cuadrado y mezcla
- * localizada en la articulación.
+ * a partir de una lista de huesos usando margen Voronoi en distancia al cuadrado adaptativo a escala,
+ * afinidad jerárquica/lateral (evita fugas entre extremidades opuestas o torso/brazos) y suavizado topológico.
  */
 export function computeAutoSkinWeights(geo, meshWorldMatrix, bones, options = {}) {
   const posAttr = geo?.attributes?.position;
@@ -27,11 +84,11 @@ export function computeAutoSkinWeights(geo, meshWorldMatrix, bones, options = {}
   if (!pos || !count || !bones || !bones.length) return { skinIndex, skinWeight };
 
   const sigmaRatio = options.sigmaRatio ?? 0.16;
-  const minSigma = options.minSigma ?? 0.03;
-  const maxSigma = options.maxSigma ?? 0.24;
   const cutoff = options.cutoff ?? 0.015;
+  const useTopoAffinity = options.topologyPenalty !== false && bones.length > 2;
 
   const segs = [];
+  const positiveLens = [];
   for (let bi = 0; bi < bones.length; bi++) {
     const b = bones[bi];
     b.updateWorldMatrix(true, false);
@@ -68,14 +125,27 @@ export function computeAutoSkinWeights(geo, meshWorldMatrix, bones, options = {}
     }
 
     const skip = maxLen <= 1e-5 && hasChild && bones.length > 1;
+    if (!skip && maxLen > 1e-5) positiveLens.push(maxLen);
     segs.push({ subSegs, len: maxLen, skip });
   }
+
+  let medianLen = 0.5;
+  if (positiveLens.length > 0) {
+    positiveLens.sort((a, b) => a - b);
+    medianLen = positiveLens[positiveLens.length >> 1];
+  }
+  const minSigma = options.minSigma ?? clamp(medianLen * 0.06, 0.002, 0.03);
+  const maxSigma = options.maxSigma ?? Math.max(0.24, medianLen * 0.48);
 
   const activeSegs = [];
   for (let bi = 0; bi < segs.length; bi++) {
     if (!segs[bi].skip) activeSegs.push(bi);
   }
   if (!activeSegs.length) activeSegs.push(0);
+
+  const boneSides = useTopoAffinity ? bones.map(getBoneSideTag) : null;
+  const boneHops = useTopoAffinity ? buildBoneHopMatrix(bones) : null;
+  const nBones = bones.length;
 
   const we = meshWorldMatrix.elements;
   const d2Arr = new Float64Array(segs.length);
@@ -114,6 +184,8 @@ export function computeAutoSkinWeights(geo, meshWorldMatrix, bones, options = {}
     }
 
     const minLen = segLens[minIdx];
+    const minSide = boneSides ? boneSides[minIdx] : '';
+    const minHopRow = boneHops ? minIdx * nBones : 0;
     topIdx.fill(0);
     topScore.fill(0);
 
@@ -125,9 +197,21 @@ export function computeAutoSkinWeights(geo, meshWorldMatrix, bones, options = {}
         const sLen = segLens[bi];
         const baseLen = minLen > 1e-4 && sLen > 1e-4
           ? Math.min(minLen, sLen)
-          : Math.max(minLen, sLen, 0.12);
+          : Math.max(minLen, sLen, medianLen * 0.24, 0.04);
         const sigma = clamp(baseLen * sigmaRatio, minSigma, maxSigma);
-        score = Math.exp(-diff / (2 * sigma * sigma));
+        let penalty = 1;
+        if (useTopoAffinity) {
+          const bSide = boneSides[bi];
+          if (minSide && bSide && minSide !== bSide) {
+            penalty = 4.2;
+          } else {
+            const hop = boneHops[minHopRow + bi];
+            if (hop <= 1) penalty = 1;
+            else if (hop === 2) penalty = 1.3;
+            else penalty = 2.4;
+          }
+        }
+        score = Math.exp(-(diff * penalty) / (2 * sigma * sigma));
         if (score < cutoff) continue;
       }
 
@@ -153,6 +237,109 @@ export function computeAutoSkinWeights(geo, meshWorldMatrix, bones, options = {}
     } else {
       skinIndex[b4] = minIdx;
       skinWeight[b4] = 1;
+    }
+  }
+
+  const smoothPasses = bones.length > 2 ? Math.max(0, Math.min(3, options.smoothPasses ?? 1)) : 0;
+  if (smoothPasses > 0 && count >= 3) {
+    const topo = prepareSculptGeometry(geo);
+    if (topo && topo.W > 0) {
+      const { W, weldOffsets, weldMembers, adjOffsets, adjNeighbors } = topo;
+      const smoothAlpha = clamp(options.smoothAlpha ?? 0.24, 0, 0.85);
+      const bIds = [];
+      const bCur = [];
+      const bAvg = [];
+      const bBlend = [];
+      const addEntry = (id, curAdd, avgAdd) => {
+        for (let i = 0; i < bIds.length; i++) {
+          if (bIds[i] === id) {
+            bCur[i] += curAdd;
+            bAvg[i] += avgAdd;
+            return;
+          }
+        }
+        bIds.push(id);
+        bCur.push(curAdd);
+        bAvg.push(avgAdd);
+      };
+
+      for (let pass = 0; pass < smoothPasses; pass++) {
+        const prevIdx = skinIndex.slice();
+        const prevWt = skinWeight.slice();
+        for (let w = 0; w < W; w++) {
+          const rep = weldMembers[weldOffsets[w]];
+          const adjStart = adjOffsets[w];
+          const adjEnd = adjOffsets[w + 1];
+          const deg = adjEnd - adjStart;
+          if (deg <= 0) continue;
+
+          bIds.length = 0;
+          bCur.length = 0;
+          bAvg.length = 0;
+
+          const rb4 = rep * 4;
+          for (let j = 0; j < 4; j++) {
+            const cw = prevWt[rb4 + j];
+            if (!(cw > 1e-6)) continue;
+            const bi = Math.round(prevIdx[rb4 + j]) | 0;
+            if (bi >= 0 && bi < nBones) addEntry(bi, cw, 0);
+          }
+
+          let avgSum = 0;
+          const invDeg = 1 / deg;
+          for (let a = adjStart; a < adjEnd; a++) {
+            const nRep = weldMembers[weldOffsets[adjNeighbors[a]]];
+            const nb4 = nRep * 4;
+            for (let j = 0; j < 4; j++) {
+              const nwVal = prevWt[nb4 + j];
+              if (!(nwVal > 1e-6)) continue;
+              const bi = Math.round(prevIdx[nb4 + j]) | 0;
+              if (bi >= 0 && bi < nBones) {
+                const c = nwVal * invDeg;
+                addEntry(bi, 0, c);
+                avgSum += c;
+              }
+            }
+          }
+          if (avgSum <= 1e-6) continue;
+          const normAvg = 1 / avgSum;
+
+          bBlend.length = bIds.length;
+          for (let i = 0; i < bIds.length; i++) {
+            bBlend[i] = bCur[i] * (1 - smoothAlpha) + (bAvg[i] * normAvg) * smoothAlpha;
+          }
+          for (let i = 0; i < bIds.length - 1; i++) {
+            for (let j = i + 1; j < bIds.length; j++) {
+              if (bBlend[j] > bBlend[i]) {
+                const tb = bBlend[i]; bBlend[i] = bBlend[j]; bBlend[j] = tb;
+                const ti = bIds[i]; bIds[i] = bIds[j]; bIds[j] = ti;
+              }
+            }
+          }
+
+          const keep = Math.min(4, bIds.length);
+          let keepSum = 0;
+          for (let i = 0; i < keep; i++) {
+            if (bBlend[i] > 1e-5) keepSum += bBlend[i];
+          }
+          if (keepSum <= 1e-6) continue;
+
+          const start = weldOffsets[w];
+          const end = weldOffsets[w + 1];
+          for (let k = start; k < end; k++) {
+            const b4 = weldMembers[k] * 4;
+            for (let j = 0; j < 4; j++) {
+              if (j < keep && bBlend[j] > 1e-5) {
+                skinIndex[b4 + j] = bIds[j];
+                skinWeight[b4 + j] = bBlend[j] / keepSum;
+              } else {
+                skinIndex[b4 + j] = 0;
+                skinWeight[b4 + j] = 0;
+              }
+            }
+          }
+        }
+      }
     }
   }
 

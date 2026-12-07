@@ -1,6 +1,8 @@
 // Importador de proyectos de Prisma 3D (.prisma, .prisma3d y .proj/.pclip/.pobject/.meta).
 import { Object3D } from '../core/Object3D.js';
 import { Mesh } from '../objects/Mesh.js';
+import { SkinnedMesh } from '../objects/SkinnedMesh.js';
+import { Skeleton } from '../objects/Skeleton.js';
 import { Bone } from '../objects/Bone.js';
 import { Geometry } from '../geometry/Geometry.js';
 import {
@@ -17,13 +19,16 @@ import { StandardMaterial } from '../materials/BuiltinMaterials.js';
 import { Texture } from '../textures/Texture.js';
 import { DirectionalLight, PointLight, SpotLight } from '../lights/Lights.js';
 import { PerspectiveCamera } from '../cameras/Camera.js';
+import { Vec3 } from '../math/Vec3.js';
 import { Quat } from '../math/Quat.js';
+import { Mat4 } from '../math/Mat4.js';
 import { Color } from '../math/Color.js';
 import {
   AnimationClip,
   VectorKeyframeTrack,
   QuaternionKeyframeTrack,
 } from '../animation/AnimationClip.js';
+import { createTwoBoneChainData } from '../objects/rigging/ikSolver.js';
 import { computeBounds as computeExactBounds, autoScaleObject } from '../core/autoScale.js';
 
 const DEG2RAD = Math.PI / 180;
@@ -460,6 +465,248 @@ function buildPrismaGeometry(componentsMap) {
   return null;
 }
 
+function buildPMeshParts(pmesh, meshRenderer, materialsById, defaultMaterial) {
+  if (!Array.isArray(pmesh) || pmesh.length < 9) return null;
+
+  const faceMatIdx = Array.isArray(pmesh[1]) ? pmesh[1] : [];
+  const faceCornerCounts = Array.isArray(pmesh[2]) ? pmesh[2] : [];
+  const faceNormals = Array.isArray(pmesh[3]) ? pmesh[3] : [];
+  const cornerVertIdx = Array.isArray(pmesh[4]) ? pmesh[4] : [];
+  const cornerUVs = Array.isArray(pmesh[5]) ? pmesh[5] : [];
+  const faceTris = Array.isArray(pmesh[7]) ? pmesh[7] : [];
+  const rawVerts = Array.isArray(pmesh[8]) ? pmesh[8] : [];
+  const rawBoneWeights = Array.isArray(pmesh[9]) ? pmesh[9] : null;
+  const rawBindposes = Array.isArray(pmesh[10]) ? pmesh[10] : null;
+
+  const faceCount = faceCornerCounts.length;
+  const vertCount = rawVerts.length;
+  if (!faceCount || !vertCount || !cornerVertIdx.length || !faceTris.length) return null;
+
+  const matIds = Array.isArray(meshRenderer?.materials?.ids) ? meshRenderer.materials.ids : [];
+  const isSkinned = Boolean(
+    (meshRenderer?.isSkinned || rawBindposes?.length) &&
+      Array.isArray(rawBoneWeights) &&
+      rawBoneWeights.length >= vertCount
+  );
+  const skinBoneCount = Array.isArray(meshRenderer?.skinBones?.ids)
+    ? meshRenderer.skinBones.ids.length
+    : (rawBindposes?.length || 0);
+
+  const breakDeg = Number(meshRenderer?.normalBreakAngle ?? 30);
+  const clampedDeg = Number.isFinite(breakDeg) ? Math.max(0, Math.min(180, breakDeg)) : 30;
+  const cosThresh = Math.cos(clampedDeg * DEG2RAD) - 1e-4;
+
+  // Asegurar normal unitaria válida por cada cara
+  const resolvedFaceNormals = new Float32Array(faceCount * 3);
+  const vertIncidentFaces = Array.from({ length: vertCount }, () => []);
+  const faceCornerOffsets = new Int32Array(faceCount);
+  const faceTriOffsets = new Int32Array(faceCount);
+
+  let cornerOff = 0;
+  let triOff = 0;
+  for (let f = 0; f < faceCount; f++) {
+    const cc = faceCornerCounts[f] | 0;
+    faceCornerOffsets[f] = cornerOff;
+    faceTriOffsets[f] = triOff;
+
+    const fn = faceNormals[f];
+    let nx = Array.isArray(fn) ? Number(fn[0]) || 0 : 0;
+    let ny = Array.isArray(fn) ? Number(fn[1]) || 0 : 0;
+    let nz = Array.isArray(fn) ? Number(fn[2]) || 0 : 0;
+    let nLen = Math.hypot(nx, ny, nz);
+
+    if (nLen <= 1e-6 && cc >= 3 && cornerOff + 2 < cornerVertIdx.length) {
+      const i0 = cornerVertIdx[cornerOff] | 0;
+      const i1 = cornerVertIdx[cornerOff + 1] | 0;
+      const i2 = cornerVertIdx[cornerOff + 2] | 0;
+      const v0 = rawVerts[i0];
+      const v1 = rawVerts[i1];
+      const v2 = rawVerts[i2];
+      if (v0 && v1 && v2) {
+        const ax = (v1[0] || 0) - (v0[0] || 0);
+        const ay = (v1[1] || 0) - (v0[1] || 0);
+        const az = (v1[2] || 0) - (v0[2] || 0);
+        const bx = (v2[0] || 0) - (v0[0] || 0);
+        const by = (v2[1] || 0) - (v0[1] || 0);
+        const bz = (v2[2] || 0) - (v0[2] || 0);
+        nx = ay * bz - az * by;
+        ny = az * bx - ax * bz;
+        nz = ax * by - ay * bx;
+        nLen = Math.hypot(nx, ny, nz);
+      }
+    }
+
+    if (nLen > 1e-6) {
+      nx /= nLen;
+      ny /= nLen;
+      nz /= nLen;
+    } else {
+      nx = 0;
+      ny = 1;
+      nz = 0;
+    }
+    resolvedFaceNormals[f * 3] = nx;
+    resolvedFaceNormals[f * 3 + 1] = ny;
+    resolvedFaceNormals[f * 3 + 2] = nz;
+
+    for (let c = 0; c < cc; c++) {
+      const vi = cornerVertIdx[cornerOff + c] | 0;
+      if (vi >= 0 && vi < vertCount) {
+        vertIncidentFaces[vi].push(f);
+      }
+    }
+
+    cornerOff += cc;
+    triOff += Math.max(0, cc - 2) * 3;
+  }
+
+  // Agrupar caras por slot de material para mantener compatibilidad con 1 material por Mesh
+  const facesByMatSlot = new Map();
+  for (let f = 0; f < faceCount; f++) {
+    const slot = Number.isInteger(faceMatIdx[f]) && faceMatIdx[f] >= 0 ? faceMatIdx[f] : 0;
+    let list = facesByMatSlot.get(slot);
+    if (!list) {
+      list = [];
+      facesByMatSlot.set(slot, list);
+    }
+    list.push(f);
+  }
+
+  const parts = [];
+  for (const [matSlot, faceList] of facesByMatSlot.entries()) {
+    const pos = [];
+    const nor = [];
+    const uv = [];
+    const skinIdx = isSkinned ? [] : null;
+    const skinWt = isSkinned ? [] : null;
+    const indices = [];
+    const vertCache = new Map();
+
+    const emitCorner = (faceIdx, globalCornerIdx) => {
+      const vi = cornerVertIdx[globalCornerIdx] | 0;
+      if (vi < 0 || vi >= vertCount) return 0;
+
+      const fnx = resolvedFaceNormals[faceIdx * 3];
+      const fny = resolvedFaceNormals[faceIdx * 3 + 1];
+      const fnz = resolvedFaceNormals[faceIdx * 3 + 2];
+
+      let sx = 0;
+      let sy = 0;
+      let sz = 0;
+      const inc = vertIncidentFaces[vi];
+      for (let i = 0; i < inc.length; i++) {
+        const of = inc[i];
+        const onx = resolvedFaceNormals[of * 3];
+        const ony = resolvedFaceNormals[of * 3 + 1];
+        const onz = resolvedFaceNormals[of * 3 + 2];
+        if (fnx * onx + fny * ony + fnz * onz >= cosThresh) {
+          sx += onx;
+          sy += ony;
+          sz += onz;
+        }
+      }
+      const sLen = Math.hypot(sx, sy, sz);
+      if (sLen > 1e-6) {
+        sx /= sLen;
+        sy /= sLen;
+        sz /= sLen;
+      } else {
+        sx = fnx;
+        sy = fny;
+        sz = fnz;
+      }
+
+      const rawUv = cornerUVs[globalCornerIdx];
+      const u = Array.isArray(rawUv) ? Number(rawUv[0]) || 0 : 0;
+      const v = Array.isArray(rawUv) ? Number(rawUv[1]) || 0 : 0;
+
+      const key = `${vi}|${Math.round(sx * 2048)},${Math.round(sy * 2048)},${Math.round(sz * 2048)}|${Math.round(u * 16384)},${Math.round(v * 16384)}`;
+      const existing = vertCache.get(key);
+      if (existing !== undefined) return existing;
+
+      const outIdx = pos.length / 3;
+      const rv = rawVerts[vi];
+      pos.push(Number(rv?.[0]) || 0, Number(rv?.[1]) || 0, Number(rv?.[2]) || 0);
+      nor.push(sx, sy, sz);
+      uv.push(u, v);
+
+      if (isSkinned) {
+        const bw = rawBoneWeights[vi];
+        const maxBi = Math.max(0, skinBoneCount - 1);
+        const clampBi = (b) => {
+          const n = Math.round(Number(b) || 0);
+          return n < 0 ? 0 : n > maxBi ? maxBi : n;
+        };
+        const b0 = clampBi(bw?.[0]);
+        const b1 = clampBi(bw?.[1]);
+        const b2 = clampBi(bw?.[2]);
+        const b3 = clampBi(bw?.[3]);
+        let w0 = Math.max(0, Number(bw?.[4]) || 0);
+        let w1 = Math.max(0, Number(bw?.[5]) || 0);
+        let w2 = Math.max(0, Number(bw?.[6]) || 0);
+        let w3 = Math.max(0, Number(bw?.[7]) || 0);
+        const wSum = w0 + w1 + w2 + w3;
+        if (wSum > 1e-6) {
+          w0 /= wSum;
+          w1 /= wSum;
+          w2 /= wSum;
+          w3 /= wSum;
+        } else {
+          w0 = 1;
+          w1 = 0;
+          w2 = 0;
+          w3 = 0;
+        }
+        skinIdx.push(b0, b1, b2, b3);
+        skinWt.push(w0, w1, w2, w3);
+      }
+
+      vertCache.set(key, outIdx);
+      return outIdx;
+    };
+
+    for (let i = 0; i < faceList.length; i++) {
+      const f = faceList[i];
+      const cc = faceCornerCounts[f] | 0;
+      const cOff = faceCornerOffsets[f];
+      const tOff = faceTriOffsets[f];
+      const faceTriLen = Math.max(0, cc - 2);
+      if (faceTriLen > 0 && tOff + faceTriLen * 3 <= faceTris.length) {
+        for (let t = 0; t < faceTriLen; t++) {
+          const k0 = cOff + (faceTris[tOff + t * 3] | 0);
+          const k1 = cOff + (faceTris[tOff + t * 3 + 1] | 0);
+          const k2 = cOff + (faceTris[tOff + t * 3 + 2] | 0);
+          if (k0 >= cornerVertIdx.length || k1 >= cornerVertIdx.length || k2 >= cornerVertIdx.length) continue;
+          indices.push(emitCorner(f, k0), emitCorner(f, k1), emitCorner(f, k2));
+        }
+      } else if (cc >= 3) {
+        for (let t = 1; t + 1 < cc; t++) {
+          indices.push(emitCorner(f, cOff), emitCorner(f, cOff + t), emitCorner(f, cOff + t + 1));
+        }
+      }
+    }
+
+    if (pos.length < 9 || indices.length < 3) continue;
+
+    const geo = new Geometry();
+    geo.setAttribute('position', new Float32Array(pos), 3);
+    geo.setAttribute('normal', new Float32Array(nor), 3);
+    geo.setAttribute('uv', new Float32Array(uv), 2);
+    if (isSkinned) {
+      geo.setAttribute('skinIndex', new Float32Array(skinIdx), 4);
+      geo.setAttribute('skinWeight', new Float32Array(skinWt), 4);
+    }
+    geo.setIndex(indices);
+
+    const matId = matIds[matSlot] ?? matIds[0];
+    const material = (matId && materialsById.get(matId)) || defaultMaterial;
+    parts.push({ geometry: geo, material, matSlot });
+  }
+
+  if (!parts.length) return null;
+  return { parts, isSkinned, bindposes: rawBindposes };
+}
+
 function evalAnimationCurve(curve, time) {
   if (!Array.isArray(curve) || !Array.isArray(curve[0]) || !curve[0].length) return 0;
   const kfs = curve[0];
@@ -685,49 +932,104 @@ export class PrismaLoader {
     };
 
     const materialsById = new Map();
-    for (const matEntry of rawMaterials) {
-      if (!Array.isArray(matEntry) || typeof matEntry[0] !== 'string') continue;
-      const matId = matEntry[0];
-      const matName = String(matEntry[1] || 'Material');
-      const props = extractPropsMap(matEntry[2]);
+    const parseMaterialsList = async (matList) => {
+      if (!Array.isArray(matList)) return;
+      for (const matEntry of matList) {
+        if (!Array.isArray(matEntry) || typeof matEntry[0] !== 'string') continue;
+        const matId = matEntry[0];
+        if (materialsById.has(matId)) continue;
+        const matName = String(matEntry[1] || 'Material');
+        const props = extractPropsMap(matEntry[2]);
 
-      const col = props.color || {};
-      const r = Number.isFinite(Number(col.r)) ? Number(col.r) : 1;
-      const g = Number.isFinite(Number(col.g)) ? Number(col.g) : 1;
-      const b = Number.isFinite(Number(col.b)) ? Number(col.b) : 1;
-      const colorAlpha = Number.isFinite(Number(col.a)) ? Number(col.a) : 1;
-      const alphaProp = Number.isFinite(Number(props.alpha)) ? Number(props.alpha) : 1;
-      const opacity = Math.max(0, Math.min(1, colorAlpha * alphaProp));
+        const col = props.color || {};
+        const r = Number.isFinite(Number(col.r)) ? Number(col.r) : 1;
+        const g = Number.isFinite(Number(col.g)) ? Number(col.g) : 1;
+        const b = Number.isFinite(Number(col.b)) ? Number(col.b) : 1;
+        const colorAlpha = Number.isFinite(Number(col.a)) ? Number(col.a) : 1;
+        const alphaProp = Number.isFinite(Number(props.alpha)) ? Number(props.alpha) : 1;
+        const opacity = Math.max(0, Math.min(1, colorAlpha * alphaProp));
 
-      const glossiness = Math.max(0, Math.min(1, Number(props.glossiness) || 0));
-      const specular = Math.max(0, Math.min(1, Number(props.specular) || 0));
-      const pixelBlending = props.pixelBlending !== false;
+        const glossiness = Math.max(0, Math.min(1, Number(props.glossiness) || 0));
+        const specular = Math.max(0, Math.min(1, Number(props.specular) || 0));
+        const pixelBlending = props.pixelBlending !== false;
 
-      const mat = new StandardMaterial({
-        name: matName,
-        color: new Color(r, g, b),
-        opacity,
-        transparent: opacity < 0.999,
-        roughness: Math.max(0.08, 1 - glossiness * 0.88),
-        metalness: 0,
-        specular: specular > 0 ? specular : 0.25,
-        shininess: Math.round(8 + glossiness * 90),
-      });
-      mat.name = matName;
+        const mat = new StandardMaterial({
+          name: matName,
+          color: new Color(r, g, b),
+          opacity,
+          transparent: opacity < 0.999,
+          roughness: Math.max(0.08, 1 - glossiness * 0.88),
+          metalness: 0,
+          specular: specular > 0 ? specular : 0.25,
+          shininess: Math.round(8 + glossiness * 90),
+        });
+        mat.name = matName;
 
-      const cullMode = String(props.cullMode || 'Back');
-      if (cullMode === 'Off') mat.side = 'double';
-      else if (cullMode === 'Front') mat.side = 'back';
-      else mat.side = 'front';
+        const cullMode = String(props.cullMode || 'Back');
+        if (cullMode === 'Off') mat.side = 'double';
+        else if (cullMode === 'Front') mat.side = 'back';
+        else mat.side = 'front';
 
-      if (typeof props.texture === 'string') {
-        mat.map = await resolveTexture(props.texture, 'srgb', pixelBlending);
+        if (typeof props.texture === 'string') {
+          mat.map = await resolveTexture(props.texture, 'srgb', pixelBlending);
+        }
+        if (typeof props.normalMap === 'string') {
+          mat.normalMap = await resolveTexture(props.normalMap, 'linear', pixelBlending);
+        }
+
+        materialsById.set(matId, mat);
       }
-      if (typeof props.normalMap === 'string') {
-        mat.normalMap = await resolveTexture(props.normalMap, 'linear', pixelBlending);
-      }
+    };
 
-      materialsById.set(matId, mat);
+    await parseMaterialsList(rawMaterials);
+
+    // Cargar prefabs/objetos completos y PMesh desde archivos content/<id>.pobject
+    const pobjectsById = new Map();
+    const pmeshesById = new Map();
+    const allResourceFiles = [
+      ...Array.from(resources.byPath.values()),
+      ...Array.from(resources.byName.values()),
+    ];
+    const seenPobjectFiles = new Set();
+    for (const f of allResourceFiles) {
+      if (!f || seenPobjectFiles.has(f) || !/\.pobject$/i.test(f.name || f.relativePath || '')) continue;
+      seenPobjectFiles.add(f);
+      try {
+        const pobBytes = new Uint8Array(await f.arrayBuffer());
+        const decoded = decodePrismaBinaryRecord(pobBytes);
+        if (!Array.isArray(decoded) || typeof decoded[0] !== 'string') continue;
+        const rootId = decoded[0];
+        const pobRecord = {
+          rootId,
+          objects: Array.isArray(decoded[1]) ? decoded[1] : [],
+          meshes: Array.isArray(decoded[2]) ? decoded[2] : [],
+          materials: Array.isArray(decoded[3]) ? decoded[3] : [],
+        };
+        pobjectsById.set(rootId, pobRecord);
+        const fileStem = String(f.name || f.relativePath || '').split('/').pop().replace(/\.pobject$/i, '');
+        if (fileStem && !pobjectsById.has(fileStem)) {
+          pobjectsById.set(fileStem, pobRecord);
+        }
+        for (const pm of pobRecord.meshes) {
+          if (Array.isArray(pm) && typeof pm[0] === 'string') {
+            pmeshesById.set(pm[0], pm);
+          }
+        }
+        await parseMaterialsList(pobRecord.materials);
+      } catch (_) {
+        /* ignorar pobject corrupto */
+      }
+    }
+
+    // Por compatibilidad si algún .proj incluye PMesh directos en bloques adicionales
+    for (let idx = 4; idx < projData.length; idx++) {
+      if (Array.isArray(projData[idx])) {
+        for (const item of projData[idx]) {
+          if (Array.isArray(item) && typeof item[0] === 'string' && Array.isArray(item[8])) {
+            pmeshesById.set(item[0], item);
+          }
+        }
+      }
     }
 
     const defaultMaterial = new StandardMaterial({
@@ -740,6 +1042,8 @@ export class PrismaLoader {
     // Construir jerarquía de objetos
     const objectsById = new Map();
     const pendingChildren = [];
+    const pendingSkinned = [];
+    const nodeComponents = new Map();
     const root = new Object3D();
     root.name = String(meta?.projectName || fallbackName || 'Proyecto Prisma 3D').trim() || 'Proyecto Prisma 3D';
     root.userData.prismaProject = {
@@ -747,29 +1051,85 @@ export class PrismaLoader {
       meta,
     };
 
-    const buildObject = (objEntry, parentNode = root) => {
-      if (!Array.isArray(objEntry) || typeof objEntry[0] !== 'string') return null;
-      const objId = objEntry[0];
-      const objName = String(objEntry[1] || 'Objeto');
-      const rawComponents = Array.isArray(objEntry[2]) ? objEntry[2] : [];
-      const rawChildren = objEntry[3];
-      const visible = objEntry[4] !== false;
-      const explicitParentId = typeof objEntry[5] === 'string' ? objEntry[5] : null;
-
-      const compMap = new Map();
+    const mergeCompsFromEntry = (entry, compMap) => {
+      const rawComponents = Array.isArray(entry?.[2]) ? entry[2] : [];
       for (const comp of rawComponents) {
         if (!Array.isArray(comp) || typeof comp[0] !== 'string') continue;
-        compMap.set(comp[0], extractPropsMap(comp[1]));
+        const cName = comp[0];
+        const parsed = extractPropsMap(comp[1]);
+        const prev = compMap.get(cName);
+        compMap.set(cName, prev ? { ...prev, ...parsed } : parsed);
       }
+    };
 
-      const geometry = buildPrismaGeometry(compMap);
+    const buildObject = (objEntry, parentNode = root, { isPobjectChild = false } = {}) => {
+      if (!Array.isArray(objEntry) || typeof objEntry[0] !== 'string') return null;
+      const objId = objEntry[0];
+      if (objectsById.has(objId)) return objectsById.get(objId);
+
+      const pob = !isPobjectChild ? pobjectsById.get(objId) : null;
+      const pobRootEntry = pob
+        ? pob.objects.find((e) => Array.isArray(e) && e[0] === objId) ||
+          pob.objects.find((e) => Array.isArray(e) && (e[3] === null || e[3] === undefined)) ||
+          null
+        : null;
+
+      const objName = String(objEntry[1] ?? pobRootEntry?.[1] ?? 'Objeto');
+      const rawChildrenField = objEntry[3];
+      const visible = objEntry[4] !== undefined ? objEntry[4] !== false : pobRootEntry?.[4] !== false;
+      const explicitParentId =
+        typeof objEntry[5] === 'string'
+          ? objEntry[5]
+          : typeof rawChildrenField === 'string'
+          ? rawChildrenField
+          : null;
+
+      const compMap = new Map();
+      if (pobRootEntry) mergeCompsFromEntry(pobRootEntry, compMap);
+      mergeCompsFromEntry(objEntry, compMap);
+
       const meshRenderer = compMap.get('PMeshRenderer');
+      const pmeshId = meshRenderer?.pMesh?.id;
+      const pmesh = pmeshId ? pmeshesById.get(pmeshId) : null;
+      const pmeshResult = pmesh ? buildPMeshParts(pmesh, meshRenderer, materialsById, defaultMaterial) : null;
+      const primitiveGeo = pmeshResult ? null : buildPrismaGeometry(compMap);
       const lightProps = compMap.get('PLight') || compMap.get('Light');
       const camProps = compMap.get('PCamera') || compMap.get('Camera');
       const isBone = compMap.has('PBone') || compMap.has('Bone');
 
       let node;
-      if (geometry) {
+      const spawnedSkinMeshes = [];
+      if (pmeshResult) {
+        const { parts, isSkinned, bindposes } = pmeshResult;
+        const skinBoneIds = Array.isArray(meshRenderer?.skinBones?.ids) ? meshRenderer.skinBones.ids : [];
+        const createPartMesh = (part) => {
+          const m = isSkinned
+            ? new SkinnedMesh(part.geometry, part.material)
+            : new Mesh(part.geometry, part.material);
+          m.castShadow = true;
+          m.receiveShadow = true;
+          return m;
+        };
+
+        node = createPartMesh(parts[0]);
+        if (isSkinned) spawnedSkinMeshes.push(node);
+
+        for (let pi = 1; pi < parts.length; pi++) {
+          const sub = createPartMesh(parts[pi]);
+          sub.name = `${objName}_mat${pi}`;
+          sub.visible = visible;
+          node.add(sub);
+          if (isSkinned) spawnedSkinMeshes.push(sub);
+        }
+
+        if (isSkinned && spawnedSkinMeshes.length) {
+          pendingSkinned.push({
+            meshes: spawnedSkinMeshes,
+            skinBoneIds,
+            bindposes,
+          });
+        }
+      } else if (primitiveGeo) {
         const matIds = Array.isArray(meshRenderer?.materials?.ids) ? meshRenderer.materials.ids : [];
         let mat = defaultMaterial;
         for (const id of matIds) {
@@ -778,7 +1138,7 @@ export class PrismaLoader {
             break;
           }
         }
-        node = new Mesh(geometry, mat);
+        node = new Mesh(primitiveGeo, mat);
         node.castShadow = true;
         node.receiveShadow = true;
       } else if (lightProps) {
@@ -801,6 +1161,7 @@ export class PrismaLoader {
         node = new PerspectiveCamera(Number(camProps.fov || camProps.fieldOfView) || 50, 16 / 9, 0.05, 800);
       } else if (isBone) {
         node = new Bone();
+        node.length = 0;
       } else {
         node = new Object3D();
         node.isGroup = true;
@@ -809,6 +1170,7 @@ export class PrismaLoader {
       node.name = objName;
       node.visible = visible;
       node.userData.prismaId = objId;
+      nodeComponents.set(node, compMap);
 
       const tr = compMap.get('PTransform') || compMap.get('Transform');
       if (tr) {
@@ -835,13 +1197,13 @@ export class PrismaLoader {
 
       objectsById.set(objId, node);
       if (explicitParentId) {
-        pendingChildren.push({ node, parentId: explicitParentId });
+        pendingChildren.push({ node, parentId: explicitParentId, fallbackParent: parentNode });
       } else {
         parentNode.add(node);
       }
 
-      if (Array.isArray(rawChildren)) {
-        for (const child of rawChildren) {
+      if (Array.isArray(rawChildrenField)) {
+        for (const child of rawChildrenField) {
           if (Array.isArray(child) && typeof child[0] === 'string') {
             buildObject(child, node);
           } else if (typeof child === 'string') {
@@ -849,6 +1211,16 @@ export class PrismaLoader {
           }
         }
       }
+
+      // Instanciar los sub-objetos del .pobject que acompañan al nodo raíz
+      if (pob && Array.isArray(pob.objects)) {
+        for (const childEntry of pob.objects) {
+          if (!Array.isArray(childEntry) || typeof childEntry[0] !== 'string') continue;
+          if (childEntry[0] === objId || objectsById.has(childEntry[0])) continue;
+          buildObject(childEntry, node, { isPobjectChild: true });
+        }
+      }
+
       return node;
     };
 
@@ -858,7 +1230,7 @@ export class PrismaLoader {
 
     for (const rel of pendingChildren) {
       if (rel.node && rel.parentId) {
-        const targetParent = objectsById.get(rel.parentId) || root;
+        const targetParent = objectsById.get(rel.parentId) || rel.fallbackParent || root;
         targetParent.add(rel.node);
       } else if (rel.childId && rel.parentNode) {
         const childNode = objectsById.get(rel.childId);
@@ -867,6 +1239,165 @@ export class PrismaLoader {
     }
 
     root.updateMatrixWorld(true);
+
+    // Enlazar Skeletons con sus bindposes exactas de Prisma 3D (m[10])
+    for (const skinJob of pendingSkinned) {
+      const bones = skinJob.skinBoneIds.map((id) => objectsById.get(id) || new Bone());
+      if (!bones.length) continue;
+
+      const inverses = bones.map((b, bi) => {
+        const bp = Array.isArray(skinJob.bindposes) ? skinJob.bindposes[bi] : null;
+        if (Array.isArray(bp) && bp.length === 16) {
+          const mat = new Mat4();
+          mat.elements.set(bp);
+          return mat;
+        }
+        b.updateWorldMatrix(true, false);
+        return new Mat4().copyInverse(b.matrixWorld);
+      });
+
+      const skeleton = new Skeleton(bones, inverses);
+      skeleton.autoInverses = false;
+      for (const sm of skinJob.meshes) {
+        sm.bind(skeleton, new Mat4());
+        sm.skeleton.update();
+        if (typeof sm.refreshSkinning === 'function') sm.refreshSkinning();
+      }
+    }
+
+    // Configurar IK de Prisma (IK.Spine, IK.LookAt, IK.Arm, IK.Leg) sobre ikRig compatible con Made3D
+    const prismaIkChains = [];
+    const prismaIkMarkers = [];
+    const usedChainIds = new Set();
+    const seenMarkerIds = new Set();
+    const markIkBone = (bone, metaPatch) => {
+      if (!bone || !bone.isBone) return;
+      if (!bone.userData) bone.userData = {};
+      bone.userData.rigType = 'ik';
+      Object.assign(bone.userData, metaPatch);
+    };
+    const pushIkMarker = (id, bone) => {
+      if (!id || !bone || seenMarkerIds.has(id)) return;
+      seenMarkerIds.add(id);
+      bone.updateWorldMatrix(true, false);
+      const lp = bone.getWorldPosition(new Vec3());
+      prismaIkMarkers.push({ id, localPos: [lp.x, lp.y, lp.z] });
+    };
+
+    for (const [, compMap] of nodeComponents.entries()) {
+      const spineProps = compMap.get('IK.Spine');
+      if (spineProps) {
+        const hipB = objectsById.get(spineProps.BoneHip?.id);
+        const waistB = objectsById.get(spineProps.BoneWaist?.id);
+        const chestB = objectsById.get(spineProps.BoneChest?.id);
+        const shoulderB = objectsById.get(spineProps.BoneShoulder?.id);
+        const neckB = objectsById.get(spineProps.BoneNeck?.id);
+        if (hipB) {
+          markIkBone(hipB, { ikId: 'pelvis', ikRole: 'spine', ikColor: 'blue' });
+          pushIkMarker('pelvis', hipB);
+        }
+        for (const sb of [waistB, chestB, shoulderB, neckB]) {
+          if (sb) markIkBone(sb, { ikId: 'spine', ikRole: 'spine', ikColor: 'blue' });
+        }
+        if (chestB || waistB) pushIkMarker('spine', chestB || waistB);
+      }
+
+      const lookAtProps = compMap.get('IK.LookAt');
+      if (lookAtProps) {
+        const neckB = objectsById.get(lookAtProps.BoneNeck?.id);
+        const headB = objectsById.get(lookAtProps.BoneHead?.id);
+        const topB = objectsById.get(lookAtProps.BoneHeadTop?.id);
+        if (neckB) markIkBone(neckB, { ikId: 'spine', ikRole: 'spine', ikColor: 'blue' });
+        if (headB) {
+          markIkBone(headB, { ikId: 'head', ikRole: 'head', ikColor: 'blue' });
+          pushIkMarker('head', headB);
+        }
+        if (topB) {
+          markIkBone(topB, { ikId: 'head_top', ikRole: 'twist', ikColor: 'blue', pickable: false });
+          topB.pickable = false;
+        }
+      }
+    }
+
+    for (const [, compMap] of nodeComponents.entries()) {
+      for (const compName of ['IK.Arm', 'IK.Leg']) {
+        const ikProps = compMap.get(compName);
+        if (!ikProps) continue;
+        const isLeg = compName === 'IK.Leg';
+        const side = ikProps.Side ? 'R' : 'L';
+        const b0 = objectsById.get(ikProps.Bone0?.id);
+        const b1 = objectsById.get(ikProps.Bone1?.id);
+        const b2 = objectsById.get(ikProps.Bone2?.id);
+        if (!b0 || !b1 || !b2) continue;
+
+        let chainId = `${isLeg ? 'leg' : 'arm'}_${side}`;
+        let suffix = 2;
+        while (usedChainIds.has(chainId)) {
+          chainId = `${isLeg ? 'leg' : 'arm'}_${side}_${suffix++}`;
+        }
+        usedChainIds.add(chainId);
+
+        const bShoulder = objectsById.get(ikProps.BoneShoulder?.id);
+        if (bShoulder && bShoulder !== b0) {
+          markIkBone(bShoulder, { ikRole: 'spine', ikSide: side, ikColor: 'blue' });
+        }
+        for (const twistRef of [ikProps.Bone0Twist, ikProps.Bone1Twist]) {
+          const tb = objectsById.get(twistRef?.id);
+          if (tb && tb !== b0 && tb !== b1 && tb !== b2) {
+            markIkBone(tb, { ikRole: 'twist', ikSide: side, ikChainId: chainId, pickable: false });
+            tb.pickable = false;
+          }
+        }
+
+        const upperId = `${isLeg ? 'hip' : 'shoulder'}_${side}`;
+        const midId = `${isLeg ? 'knee' : 'elbow'}_${side}`;
+        const endId = `${isLeg ? 'foot' : 'wrist'}_${side}`;
+        markIkBone(b0, { ikId: upperId, ikRole: 'upper', ikSide: side, ikChainId: chainId, ikColor: 'orange' });
+        markIkBone(b1, { ikId: midId, ikRole: 'pole', ikSide: side, ikChainId: chainId, ikColor: 'red' });
+        markIkBone(b2, { ikId: endId, ikRole: 'effector', ikSide: side, ikChainId: chainId, ikColor: 'orange' });
+        pushIkMarker(upperId, b0);
+        pushIkMarker(midId, b1);
+        pushIkMarker(endId, b2);
+
+        const defaultPoleZ = isLeg ? 1 : -1;
+        let defaultPoleDir = new Vec3(0, 0, defaultPoleZ);
+        const localBend = ikProps.LocalBendNormal || ikProps.DefaultLocalBendNormal;
+        if (localBend && typeof localBend === 'object') {
+          b0.updateWorldMatrix(true, false);
+          b2.updateWorldMatrix(true, false);
+          const p0W = b0.getWorldPosition(new Vec3());
+          const p2W = b2.getWorldPosition(new Vec3());
+          const limbW = new Vec3().subVectors(p2W, p0W);
+          const q0 = b0.getWorldQuaternion(new Quat());
+          const hingeW = new Vec3(
+            Number(localBend.x) || 0,
+            Number(localBend.y) || 0,
+            Number(localBend.z) || 0
+          ).applyQuaternion(q0);
+          const poleCand = new Vec3().crossVectors(hingeW, limbW);
+          if (poleCand.lengthSq() > 1e-6) {
+            poleCand.normalize();
+            if (poleCand.z * defaultPoleZ < -0.1) poleCand.multiplyScalar(-1);
+            defaultPoleDir = poleCand;
+          }
+        }
+
+        const chainData = createTwoBoneChainData(chainId, b0, b1, b2, root, {
+          defaultPoleZ,
+          defaultPoleDir,
+        });
+        prismaIkChains.push(chainData);
+      }
+    }
+
+    if (prismaIkChains.length > 0) {
+      root.userData.ikRig = {
+        version: 1,
+        mirror: true,
+        chains: prismaIkChains,
+        markers: prismaIkMarkers,
+      };
+    }
 
     // Cargar animaciones desde archivos clip/<id>.pclip
     const clipsById = new Map();
@@ -952,6 +1483,33 @@ export class PrismaLoader {
           track.target = targetNode;
           track.property = 'scale';
           clip.addTrack(track);
+        } else if (propPath === 'transform.localRotation' || propPath === 'transform.rotation') {
+          if (curves.length >= 4) {
+            const vals = new Float32Array(times.length * 4);
+            const q = new Quat();
+            let prevX = 0, prevY = 0, prevZ = 0, prevW = 1;
+            for (let i = 0; i < times.length; i++) {
+              const t = times[i];
+              q.set(
+                evalAnimationCurve(curves[0], t),
+                evalAnimationCurve(curves[1], t),
+                evalAnimationCurve(curves[2], t),
+                evalAnimationCurve(curves[3], t)
+              ).normalize();
+              if (i > 0 && q.x * prevX + q.y * prevY + q.z * prevZ + q.w * prevW < 0) {
+                q.set(-q.x, -q.y, -q.z, -q.w);
+              }
+              vals[i * 4] = q.x;
+              vals[i * 4 + 1] = q.y;
+              vals[i * 4 + 2] = q.z;
+              vals[i * 4 + 3] = q.w;
+              prevX = q.x; prevY = q.y; prevZ = q.z; prevW = q.w;
+            }
+            const track = new QuaternionKeyframeTrack(`${targetPrefix}.quaternion`, times, vals, 'linear');
+            track.target = targetNode;
+            track.property = 'quaternion';
+            clip.addTrack(track);
+          }
         } else if (propPath === 'transform.localEulerAnglesHint' || propPath === 'transform.localEulerAngles') {
           const vals = new Float32Array(times.length * 4);
           const q = new Quat();

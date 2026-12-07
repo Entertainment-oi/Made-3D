@@ -1026,3 +1026,229 @@ test('PrismaLoader y ZipLoader importan archivos .prisma (con firma 0x60), mater
   assert.equal(built.sceneData.nodes.length, 1);
 });
 
+test('PrismaLoader importa modelos FK e IK desde .pobject con PMesh skinned, PBone, IK.Arm/Spine y pistas de hueso .pclip', async () => {
+  const { solveTwoBoneChain, findIkConfigForBone, isIkBone } = await import('../src/objects/rigging/ikSolver.js');
+  const { autoScaleObject } = await import('../src/core/autoScale.js');
+
+  const rootObjId = '11111111111111111111111111111111';
+  const meshNodeId = '22222222222222222222222222222222';
+  const pmeshId = '33333333333333333333333333333333';
+  const matId = '44444444444444444444444444444444';
+  const spineId = '55555555555555555555555555555555';
+  const bUpperId = '66666666666666666666666666666666';
+  const bTwistId = '77777777777777777777777777777777';
+  const bMidId = '88888888888888888888888888888888';
+  const bEndId = '99999999999999999999999999999999';
+  const clipId = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+  const rootFolder = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+
+  // Malla de 2 caras trianguladas compartiendo 4 vértices ligados a [spineId, bUpperId, bMidId, bEndId]
+  const idMat4 = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  const invAt = (x, y, z) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -x, -y, -z, 1];
+  const pmeshRecord = [
+    pmeshId,
+    [0, 0], // faceMatIdx
+    [3, 3], // faceCornerCounts
+    [[0, 0, 1], [0, 0, 1]], // faceNormals
+    [0, 1, 2, 0, 2, 3], // cornerVertIdx
+    [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]], // cornerUVs
+    [],
+    [0, 1, 2, 0, 2, 3], // faceTris
+    [[0, 0, 0], [0, 1, 0], [0, 2, 0], [0.5, 2, 0]], // rawVerts
+    [
+      [0, 0, 0, 0, 1, 0, 0, 0],
+      [1, 0, 0, 0, 1, 0, 0, 0],
+      [2, 0, 0, 0, 1, 0, 0, 0],
+      [3, 0, 0, 0, 1, 0, 0, 0],
+    ], // boneWeights
+    [idMat4, invAt(0, 1, 0), invAt(0, 2, 0), invAt(0.5, 2, 0)], // bindposes
+  ];
+
+  const pobjectPayload = buildPrismaBinaryPayload([
+    rootObjId,
+    [
+      [rootObjId, 'HumanoTest', [['PTransform', [['localPosition', '{"x":0,"y":0,"z":0}', 'Vector3']]]], null, true, null, null, null, true],
+      [
+        meshNodeId,
+        'CuerpoMesh',
+        [
+          ['PTransform', [['localPosition', '{"x":0,"y":0,"z":0}', 'Vector3']]],
+          [
+            'PMeshRenderer',
+            [
+              ['materials', JSON.stringify({ ids: [matId] }), 'PMaterial[]'],
+              ['pMesh', JSON.stringify({ id: pmeshId }), 'PMesh'],
+              ['isSkinned', 'True', 'Boolean'],
+              ['skinBones', JSON.stringify({ ids: [spineId, bUpperId, bMidId, bEndId] }), 'PBone[]'],
+            ],
+          ],
+        ],
+        rootObjId,
+        true,
+        rootObjId,
+        null,
+        null,
+        true,
+      ],
+      [
+        spineId,
+        'Spine',
+        [
+          ['PTransform', [['localPosition', '{"x":0,"y":0,"z":0}', 'Vector3']]],
+          ['PBone', []],
+          ['IK.Spine', [['Target', '{"x":0,"y":0,"z":1}', 'Vector3']]],
+        ],
+        rootObjId,
+        true,
+        rootObjId,
+        null,
+        null,
+        true,
+      ],
+      [
+        bUpperId,
+        'leftUpperArm',
+        [
+          ['PTransform', [['localPosition', '{"x":0,"y":1,"z":0}', 'Vector3']]],
+          ['PBone', []],
+          [
+            'IK.Arm',
+            [
+              ['Bone0', JSON.stringify({ id: bUpperId }), 'PBone'],
+              ['Bone1', JSON.stringify({ id: bMidId }), 'PBone'],
+              ['Bone2', JSON.stringify({ id: bEndId }), 'PBone'],
+              ['Bone0Twist', JSON.stringify({ id: bTwistId }), 'PBone'],
+              ['LocalBendNormal', '{"x":0,"y":1,"z":0}', 'Vector3'],
+            ],
+          ],
+        ],
+        spineId,
+        true,
+        spineId,
+        null,
+        null,
+        true,
+      ],
+      [
+        bTwistId,
+        'leftUpperArmTwist',
+        [
+          ['PTransform', [['localPosition', '{"x":0,"y":0,"z":0}', 'Vector3']]],
+          ['PBone', []],
+        ],
+        bUpperId,
+        true,
+        bUpperId,
+        null,
+        null,
+        true,
+      ],
+      [
+        bMidId,
+        'leftForearm',
+        [
+          ['PTransform', [['localPosition', '{"x":0,"y":1,"z":0}', 'Vector3']]],
+          ['PBone', []],
+        ],
+        bUpperId,
+        true,
+        bUpperId,
+        null,
+        null,
+        true,
+      ],
+      [
+        bEndId,
+        'leftHand',
+        [
+          ['PTransform', [['localPosition', '{"x":0.5,"y":0,"z":0}', 'Vector3']]],
+          ['PBone', []],
+        ],
+        bMidId,
+        true,
+        bMidId,
+        null,
+        null,
+        true,
+      ],
+    ],
+    [pmeshRecord],
+    [[matId, 'MatSkin', [['color', '{"r":0.8,"g":0.8,"b":0.8,"a":1}', 'Color']], 'shader1', 'PShaderLit', rootObjId]],
+  ]);
+
+  const projPayload = buildPrismaBinaryPayload([
+    [1280, 720, 30, -1, -1, -1, [0.5, 0.5, 0.5, 1], [0.5, 0.5, 0.5, 1], 1, 1],
+    [[rootObjId, 'HumanoTest', [], null, true, null, null, null, true]],
+    [],
+    [[rootObjId, [[clipId, 'SaludoIK', 0, 0, 1.0, 0, [], [0, 0, 0], 0, true, 0, null, [1, 1, 1], 1, 999999]], []]],
+    1.5,
+  ]);
+
+  const clipPayload = buildPrismaBinaryPayload([
+    clipId,
+    'SaludoIK',
+    {
+      [`${bMidId}/transform.localRotation`]: [
+        [
+          [[[0, 0, 0, 0, 0, 0, 0], [1, 0, 0, 0, 0, 0, 0]], 8, 8],
+          [[[0, 0, 0, 0, 0, 0, 0], [1, 0, 0, 0, 0, 0, 0]], 8, 8],
+          [[[0, 0, 0, 0, 0, 0, 0], [1, 0.7071067, 0, 0, 0, 0, 0]], 8, 8],
+          [[[0, 0, 0, 0, 0, 0, 0], [1, 0.7071067, 0, 0, 0, 0, 0]], 8, 8],
+        ],
+        null,
+      ],
+    },
+    1.0,
+  ]);
+
+  const prismaBytes = buildTestZip(
+    [
+      { path: `${rootFolder}/.meta`, bytes: Buffer.from(JSON.stringify({ projectName: 'RigIK' })) },
+      { path: `${rootFolder}/project.proj`, bytes: projPayload },
+      { path: `${rootFolder}/objects/${rootObjId}.pobject`, bytes: pobjectPayload },
+      { path: `${rootFolder}/clip/${clipId}.pclip`, bytes: clipPayload },
+    ],
+    { prismaMagic: true }
+  );
+
+  const res = await new PrismaLoader().parse(prismaBytes);
+  let skinned = null;
+  let twistBone = null;
+  let handBone = null;
+  let forearmBone = null;
+  let humanGroup = null;
+  res.scene.traverse((n) => {
+    if (n.isSkinnedMesh) skinned = n;
+    if (n.isBone && n.name === 'leftUpperArmTwist') twistBone = n;
+    if (n.isBone && n.name === 'leftHand') handBone = n;
+    if (n.isBone && n.name === 'leftForearm') forearmBone = n;
+    if (n.userData?.ikRig) humanGroup = n;
+  });
+
+  assert.ok(skinned && skinned.isSkinnedMesh, 'debe construir SkinnedMesh desde .pobject');
+  assert.equal(skinned.skeleton.bones.length, 4);
+  assert.ok(twistBone && twistBone.pickable === false, 'twist bone debe marcarse pickable: false');
+  assert.ok(handBone && isIkBone(handBone) && handBone.userData.ikRole === 'effector');
+  assert.ok(humanGroup && humanGroup.userData.ikRig.chains.length === 1);
+  assert.equal(humanGroup.userData.ikRig.chains[0].id, 'arm_L');
+
+  // AutoScale conserva la precisión de solveTwoBoneChain gracias a bindScale
+  autoScaleObject(res.scene, { targetSize: 2.8 });
+  res.scene.updateMatrixWorld(true, true);
+  const cfg = findIkConfigForBone(handBone, res.scene);
+  assert.ok(cfg && cfg.chain);
+  const target = cfg.chain.upper
+    .getWorldPosition(new Vec3())
+    .lerp(cfg.chain.end.getWorldPosition(new Vec3()), 0.72)
+    .add(new Vec3(0, 0, -0.25));
+  assert.equal(solveTwoBoneChain(cfg.chain, target, cfg.root, { keepEndWorldRot: true, refreshSkin: true }), true);
+  res.scene.updateMatrixWorld(true, true);
+  assert.ok(handBone.getWorldPosition(new Vec3()).distanceTo(target) < 1e-3);
+
+  // Pista .pclip con transform.localRotation anima al hueso en la escena
+  assert.equal(res.animations.length, 1);
+  res.animations[0].evaluateAt(1.0, res.scene);
+  assert.ok(Math.abs(forearmBone.quaternion.z - Math.SQRT1_2) < 1e-3);
+});
+
+

@@ -384,3 +384,26 @@ export function pickRigSurface(camera, ndcX, ndcY, meshes, { magnet = false } = 
     mesh: hitMesh,
   };
 }
+
+export function projectScreenToWorldPlane(camera, ndcX, ndcY, planeOrigin, out = new Vec3()) {
+  if (!camera || !planeOrigin) return out;
+  camera.updateMatrixWorld(true, false);
+  _raycaster.setFromCamera({ x: ndcX, y: ndcY }, camera);
+  const ce = camera.matrixWorld.elements;
+  _vD.set(-ce[8], -ce[9], -ce[10]);
+  const nLen = _vD.length();
+  if (nLen > 1e-6) _vD.multiplyScalar(1 / nLen);
+  else _vD.set(0, 0, -1);
+
+  const rayDir = _raycaster.ray.direction;
+  const rayOrig = _raycaster.ray.origin;
+  const denom = rayDir.dot(_vD);
+  if (Math.abs(denom) <= 1e-6) {
+    return out.copy(planeOrigin);
+  }
+  const t = _vC.subVectors(planeOrigin, rayOrig).dot(_vD) / denom;
+  if (!Number.isFinite(t) || (camera.fov !== undefined && t < 0)) {
+    return out.copy(planeOrigin);
+  }
+  return out.copy(rayOrig).addScaledVector(rayDir, t);
+}

@@ -58,8 +58,8 @@ export class OrbitControls extends EventEmitter {
     dom.addEventListener('contextmenu', this._ctx);
     if (typeof window !== 'undefined') {
       window.addEventListener('pointermove', this._move);
-      window.addEventListener('pointerup', this._up);
-      window.addEventListener('pointercancel', this._up);
+      window.addEventListener('pointerup', this._up, { capture: true });
+      window.addEventListener('pointercancel', this._up, { capture: true });
       window.addEventListener('blur', this._blur);
     }
   }
@@ -205,6 +205,10 @@ export class OrbitControls extends EventEmitter {
       for (const [id, info] of this._ptrs) {
         if (info.type === 'mouse' && id !== e.pointerId) this._ptrs.delete(id);
       }
+    } else if (e.pointerType === 'touch' && e.isPrimary === true) {
+      for (const [id, info] of this._ptrs) {
+        if (info.type === 'touch' && id !== e.pointerId) this._ptrs.delete(id);
+      }
     }
     try { this.dom.setPointerCapture(e.pointerId); } catch (_) { /* sin captura */ }
     const pt = clientToViewportPoint(e);
@@ -285,8 +289,8 @@ export class OrbitControls extends EventEmitter {
     d.removeEventListener('wheel', this._wheel); d.removeEventListener('contextmenu', this._ctx);
     if (typeof window !== 'undefined') {
       window.removeEventListener('pointermove', this._move);
-      window.removeEventListener('pointerup', this._up);
-      window.removeEventListener('pointercancel', this._up);
+      window.removeEventListener('pointerup', this._up, { capture: true });
+      window.removeEventListener('pointercancel', this._up, { capture: true });
       window.removeEventListener('blur', this._blur);
     }
   }

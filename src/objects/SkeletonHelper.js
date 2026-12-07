@@ -297,9 +297,17 @@ export class SkeletonHelper extends Object3D {
     let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
     let poseHash = selectedBones.size * 31 + (this.selected ? this.selected.id : 0);
 
+    const updated = new Set();
+    const ensureWorld = (o) => {
+      if (!o || updated.has(o)) return;
+      updated.add(o);
+      if (o.parent) ensureWorld(o.parent);
+      if (typeof o.updateWorldMatrix === 'function') o.updateWorldMatrix(false, false);
+    };
+
     for (let i = 0; i < bones.length; i++) {
       const b = bones[i];
-      b.updateWorldMatrix(true, false);
+      ensureWorld(b);
       const e = b.matrixWorld.elements;
       const hx = e[12], hy = e[13], hz = e[14];
       heads.set(b, [hx, hy, hz]);
@@ -429,9 +437,17 @@ export class SkeletonHelper extends Object3D {
     const segs = [];
     const tails = [];
 
+    const updated = new Set();
+    const ensureWorld = (o) => {
+      if (!o || updated.has(o)) return;
+      updated.add(o);
+      if (o.parent) ensureWorld(o.parent);
+      if (typeof o.updateWorldMatrix === 'function') o.updateWorldMatrix(false, false);
+    };
+
     for (let i = 0; i < bones.length; i++) {
       const b = bones[i];
-      b.updateWorldMatrix(true, false);
+      ensureWorld(b);
       const e = b.matrixWorld.elements;
       const hx = e[12], hy = e[13], hz = e[14];
       heads.set(b, [hx, hy, hz]);

@@ -173,8 +173,8 @@ export class GizmoBase extends Object3D {
     domElement.addEventListener('pointerleave', this._onLeave);
     if (typeof window !== 'undefined') {
       window.addEventListener('pointermove', this._onMove);
-      window.addEventListener('pointerup', this._onUp);
-      window.addEventListener('pointercancel', this._onUp);
+      window.addEventListener('pointerup', this._onUp, { capture: true });
+      window.addEventListener('pointercancel', this._onUp, { capture: true });
       window.addEventListener('keydown', this._onKey);
       window.addEventListener('keyup', this._onKey);
       window.addEventListener('blur', this._onBlur);
@@ -458,8 +458,8 @@ export class GizmoBase extends Object3D {
     d.removeEventListener('pointerleave', this._onLeave);
     if (typeof window !== 'undefined') {
       window.removeEventListener('pointermove', this._onMove);
-      window.removeEventListener('pointerup', this._onUp);
-      window.removeEventListener('pointercancel', this._onUp);
+      window.removeEventListener('pointerup', this._onUp, { capture: true });
+      window.removeEventListener('pointercancel', this._onUp, { capture: true });
       window.removeEventListener('keydown', this._onKey);
       window.removeEventListener('keyup', this._onKey);
       window.removeEventListener('blur', this._onBlur);
@@ -569,6 +569,7 @@ export class GizmoBase extends Object3D {
   _shapes(F) { return this._renderer2d.buildShapes(this, F); }
   _dist(s, x, y) { return this._renderer2d.distToShape(s, x, y); }
   _pick(x, y, touch) { return this._renderer2d.pick(this, x, y, touch, this._ray(x, y).direction); }
+  _pickWithFrame(x, y, touch) { return this._renderer2d.pickWithFrame(this, x, y, touch, this._ray(x, y).direction); }
 
   draw(renderer = null) {
     if (this.outliner.mode === 'gpu' && renderer && !renderer.isContextLost?.() && typeof renderer.renderOutline === 'function' && this.outline && (this._vis || this.outlineWhenHidden) && this.objects.length) {
@@ -612,6 +613,13 @@ export class GizmoBase extends Object3D {
     if (pType === 'mouse' && (e.buttons === undefined || (e.buttons & ~1) === 0)) {
       for (const [id, pt] of this._pointerTypes) {
         if (id !== pid && pt === 'mouse') {
+          this._pointers.delete(id);
+          this._pointerTypes.delete(id);
+        }
+      }
+    } else if (pType === 'touch' && e.isPrimary === true) {
+      for (const [id, pt] of this._pointerTypes) {
+        if (id !== pid && pt === 'touch') {
           this._pointers.delete(id);
           this._pointerTypes.delete(id);
         }
@@ -675,7 +683,9 @@ export class GizmoBase extends Object3D {
 
     const [x, y] = this._xy(e, true);
     const touch = e.pointerType !== 'mouse';
-    const s = this._pick(x, y, touch);
+    const picked = this._pickWithFrame(x, y, touch);
+    const s = picked ? picked.shape : null;
+    const F = picked ? picked.frame : null;
 
     let rigHit = null;
     if (this.pickRigBones && !this._has3DSkeletonHelper() && !this._editPivot) {
@@ -690,14 +700,14 @@ export class GizmoBase extends Object3D {
       rigHit.hitKind === 'tail' &&
       !e.shiftKey &&
       !this.multiSelectMode &&
-      (!s || s.kind === 'ring' || rigHit.bone !== this.object || rigHit.px <= (touch ? 14 : 8))
+      (!s || rigHit.px <= (touch ? 8 : 6))
     ) {
       const prevObjects = this.objects.slice();
       const wasSelected = this.objects.length === 1 && this.objects[0] === rigHit.bone;
       if (!wasSelected) this.attach(rigHit.bone);
-      const F = this._frame();
-      const r = F ? this._ray(x, y) : null;
-      const d = F ? beginDrag(this, 'boneTail', F, r, x, y, e) : null;
+      const rigF = F || this._frame();
+      const r = rigF ? this._ray(x, y) : null;
+      const d = rigF ? beginDrag(this, 'boneTail', rigF, r, x, y, e) : null;
       if (d) {
         d.rigHit = rigHit;
         d.wasSelected = wasSelected;
@@ -719,21 +729,8 @@ export class GizmoBase extends Object3D {
       if (!wasSelected) this.attach(prevObjects);
     }
 
-    if (
-      s &&
-      s.kind === 'ring' &&
-      rigHit &&
-      rigHit.hitKind === 'joint' &&
-      rigHit.bone !== this.object &&
-      rigHit.px <= (touch ? 14 : 9)
-    ) {
-      return;
-    }
+    if (!s || !F) return;
 
-    if (!s) return;
-
-    const F = this._frame();
-    if (!F) return;
     const r = this._ray(x, y);
     const d = beginDrag(this, s.key, F, r, x, y, e);
     if (!d) return;
@@ -771,8 +768,7 @@ export class GizmoBase extends Object3D {
           const rh = rigHelper && rigHelper.pickScreen ? rigHelper.pickScreen(x, y, false) : null;
           if (rh && (
             !h ||
-            (rh.hitKind === 'tail' && !this._editPivot && this._mode !== 'select' && (!s || s.kind === 'ring' || rh.bone !== this.object || rh.px <= 8)) ||
-            (rh.hitKind === 'joint' && rh.bone !== this.object && s && s.kind === 'ring' && rh.px <= 9)
+            (rh.hitKind === 'tail' && !this._editPivot && this._mode !== 'select' && rh.px <= 6)
           )) {
             hb = rh.bone;
             h = null;

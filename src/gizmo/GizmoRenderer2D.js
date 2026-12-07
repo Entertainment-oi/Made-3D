@@ -263,8 +263,9 @@ export class GizmoRenderer2D {
   }
 
   pickFromShapes(shapes, x, y, touch, rayDir) {
-    const T = touch ? 22 : 14;
-    const quadEdgeTol = touch ? 6 : 4;
+    const T = touch ? 28 : 14;
+    const dotTol = touch ? 12 : 7;
+    const quadEdgeTol = touch ? 8 : 4;
     let best = null;
     let bd = Infinity;
     for (let i = 0; i < shapes.length; i++) {
@@ -273,7 +274,7 @@ export class GizmoRenderer2D {
       if (s.f < minF) continue;
       if (s.kind === 'quad' && s.n && rayDir && Math.abs(s.n.dot(rayDir)) < 0.08) continue;
       const rawD = this.distToShape(s, x, y);
-      const maxD = s.kind === 'dot' ? T * 0.5 : s.kind === 'quad' ? quadEdgeTol : T;
+      const maxD = s.kind === 'dot' ? dotTol : s.kind === 'quad' ? quadEdgeTol : T;
       if (rawD > maxD) continue;
       let score = rawD + (1 - clamp(s.f, 0, 1)) * 2;
       if (s.kind === 'dot') score -= 100;
@@ -286,12 +287,17 @@ export class GizmoRenderer2D {
     return best;
   }
 
-  pick(gizmo, x, y, touch, rayDir) {
+  pickWithFrame(gizmo, x, y, touch, rayDir) {
     if (!gizmo.editPivot && gizmo._mode === 'select') return null;
-    const F = this.computeFrame(gizmo);
-    if (!F || !F.vis) return null;
-    const shapes = this.buildShapes(gizmo, F);
-    return this.pickFromShapes(shapes, x, y, touch, rayDir);
+    const frame = this.computeFrame(gizmo);
+    if (!frame || !frame.vis) return null;
+    const shapes = this.buildShapes(gizmo, frame);
+    return { shape: this.pickFromShapes(shapes, x, y, touch, rayDir), frame };
+  }
+
+  pick(gizmo, x, y, touch, rayDir) {
+    const res = this.pickWithFrame(gizmo, x, y, touch, rayDir);
+    return res ? res.shape : null;
   }
 
   draw2D(gizmo, skipOutline) {
@@ -396,14 +402,20 @@ export class GizmoRenderer2D {
     const ga = s.f * (d && !hot ? 0.16 : 1);
     c.globalAlpha = ga;
     c.strokeStyle = c.fillStyle = col;
-    c.shadowColor = hot ? HOT : 'rgba(0,0,0,.45)';
-    c.shadowBlur = hot ? k.glowHot : k.glow;
+    c.shadowBlur = 0;
 
     if (s.kind === 'arrow' || s.kind === 'sbox') {
-      c.lineWidth = hot ? k.lineHot : k.line;
+      const lw = hot ? k.lineHot : k.line;
       c.beginPath();
       c.moveTo(s.a.x, s.a.y);
       c.lineTo(s.b.x, s.b.y);
+      if (hot) {
+        c.globalAlpha = ga * 0.28;
+        c.lineWidth = lw + 5;
+        c.stroke();
+        c.globalAlpha = ga;
+      }
+      c.lineWidth = lw;
       c.stroke();
       const dx = s.b.x - s.a.x;
       const dy = s.b.y - s.a.y;
@@ -448,9 +460,9 @@ export class GizmoRenderer2D {
         c.fill();
       }
     } else {
-      c.lineWidth = hot ? k.ringHot : k.ring;
+      const rw = hot ? k.ringHot : k.ring;
       for (const front of [false, true]) {
-        c.globalAlpha = ga * (front ? 1 : 0.25);
+        const passAlpha = ga * (front ? 1 : 0.25);
         c.beginPath();
         for (let i = 0; i < s.pts.length - 1; i++) {
           const a = s.pts[i];
@@ -461,6 +473,13 @@ export class GizmoRenderer2D {
             c.lineTo(b.x, b.y);
           }
         }
+        if (hot && front) {
+          c.globalAlpha = passAlpha * 0.28;
+          c.lineWidth = rw + 5;
+          c.stroke();
+        }
+        c.globalAlpha = passAlpha;
+        c.lineWidth = rw;
         c.stroke();
       }
     }

@@ -101,6 +101,9 @@ export function bindViewportContextMenu() {
       return;
     }
     const pid = e.pointerId ?? 1;
+    if (e.pointerType === 'touch' && e.isPrimary === true) {
+      activePointers.clear();
+    }
     activePointers.add(pid);
 
     if (e.target.closest('#viewport-context-menu, #anim-timeline, #anim-kf-menu')) {
@@ -204,8 +207,8 @@ export function bindViewportContextMenu() {
   };
 
   window.addEventListener('pointermove', onMove, { passive: true });
-  window.addEventListener('pointerup', onEnd, { passive: true });
-  window.addEventListener('pointercancel', onEnd, { passive: true });
+  window.addEventListener('pointerup', onEnd, { capture: true, passive: true });
+  window.addEventListener('pointercancel', onEnd, { capture: true, passive: true });
   wrap.addEventListener('wheel', clearPress, { passive: true });
   window.addEventListener('blur', () => {
     activePointers.clear();

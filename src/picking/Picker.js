@@ -67,12 +67,14 @@ export class Picker {
     camera.updateViewMatrix();
     const ray = this.raycaster.setFromCamera({ x: ndcX, y: ndcY }, camera);
 
-    const hits = this.raycaster.intersectObjects(roots, true);
-    let meshHit = null;
-    for (const h of hits) {
-      if (this._isPickAllowed(h.object, camera)) { meshHit = h; break; }
-    }
     const boneHit = this._pickBone(ndcX, ndcY, camera, roots);
+    let meshHit = null;
+    if (this.prefer !== 'bone' || !boneHit) {
+      const hits = this.raycaster.intersectObjects(roots, true);
+      for (const h of hits) {
+        if (this._isPickAllowed(h.object, camera)) { meshHit = h; break; }
+      }
+    }
     const lightHit = this._pickLight(ndcX, ndcY, camera, roots);
     const cameraHit = this._pickCamera(ndcX, ndcY, camera, roots);
 

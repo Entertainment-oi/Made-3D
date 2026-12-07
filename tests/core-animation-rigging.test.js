@@ -2765,6 +2765,197 @@ test('GizmoMade3d/GizmoClassic interceptan flechas, cajas, anillos ortográficos
   }
 });
 
+test('GizmoMade3d en rigs densos prioriza el anillo de rotación táctil sobre articulaciones/puntas cercanas, limpia punteros fantasma y Picker omite triángulos cuando acierta hueso', async () => {
+  const { Bone, Skeleton, SkinnedMesh } = await loadRigging();
+  const prevWin = globalThis.window;
+  const prevDoc = globalThis.document;
+  const winListeners = new Map();
+  const docListeners = new Map();
+  globalThis.window = {
+    devicePixelRatio: 1,
+    addEventListener(t, fn) {
+      if (!winListeners.has(t)) winListeners.set(t, new Set());
+      winListeners.get(t).add(fn);
+    },
+    removeEventListener(t, fn) { winListeners.get(t)?.delete(fn); },
+    dispatch(t, ev) {
+      for (const fn of Array.from(winListeners.get(t) || [])) fn(ev);
+    },
+  };
+  globalThis.document = {
+    hidden: false,
+    addEventListener(t, fn) {
+      if (!docListeners.has(t)) docListeners.set(t, new Set());
+      docListeners.get(t).add(fn);
+    },
+    removeEventListener(t, fn) { docListeners.get(t)?.delete(fn); },
+    dispatch(t, ev) {
+      for (const fn of Array.from(docListeners.get(t) || [])) fn(ev);
+    },
+  };
+
+  try {
+    const noop = () => {};
+    const capListeners = new Map();
+    const bubbleListeners = new Map();
+    const dom = {
+      clientWidth: 600,
+      clientHeight: 600,
+      style: {},
+      addEventListener(t, fn, opts) {
+        const map = (opts && (opts === true || opts.capture)) ? capListeners : bubbleListeners;
+        if (!map.has(t)) map.set(t, new Set());
+        map.get(t).add(fn);
+      },
+      removeEventListener(t, fn, opts) {
+        const map = (opts && (opts === true || opts.capture)) ? capListeners : bubbleListeners;
+        map.get(t)?.delete(fn);
+      },
+      setPointerCapture: noop,
+      releasePointerCapture: noop,
+      hasPointerCapture: () => false,
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 600, height: 600 }),
+      dispatch(t, ev) {
+        let stopped = false;
+        const event = {
+          target: this,
+          type: t,
+          shiftKey: false,
+          button: 0,
+          buttons: 1,
+          stopImmediatePropagation() { stopped = true; },
+          stopPropagation() {},
+          preventDefault() {},
+          ...ev,
+        };
+        for (const fn of Array.from(capListeners.get(t) || [])) {
+          if (stopped) break;
+          fn(event);
+        }
+        for (const fn of Array.from(bubbleListeners.get(t) || [])) {
+          if (stopped) break;
+          fn(event);
+        }
+        if (ev.target === undefined || ev.target === this) {
+          globalThis.window.dispatch(t, event);
+        }
+        return event;
+      },
+    };
+    const fakeCtx = {
+      setTransform: noop, clearRect: noop, save: noop, restore: noop,
+      beginPath: noop, moveTo: noop, lineTo: noop, closePath: noop,
+      fill: noop, stroke: noop, arc: noop, setLineDash: noop,
+      fillRect: noop, measureText: () => ({ width: 20 }), fillText: noop, roundRect: noop,
+    };
+    const fakeOverlay = { width: 600, height: 600, style: {}, getContext: () => fakeCtx };
+
+    const cam = new PerspectiveCamera(50, 1, 0.1, 100);
+    cam.position.set(0, 0, 8);
+    cam.lookAt(0, 0, 0);
+    cam.updateMatrixWorld(true);
+    cam.updateProjection();
+
+    const scene = new Scene();
+    const rootBone = new Bone();
+    rootBone.name = 'Root';
+    const childBone = new Bone();
+    childBone.name = 'Arm';
+    childBone.position.set(0, 0.4, 0);
+    const tailBone = new Bone();
+    tailBone.name = 'WireTail';
+    tailBone.position.set(-0.9, 0.2, 0);
+    tailBone.length = 0.6;
+    rootBone.add(childBone, tailBone);
+
+    const meshGeo = new BoxGeometry(0.4, 0.4, 0.4);
+    const vCount = meshGeo.attributes.position.count;
+    const si = new Float32Array(vCount * 4);
+    const sw = new Float32Array(vCount * 4);
+    for (let i = 0; i < vCount; i++) sw[i * 4] = 1;
+    meshGeo.setAttribute('skinIndex', si, 4);
+    meshGeo.setAttribute('skinWeight', sw, 4);
+    const skinned = new SkinnedMesh(meshGeo, new StandardMaterial());
+    const skel = new Skeleton([rootBone, childBone, tailBone]);
+    skinned.bind(skel);
+    scene.add(skinned, rootBone);
+    scene.updateMatrixWorld(true);
+
+    const controls = new OrbitControls(cam, dom);
+    const gizmo = new GizmoMade3d(cam, dom, { controls, overlay: fakeOverlay, mode: 'rotate', selectionRoot: scene });
+    gizmo.attach(rootBone);
+    gizmo._draw2D(true);
+
+    const F = gizmo._frame();
+    const zRing = gizmo._shapes(F).find((s) => s.key === 'z' && s.kind === 'ring');
+    assert.ok(zRing);
+    // Elegir un punto frontal del anillo Z y colocar ahí la articulación de childBone y una punta a ~12px
+    const pt = zRing.pts[4];
+    const rigScreens = gizmo._getRigHelper()._rigScreens;
+    assert.ok(rigScreens && rigScreens.joints.length >= 2);
+    const childJoint = rigScreens.joints.find((j) => j.bone === childBone);
+    const tailPt = rigScreens.tails.find((t) => t.bone === tailBone);
+    assert.ok(childJoint && tailPt);
+    childJoint.x = pt.x + 2;
+    childJoint.y = pt.y + 2;
+    tailPt.x = pt.x + 12;
+    tailPt.y = pt.y;
+
+    const camTheta0 = controls.theta;
+    const camPos0 = cam.position.clone();
+    const q0 = rootBone.quaternion.clone();
+    dom.dispatch('pointerdown', { pointerId: 30, pointerType: 'touch', isPrimary: true, clientX: pt.x, clientY: pt.y });
+    assert.equal(gizmo.drag?.key, 'z', 'El anillo de rotación debe ganar frente a articulaciones/puntas cercanas en rig denso');
+    assert.equal(controls.enabled, false);
+    assert.equal(controls._ptrs.size, 0, 'No debe fugar pointerdown a OrbitControls');
+
+    dom.dispatch('pointermove', { pointerId: 30, pointerType: 'touch', clientX: pt.x - 10, clientY: pt.y - 45 });
+    assert.ok(Math.abs(rootBone.quaternion.dot(q0)) < 0.999, 'Arrastrar el anillo debe rotar el hueso');
+    assert.equal(controls.theta, camTheta0, 'La cámara no debe rotar');
+    assert.ok(cam.position.distanceTo(camPos0) < 1e-6, 'La posición de la cámara no debe moverse');
+    dom.dispatch('pointerup', { pointerId: 30, pointerType: 'touch', clientX: pt.x - 10, clientY: pt.y - 45 });
+
+    // Tolerancia táctil ampliada (~24px fuera de la línea fina del anillo sigue capturando en touch)
+    const cx = gizmo._proj(F.P).x;
+    const cy = gizmo._proj(F.P).y;
+    const dx = pt.x - cx;
+    const dy = pt.y - cy;
+    const rLen = Math.hypot(dx, dy) || 1;
+    const nearX = pt.x + (dx / rLen) * 24;
+    const nearY = pt.y + (dy / rLen) * 24;
+    childJoint.x = -500;
+    tailPt.x = -500;
+    const pickedNear = gizmo._pick(nearX, nearY, true);
+    assert.ok(pickedNear && pickedNear.kind === 'ring', 'El margen táctil debe capturar anillos a ~24px');
+
+    // Un puntero táctil fantasma sin pointerup no bloquea el siguiente gesto isPrimary: true
+    gizmo._pointers.add(999);
+    gizmo._pointerTypes.set(999, 'touch');
+    dom.dispatch('pointerdown', { pointerId: 31, pointerType: 'touch', isPrimary: true, clientX: pt.x, clientY: pt.y });
+    assert.equal(gizmo.drag?.key, 'z', 'Un toque primario nuevo debe limpiar punteros táctiles huérfanos y permitir rotar');
+    dom.dispatch('pointerup', { pointerId: 31, pointerType: 'touch', clientX: pt.x, clientY: pt.y });
+
+    // Picker con prefer='bone' omite el raycast pesado contra triángulos si ya encontró hueso
+    const picker = new Picker(null, { prefer: 'bone' }).setSize(600, 600);
+    let intersectCalls = 0;
+    const origIntersect = picker.raycaster.intersectObjects.bind(picker.raycaster);
+    picker.raycaster.intersectObjects = (...args) => {
+      intersectCalls++;
+      return origIntersect(...args);
+    };
+    const rootScreen = gizmo._proj(new Vec3().setFromMatrixPosition(rootBone.matrixWorld));
+    const bonePick = picker.pickAt(rootScreen.x, rootScreen.y, cam, scene);
+    assert.equal(bonePick?.type, 'bone');
+    assert.equal(intersectCalls, 0, 'Con prefer="bone" y acierto de hueso no debe raycastear todas las mallas');
+
+    gizmo.dispose();
+    controls.dispose();
+  } finally {
+    globalThis.window = prevWin;
+    globalThis.document = prevDoc;
+  }
+});
+
 test('Weight Paint restablece pose de unión al entrar sin deformar vértices, protege borrado con 1 hueso, sanitiza índices y restaura la pose al salir', async () => {
   const { Bone, Skeleton, SkinnedMesh, Rigger, applyWeightBrushAt } = await loadRigging();
 

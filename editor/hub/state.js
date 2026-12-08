@@ -1,15 +1,22 @@
 import {
   getActiveProjectId,
   setActiveProjectId,
+  normalizeProjectEditorType,
   formatBytes,
   formatRelativeTime,
 } from '../projectStorage.js';
+import {
+  readActiveEditorMode,
+  getEditorModeMeta,
+  buildEditorProjectUrl,
+} from '../ui/editorModePreferences.js';
 import { navigateWithPreload } from '../ui/pageTransition.js';
 import { saveOrDownloadBlob } from '../deviceStorage.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 export const ui = {
+  subtitle: document.getElementById('hub-subtitle'),
   grid: document.getElementById('projects-grid'),
   empty: document.getElementById('hub-empty'),
   emptyTitle: document.getElementById('hub-empty-title'),
@@ -23,13 +30,18 @@ export const ui = {
   btnEmptyImport: document.getElementById('btn-empty-import'),
   importInput: document.getElementById('project-import-input'),
   dropOverlay: document.getElementById('drop-overlay'),
+  dropTitle: document.getElementById('drop-card-title'),
+  dropDesc: document.getElementById('drop-card-desc'),
   toast: document.getElementById('hub-toast'),
 
   modalNew: document.getElementById('modal-new-project'),
+  modalNewTitle: document.getElementById('modal-new-title'),
   formNew: document.getElementById('form-new-project'),
   newName: document.getElementById('new-project-name'),
   templateGrid: document.getElementById('template-grid'),
+  templateGridBoxel: document.getElementById('template-grid-boxel'),
   newOpenNow: document.getElementById('new-project-open-now'),
+  newOpenNowLabel: document.getElementById('new-open-now-label'),
 
   modalRename: document.getElementById('modal-rename-project'),
   formRename: document.getElementById('form-rename-project'),
@@ -38,6 +50,9 @@ export const ui = {
   modalExport: document.getElementById('modal-export-project'),
   exportSubtitle: document.getElementById('export-project-subtitle'),
   btnExportMade3d: document.getElementById('btn-export-made3d'),
+  exportMade3dTitle: document.getElementById('export-made3d-title'),
+  exportMade3dDesc: document.getElementById('export-made3d-desc'),
+  exportMade3dExt: document.getElementById('export-made3d-ext'),
   btnExportGlb: document.getElementById('btn-export-glb'),
   btnExportGltf: document.getElementById('btn-export-gltf'),
 
@@ -50,12 +65,15 @@ export const ui = {
   btnHubSettings: document.getElementById('btn-hub-settings'),
 };
 
+const initialEditorMode = readActiveEditorMode();
+
 export const state = {
+  editorMode: initialEditorMode,
   projects: [],
-  activeId: getActiveProjectId(),
+  activeId: getActiveProjectId(initialEditorMode),
   searchQuery: '',
   sortBy: 'recent',
-  selectedTemplate: 'cube',
+  selectedTemplate: initialEditorMode === 'boxel' ? 'voxel-pedestal' : 'cube',
   targetProjectId: null,
   toastTimer: 0,
   busy: false,
@@ -118,15 +136,54 @@ export function closeAllModals() {
   state.targetProjectId = null;
 }
 
-export function openProjectInStudio(id) {
+export function syncHubEditorModeUI() {
+  state.editorMode = readActiveEditorMode();
+  const isBoxel = state.editorMode === 'boxel';
+  const meta = getEditorModeMeta(state.editorMode);
+  if (ui.subtitle) {
+    ui.subtitle.textContent = meta.hubSubtitle;
+  }
+  if (ui.btnNew) {
+    const labelSpan = ui.btnNew.querySelector('span');
+    if (labelSpan) labelSpan.textContent = isBoxel ? 'Nuevo Boxel' : 'Nuevo proyecto';
+  }
+  if (ui.btnEmptyNew) {
+    ui.btnEmptyNew.textContent = isBoxel ? 'Nuevo Boxel' : 'Nuevo proyecto';
+  }
+  if (ui.btnImport) {
+    ui.btnImport.title = isBoxel
+      ? 'Importar modelo Boxel (.bbmodel, .madeboxel, .vox)'
+      : 'Importar modelo 3D o archivo .made3d';
+  }
+  if (ui.search) {
+    ui.search.placeholder = isBoxel ? 'Buscar modelos Boxel...' : 'Buscar proyectos...';
+  }
+  if (ui.dropTitle) {
+    ui.dropTitle.textContent = isBoxel
+      ? 'Suelta para importar en Made Boxel'
+      : 'Suelta para importar en proyectos';
+  }
+  if (ui.dropDesc) {
+    ui.dropDesc.textContent = isBoxel
+      ? 'Acepta archivos .bbmodel (Blockbench), .madeboxel y modelos .vox.'
+      : 'Acepta modelos 3D (.glb, .gltf, .prisma, .drc, .obj, .zip), Blockbench (.bbmodel, .vox, .madeboxel) y proyectos (.made3d, .json).';
+  }
+  return meta;
+}
+
+export function openProjectInStudio(id, projectEditorType = null) {
   if (!id) return;
-  setActiveProjectId(id);
-  const url = `./studio.html?project=${encodeURIComponent(id)}`;
+  const resolvedMode = projectEditorType
+    ? normalizeProjectEditorType(projectEditorType)
+    : readActiveEditorMode();
+  const meta = getEditorModeMeta(resolvedMode);
+  setActiveProjectId(id, resolvedMode);
+  const url = buildEditorProjectUrl(resolvedMode, id);
   void navigateWithPreload(url, {
-    targetKind: 'studio',
-    message: 'Abriendo estudio 3D...',
-    preloadMessage: 'Verificando orientación y cargando escena...',
-    nextBootMessage: 'Abriendo estudio 3D...',
+    targetKind: meta.targetKind,
+    message: meta.bootMessage,
+    preloadMessage: meta.preloadMessage,
+    nextBootMessage: meta.bootMessage,
   });
 }
 
@@ -165,10 +222,18 @@ export function getFilteredAndSortedProjects() {
 }
 
 export function buildCardMetaText(p) {
+  const isBoxel = normalizeProjectEditorType(p?.editorType) === 'boxel';
   const objCount = Math.max(0, Number(p.objectCount) || 0);
   const clipCount = Math.max(0, Number(p.clipCount) || 0);
-  const parts = [`${objCount} ${objCount === 1 ? 'obj' : 'objs'}`];
-  if (clipCount > 0) {
+  const countUnit = isBoxel
+    ? objCount === 1
+      ? 'cubo'
+      : 'cubos'
+    : objCount === 1
+      ? 'obj'
+      : 'objs';
+  const parts = [`${objCount} ${countUnit}`];
+  if (!isBoxel && clipCount > 0) {
     parts.push(`${clipCount} ${clipCount === 1 ? 'anim' : 'anims'}`);
   }
   parts.push(formatRelativeTime(p.updatedAt));

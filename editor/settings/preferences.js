@@ -138,6 +138,7 @@ export function initStorageSection() {
 
   const subfolderPills = {
     proyectos: document.getElementById('pref-sub-status-proyectos'),
+    boxel: document.getElementById('pref-sub-status-boxel'),
     controles: document.getElementById('pref-sub-status-controles'),
     exportaciones: document.getElementById('pref-sub-status-exportaciones'),
   };
@@ -205,7 +206,7 @@ export function initStorageSection() {
     if (hintEl) {
       if (!isFolderMode) {
         hintEl.textContent =
-          'Tus proyectos y controles se guardan internamente en el navegador y las exportaciones se descargan normal. Se recomienda usar una carpeta del dispositivo para respaldarlos en proyectos/, controles/ y exportaciones/.';
+          'Tus proyectos y controles se guardan internamente en el navegador y las exportaciones se descargan normal. Se recomienda usar una carpeta del dispositivo para respaldarlos en proyectos/, boxel/, controles/ y exportaciones/.';
       } else if (canOpenStandaloneForPicker) {
         hintEl.textContent =
           'El navegador bloquea el selector de carpetas cuando la web está dentro de una vista embebida (iframe). Ábrela en una pestaña nueva para elegir una carpeta del dispositivo, o sigue usando el guardado en el navegador.';
@@ -214,7 +215,7 @@ export function initStorageSection() {
           'Este navegador no permite seleccionar carpetas locales del dispositivo. Se mantendrá el guardado seguro en el navegador hasta que uses un navegador compatible.';
       } else {
         hintEl.textContent =
-          'Los proyectos, controles y exportaciones se guardan en las subcarpetas proyectos/, controles/ y exportaciones/ de tu carpeta elegida.';
+          'Los proyectos Studio, proyectos Boxel, controles y exportaciones se guardan por separado en proyectos/, boxel/, controles/ y exportaciones/.';
       }
     }
 
@@ -242,7 +243,7 @@ export function initStorageSection() {
           'Carpeta vinculada, pero el navegador requiere confirmar el permiso de escritura tras recargar.';
       } else {
         folderSubtitleEl.textContent =
-          'Elige una carpeta de tu dispositivo. Si faltan proyectos/, controles/ o exportaciones/, se crearán automáticamente.';
+          'Elige una carpeta de tu dispositivo. Si faltan proyectos/, boxel/, controles/ o exportaciones/, se crearán automáticamente.';
       }
     }
 

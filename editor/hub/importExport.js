@@ -2,11 +2,18 @@ import {
   saveProject,
   createProject,
   generateProjectId,
+  normalizeProjectEditorType,
 } from '../projectStorage.js';
 import {
   renderThumbnailFromSceneData,
   buildProjectFromModelFiles,
 } from '../projectSerializer.js';
+import { parseVoxBuffer } from '../boxel/voxParser.js';
+import {
+  BlockbenchModel,
+  buildBlockbenchPreviewSceneData,
+  countBlockbenchElements,
+} from '../boxel/blockbenchModel.js';
 import { ui, state, showToast } from './state.js';
 import { refreshProjects } from './cards.js';
 import { setFileImportBusy } from '../ui/pwa.js';
@@ -21,6 +28,56 @@ export async function importMade3dFile(file) {
   }
 
   const p = parsed?.project || parsed;
+  const isBbmodel =
+    /\.bbmodel$/i.test(file.name) ||
+    (Array.isArray(parsed?.elements) && parsed?.meta && typeof parsed.meta === 'object');
+  const isBoxelFormat =
+    isBbmodel ||
+    parsed?.format === 'made3d-boxel-project' ||
+    /\.madeboxel$/i.test(file.name) ||
+    p?.editorType === 'boxel' ||
+    Boolean(p?.boxelData && typeof p.boxelData === 'object');
+
+  if (isBoxelFormat) {
+    let boxelData;
+    let fallbackName;
+    if (isBbmodel) {
+      const model = BlockbenchModel.fromBbmodelPayload(parsed);
+      await model.loadTextureIntoBuffer();
+      boxelData = model.toData();
+      fallbackName = String(parsed?.name || file.name.replace(/\.bbmodel$/i, '') || 'Blockbench');
+    } else {
+      const rawBoxel = p?.boxelData || (parsed?.cubes || parsed?.voxels ? parsed : null);
+      if (!rawBoxel || typeof rawBoxel !== 'object') {
+        throw new Error(`"${file.name}" no contiene datos válidos de un modelo Boxel.`);
+      }
+      const model = BlockbenchModel.fromData(rawBoxel);
+      await model.loadTextureIntoBuffer();
+      boxelData = model.toData();
+      fallbackName = file.name.replace(/\.(madeboxel|made3d|json)$/i, '') || 'Boxel importado';
+    }
+    const name = String(p?.name || fallbackName).trim() || fallbackName;
+    const sceneData = p?.sceneData?.nodes?.length
+      ? p.sceneData
+      : buildBlockbenchPreviewSceneData(boxelData, name);
+    const elementCount = countBlockbenchElements(boxelData) || Number(p?.objectCount) || 0;
+    const thumbnail = p?.thumbnail || (await renderThumbnailFromSceneData(sceneData));
+
+    return saveProject({
+      id: generateProjectId(),
+      editorType: 'boxel',
+      name,
+      createdAt: Number(p?.createdAt) || Date.now(),
+      updatedAt: Date.now(),
+      thumbnail,
+      objectCount: Math.max(0, elementCount),
+      clipCount: 0,
+      template: p?.template || (isBbmodel ? 'bbmodel-import' : 'voxel-import'),
+      boxelData,
+      sceneData,
+    });
+  }
+
   const sceneData = p?.sceneData || (parsed?.nodes ? parsed : null);
   if (!sceneData || typeof sceneData !== 'object') {
     throw new Error(`"${file.name}" no contiene datos válidos de un proyecto Made3D.`);
@@ -34,6 +91,7 @@ export async function importMade3dFile(file) {
 
   return saveProject({
     id: generateProjectId(),
+    editorType: 'studio',
     name,
     createdAt: Number(p?.createdAt) || Date.now(),
     updatedAt: Date.now(),
@@ -42,6 +100,27 @@ export async function importMade3dFile(file) {
     clipCount,
     template: p?.template || null,
     sceneData,
+  });
+}
+
+export async function importVoxFile(file) {
+  const buffer = await file.arrayBuffer();
+  const parsed = parseVoxBuffer(buffer);
+  const model = BlockbenchModel.fromLegacyVoxels(parsed);
+  const fallbackName = file.name.replace(/\.vox$/i, '') || 'Modelo VOX';
+  const boxelData = model.toData();
+  const sceneData = buildBlockbenchPreviewSceneData(boxelData, fallbackName);
+  const thumbnail = await renderThumbnailFromSceneData(sceneData);
+
+  return createProject({
+    name: fallbackName,
+    editorType: 'boxel',
+    template: 'vox-import',
+    thumbnail,
+    boxelData,
+    sceneData,
+    objectCount: model.cubes.length,
+    clipCount: 0,
   });
 }
 
@@ -54,14 +133,20 @@ export async function handleImportFiles(fileList) {
   showToast('Importando archivos...', false, 0);
 
   try {
-    const projectFiles = files.filter((f) => /\.(made3d|json)$/i.test(f.name));
-    const assetFiles = files.filter((f) => !/\.(made3d|json)$/i.test(f.name));
+    const projectFiles = files.filter((f) => /\.(made3d|madeboxel|bbmodel|json)$/i.test(f.name));
+    const voxFiles = files.filter((f) => /\.vox$/i.test(f.name));
+    const assetFiles = files.filter((f) => !/\.(made3d|madeboxel|bbmodel|vox|json)$/i.test(f.name));
 
     let importedCount = 0;
     let lastImported = null;
 
     for (const pf of projectFiles) {
       lastImported = await importMade3dFile(pf);
+      importedCount++;
+    }
+
+    for (const vf of voxFiles) {
+      lastImported = await importVoxFile(vf);
       importedCount++;
     }
 
@@ -72,19 +157,29 @@ export async function handleImportFiles(fileList) {
       if (!hasSplitScene && standaloneModels.length > 1) {
         for (const modelFile of standaloneModels) {
           const built = await buildProjectFromModelFiles([modelFile]);
-          lastImported = await createProject(built);
+          lastImported = await createProject({ ...built, editorType: 'studio' });
           importedCount++;
         }
       } else {
         const built = await buildProjectFromModelFiles(assetFiles);
-        lastImported = await createProject(built);
+        lastImported = await createProject({ ...built, editorType: 'studio' });
         importedCount++;
       }
     }
 
     await refreshProjects();
     if (importedCount === 1 && lastImported) {
-      showToast(`Proyecto importado: "${lastImported.name}"`);
+      const importedType = normalizeProjectEditorType(lastImported.editorType);
+      if (importedType !== state.editorMode) {
+        const modeText = importedType === 'boxel' ? 'Made Boxel' : 'Made3D Studio';
+        showToast(
+          `Importado "${lastImported.name}" en ${modeText}. Cambia el editor en Ajustes → Editor para verlo.`,
+          false,
+          4400
+        );
+      } else {
+        showToast(`Proyecto importado: "${lastImported.name}"`);
+      }
     } else if (importedCount > 1) {
       showToast(`${importedCount} proyectos importados correctamente`);
     } else {

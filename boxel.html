@@ -1,0 +1,754 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Made Boxel — Modelado Blockbench</title>
+    <meta
+      name="description"
+      content="Made Boxel: modelador por cubos, pivotes, grupos y pintura de textura pixel-art estilo Blockbench dentro de Made3D Studio."
+    />
+    <link rel="icon" type="image/svg+xml" href="./public/icon.svg" />
+    <link rel="manifest" href="./manifest.json" />
+    <meta name="theme-color" content="#0d0e12" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Made Boxel" />
+    <link rel="apple-touch-icon" href="./public/apple-touch-icon.png" />
+    <meta property="og:title" content="Made Boxel — Modelado Blockbench" />
+    <meta
+      property="og:description"
+      content="Crea modelos estilo Blockbench con cubos, pivotes, grupos, pintura 3D/2D pixel-art y exportación .bbmodel / .madeboxel / .glb."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+      media="print"
+      onload="this.media='all'"
+    />
+    <noscript>
+      <link
+        href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+        rel="stylesheet"
+      />
+    </noscript>
+    <script>
+      (function () {
+        var doc = document.documentElement;
+        doc.classList.add('is-booting');
+        try {
+          var nav = navigator;
+          var ua = String(nav.userAgent || '');
+          var isPhoneUA = /iphone|ipod|windows phone|iemobile|blackberry|bb10|opera mini|mobile.*firefox/i.test(ua) || (/android/i.test(ua) && /mobile/i.test(ua));
+          var isTabletUA = /ipad|tablet|playbook|silk/i.test(ua) || (/android/i.test(ua) && !/mobile/i.test(ua));
+          var isDesktop = nav.userAgentData && nav.userAgentData.mobile === false && /windows nt|macintosh|cros|x11|linux x86_64/i.test(ua);
+          var coarse = typeof window.matchMedia === 'function' ? Boolean(window.matchMedia('(pointer: coarse)').matches) : false;
+          var shortSide = Math.min(Number(window.screen && window.screen.width) || window.innerWidth || 9999, Number(window.screen && window.screen.height) || window.innerHeight || 9999);
+          var isPhone = Boolean((nav.userAgentData && nav.userAgentData.mobile) || isPhoneUA || (!isTabletUA && !isDesktop && coarse && Number(nav.maxTouchPoints || 0) > 0 && shortSide <= 600));
+          if (isPhone) {
+            doc.classList.add('is-mobile-phone');
+            var iw = Number(window.innerWidth || 0);
+            var ih = Number(window.innerHeight || 0);
+            var cw = Number(doc.clientWidth || 0);
+            var ch = Number(doc.clientHeight || 0);
+            var vv = window.visualViewport;
+            var vvScale = vv && Number(vv.scale || 1);
+            var scaleMul = isFinite(vvScale) && vvScale > 1.05 && vvScale < 8 ? vvScale : 1;
+            var vvW = vv && Number(vv.width || 0) > 0 ? Number(vv.width) * scaleMul : 0;
+            var vvH = vv && Number(vv.height || 0) > 0 ? Number(vv.height) * scaleMul : 0;
+            var wC = [];
+            if (vvW >= 100) wC.push(vvW);
+            if (iw >= 100) wC.push(iw);
+            if (cw >= 100) wC.push(cw);
+            var hC = [];
+            if (vvH >= 100) hC.push(vvH);
+            if (ih >= 100) hC.push(ih);
+            if (ch >= 100) hC.push(ch);
+            var vpW = wC.length ? Math.min.apply(null, wC) : Math.max(0, iw, vvW, cw);
+            var vpH = hC.length ? Math.min.apply(null, hC) : Math.max(0, ih, vvH, ch);
+            var dpr = Number(window.devicePixelRatio || 1);
+            var sw = Number(window.screen && window.screen.width || 0);
+            var sh = Number(window.screen && window.screen.height || 0);
+            var saw = Number(window.screen && window.screen.availWidth || 0);
+            var sah = Number(window.screen && window.screen.availHeight || 0);
+            if (isFinite(dpr) && dpr > 1 && sw > 0 && sh > 0 && iw > 0 && ih > 0 && Math.min(sw, sh) > Math.min(iw, ih) * 1.4) {
+              sw /= dpr; sh /= dpr; saw /= dpr; sah /= dpr;
+            }
+            var vpPortrait = vpW > 0 && vpH > 0 ? vpW <= vpH : iw <= ih;
+            var scrW = sw > 0 && sh > 0 ? (vpPortrait ? Math.min(sw, sh) : Math.max(sw, sh)) : 0;
+            var scrH = sw > 0 && sh > 0 ? (vpPortrait ? Math.max(sw, sh) : Math.min(sw, sh)) : 0;
+            var avH = saw > 0 && sah > 0 ? (vpPortrait ? Math.max(saw, sah) : Math.min(saw, sah)) : 0;
+            if (scrW >= 200 && scrH >= 200) {
+              if (vpW > scrW) vpW = scrW;
+              if (vpH > scrH) vpH = (avH >= 200 && avH < scrH) ? avH : scrH;
+            }
+            vpW = Math.round(vpW);
+            vpH = Math.round(vpH);
+            vpPortrait = vpW > 0 && vpH > 0 ? vpW <= vpH : iw <= ih;
+            var isCssRot = localStorage.getItem('made3d_mobile_landscape_90') === '1' && vpPortrait;
+            if (isCssRot) {
+              doc.classList.add('is-mobile-landscape-90');
+            }
+            if (vpW >= 100 && vpH >= 100) {
+              doc.style.setProperty('--app-vw', (isCssRot ? vpH : vpW) + 'px');
+              doc.style.setProperty('--app-vh', (isCssRot ? vpW : vpH) + 'px');
+            }
+            var savedCorners = localStorage.getItem('made3d_screen_corners_v1');
+            if (savedCorners === 'rounded') {
+              doc.classList.add('is-rounded-corners');
+              doc.classList.remove('is-square-corners');
+            } else if (savedCorners === 'square') {
+              doc.classList.add('is-square-corners');
+              doc.classList.remove('is-rounded-corners');
+            }
+            var savedSafeRaw = localStorage.getItem('made3d_safe_area_insets_v1');
+            if (savedSafeRaw) {
+              var parsedSafe = JSON.parse(savedSafeRaw);
+              var safeBucket = vpPortrait ? 'portrait' : 'landscape';
+              var bInsets = parsedSafe && parsedSafe[safeBucket];
+              if (bInsets) {
+                var safeEdges = ['top', 'right', 'bottom', 'left'];
+                for (var ei = 0; ei < safeEdges.length; ei++) {
+                  var edge = safeEdges[ei];
+                  var evalPx = Number(bInsets[edge]);
+                  if (isFinite(evalPx) && evalPx > 0 && evalPx <= 120) {
+                    doc.style.setProperty('--safe-env-' + edge, 'max(env(safe-area-inset-' + edge + ', 0px), ' + Math.round(evalPx) + 'px)');
+                  }
+                }
+              }
+            }
+          }
+          var savedThemeRaw = localStorage.getItem('made3d_theme_config_v1');
+          if (savedThemeRaw) {
+            var parsedTheme = JSON.parse(savedThemeRaw);
+            var hexByte = function (v) { var s = Math.max(0, Math.min(255, Math.round(v))).toString(16); return s.length < 2 ? '0' + s : s; };
+            var toHex = function (rgb) { return '#' + hexByte(rgb[0]) + hexByte(rgb[1]) + hexByte(rgb[2]); };
+            var parseHex = function (raw) {
+              var s = String(raw || '').trim();
+              if (!s) return null;
+              if (s.charAt(0) !== '#') s = '#' + s;
+              if (/^#[0-9a-f]{6}$/i.test(s)) {
+                var n = parseInt(s.slice(1), 16);
+                return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+              }
+              if (/^#[0-9a-f]{3}$/i.test(s)) {
+                return [parseInt(s[1] + s[1], 16), parseInt(s[2] + s[2], 16), parseInt(s[3] + s[3], 16)];
+              }
+              return null;
+            };
+            var getLum = function (rgb) {
+              var lin = function (c) { var s = c / 255; return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4); };
+              return 0.2126 * lin(rgb[0]) + 0.7152 * lin(rgb[1]) + 0.0722 * lin(rgb[2]);
+            };
+            var presets = {
+              amber: { a: '#f59e0b', st: '#d97706', ink: '#fde68a', bg: '#0d0e12', be: '#14161d', pn: 'rgba(20, 22, 28, 0.94)', ps: '#16181f', ph: '#1c1f29', pe: '#1e212b' },
+              ocean: { a: '#38bdf8', st: '#0284c7', ink: '#bae6fd', bg: '#0a0f16', be: '#101723', pn: 'rgba(17, 24, 36, 0.94)', ps: '#131b29', ph: '#192335', pe: '#1c273b' },
+              emerald: { a: '#34d399', st: '#059669', ink: '#a7f3d0', bg: '#0a100e', be: '#101916', pn: 'rgba(17, 27, 23, 0.94)', ps: '#131f1b', ph: '#192823', pe: '#1c2d27' },
+              violet: { a: '#a78bfa', st: '#7c3aed', ink: '#ddd6fe', bg: '#0e0c14', be: '#151220', pn: 'rgba(22, 18, 34, 0.94)', ps: '#181425', ph: '#201a31', pe: '#241e38' },
+              crimson: { a: '#fb7185', st: '#e11d48', ink: '#fecdd3', bg: '#120c10', be: '#1a1217', pn: 'rgba(28, 19, 24, 0.94)', ps: '#1f151b', ph: '#281b23', pe: '#2c1e27' },
+              graphite: { a: '#94a3b8', st: '#64748b', ink: '#e2e8f0', bg: '#0c0d10', be: '#13151a', pn: 'rgba(20, 22, 27, 0.94)', ps: '#17191f', ph: '#1e2129', pe: '#222630' }
+            };
+            var pid = parsedTheme && typeof parsedTheme.presetId === 'string' ? parsedTheme.presetId.trim() : '';
+            var p = presets[pid];
+            var vars = null;
+            if (p) {
+              var prgb = parseHex(p.a);
+              vars = {
+                '--accent': p.a,
+                '--accent-strong': p.st,
+                '--accent-soft': 'rgba(' + prgb[0] + ', ' + prgb[1] + ', ' + prgb[2] + ', 0.16)',
+                '--accent-border': 'rgba(' + prgb[0] + ', ' + prgb[1] + ', ' + prgb[2] + ', 0.48)',
+                '--accent-ink': p.ink,
+                '--accent-contrast': getLum(prgb) > 0.36 ? '#111215' : '#f8fafc',
+                '--bg': p.bg,
+                '--bg-elev': p.be,
+                '--panel': p.pn,
+                '--panel-solid': p.ps,
+                '--panel-hover': p.ph,
+                '--panel-elev': p.pe
+              };
+              doc.dataset.themePreset = pid;
+            } else if (pid === 'custom') {
+              var crgb = parseHex(parsedTheme.customHex) || [245, 158, 11];
+              var rn = crgb[0] / 255, gn = crgb[1] / 255, bn = crgb[2] / 255;
+              var mx = Math.max(rn, gn, bn), mn = Math.min(rn, gn, bn), d = mx - mn;
+              var h = 0;
+              if (d > 1e-6) {
+                if (mx === rn) h = ((gn - bn) / d + (gn < bn ? 6 : 0)) * 60;
+                else if (mx === gn) h = ((bn - rn) / d + 2) * 60;
+                else h = ((rn - gn) / d + 4) * 60;
+              }
+              var s = mx <= 1e-6 ? 0 : d / mx, v = mx;
+              var hsv2rgb = function (hh, ss, vv) {
+                var c = vv * ss, x = c * (1 - Math.abs(((hh / 60) % 2) - 1)), m = vv - c, rp = 0, gp = 0, bp = 0;
+                if (hh < 60) { rp = c; gp = x; }
+                else if (hh < 120) { rp = x; gp = c; }
+                else if (hh < 180) { gp = c; bp = x; }
+                else if (hh < 240) { gp = x; bp = c; }
+                else if (hh < 300) { rp = x; bp = c; }
+                else { rp = c; bp = x; }
+                return [Math.round((rp + m) * 255), Math.round((gp + m) * 255), Math.round((bp + m) * 255)];
+              };
+              var mixHex = function (baseRgb, t) {
+                return toHex([baseRgb[0] + (crgb[0] - baseRgb[0]) * t, baseRgb[1] + (crgb[1] - baseRgb[1]) * t, baseRgb[2] + (crgb[2] - baseRgb[2]) * t]);
+              };
+              var psHex = mixHex([22, 24, 31], 0.06);
+              var psRgb = parseHex(psHex);
+              vars = {
+                '--accent': toHex(crgb),
+                '--accent-strong': toHex(hsv2rgb(h, Math.min(1, s * 1.05), Math.max(0.18, v * 0.8))),
+                '--accent-soft': 'rgba(' + crgb[0] + ', ' + crgb[1] + ', ' + crgb[2] + ', 0.16)',
+                '--accent-border': 'rgba(' + crgb[0] + ', ' + crgb[1] + ', ' + crgb[2] + ', 0.48)',
+                '--accent-ink': toHex(hsv2rgb(h, Math.max(0.18, s * 0.45), Math.max(0.92, v))),
+                '--accent-contrast': getLum(crgb) > 0.36 ? '#111215' : '#f8fafc',
+                '--bg': mixHex([13, 14, 18], 0.04),
+                '--bg-elev': mixHex([20, 22, 29], 0.055),
+                '--panel': 'rgba(' + psRgb[0] + ', ' + psRgb[1] + ', ' + psRgb[2] + ', 0.94)',
+                '--panel-solid': psHex,
+                '--panel-hover': mixHex([28, 31, 41], 0.08),
+                '--panel-elev': mixHex([30, 33, 43], 0.085)
+              };
+              doc.dataset.themePreset = 'custom';
+            }
+            if (vars) {
+              for (var k in vars) doc.style.setProperty(k, vars[k]);
+            }
+          }
+        } catch (_) {}
+      })();
+    </script>
+    <link rel="stylesheet" href="./pages/boxel.css" />
+  </head>
+  <body>
+    <div id="app-boot-loader" class="app-boot-loader" role="status" aria-live="polite" aria-label="Cargando Made Boxel">
+      <div class="boot-loader-card">
+        <div class="boot-loader-brand">
+          <img src="./public/icon.svg" alt="Made Boxel" class="boot-loader-logo" />
+          <div class="boot-loader-spinner" aria-hidden="true"></div>
+        </div>
+        <div class="boot-loader-title">Made Boxel <span class="brand-beta-badge">Boxel</span></div>
+        <div id="app-boot-loader-text" class="boot-loader-text">Iniciando taller Boxel...</div>
+      </div>
+    </div>
+    <script>
+      try {
+        var msg = sessionStorage.getItem('made3d_transition_msg');
+        if (msg) {
+          var el = document.getElementById('app-boot-loader-text');
+          if (el) el.textContent = msg;
+        }
+      } catch (_) {}
+    </script>
+
+    <div class="boxel-shell">
+      <header class="boxel-topbar">
+        <div class="boxel-top-group">
+          <a id="btn-boxel-projects" href="./index.html" class="bx-btn" title="Volver a Proyectos Boxel">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M15 18l-6-6 6-6" />
+            </svg>
+            <span class="bx-hide-xs">Proyectos</span>
+          </a>
+
+          <div class="bx-project-wrap">
+            <span class="brand-beta-badge">Boxel</span>
+            <input
+              type="text"
+              id="boxel-project-name"
+              class="bx-name-input"
+              maxlength="80"
+              value="Modelo Boxel"
+              aria-label="Nombre del modelo Boxel"
+              data-vk-label="Nombre del modelo Boxel"
+            />
+            <span id="boxel-save-status" class="bx-save-status">Guardado</span>
+          </div>
+
+          <button type="button" id="btn-boxel-save" class="bx-btn" title="Guardar proyecto ahora (Ctrl+S)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+              <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" />
+              <polyline points="17 21 17 13 7 13 7 21" />
+              <polyline points="7 3 7 8 15 8" />
+            </svg>
+            <span class="bx-hide-sm">Guardar</span>
+          </button>
+
+          <button type="button" id="btn-boxel-undo" class="bx-btn is-icon" title="Deshacer (Ctrl+Z)" aria-label="Deshacer">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M9 14L4 9l5-5" />
+              <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
+            </svg>
+          </button>
+
+          <button type="button" id="btn-boxel-redo" class="bx-btn is-icon" title="Rehacer (Ctrl+Y)" aria-label="Rehacer">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M15 14l5-5-5-5" />
+              <path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13" />
+            </svg>
+          </button>
+        </div>
+
+        <div class="boxel-top-group">
+          <div class="bx-mode-switch" role="tablist" aria-label="Modo de trabajo Boxel">
+            <button type="button" class="bx-mode-tab is-active" data-boxel-mode="model" role="tab" aria-selected="true">
+              Modelar
+            </button>
+            <button type="button" class="bx-mode-tab" data-boxel-mode="paint" role="tab" aria-selected="false">
+              Pintar
+            </button>
+          </div>
+        </div>
+
+        <div class="boxel-top-group">
+          <button type="button" id="btn-boxel-space" class="bx-btn bx-hide-sm" title="Espacio del gizmo (Local/Mundo)">
+            Local
+          </button>
+
+          <button type="button" id="btn-boxel-grid" class="bx-btn is-icon is-active" title="Mostrar u ocultar rejilla" aria-label="Rejilla" aria-pressed="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+              <rect x="3" y="3" width="18" height="18" rx="1.5" />
+              <path d="M3 9h18M3 15h18M9 3v18M15 3v18" />
+            </svg>
+          </button>
+
+          <button type="button" id="btn-boxel-wireframe" class="bx-btn is-icon" title="Vista wireframe de cubos" aria-label="Wireframe" aria-pressed="false">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+              <polygon points="12 2 21 7 21 17 12 22 3 17 3 7" />
+              <line x1="12" y1="22" x2="12" y2="12" />
+              <line x1="21" y1="7" x2="12" y2="12" />
+              <line x1="3" y1="7" x2="12" y2="12" />
+            </svg>
+          </button>
+
+          <button type="button" id="btn-boxel-shadows" class="bx-btn is-icon is-active" title="Activar o desactivar sombras" aria-label="Sombras" aria-pressed="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+            </svg>
+          </button>
+
+          <button type="button" id="btn-boxel-focus" class="bx-btn is-icon" title="Centrar cámara (F)" aria-label="Centrar cámara">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+              <path d="M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4" />
+              <circle cx="12" cy="12" r="2.5" />
+            </svg>
+          </button>
+
+          <button type="button" id="btn-boxel-export" class="bx-btn is-primary">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="7 10 12 15 17 10" />
+              <line x1="12" y1="15" x2="12" y2="3" />
+            </svg>
+            <span class="bx-hide-xs">Exportar</span>
+          </button>
+
+          <button
+            type="button"
+            id="btn-pwa-install"
+            class="bx-btn"
+            title="Instalar aplicación"
+            hidden
+          >
+            <span data-pwa-install-label>Instalar</span>
+          </button>
+
+          <button type="button" id="btn-boxel-toggle-inspector" class="bx-btn bx-only-mobile" title="Mostrar Outliner, propiedades y pintura">
+            <span>Panel</span>
+          </button>
+
+          <a id="btn-boxel-settings" href="./settings.html?section=editor" class="bx-btn is-icon" title="Configuración y cambio de editor" aria-label="Configuración">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+              <circle cx="12" cy="12" r="3" />
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.02 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+            </svg>
+          </a>
+        </div>
+      </header>
+
+      <div class="boxel-workspace">
+        <aside class="boxel-tool-dock" aria-label="Herramientas Boxel">
+          <!-- Herramientas de Modelado Blockbench -->
+          <button type="button" class="bx-tool-btn is-model-tool" data-boxel-tool="select" title="Seleccionar cubos o grupos (1)" aria-pressed="false">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+              <path d="M5 3l14 9-7 2-3 7-4-18z" />
+            </svg>
+            <span>Selec.</span>
+          </button>
+
+          <button type="button" class="bx-tool-btn is-model-tool is-active" data-boxel-tool="translate" title="Mover elemento o grupo (2)" aria-pressed="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+              <path d="M12 2v20M2 12h20M12 2l-3 3m3-3l3 3M12 22l-3-3m3 3l3-3M2 12l3-3m-3 3l3 3M22 12l-3-3m3 3l-3 3" />
+            </svg>
+            <span>Mover</span>
+          </button>
+
+          <button type="button" class="bx-tool-btn is-model-tool" data-boxel-tool="resize" title="Redimensionar cubo en píxeles (3)" aria-pressed="false">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+              <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />
+            </svg>
+            <span>Tamaño</span>
+          </button>
+
+          <button type="button" class="bx-tool-btn is-model-tool" data-boxel-tool="rotate" title="Rotar alrededor del pivote (4)" aria-pressed="false">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+              <path d="M21 12a9 9 0 1 1-3-6.7" />
+              <polyline points="21 3 21 9 15 9" />
+            </svg>
+            <span>Rotar</span>
+          </button>
+
+          <button type="button" class="bx-tool-btn is-model-tool" data-boxel-tool="pivot" title="Mover pivote de rotación sin mover geometría (5)" aria-pressed="false">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+              <circle cx="12" cy="12" r="3" />
+              <path d="M12 3v4M12 17v4M3 12h4M17 12h4" />
+            </svg>
+            <span>Pivote</span>
+          </button>
+
+          <div class="bx-dock-sep is-model-tool"></div>
+
+          <button type="button" id="btn-boxel-quick-cube" class="bx-tool-btn is-model-tool" title="Agregar nuevo cubo (+)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+              <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
+              <path d="M12 9v6M9 12h6" />
+            </svg>
+            <span>+ Cubo</span>
+          </button>
+
+          <button type="button" id="btn-boxel-quick-group" class="bx-tool-btn is-model-tool" title="Crear grupo / hueso en Outliner">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+              <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
+              <path d="M12 11v6M9 14h6" />
+            </svg>
+            <span>+ Grupo</span>
+          </button>
+
+          <!-- Herramientas de Pintura de Textura Pixel-Art -->
+          <button type="button" class="bx-tool-btn is-paint-tool" data-boxel-tool="brush" title="Pincel de píxeles en 3D (B)" aria-pressed="false" hidden>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+              <path d="m19 11-8-8-8.6 8.6a2 2 0 0 0 0 2.8l5.2 5.2c.8.8 2 .8 2.8 0L19 11Z" />
+              <path d="m5 2 5 5M2 13h15" />
+            </svg>
+            <span>Pincel</span>
+          </button>
+
+          <button type="button" class="bx-tool-btn is-paint-tool" data-boxel-tool="paint-eraser" title="Borrador a color base (E)" aria-pressed="false" hidden>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+              <path d="M20 20H7L3 16c-.6-.6-.6-1.5 0-2.1l9.9-9.9c.6-.6 1.5-.6 2.1 0l5 5c.6.6.6 1.5 0 2.1L11 20" />
+            </svg>
+            <span>Borrar</span>
+          </button>
+
+          <button type="button" class="bx-tool-btn is-paint-tool" data-boxel-tool="paint-bucket" title="Cubeta de relleno por cara (G)" aria-pressed="false" hidden>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+              <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z" />
+            </svg>
+            <span>Cubeta</span>
+          </button>
+
+          <button type="button" class="bx-tool-btn is-paint-tool" data-boxel-tool="eyedropper" title="Gotero de píxel (I)" aria-pressed="false" hidden>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+              <path d="m2 22 1-1h3l9-9" />
+              <path d="M13 7 17 3a2.83 2.83 0 1 1 4 4l-4 4" />
+              <path d="m11 9 4 4" />
+            </svg>
+            <span>Gotero</span>
+          </button>
+
+          <button type="button" class="bx-tool-btn is-paint-tool" data-boxel-tool="orbit" title="Solo girar cámara (V)" aria-pressed="false" hidden>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" />
+            </svg>
+            <span>Cámara</span>
+          </button>
+        </aside>
+
+        <main id="boxel-viewport-wrap" class="boxel-viewport-wrap">
+          <canvas id="boxel-canvas" class="boxel-canvas"></canvas>
+
+          <div id="boxel-viewport-hint" class="boxel-viewport-hint">
+            Toca un cubo para seleccionarlo y usar las flechas del gizmo
+          </div>
+        </main>
+
+        <aside id="boxel-inspector" class="boxel-inspector" aria-label="Outliner, transformaciones y textura">
+          <div class="bx-inspector-mobile-head">
+            <strong>Taller Blockbench</strong>
+            <button type="button" id="btn-boxel-close-inspector" class="bx-btn is-sm">Cerrar</button>
+          </div>
+
+          <!-- Outliner (Cubos y Grupos) -->
+          <section class="bx-panel-section">
+            <div class="bx-section-head">
+              <h2 class="bx-section-title">Outliner</h2>
+              <span id="boxel-outliner-count" class="bx-mono">0</span>
+            </div>
+            <div class="bx-outliner-actions">
+              <button type="button" id="btn-bx-add-cube" class="bx-btn is-sm" title="Añadir cubo">+ Cubo</button>
+              <button type="button" id="btn-bx-add-group" class="bx-btn is-sm" title="Añadir grupo">+ Grupo</button>
+              <button type="button" id="btn-bx-dup" class="bx-btn is-sm" title="Duplicar elemento">Dup.</button>
+              <button type="button" id="btn-bx-mirror" class="bx-btn is-sm" title="Duplicar espejado en eje X">Espejo</button>
+              <button type="button" id="btn-bx-del" class="bx-btn is-sm is-danger" title="Eliminar selección (Supr)">Borrar</button>
+            </div>
+            <div id="boxel-outliner-tree" class="bx-outliner-tree" role="tree" aria-label="Jerarquía de cubos y grupos"></div>
+          </section>
+
+          <!-- Propiedades de Cubo o Grupo (Modo Modelar) -->
+          <section id="bx-element-section" class="bx-panel-section">
+            <div class="bx-section-head">
+              <h2 class="bx-section-title">Elemento</h2>
+              <select id="boxel-snap-select" class="bx-select" aria-label="Paso de cuadrícula" title="Snap de cuadrícula (px)">
+                <option value="1" selected>Snap 1 px</option>
+                <option value="0.5">Snap 0.5 px</option>
+                <option value="0.25">Snap 0.25 px</option>
+                <option value="0.1">Snap 0.1 px</option>
+              </select>
+            </div>
+
+            <div id="bx-prop-empty" class="bx-prop-empty">
+              Selecciona un cubo o grupo para editar su posición, tamaño, pivote y rotación.
+            </div>
+
+            <div id="bx-prop-form" class="bx-prop-form" hidden>
+              <div class="bx-inline-2">
+                <input
+                  type="text"
+                  id="bx-el-name"
+                  class="bx-text-input"
+                  maxlength="48"
+                  placeholder="Nombre"
+                  aria-label="Nombre del elemento"
+                  data-vk-label="Nombre del elemento"
+                />
+                <select id="bx-el-parent" class="bx-select" aria-label="Grupo padre">
+                  <option value="">Raíz</option>
+                </select>
+              </div>
+
+              <div class="bx-xyz-group">
+                <div class="bx-xyz-head"><span>Posición (px)</span></div>
+                <div class="bx-xyz-grid">
+                  <label class="bx-axis-field"><span class="bx-axis-tag is-x">X</span><input type="number" step="0.5" id="bx-pos-x" class="bx-num-input" data-vk-mode="decimal" /></label>
+                  <label class="bx-axis-field"><span class="bx-axis-tag is-y">Y</span><input type="number" step="0.5" id="bx-pos-y" class="bx-num-input" data-vk-mode="decimal" /></label>
+                  <label class="bx-axis-field"><span class="bx-axis-tag is-z">Z</span><input type="number" step="0.5" id="bx-pos-z" class="bx-num-input" data-vk-mode="decimal" /></label>
+                </div>
+              </div>
+
+              <div id="bx-size-wrap" class="bx-xyz-group">
+                <div class="bx-xyz-head"><span>Tamaño (px)</span></div>
+                <div class="bx-xyz-grid">
+                  <label class="bx-axis-field"><span class="bx-axis-tag is-x">X</span><input type="number" min="0.25" step="0.5" id="bx-size-x" class="bx-num-input" data-vk-mode="decimal" /></label>
+                  <label class="bx-axis-field"><span class="bx-axis-tag is-y">Y</span><input type="number" min="0.25" step="0.5" id="bx-size-y" class="bx-num-input" data-vk-mode="decimal" /></label>
+                  <label class="bx-axis-field"><span class="bx-axis-tag is-z">Z</span><input type="number" min="0.25" step="0.5" id="bx-size-z" class="bx-num-input" data-vk-mode="decimal" /></label>
+                </div>
+              </div>
+
+              <div class="bx-xyz-group">
+                <div class="bx-xyz-head">
+                  <span>Pivote (px)</span>
+                  <button type="button" id="btn-bx-center-pivot" class="bx-btn is-sm">Centrar</button>
+                </div>
+                <div class="bx-xyz-grid">
+                  <label class="bx-axis-field"><span class="bx-axis-tag is-x">X</span><input type="number" step="0.5" id="bx-piv-x" class="bx-num-input" data-vk-mode="decimal" /></label>
+                  <label class="bx-axis-field"><span class="bx-axis-tag is-y">Y</span><input type="number" step="0.5" id="bx-piv-y" class="bx-num-input" data-vk-mode="decimal" /></label>
+                  <label class="bx-axis-field"><span class="bx-axis-tag is-z">Z</span><input type="number" step="0.5" id="bx-piv-z" class="bx-num-input" data-vk-mode="decimal" /></label>
+                </div>
+              </div>
+
+              <div class="bx-xyz-group">
+                <div class="bx-xyz-head"><span>Rotación (°)</span></div>
+                <div class="bx-xyz-grid">
+                  <label class="bx-axis-field"><span class="bx-axis-tag is-x">X</span><input type="number" step="5" id="bx-rot-x" class="bx-num-input" data-vk-mode="decimal" /></label>
+                  <label class="bx-axis-field"><span class="bx-axis-tag is-y">Y</span><input type="number" step="5" id="bx-rot-y" class="bx-num-input" data-vk-mode="decimal" /></label>
+                  <label class="bx-axis-field"><span class="bx-axis-tag is-z">Z</span><input type="number" step="5" id="bx-rot-z" class="bx-num-input" data-vk-mode="decimal" /></label>
+                </div>
+              </div>
+
+              <div id="bx-cube-extra-row" class="bx-inline-2">
+                <label class="bx-field-row">
+                  <span>Inflar</span>
+                  <input type="number" step="0.1" id="bx-inflate" class="bx-num-input" style="width:60px;height:27px;border:1px solid var(--border-strong);border-radius:6px;background:var(--bg-elev);" data-vk-mode="decimal" />
+                </label>
+                <label class="bx-check-row">
+                  <input type="checkbox" id="bx-mirror-uv" />
+                  <span>Espejo UV</span>
+                </label>
+              </div>
+            </div>
+          </section>
+
+          <!-- Pintura & Textura UV -->
+          <section id="bx-paint-section" class="bx-panel-section">
+            <div class="bx-section-head">
+              <h2 class="bx-section-title">Textura y color</h2>
+              <select id="boxel-tex-size" class="bx-select" aria-label="Resolución de textura">
+                <option value="32">32×32</option>
+                <option value="64" selected>64×64</option>
+                <option value="128">128×128</option>
+              </select>
+            </div>
+
+            <div class="bx-color-row">
+              <input
+                type="color"
+                id="boxel-color-picker"
+                class="bx-color-picker"
+                value="#f59e0b"
+                aria-label="Selector de color"
+              />
+              <input
+                type="text"
+                id="boxel-color-hex"
+                class="bx-hex-input"
+                maxlength="7"
+                value="#F59E0B"
+                spellcheck="false"
+                data-vk-mode="hex"
+                data-vk-label="Color HEX"
+                aria-label="Código HEX"
+              />
+              <button type="button" id="btn-boxel-add-palette" class="bx-btn is-sm" title="Guardar color actual en la paleta">
+                + Guardar
+              </button>
+            </div>
+
+            <div id="boxel-palette-grid" class="boxel-palette-grid" aria-label="Paleta de colores"></div>
+
+            <div class="bx-brush-row" aria-label="Tamaño de pincel">
+              <button type="button" class="bx-btn is-sm is-active" data-brush-size="1">1 px</button>
+              <button type="button" class="bx-btn is-sm" data-brush-size="2">2 px</button>
+              <button type="button" class="bx-btn is-sm" data-brush-size="3">3 px</button>
+            </div>
+
+            <div class="bx-inline-2">
+              <button type="button" id="btn-bx-fill-cube" class="bx-btn is-sm" title="Rellenar cubo seleccionado con el color activo">Pintar cubo</button>
+              <button type="button" id="btn-bx-pack-uv" class="bx-btn is-sm" title="Reordenar UVs automáticas sin superposición">Auto Box-UV</button>
+            </div>
+
+            <div class="bx-tex-preview-wrap" title="Pinta aquí directamente en 2D o sobre el modelo 3D">
+              <canvas id="boxel-tex-canvas" class="bx-tex-canvas" width="64" height="64"></canvas>
+            </div>
+          </section>
+
+          <!-- Estadísticas e Importar/Studio -->
+          <section class="bx-panel-section">
+            <h2 class="bx-section-title">Proyecto</h2>
+            <div class="bx-stats-grid">
+              <div>
+                <span>Cubos</span>
+                <strong id="boxel-stats-cubes">0</strong>
+              </div>
+              <div>
+                <span>Grupos</span>
+                <strong id="boxel-stats-groups">0</strong>
+              </div>
+              <div>
+                <span>Textura</span>
+                <strong id="boxel-stats-tex">64×64</strong>
+              </div>
+            </div>
+
+            <div class="bx-action-stack">
+              <input type="file" id="boxel-import-input" accept=".bbmodel,.madeboxel,.vox,.json" hidden />
+              <button type="button" id="btn-boxel-import" class="bx-btn is-full">Importar .bbmodel / .vox / .madeboxel</button>
+              <button type="button" id="btn-boxel-send-studio" class="bx-btn is-full is-primary">Enviar copia a Studio 3D</button>
+              <button type="button" id="btn-boxel-clear" class="bx-btn is-full is-danger">Limpiar todo</button>
+            </div>
+          </section>
+        </aside>
+      </div>
+
+      <div id="boxel-toast" class="hub-toast" role="status" aria-live="polite" hidden></div>
+    </div>
+
+    <!-- Modal: Exportar Boxel -->
+    <div id="boxel-export-modal" class="hub-modal" role="dialog" aria-modal="true" aria-labelledby="boxel-export-title" hidden>
+      <div class="hub-modal-card">
+        <div class="hub-modal-head">
+          <h2 id="boxel-export-title">Exportar modelo Boxel</h2>
+          <button type="button" class="modal-close-btn" data-close-boxel-modal="boxel-export-modal" aria-label="Cerrar">&times;</button>
+        </div>
+
+        <div class="export-choice-list">
+          <button type="button" id="btn-boxel-exp-bbmodel" class="export-choice-btn">
+            <div>
+              <strong>Modelo Blockbench (.bbmodel)</strong>
+              <small>Compatible con Blockbench: cubos, grupos, pivotes, Box UV y textura PNG</small>
+            </div>
+            <span class="export-ext-tag">.bbmodel</span>
+          </button>
+
+          <button type="button" id="btn-boxel-exp-madeboxel" class="export-choice-btn">
+            <div>
+              <strong>Proyecto nativo Made Boxel</strong>
+              <small>Guarda cubos, jerarquía, paleta y textura para seguir editando</small>
+            </div>
+            <span class="export-ext-tag">.madeboxel</span>
+          </button>
+
+          <button type="button" id="btn-boxel-exp-glb" class="export-choice-btn">
+            <div>
+              <strong>Modelo 3D binario (GLB)</strong>
+              <small>Malla y textura pixel-art empaquetadas para juegos y motores</small>
+            </div>
+            <span class="export-ext-tag">.glb</span>
+          </button>
+
+          <button type="button" id="btn-boxel-exp-gltf" class="export-choice-btn">
+            <div>
+              <strong>Modelo 3D JSON (glTF)</strong>
+              <small>Formato estándar glTF compatible con Blender y visores web</small>
+            </div>
+            <span class="export-ext-tag">.gltf</span>
+          </button>
+
+          <button type="button" id="btn-boxel-exp-obj" class="export-choice-btn">
+            <div>
+              <strong>Malla Wavefront (OBJ)</strong>
+              <small>Geometría de cubos lista para edición externa</small>
+            </div>
+            <span class="export-ext-tag">.obj</span>
+          </button>
+
+          <button type="button" id="btn-boxel-exp-png" class="export-choice-btn">
+            <div>
+              <strong>Captura HD (1920×1080)</strong>
+              <small>Render instantáneo en formato PNG</small>
+            </div>
+            <span class="export-ext-tag">.png</span>
+          </button>
+        </div>
+
+        <div class="hub-modal-foot">
+          <button type="button" class="bx-btn" data-close-boxel-modal="boxel-export-modal">Cerrar</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal: Confirmar limpiar todo -->
+    <div id="boxel-clear-modal" class="hub-modal" role="dialog" aria-modal="true" aria-labelledby="boxel-clear-title" hidden>
+      <div class="hub-modal-card">
+        <div class="hub-modal-head">
+          <h2 id="boxel-clear-title">Limpiar proyecto Boxel</h2>
+          <button type="button" class="modal-close-btn" data-close-boxel-modal="boxel-clear-modal" aria-label="Cerrar">&times;</button>
+        </div>
+        <p class="bx-modal-desc">
+          ¿Seguro que quieres eliminar todos los cubos y grupos actuales? Podrás deshacerlo justo después con Ctrl+Z o el botón Deshacer.
+        </p>
+        <div class="hub-modal-foot">
+          <button type="button" class="bx-btn" data-close-boxel-modal="boxel-clear-modal">Cancelar</button>
+          <button type="button" id="btn-boxel-confirm-clear" class="bx-btn is-danger">Limpiar todo</button>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="./pages/boxel.js"></script>
+  </body>
+</html>

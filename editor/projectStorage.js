@@ -7,6 +7,17 @@ const DB_NAME = 'made3d_studio_db';
 const DB_VERSION = 1;
 const STORE_NAME = 'projects';
 const ACTIVE_PROJECT_KEY = 'made3d_active_project_id';
+const ACTIVE_BOXEL_PROJECT_KEY = 'made3d_active_boxel_project_id';
+
+export function normalizeProjectEditorType(raw) {
+  return String(raw || '').trim().toLowerCase() === 'boxel' ? 'boxel' : 'studio';
+}
+
+function resolveActiveProjectKey(editorType = 'studio') {
+  return normalizeProjectEditorType(editorType) === 'boxel'
+    ? ACTIVE_BOXEL_PROJECT_KEY
+    : ACTIVE_PROJECT_KEY;
+}
 
 let _dbPromise = null;
 
@@ -32,25 +43,27 @@ function openDatabase() {
   return _dbPromise;
 }
 
-export function generateProjectId() {
+export function generateProjectId(editorType = 'studio') {
+  const prefix = normalizeProjectEditorType(editorType) === 'boxel' ? 'boxel' : 'proj';
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return `proj_${crypto.randomUUID()}`;
+    return `${prefix}_${crypto.randomUUID()}`;
   }
-  return `proj_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
 }
 
-export function getActiveProjectId() {
+export function getActiveProjectId(editorType = 'studio') {
   try {
-    return localStorage.getItem(ACTIVE_PROJECT_KEY) || '';
+    return localStorage.getItem(resolveActiveProjectKey(editorType)) || '';
   } catch (_) {
     return '';
   }
 }
 
-export function setActiveProjectId(id) {
+export function setActiveProjectId(id, editorType = 'studio') {
+  const key = resolveActiveProjectKey(editorType);
   try {
-    if (id) localStorage.setItem(ACTIVE_PROJECT_KEY, String(id));
-    else localStorage.removeItem(ACTIVE_PROJECT_KEY);
+    if (id) localStorage.setItem(key, String(id));
+    else localStorage.removeItem(key);
   } catch (_) {
     /* ignore */
   }
@@ -115,14 +128,18 @@ export function formatRelativeTime(timestamp) {
   }
 }
 
-export async function listProjects() {
+export async function listProjects({ editorType = null } = {}) {
   const db = await openDatabase();
+  const targetType = editorType ? normalizeProjectEditorType(editorType) : null;
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readonly');
     const store = tx.objectStore(STORE_NAME);
     const req = store.getAll();
     req.onsuccess = () => {
-      const rows = Array.isArray(req.result) ? req.result : [];
+      let rows = Array.isArray(req.result) ? req.result : [];
+      if (targetType) {
+        rows = rows.filter((row) => normalizeProjectEditorType(row?.editorType) === targetType);
+      }
       rows.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
       resolve(rows);
     };
@@ -148,8 +165,10 @@ export async function saveProject(record, { requestFolderPermission = false, ski
   }
   const db = await openDatabase();
   const now = Date.now();
+  const editorType = normalizeProjectEditorType(record.editorType);
   const clean = {
     id: String(record.id),
+    editorType,
     name: String(record.name || 'Proyecto sin título').trim() || 'Proyecto sin título',
     createdAt: Number(record.createdAt) || now,
     updatedAt: Number(record.updatedAt) || now,
@@ -158,6 +177,7 @@ export async function saveProject(record, { requestFolderPermission = false, ski
     clipCount: Math.max(0, Number(record.clipCount) || 0),
     template: record.template || null,
     sceneData: record.sceneData || null,
+    boxelData: editorType === 'boxel' ? record.boxelData || null : record.boxelData || null,
     sizeBytes: 0,
   };
   clean.sizeBytes = estimateProjectBytes(clean);
@@ -177,24 +197,32 @@ export async function saveProject(record, { requestFolderPermission = false, ski
 }
 
 export async function createProject({
-  id = generateProjectId(),
+  editorType = 'studio',
+  id = '',
   name = '',
   thumbnail = null,
   sceneData = null,
+  boxelData = null,
   objectCount = 0,
   clipCount = 0,
   template = null,
   requestFolderPermission = false,
 } = {}) {
+  const normalizedType = normalizeProjectEditorType(editorType);
+  const resolvedId = id || generateProjectId(normalizedType);
   let finalName = String(name || '').trim();
   if (!finalName) {
-    const existing = await listProjects().catch(() => []);
-    finalName = `Proyecto ${existing.length + 1}`;
+    const existing = await listProjects({ editorType: normalizedType }).catch(() => []);
+    finalName =
+      normalizedType === 'boxel'
+        ? `Boxel ${existing.length + 1}`
+        : `Proyecto ${existing.length + 1}`;
   }
   const now = Date.now();
   return saveProject(
     {
-      id,
+      id: resolvedId,
+      editorType: normalizedType,
       name: finalName,
       createdAt: now,
       updatedAt: now,
@@ -203,6 +231,7 @@ export async function createProject({
       clipCount,
       template,
       sceneData,
+      boxelData,
     },
     { requestFolderPermission }
   );
@@ -223,45 +252,54 @@ export async function renameProject(id, nextName) {
 export async function duplicateProject(id) {
   const existing = await getProject(id);
   if (!existing) throw new Error('Proyecto no encontrado.');
+  const editorType = normalizeProjectEditorType(existing.editorType);
   const now = Date.now();
-  const copyData = existing.sceneData
-    ? typeof structuredClone === 'function'
-      ? structuredClone(existing.sceneData)
-      : JSON.parse(JSON.stringify(existing.sceneData))
-    : null;
+  const cloneVal = (v) =>
+    v
+      ? typeof structuredClone === 'function'
+        ? structuredClone(v)
+        : JSON.parse(JSON.stringify(v))
+      : null;
   return saveProject({
     ...existing,
-    id: generateProjectId(),
+    editorType,
+    id: generateProjectId(editorType),
     name: `${existing.name} (copia)`,
     createdAt: now,
     updatedAt: now,
-    sceneData: copyData,
+    sceneData: cloneVal(existing.sceneData),
+    boxelData: cloneVal(existing.boxelData),
   });
 }
 
 export async function deleteProject(id) {
   if (!id) return false;
+  const existing = await getProject(id).catch(() => null);
+  const editorType = existing ? normalizeProjectEditorType(existing.editorType) : null;
   const db = await openDatabase();
   const deleted = await new Promise((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readwrite');
     const store = tx.objectStore(STORE_NAME);
     const req = store.delete(id);
     req.onsuccess = () => {
-      if (getActiveProjectId() === id) {
-        setActiveProjectId('');
+      if (getActiveProjectId('studio') === id) {
+        setActiveProjectId('', 'studio');
+      }
+      if (getActiveProjectId('boxel') === id) {
+        setActiveProjectId('', 'boxel');
       }
       resolve(true);
     };
     req.onerror = () => reject(req.error || new Error('No se pudo eliminar el proyecto.'));
   });
   if (deleted) {
-    void removeProjectFromDeviceFolder(id);
+    void removeProjectFromDeviceFolder(id, { editorType });
   }
   return deleted;
 }
 
-export async function getStorageSummary() {
-  const projects = await listProjects();
+export async function getStorageSummary({ editorType = null } = {}) {
+  const projects = await listProjects({ editorType });
   let totalBytes = 0;
   for (const p of projects) totalBytes += Number(p.sizeBytes) || 0;
   return { count: projects.length, totalBytes };

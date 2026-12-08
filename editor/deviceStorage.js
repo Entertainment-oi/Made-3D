@@ -3,6 +3,7 @@ import { ensureJsonSerializableSceneData } from './project/serializer/buffers.js
 export const STORAGE_PREFS_KEY = 'made3d_storage_mode_v1';
 export const REQUIRED_STORAGE_FOLDERS = Object.freeze([
   'proyectos',
+  'boxel',
   'controles',
   'exportaciones',
 ]);
@@ -22,11 +23,13 @@ export function createDefaultStoragePreferences() {
     lastSyncAt: 0,
     subfolders: {
       proyectos: false,
+      boxel: false,
       controles: false,
       exportaciones: false,
     },
     subfolderStatuses: {
       proyectos: 'pending',
+      boxel: 'pending',
       controles: 'pending',
       exportaciones: 'pending',
     },
@@ -182,11 +185,23 @@ export function sanitizeStorageFilename(rawName, fallback = 'archivo') {
   return cleaned.slice(0, 140);
 }
 
+export function isBoxelRecord(projectOrType) {
+  if (typeof projectOrType === 'string') {
+    return projectOrType.trim().toLowerCase() === 'boxel';
+  }
+  return String(projectOrType?.editorType || '').trim().toLowerCase() === 'boxel';
+}
+
+export function resolveProjectSubfolder(projectOrType) {
+  return isBoxelRecord(projectOrType) ? 'boxel' : 'proyectos';
+}
+
 export function buildProjectStorageFilename(project) {
   const safeId = sanitizeStorageId(project?.id) || 'sin_id';
   const rawName = String(project?.name || 'proyecto').trim() || 'proyecto';
   const base = sanitizeStorageFilename(rawName, 'proyecto').slice(0, 80);
-  return `${base}__${safeId}.made3d`;
+  const ext = isBoxelRecord(project) ? 'madeboxel' : 'made3d';
+  return `${base}__${safeId}.${ext}`;
 }
 
 function openHandleDatabase() {
@@ -282,6 +297,7 @@ export async function inspectAndEnsureSubfolders(rootHandle, { createMissing = t
       folderName: '',
       statuses: {
         proyectos: 'error',
+        boxel: 'error',
         controles: 'error',
         exportaciones: 'error',
       },
@@ -481,6 +497,7 @@ export async function pickDeviceFolderAndPrepare({
       folderName: inspected.folderName || handle.name || 'Carpeta local',
       subfolders: {
         proyectos: inspected.statuses.proyectos !== 'error',
+        boxel: inspected.statuses.boxel !== 'error',
         controles: inspected.statuses.controles !== 'error',
         exportaciones: inspected.statuses.exportaciones !== 'error',
       },
@@ -561,46 +578,59 @@ export async function writeFileInSubfolder(rootHandle, subfolderName, filename, 
   return { subfolder: subfolderName, filename: safeName };
 }
 
-export async function removeProjectFilesById(rootHandle, projectId) {
+export async function removeProjectFilesById(rootHandle, projectId, { editorType = null } = {}) {
   const safeId = sanitizeStorageId(projectId);
   if (!rootHandle || !safeId) return 0;
   let removed = 0;
-  try {
-    const proyectosDir = await rootHandle.getDirectoryHandle('proyectos', { create: false });
-    const suffix = `__${safeId}.made3d`;
-    const matches = [];
-    if (typeof proyectosDir.keys === 'function') {
-      for await (const entryName of proyectosDir.keys()) {
-        if (typeof entryName === 'string' && entryName.endsWith(suffix)) {
-          matches.push(entryName);
+  const targets =
+    editorType === 'boxel'
+      ? [{ folder: 'boxel', suffix: `__${safeId}.madeboxel` }]
+      : editorType === 'studio'
+        ? [{ folder: 'proyectos', suffix: `__${safeId}.made3d` }]
+        : [
+            { folder: 'proyectos', suffix: `__${safeId}.made3d` },
+            { folder: 'boxel', suffix: `__${safeId}.madeboxel` },
+          ];
+
+  for (const { folder, suffix } of targets) {
+    try {
+      const dir = await rootHandle.getDirectoryHandle(folder, { create: false });
+      const matches = [];
+      if (typeof dir.keys === 'function') {
+        for await (const entryName of dir.keys()) {
+          if (typeof entryName === 'string' && entryName.endsWith(suffix)) {
+            matches.push(entryName);
+          }
+        }
+      } else if (typeof dir.entries === 'function') {
+        for await (const [entryName] of dir.entries()) {
+          if (typeof entryName === 'string' && entryName.endsWith(suffix)) {
+            matches.push(entryName);
+          }
         }
       }
-    } else if (typeof proyectosDir.entries === 'function') {
-      for await (const [entryName] of proyectosDir.entries()) {
-        if (typeof entryName === 'string' && entryName.endsWith(suffix)) {
-          matches.push(entryName);
+      for (const name of matches) {
+        if (typeof dir.removeEntry === 'function') {
+          await dir.removeEntry(name);
+          removed++;
         }
       }
+    } catch (_) {
+      /* dir missing or removeEntry unsupported */
     }
-    for (const name of matches) {
-      if (typeof proyectosDir.removeEntry === 'function') {
-        await proyectosDir.removeEntry(name);
-        removed++;
-      }
-    }
-  } catch (_) {
-    /* proyectos dir missing or removeEntry unsupported */
   }
   return removed;
 }
 
 export function serializeProjectForDeviceFile(record) {
+  const boxel = isBoxelRecord(record);
   const payload = {
-    format: 'made3d-project',
+    format: boxel ? 'made3d-boxel-project' : 'made3d-project',
     version: 1,
     exportedAt: Date.now(),
     project: {
       id: String(record.id),
+      editorType: boxel ? 'boxel' : 'studio',
       name: record.name || 'Proyecto sin título',
       createdAt: Number(record.createdAt) || Date.now(),
       updatedAt: Number(record.updatedAt) || Date.now(),
@@ -608,7 +638,8 @@ export function serializeProjectForDeviceFile(record) {
       objectCount: Math.max(0, Number(record.objectCount) || 0),
       clipCount: Math.max(0, Number(record.clipCount) || 0),
       template: record.template || null,
-      sceneData: ensureJsonSerializableSceneData(record.sceneData) || null,
+      sceneData: record.sceneData ? ensureJsonSerializableSceneData(record.sceneData) : null,
+      ...(boxel ? { boxelData: record.boxelData || null } : {}),
     },
   };
   return JSON.stringify(payload);
@@ -633,10 +664,12 @@ export async function syncProjectToDeviceFolder(record, options = {}) {
   try {
     const handle = await resolveWritableFolderHandle(options);
     if (!handle) return { ok: false, skipped: true };
-    await removeProjectFilesById(handle, record.id);
+    const editorType = isBoxelRecord(record) ? 'boxel' : 'studio';
+    const subfolder = resolveProjectSubfolder(editorType);
+    await removeProjectFilesById(handle, record.id, { editorType });
     const filename = buildProjectStorageFilename(record);
     const json = serializeProjectForDeviceFile(record);
-    const written = await writeFileInSubfolder(handle, 'proyectos', filename, json);
+    const written = await writeFileInSubfolder(handle, subfolder, filename, json);
     return { ok: true, ...written };
   } catch (err) {
     return { ok: false, error: err?.message || String(err) };
@@ -648,7 +681,9 @@ export async function removeProjectFromDeviceFolder(projectId, options = {}) {
   try {
     const handle = await resolveWritableFolderHandle(options);
     if (!handle) return { ok: false, skipped: true };
-    const removed = await removeProjectFilesById(handle, projectId);
+    const removed = await removeProjectFilesById(handle, projectId, {
+      editorType: options.editorType || null,
+    });
     return { ok: true, removed };
   } catch (err) {
     return { ok: false, error: err?.message || String(err) };
@@ -754,38 +789,54 @@ export async function saveOrDownloadBlob(
   return { savedToFolder: false, downloaded: true, filename };
 }
 
-export async function readProjectsFromDeviceFolder(rootHandle) {
-  if (!rootHandle) return [];
+async function readProjectsFromSubfolder(rootHandle, folderName, ext, forcedType) {
   const imported = [];
   try {
-    const proyectosDir = await rootHandle.getDirectoryHandle('proyectos', { create: false });
+    const dir = await rootHandle.getDirectoryHandle(folderName, { create: false });
     const entries = [];
-    if (typeof proyectosDir.values === 'function') {
-      for await (const entry of proyectosDir.values()) {
+    if (typeof dir.values === 'function') {
+      for await (const entry of dir.values()) {
         entries.push(entry);
       }
-    } else if (typeof proyectosDir.entries === 'function') {
-      for await (const [, entry] of proyectosDir.entries()) {
+    } else if (typeof dir.entries === 'function') {
+      for await (const [, entry] of dir.entries()) {
         entries.push(entry);
       }
     }
     for (const entry of entries) {
       if (!entry || entry.kind !== 'file') continue;
-      if (!String(entry.name || '').toLowerCase().endsWith('.made3d')) continue;
+      if (!String(entry.name || '').toLowerCase().endsWith(ext)) continue;
       try {
         const file = await entry.getFile();
         const text = await file.text();
         const parsed = JSON.parse(text);
-        if (parsed?.format !== 'made3d-project' || !parsed?.project) continue;
+        const validFmt =
+          parsed?.format === 'made3d-project' || parsed?.format === 'made3d-boxel-project';
+        if (!validFmt || !parsed?.project) continue;
         const p = parsed.project;
         if (!p.id && !p.name) continue;
-        imported.push(p);
+        imported.push({
+          ...p,
+          editorType: forcedType,
+        });
       } catch (_) {
         /* ignore malformed project file */
       }
     }
   } catch (_) {
-    /* proyectos dir absent */
+    /* folder absent */
+  }
+  return imported;
+}
+
+export async function readProjectsFromDeviceFolder(rootHandle, { editorType = null } = {}) {
+  if (!rootHandle) return [];
+  const imported = [];
+  if (!editorType || editorType === 'studio') {
+    imported.push(...(await readProjectsFromSubfolder(rootHandle, 'proyectos', '.made3d', 'studio')));
+  }
+  if (!editorType || editorType === 'boxel') {
+    imported.push(...(await readProjectsFromSubfolder(rootHandle, 'boxel', '.madeboxel', 'boxel')));
   }
   return imported;
 }
@@ -868,6 +919,7 @@ export async function syncAllExistingToDeviceFolder({
       lastSyncAt: Date.now(),
       subfolders: {
         proyectos: inspected.statuses.proyectos !== 'error',
+        boxel: inspected.statuses.boxel !== 'error',
         controles: inspected.statuses.controles !== 'error',
         exportaciones: inspected.statuses.exportaciones !== 'error',
       },

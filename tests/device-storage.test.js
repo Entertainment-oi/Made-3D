@@ -147,7 +147,7 @@ test('storage preferences default to browser and persist folder mode safely', ()
     {
       mode: 'folder',
       folderName: 'MiCarpeta3D',
-      subfolders: { proyectos: true, controles: true, exportaciones: true },
+      subfolders: { proyectos: true, boxel: true, controles: true, exportaciones: true },
     },
     mem
   );
@@ -155,6 +155,7 @@ test('storage preferences default to browser and persist folder mode safely', ()
   assert.equal(updated.folderName, 'MiCarpeta3D');
   assert.deepEqual(readStoragePreferences(mem).subfolders, {
     proyectos: true,
+    boxel: true,
     controles: true,
     exportaciones: true,
   });
@@ -179,9 +180,10 @@ test('inspectAndEnsureSubfolders detects existing folders and creates missing on
   assert.equal(result.ok, true);
   assert.equal(result.statuses.exportaciones, 'existing');
   assert.equal(result.statuses.proyectos, 'created');
+  assert.equal(result.statuses.boxel, 'created');
   assert.equal(result.statuses.controles, 'created');
   assert.deepEqual(result.existing, ['exportaciones']);
-  assert.deepEqual(result.created, ['proyectos', 'controles']);
+  assert.deepEqual(result.created, ['proyectos', 'boxel', 'controles']);
 
   for (const sub of REQUIRED_STORAGE_FOLDERS) {
     assert.equal(root._dirs.has(sub), true);
@@ -201,7 +203,7 @@ test('pickDeviceFolderAndPrepare sets folder mode and creates required subfolder
   assert.equal(res.ok, true);
   assert.equal(res.folderName, 'MisProyectos3D');
   assert.equal(readStoragePreferences(mem).mode, 'folder');
-  assert.deepEqual(res.created, ['proyectos', 'controles', 'exportaciones']);
+  assert.deepEqual(res.created, ['proyectos', 'boxel', 'controles', 'exportaciones']);
 });
 
 test('projects, controls, and exports write into their respective subfolders', async () => {
@@ -284,8 +286,72 @@ test('syncAllExistingToDeviceFolder pushes all projects and both control modes a
   assert.equal(res.writtenProjects, 2);
   assert.equal(res.writtenControls, 2);
   assert.equal(root._dirs.get('proyectos')._files.size, 2);
+  assert.equal(root._dirs.get('boxel')._files.size, 0);
   assert.equal(root._dirs.get('controles')._files.size, 2);
   assert.equal(root._dirs.has('exportaciones'), true);
+});
+
+test('Studio and Boxel projects sync into isolated subfolders (proyectos/ vs boxel/) without mixing', async () => {
+  const mem = createMemoryStorage();
+  const root = createMockDirectoryHandle('WorkspaceSeparated');
+  writeStoragePreferences({ mode: 'folder', folderName: 'WorkspaceSeparated' }, mem);
+
+  const studioProj = {
+    id: 'studio_1',
+    name: 'Torre',
+    editorType: 'studio',
+    createdAt: 1000,
+    updatedAt: 2000,
+    objectCount: 3,
+    clipCount: 0,
+    sceneData: { nodes: [] },
+  };
+  const boxelProj = {
+    id: 'boxel_1',
+    name: 'Torre',
+    editorType: 'boxel',
+    createdAt: 1000,
+    updatedAt: 3000,
+    objectCount: 12,
+    clipCount: 0,
+    boxelData: { format: 'made3d-boxel-data', version: 1, sizeX: 16, sizeY: 16, sizeZ: 16, voxels: [[1, 0, 1, 0xff5500]] },
+  };
+
+  assert.equal(buildProjectStorageFilename(studioProj), 'Torre__studio_1.made3d');
+  assert.equal(buildProjectStorageFilename(boxelProj), 'Torre__boxel_1.madeboxel');
+
+  const studioSync = await syncProjectToDeviceFolder(studioProj, { rootHandle: root, storage: mem });
+  const boxelSync = await syncProjectToDeviceFolder(boxelProj, { rootHandle: root, storage: mem });
+  assert.equal(studioSync.ok, true);
+  assert.equal(studioSync.subfolder, 'proyectos');
+  assert.equal(boxelSync.ok, true);
+  assert.equal(boxelSync.subfolder, 'boxel');
+
+  assert.equal(root._dirs.get('proyectos')._files.has('Torre__studio_1.made3d'), true);
+  assert.equal(root._dirs.get('proyectos')._files.has('Torre__boxel_1.madeboxel'), false);
+  assert.equal(root._dirs.get('boxel')._files.has('Torre__boxel_1.madeboxel'), true);
+  assert.equal(root._dirs.get('boxel')._files.has('Torre__studio_1.made3d'), false);
+
+  const studioLoaded = await readProjectsFromDeviceFolder(root, { editorType: 'studio' });
+  const boxelLoaded = await readProjectsFromDeviceFolder(root, { editorType: 'boxel' });
+  const allLoaded = await readProjectsFromDeviceFolder(root);
+  assert.equal(studioLoaded.length, 1);
+  assert.equal(studioLoaded[0].id, 'studio_1');
+  assert.equal(studioLoaded[0].editorType, 'studio');
+  assert.equal(boxelLoaded.length, 1);
+  assert.equal(boxelLoaded[0].id, 'boxel_1');
+  assert.equal(boxelLoaded[0].editorType, 'boxel');
+  assert.equal(allLoaded.length, 2);
+
+  // Removing Boxel project leaves Studio project untouched
+  const delBoxel = await removeProjectFromDeviceFolder('boxel_1', {
+    editorType: 'boxel',
+    rootHandle: root,
+    storage: mem,
+  });
+  assert.equal(delBoxel.ok, true);
+  assert.equal(root._dirs.get('boxel')._files.size, 0);
+  assert.equal(root._dirs.get('proyectos')._files.size, 1);
 });
 
 test('cross-origin iframe blocks showDirectoryPicker cleanly without throwing SecurityError', async () => {
@@ -520,7 +586,7 @@ test('ensureInitialStoragePrompt asks unconfigured users, highlights folder as R
   assert.match(modal1.innerHTML, /Recomendado/);
   assert.match(modal1.innerHTML, /Por qué es mejor guardarlo en una carpeta/);
   assert.equal(/pestaña nueva/i.test(modal1.innerHTML), false);
-  assert.match(modal1.innerHTML, /proyectos\/.*controles\/.*exportaciones\//);
+  assert.match(modal1.innerHTML, /proyectos\/.*boxel\/.*controles\/.*exportaciones\//);
 
   await modal1.querySelector('#btn-initial-storage-browser').trigger('click');
   assert.equal(modal1.hidden, true);

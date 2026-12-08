@@ -250,7 +250,7 @@
           <img class="hub-logo" src="./public/icon.svg" alt="Made3D Studio Beta" />
           <div class="hub-brand-text">
             <span class="hub-title">Made3D Studio <span class="brand-beta-badge">Beta</span></span>
-            <span class="hub-subtitle">Gestor de proyectos</span>
+            <span id="hub-subtitle" class="hub-subtitle">Gestor de proyectos</span>
           </div>
         </div>
 
@@ -317,7 +317,7 @@
             id="project-import-input"
             class="sr-only"
             multiple
-            accept=".glb,.gltf,.prisma,.prisma3d,.proj,.pclip,.pobject,.meta,.drc,.obj,.zip,.made3d,.json,.bin,.mtl,.ktx2,.png,.jpg,.jpeg,.webp"
+            accept=".glb,.gltf,.prisma,.prisma3d,.proj,.pclip,.pobject,.meta,.drc,.obj,.zip,.made3d,.madeboxel,.bbmodel,.vox,.json,.bin,.mtl,.ktx2,.png,.jpg,.jpeg,.webp"
           />
         </div>
       </header>
@@ -374,8 +374,8 @@
     <!-- Overlay arrastrar y soltar -->
     <div id="drop-overlay" class="drop-overlay" hidden>
       <div class="drop-card">
-        <h2>Suelta para importar en proyectos</h2>
-        <p>Acepta modelos 3D (.glb, .gltf, .prisma, .drc, .obj, .zip) y copias de proyecto (.made3d, .json).</p>
+        <h2 id="drop-card-title">Suelta para importar en proyectos</h2>
+        <p id="drop-card-desc">Acepta modelos 3D (.glb, .gltf, .prisma, .drc, .obj, .zip), Blockbench/vóxel (.bbmodel, .vox, .madeboxel) y proyectos (.made3d, .json).</p>
       </div>
     </div>
 
@@ -418,11 +418,29 @@
               <small>Modelo humanoide con esqueleto IK de prueba</small>
             </button>
           </div>
+          <div class="template-grid" id="template-grid-boxel" hidden>
+            <button type="button" class="template-option is-active" data-template="voxel-pedestal">
+              <strong>Personaje articulado</strong>
+              <small>Cabeza, torso y extremidades con pivotes listos para rotar</small>
+            </button>
+            <button type="button" class="template-option" data-template="voxel-empty">
+              <strong>Lienzo vacío</strong>
+              <small>Base limpia para añadir cubos, grupos y texturas desde cero</small>
+            </button>
+            <button type="button" class="template-option" data-template="voxel-compact">
+              <strong>Bloque 16×16×16</strong>
+              <small>Cubo estándar con Box-UV lista para pixel-art</small>
+            </button>
+            <button type="button" class="template-option" data-template="voxel-large">
+              <strong>Espada modular</strong>
+              <small>Prop estilo Blockbench con cubos y pivotes angulados</small>
+            </button>
+          </div>
         </div>
 
         <label class="check-inline">
           <input type="checkbox" id="new-project-open-now" checked />
-          <span>Abrir en el estudio al crear</span>
+          <span id="new-open-now-label">Abrir en el estudio al crear</span>
         </label>
 
         <div class="hub-modal-foot">
@@ -471,10 +489,10 @@
         <div class="export-choice-list">
           <button type="button" id="btn-export-made3d" class="export-choice-btn">
             <div>
-              <strong>Proyecto completo de Made3D</strong>
-              <small>Conserva materiales, luces, subdivisión, rig, cámaras y vista previa</small>
+              <strong id="export-made3d-title">Proyecto completo de Made3D</strong>
+              <small id="export-made3d-desc">Conserva materiales, luces, subdivisión, rig, cámaras y vista previa</small>
             </div>
-            <span class="export-ext-tag">.made3d</span>
+            <span id="export-made3d-ext" class="export-ext-tag">.made3d</span>
           </button>
 
           <button type="button" id="btn-export-glb" class="export-choice-btn">

@@ -2,6 +2,7 @@ import {
   listProjects,
   saveProject,
   getActiveProjectId,
+  normalizeProjectEditorType,
   formatBytes,
 } from '../projectStorage.js';
 import {
@@ -9,12 +10,14 @@ import {
   getDeviceStorageStatus,
   readProjectsFromDeviceFolder,
 } from '../deviceStorage.js';
+import { readActiveEditorMode } from '../ui/editorModePreferences.js';
 import {
   ui,
   state,
   hubActions,
   createSvgIcon,
   showToast,
+  syncHubEditorModeUI,
   openProjectInStudio,
   getFilteredAndSortedProjects,
   buildCardMetaText,
@@ -25,12 +28,21 @@ export function renderStats() {
   const total = state.projects.length;
   let totalBytes = 0;
   for (const p of state.projects) totalBytes += Number(p.sizeBytes) || 0;
-  const label = total === 1 ? '1 proyecto' : `${total} proyectos`;
+  const isBoxel = state.editorMode === 'boxel';
+  const label = isBoxel
+    ? total === 1
+      ? '1 proyecto Boxel'
+      : `${total} proyectos Boxel`
+    : total === 1
+      ? '1 proyecto'
+      : `${total} proyectos`;
   ui.stats.textContent = `${label} · ${formatBytes(totalBytes)}`;
 }
 
 export function createProjectCard(project) {
   const isActive = project.id === state.activeId;
+  const projectType = normalizeProjectEditorType(project.editorType);
+  const isBoxel = projectType === 'boxel';
 
   const card = document.createElement('article');
   card.className = `project-card${isActive ? ' is-active-project' : ''}`;
@@ -40,8 +52,10 @@ export function createProjectCard(project) {
   const thumbBtn = document.createElement('button');
   thumbBtn.type = 'button';
   thumbBtn.className = 'project-thumb-btn';
-  thumbBtn.title = `Abrir "${project.name}" en el estudio`;
-  thumbBtn.addEventListener('click', () => openProjectInStudio(project.id));
+  thumbBtn.title = isBoxel
+    ? `Abrir "${project.name}" en Made Boxel`
+    : `Abrir "${project.name}" en el estudio`;
+  thumbBtn.addEventListener('click', () => openProjectInStudio(project.id, projectType));
 
   if (project.thumbnail) {
     const img = document.createElement('img');
@@ -77,7 +91,7 @@ export function createProjectCard(project) {
   hover.className = 'project-thumb-hover';
   const openTag = document.createElement('span');
   openTag.className = 'project-thumb-open-tag';
-  openTag.textContent = 'Abrir en estudio';
+  openTag.textContent = isBoxel ? 'Abrir en Boxel' : 'Abrir en estudio';
   hover.appendChild(openTag);
   thumbBtn.appendChild(hover);
 
@@ -109,7 +123,7 @@ export function createProjectCard(project) {
   btnOpen.type = 'button';
   btnOpen.className = 'card-open-btn';
   btnOpen.textContent = 'Abrir';
-  btnOpen.addEventListener('click', () => openProjectInStudio(project.id));
+  btnOpen.addEventListener('click', () => openProjectInStudio(project.id, projectType));
 
   const btnRename = document.createElement('button');
   btnRename.type = 'button';
@@ -140,7 +154,9 @@ export function createProjectCard(project) {
   const btnExport = document.createElement('button');
   btnExport.type = 'button';
   btnExport.className = 'card-icon-btn';
-  btnExport.title = 'Exportar proyecto (.made3d / .glb / .gltf)';
+  btnExport.title = isBoxel
+    ? 'Exportar modelo (.madeboxel / .glb / .gltf)'
+    : 'Exportar proyecto (.made3d / .glb / .gltf)';
   btnExport.setAttribute('aria-label', `Exportar ${project.name}`);
   btnExport.appendChild(
     createSvgIcon([
@@ -179,7 +195,9 @@ export function createProjectCard(project) {
 }
 
 export function renderProjects() {
-  state.activeId = getActiveProjectId();
+  state.editorMode = readActiveEditorMode();
+  state.activeId = getActiveProjectId(state.editorMode);
+  syncHubEditorModeUI();
   renderStats();
 
   const items = getFilteredAndSortedProjects();
@@ -188,10 +206,17 @@ export function renderProjects() {
   if (items.length === 0) {
     ui.empty.hidden = false;
     const isFiltering = state.searchQuery.trim().length > 0 && state.projects.length > 0;
-    ui.emptyTitle.textContent = isFiltering ? 'Sin coincidencias' : 'No hay proyectos guardados';
+    const isBoxel = state.editorMode === 'boxel';
+    ui.emptyTitle.textContent = isFiltering
+      ? 'Sin coincidencias'
+      : isBoxel
+        ? 'No hay proyectos Boxel guardados'
+        : 'No hay proyectos guardados';
     ui.emptyDesc.textContent = isFiltering
       ? `No se encontró ningún proyecto con "${state.searchQuery.trim()}".`
-      : 'Crea un proyecto nuevo o importa un modelo (.glb, .gltf, .obj, .zip) o proyecto (.made3d) para empezar.';
+      : isBoxel
+        ? 'Crea un modelo Boxel nuevo o importa un archivo (.madeboxel, .vox) para empezar. Tus proyectos de Studio siguen separados.'
+        : 'Crea un proyecto nuevo o importa un modelo (.glb, .gltf, .obj, .zip) o proyecto (.made3d) para empezar.';
     return;
   }
 
@@ -205,11 +230,15 @@ export function renderProjects() {
 
 export async function refreshProjects() {
   try {
-    state.projects = await listProjects();
+    state.editorMode = readActiveEditorMode();
+    syncHubEditorModeUI();
+    state.projects = await listProjects({ editorType: state.editorMode });
     if (readStoragePreferences().mode === 'folder') {
       const status = await getDeviceStorageStatus({ requestPermission: false }).catch(() => null);
       if (status?.permission === 'granted' && status?.handle) {
-        const folderProjects = await readProjectsFromDeviceFolder(status.handle);
+        const folderProjects = await readProjectsFromDeviceFolder(status.handle, {
+          editorType: state.editorMode,
+        });
         const knownIds = new Set(state.projects.map((p) => p.id));
         let importedAny = false;
         for (const fp of folderProjects) {
@@ -220,7 +249,7 @@ export async function refreshProjects() {
           }
         }
         if (importedAny) {
-          state.projects = await listProjects();
+          state.projects = await listProjects({ editorType: state.editorMode });
         }
       }
     }

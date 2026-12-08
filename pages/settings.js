@@ -16,6 +16,11 @@ import {
   ensureScreenCornersPrompt,
 } from '../editor/ui/safeArea.js';
 import { applyThemeToDocument } from '../editor/ui/themePreferences.js';
+import {
+  ACTIVE_EDITOR_MODE_KEY,
+  readActiveEditorMode,
+  getEditorModeMeta,
+} from '../editor/ui/editorModePreferences.js';
 import { initPWA } from '../editor/ui/pwa.js';
 import {
   showToast,
@@ -50,12 +55,13 @@ document.getElementById('btn-settings-projects')?.addEventListener('click', (e) 
 document.getElementById('btn-settings-studio')?.addEventListener('click', (e) => {
   if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
   e.preventDefault();
-  const href = e.currentTarget.getAttribute('href') || './studio.html';
+  const meta = getEditorModeMeta(readActiveEditorMode());
+  const href = meta.entryUrl || e.currentTarget.getAttribute('href') || './studio.html';
   void navigateWithPreload(href, {
-    targetKind: 'studio',
-    message: 'Abriendo estudio 3D...',
-    preloadMessage: 'Verificando orientación y cargando escena...',
-    nextBootMessage: 'Abriendo estudio 3D...',
+    targetKind: meta.targetKind,
+    message: meta.bootMessage,
+    preloadMessage: meta.preloadMessage,
+    nextBootMessage: meta.bootMessage,
   });
 });
 
@@ -119,6 +125,7 @@ window.addEventListener('storage', (e) => {
     e.key === 'made3d_mobile_landscape_90' ||
     e.key === SAFE_AREA_STORAGE_KEY ||
     e.key === SCREEN_CORNERS_STORAGE_KEY ||
+    e.key === ACTIVE_EDITOR_MODE_KEY ||
     e.key.startsWith('made3d_editor_')
   ) {
     resyncSettingsOnReturn(e);

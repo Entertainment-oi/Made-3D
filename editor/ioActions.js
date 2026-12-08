@@ -51,6 +51,7 @@ import {
   tryExtractAudioFromMediaFile,
   createAudioMediaNode,
 } from './media/audioRuntime.js';
+import { setFileImportBusy } from './ui/pwa.js';
 
 export function buildExportTarget() {
   const scope = dom.exportScope?.value;
@@ -509,6 +510,15 @@ export async function exportSceneFormat(kind) {
 export async function handleModelFiles(fileList) {
   let files = Array.from(fileList || []);
   if (!files.length) return;
+  setFileImportBusy(true);
+  try {
+    return await handleModelFilesInternal(files);
+  } finally {
+    setFileImportBusy(false);
+  }
+}
+
+async function handleModelFilesInternal(files) {
 
   const zipFiles = files.filter((f) => /\.zip$/i.test(f.name));
   if (zipFiles.length) {

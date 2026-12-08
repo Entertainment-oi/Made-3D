@@ -24,6 +24,7 @@ import { switchObjectSubtab } from './objectInspector.js';
 import { syncAllRanges } from './rangeControls.js';
 import { closeWebOverlays } from './webControls.js';
 import { renderObjectListIfDirty } from './outliner.js';
+import { markFilePickerOpen, setFileImportBusy } from './pwa.js';
 
 const POPOVER_IDS = ['menu-scene', 'menu-object', 'menu-mode', 'menu-settings', 'menu-outliner'];
 const POPOVER_BTNS = {
@@ -249,11 +250,23 @@ export function bindPopoverNav() {
   // Importar & Drag-Drop
   dom.btnImportModel?.addEventListener('click', () => {
     closeAllPopovers();
+    markFilePickerOpen();
     dom.fileInput?.click();
   });
-  dom.fileInput?.addEventListener('change', (e) => {
-    handleModelFiles(e.target.files);
-    e.target.value = '';
+  dom.fileInput?.addEventListener('change', async (e) => {
+    const input = e.target;
+    const files = input?.files ? Array.from(input.files) : [];
+    if (!files.length) {
+      if (input) input.value = '';
+      return;
+    }
+    setFileImportBusy(true);
+    try {
+      await handleModelFiles(files);
+    } finally {
+      setFileImportBusy(false);
+      if (input) input.value = '';
+    }
   });
 
   const isExternalFileDrag = (e) => {

@@ -1403,4 +1403,300 @@ test('all SVG and PWA icon references resolve directly to existing files in publ
   assert.match(viteCode, /src:\s*'public\/pwa-192x192\.png'/);
 });
 
+test('offline PWA configuration caches full runtime assets, handles subpath fallbacks, and guards offline reloads', async () => {
+  const viteCode = readRoot('vite.config.js');
+  assert.match(viteCode, /made3d-vite-manifest-dedupe[\s\S]*?apply:\s*'build'/);
+  assert.match(viteCode, /navigateFallback:\s*'index\.html'/);
+  assert.match(viteCode, /navigateFallbackDenylist:/);
+  assert.match(viteCode, /cacheName:\s*'made3d-pages-cache'/);
+  assert.match(viteCode, /cacheName:\s*'made3d-assets-cache'/);
+  assert.match(viteCode, /globIgnores:\s*\[[^\]]*'public\/pwa-\*\.png'/);
 
+  const pwaCode = readRoot('editor/ui/pwa.js');
+  assert.match(pwaCode, /resolveServiceWorkerTarget/);
+  assert.match(pwaCode, /navigator\.onLine\s*===\s*false/);
+  assert.match(pwaCode, /window\.addEventListener\('online',\s*\(\)\s*=>\s*\{[\s\S]*?safeUpdate/);
+
+  const swCode = readRoot('sw.js');
+  const assetsMatch = swCode.match(/const CORE_PRECACHE_ASSETS = (\[[\s\S]*?\]);/);
+  assert.ok(assetsMatch, 'Missing CORE_PRECACHE_ASSETS array in sw.js');
+  const coreAssets = vm.runInNewContext(assetsMatch[1]);
+  assert.ok(coreAssets.includes('./made3d.full.js'));
+  assert.ok(coreAssets.includes('./editor/viewport.js'));
+  assert.ok(coreAssets.includes('./src/libs/made-optimize/made_optimize.wasm'));
+  assert.ok(coreAssets.includes('./src/libs/made-texture/made_texture.wasm'));
+  for (const entry of coreAssets) {
+    if (entry === './') continue;
+    assert.equal(fs.existsSync(path.join(ROOT_DIR, entry.slice(2))), true, `Missing precached file ${entry}`);
+  }
+
+  for (const page of ['index.html', 'studio.html', 'settings.html']) {
+    const htmlWithoutNoscript = readRoot(page).replace(/<noscript>[\s\S]*?<\/noscript>/gi, '');
+    const fontSheetLinks = htmlWithoutNoscript.match(/<link[^>]+fonts\.googleapis\.com\/css2[^>]*>/gi) || [];
+    assert.ok(fontSheetLinks.length > 0, `${page} should link Google Fonts stylesheet`);
+    for (const tag of fontSheetLinks) {
+      assert.match(tag, /media="print"/, `${page} Google Fonts link must be non-blocking (media="print")`);
+    }
+  }
+
+  // Simulate subpath installation (/Made-3D/sw.js) and offline behavior
+  const listeners = new Map();
+  const cacheStores = new Map();
+  const deletedCaches = [];
+  let skipWaitingCalled = false;
+  let online = true;
+
+  const getStore = (name) => {
+    if (!cacheStores.has(name)) cacheStores.set(name, new Map());
+    return cacheStores.get(name);
+  };
+
+  class MockHeaders {
+    constructor(init) {
+      this._map = new Map();
+      if (init && typeof init === 'object') {
+        if (typeof init.forEach === 'function') init.forEach((v, k) => this.set(k, v));
+        else for (const [k, v] of Object.entries(init)) this.set(k, v);
+      }
+    }
+    set(k, v) { this._map.set(String(k).toLowerCase(), String(v)); }
+    get(k) { return this._map.get(String(k).toLowerCase()) ?? null; }
+    has(k) { return this._map.has(String(k).toLowerCase()); }
+  }
+
+  class MockRequest {
+    constructor(input, init = {}) {
+      const base = typeof input === 'string' ? { url: input } : input;
+      this.url = base.url;
+      this.method = init.method || base.method || 'GET';
+      this.cache = init.cache || base.cache || 'default';
+      this.destination = init.destination || base.destination || '';
+      this.mode = init.mode || base.mode || 'cors';
+      this.headers = init.headers instanceof MockHeaders ? init.headers : new MockHeaders(init.headers || {});
+    }
+  }
+
+  class MockResponse {
+    constructor(body, init = {}) {
+      this.body = body;
+      this.status = init.status ?? 200;
+      this.ok = this.status >= 200 && this.status < 300;
+      this.type = init.type || 'basic';
+      this.redirected = Boolean(init.redirected);
+      this.headers = init.headers instanceof MockHeaders ? init.headers : new MockHeaders(init.headers || {});
+    }
+    clone() {
+      return new MockResponse(this.body, {
+        status: this.status,
+        type: this.type,
+        redirected: this.redirected,
+        headers: this.headers,
+      });
+    }
+    static error() { return new MockResponse('', { status: 500 }); }
+  }
+
+  vm.runInNewContext(swCode, {
+    self: {
+      location: { origin: 'https://entertainment-oi.github.io', href: 'https://entertainment-oi.github.io/Made-3D/sw.js' },
+      addEventListener: (type, fn) => listeners.set(type, fn),
+      skipWaiting: () => { skipWaitingCalled = true; return Promise.resolve(); },
+      clients: { claim: () => Promise.resolve() },
+    },
+    URL,
+    Headers: MockHeaders,
+    Request: MockRequest,
+    Response: MockResponse,
+    caches: {
+      open: async (name) => {
+        const store = getStore(name);
+        return {
+          put: async (req, res) => { store.set(typeof req === 'string' ? req : req.url, res); },
+          match: async (req, opts = {}) => {
+            const raw = typeof req === 'string' ? req : req.url;
+            if (store.has(raw)) return store.get(raw);
+            if (opts.ignoreSearch) {
+              const noQuery = raw.split('?')[0];
+              if (store.has(noQuery)) return store.get(noQuery);
+            }
+            return null;
+          },
+          keys: async () => Array.from(store.keys()).map((url) => ({ url })),
+        };
+      },
+      keys: async () => Array.from(cacheStores.keys()),
+      delete: async (name) => { deletedCaches.push(name); cacheStores.delete(name); return true; },
+    },
+    fetch: async (req) => {
+      if (!online) throw new TypeError('Failed to fetch');
+      const parsed = new URL(req.url);
+      if (parsed.pathname.endsWith('.css')) {
+        return new MockResponse('body{}', { status: 200, headers: { 'content-type': 'text/css' } });
+      }
+      if (parsed.pathname.endsWith('.wasm')) {
+        return new MockResponse('wasm', { status: 200, headers: { 'content-type': 'application/wasm' } });
+      }
+      if (parsed.pathname.endsWith('/') || parsed.pathname.endsWith('.html')) {
+        return new MockResponse(`html:${parsed.pathname}`, { status: 200, headers: { 'content-type': 'text/html' } });
+      }
+      return new MockResponse('js', { status: 200, headers: { 'content-type': 'text/javascript' } });
+    },
+  });
+
+  // Offline install must not call skipWaiting() and activate must keep previous cache when new cache is empty
+  getStore('made3d-studio-static-v18').set('https://entertainment-oi.github.io/Made-3D/index.html', new MockResponse('old', { status: 200, headers: { 'content-type': 'text/html' } }));
+  online = false;
+  let offlineInstall = Promise.resolve();
+  listeners.get('install')({ waitUntil: (p) => { offlineInstall = p; } });
+  await offlineInstall;
+  assert.equal(skipWaitingCalled, false, 'Offline install must not activate an empty SW');
+
+  let offlineActivate = Promise.resolve();
+  listeners.get('activate')({ waitUntil: (p) => { offlineActivate = p; } });
+  await offlineActivate;
+  assert.equal(deletedCaches.includes('made3d-studio-static-v18'), false, 'Activate must keep previous offline cache if new cache is empty');
+
+  // Online install populates cache and offline subpath navigation falls back to index.html / studio.html
+  online = true;
+  let onlineInstall = Promise.resolve();
+  listeners.get('install')({ waitUntil: (p) => { onlineInstall = p; } });
+  await onlineInstall;
+  assert.equal(skipWaitingCalled, true, 'Online install should call skipWaiting once assets are cached');
+
+  online = false;
+  let rootNoSlashPromise = null;
+  listeners.get('fetch')({
+    request: new MockRequest('https://entertainment-oi.github.io/Made-3D', { mode: 'navigate' }),
+    respondWith: (p) => { rootNoSlashPromise = p; },
+  });
+  const rootNoSlashRes = await rootNoSlashPromise;
+  assert.equal(rootNoSlashRes.body, 'html:/Made-3D/index.html');
+
+  let studioQueryPromise = null;
+  listeners.get('fetch')({
+    request: new MockRequest('https://entertainment-oi.github.io/Made-3D/studio.html?project=offline-1&utm_source=test', { mode: 'navigate' }),
+    respondWith: (p) => { studioQueryPromise = p; },
+  });
+  const studioQueryRes = await studioQueryPromise;
+  assert.equal(studioQueryRes.body, 'html:/Made-3D/studio.html');
+});
+
+test('file picker & import guard prevents SW controllerchange reloads and premature input clears across pages', async () => {
+  const setupPwaHarness = async ({ pathname = '/Made-3D/index.html', label = 'hub' } = {}) => {
+    const swTarget = createEventTarget();
+    let reloadCount = 0;
+    const env = installBrowserEnv({
+      innerWidth: 390,
+      innerHeight: 844,
+    });
+    env.windowObj.location = {
+      origin: 'https://entertainment-oi.github.io',
+      pathname,
+      search: '',
+      href: `https://entertainment-oi.github.io${pathname}`,
+      reload: () => { reloadCount += 1; },
+    };
+    const sess = new Map();
+    env.windowObj.sessionStorage = {
+      getItem: (k) => (sess.has(k) ? sess.get(k) : null),
+      setItem: (k, v) => sess.set(k, String(v)),
+      removeItem: (k) => sess.delete(k),
+    };
+    env.documentObj.querySelectorAll = () => [];
+    env.documentObj.head = { appendChild: () => {} };
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: {
+        userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) Mobile Safari/537.36',
+        maxTouchPoints: 5,
+        onLine: true,
+        serviceWorker: {
+          controller: { scriptURL: 'https://entertainment-oi.github.io/Made-3D/sw.js' },
+          addEventListener: swTarget.addEventListener,
+          removeEventListener: swTarget.removeEventListener,
+          getRegistrations: async () => [],
+          register: async () => ({
+            waiting: null,
+            installing: null,
+            addEventListener: () => {},
+            update: async () => {},
+          }),
+        },
+      },
+    });
+
+    const pwaMod = await import(`../editor/ui/pwa.js?guard=${label}&t=${Date.now()}`);
+    pwaMod.initPWA();
+    return { env, swTarget, pwaMod, getReloadCount: () => reloadCount };
+  };
+
+  // 1) Hub page: controllerchange must NOT reload while picker or import is active or in grace window
+  const hub = await setupPwaHarness({ pathname: '/Made-3D/index.html', label: 'hub' });
+  try {
+    hub.pwaMod.markFilePickerOpen(60000);
+    assert.equal(hub.pwaMod.isFileImportOrPickerActive(), true);
+    hub.swTarget.dispatch('controllerchange');
+    assert.equal(hub.getReloadCount(), 0, 'Must not reload while OS file picker is open');
+
+    // Focus return converts open picker into return-grace window
+    hub.env.windowObj.dispatch('focus');
+    assert.equal(hub.pwaMod.isFileImportOrPickerActive(), true);
+    hub.swTarget.dispatch('controllerchange');
+    assert.equal(hub.getReloadCount(), 0, 'Must not reload during return-grace window before change fires');
+
+    // Active file import stays protected even after grace would start
+    hub.pwaMod.setFileImportBusy(true);
+    assert.equal(hub.pwaMod.isFileImportOrPickerActive(), true);
+    hub.swTarget.dispatch('controllerchange');
+    assert.equal(hub.getReloadCount(), 0, 'Must not reload while file import is running');
+
+    // Post-import grace window also suppresses reload; once cleared and online/visible, reload works
+    hub.pwaMod.setFileImportBusy(false);
+    assert.equal(hub.pwaMod.isFileImportOrPickerActive(), true);
+    hub.swTarget.dispatch('controllerchange');
+    assert.equal(hub.getReloadCount(), 0, 'Must not reload during post-import grace window');
+
+    hub.env.windowObj.__made3dFileImportGuard.graceUntil = 0;
+    assert.equal(hub.pwaMod.isFileImportOrPickerActive(), false);
+    hub.swTarget.dispatch('controllerchange');
+    assert.equal(hub.getReloadCount(), 1, 'Idle hub page should reload cleanly once picker/import guard expires');
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  } finally {
+    hub.env.restore();
+  }
+
+  // 2) Studio page: controllerchange must NEVER reload active 3D editing session
+  const studio = await setupPwaHarness({ pathname: '/Made-3D/studio.html', label: 'studio' });
+  try {
+    studio.swTarget.dispatch('controllerchange');
+    assert.equal(studio.getReloadCount(), 0, 'Studio runtime must never auto-reload on controllerchange');
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  } finally {
+    studio.env.restore();
+  }
+
+  // 3) Verify source wiring across Hub, Studio, Material, Environment, Settings, and Templates
+  const pwaCode = readRoot('editor/ui/pwa.js');
+  assert.doesNotMatch(pwaCode, /window\.addEventListener\('pageshow',\s*\(\)\s*=>\s*\{\s*safeUpdate/);
+
+  const projectsCode = readRoot('pages/projects.js');
+  assert.match(projectsCode, /markFilePickerOpen\(\);\s*\n\s*ui\.importInput\?\.click\(\)/);
+  assert.match(projectsCode, /resyncOnReturn[\s\S]*?isFileImportOrPickerActive\(\)/);
+  assert.match(projectsCode, /try\s*\{\s*\n\s*await handleImportFiles\(files\);\s*\n\s*\}\s*finally\s*\{\s*\n\s*if\s*\(input\)\s*input\.value\s*=\s*'';/);
+
+  const popoversCode = readRoot('editor/ui/popovers.js');
+  assert.match(popoversCode, /markFilePickerOpen\(\);\s*\n\s*dom\.fileInput\?\.click\(\)/);
+  assert.match(popoversCode, /try\s*\{\s*\n\s*await handleModelFiles\(files\);\s*\n\s*\}\s*finally\s*\{\s*\n\s*setFileImportBusy\(false\);\s*\n\s*if\s*\(input\)\s*input\.value\s*=\s*'';/);
+
+  const projectCtrlCode = readRoot('editor/projectController.js');
+  assert.match(projectCtrlCode, /document\.visibilityState\s*===\s*'hidden'[\s\S]*?!isFileImportOrPickerActive\(\)/);
+
+  const ioActionsCode = readRoot('editor/ioActions.js');
+  assert.match(ioActionsCode, /export async function handleModelFiles[\s\S]*?setFileImportBusy\(true\)[\s\S]*?finally\s*\{\s*\n\s*setFileImportBusy\(false\);/);
+
+  const hubImportCode = readRoot('editor/hub/importExport.js');
+  assert.match(hubImportCode, /export async function handleImportFiles[\s\S]*?setFileImportBusy\(true\)[\s\S]*?finally\s*\{[\s\S]*?setFileImportBusy\(false\);/);
+
+  const templatesCode = readRoot('editor/project/serializer/templates.js');
+  assert.match(templatesCode, /WEBGL_lose_context/);
+});

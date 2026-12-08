@@ -94,6 +94,7 @@ export default defineConfig(() => {
       },
       {
         name: 'made3d-vite-manifest-dedupe',
+        apply: 'build',
         enforce: 'pre',
         transformIndexHtml: {
           order: 'pre',
@@ -142,9 +143,11 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2,wasm,json}'],
+          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2,wasm}'],
+          globIgnores: ['sw.js', 'workbox-*.js', 'public/pwa-*.png'],
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
-          navigateFallback: null,
+          navigateFallback: 'index.html',
+          navigateFallbackDenylist: [/\.(?:js|css|wasm|png|svg|ico|json|map|txt)$/i],
           skipWaiting: true,
           clientsClaim: true,
           ignoreURLParametersMatching: [
@@ -157,12 +160,41 @@ export default defineConfig(() => {
             /^editorMode$/,
             /^profileId$/,
             /^new$/,
+            /^utm_/,
+            /^fbclid$/,
+            /^gclid$/,
+            /^source$/,
+            /^ref$/,
+            /.*/,
           ],
           cleanupOutdatedCaches: true,
           runtimeCaching: [
             {
+              urlPattern: ({ request, sameOrigin }) =>
+                sameOrigin && request.mode === 'navigate',
+              handler: 'NetworkFirst',
+              options: {
+                cacheName: 'made3d-pages-cache',
+                networkTimeoutSeconds: 3,
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+            {
+              urlPattern: ({ request, sameOrigin }) =>
+                sameOrigin && request.mode !== 'navigate',
+              handler: 'StaleWhileRevalidate',
+              options: {
+                cacheName: 'made3d-assets-cache',
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+            {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
-              handler: 'CacheFirst',
+              handler: 'StaleWhileRevalidate',
               options: {
                 cacheName: 'google-fonts-cache',
                 expiration: {

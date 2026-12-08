@@ -9,6 +9,7 @@ import {
 } from '../projectSerializer.js';
 import { ui, state, showToast } from './state.js';
 import { refreshProjects } from './cards.js';
+import { setFileImportBusy } from '../ui/pwa.js';
 
 export async function importMade3dFile(file) {
   const text = await file.text();
@@ -49,6 +50,7 @@ export async function handleImportFiles(fileList) {
   if (!files.length || state.busy) return;
 
   state.busy = true;
+  setFileImportBusy(true);
   showToast('Importando archivos...', false, 0);
 
   try {
@@ -92,6 +94,7 @@ export async function handleImportFiles(fileList) {
     showToast(`Error al importar: ${err?.message || err}`, true);
   } finally {
     state.busy = false;
+    setFileImportBusy(false);
     if (ui.importInput) ui.importInput.value = '';
   }
 }

@@ -6,6 +6,7 @@ import { getTexturePreset } from '../../sceneActions.js';
 import { recordAutoKeyframeIfNeeded, bindAutoKeyframeControl } from '../../animationController.js';
 import { syncRangeVisual } from '../rangeControls.js';
 import { openMediaEditorForNode } from '../../ioActions.js';
+import { markFilePickerOpen, setFileImportBusy } from '../pwa.js';
 
 export const PRESET_TEX_NAMES = {
   checker: 'Tablero',
@@ -368,6 +369,7 @@ export function bindMaterialInspectorControls({ onSyncSelectedUI } = {}) {
     dom.btnMatTextureUpload?.addEventListener('click', () => {
       if (!sceneStore.selected) return;
       pendingMapSlot = 'map';
+      markFilePickerOpen();
       dom.matMapFileInput?.click();
     });
 
@@ -392,6 +394,7 @@ export function bindMaterialInspectorControls({ onSyncSelectedUI } = {}) {
       btn.addEventListener('click', () => {
         if (!sceneStore.selected) return;
         pendingMapSlot = btn.dataset.matMap;
+        markFilePickerOpen();
         dom.matMapFileInput?.click();
       });
     });
@@ -411,10 +414,13 @@ export function bindMaterialInspectorControls({ onSyncSelectedUI } = {}) {
       });
     });
     dom.matMapFileInput?.addEventListener('change', async (e) => {
-      const file = e.target.files?.[0];
-      e.target.value = '';
+      const input = e.target;
+      const file = input?.files?.[0];
       const target = sceneStore.selected;
-      if (!file || !target) return;
+      if (!file || !target) {
+        if (input) input.value = '';
+        return;
+      }
       const slot = pendingMapSlot || 'map';
       const colorSpace = slot === 'map' || slot === 'emissiveMap' ? 'srgb' : 'linear';
 
@@ -447,43 +453,58 @@ export function bindMaterialInspectorControls({ onSyncSelectedUI } = {}) {
         setStatus(`Textura "${file.name}" aplicada${slot === 'map' ? '' : ` a ${slot}`}${extraInfo}.`);
       };
 
-      if (/\.ktx2$/i.test(file.name)) {
-        setStatus(`Transcodificando textura KTX2: ${file.name}...`);
-        try {
-          if (!viewport.ktx2Loader) {
-            const { KTX2Loader } = await loadKTX2Loader();
-            viewport.ktx2Loader = new KTX2Loader().detectSupport(viewport.renderer);
+      setFileImportBusy(true);
+      try {
+        if (/\.ktx2$/i.test(file.name)) {
+          setStatus(`Transcodificando textura KTX2: ${file.name}...`);
+          try {
+            if (!viewport.ktx2Loader) {
+              const { KTX2Loader } = await loadKTX2Loader();
+              viewport.ktx2Loader = new KTX2Loader().detectSupport(viewport.renderer);
+            }
+            const tex = await viewport.ktx2Loader.loadFile(file, { colorSpace });
+            tex.name = file.name;
+            tex.userData = { ...(tex.userData || {}), customName: file.name };
+            const fmtTag = tex.compressed ? 'comprimida GPU' : 'RGBA32';
+            applyLoadedTexture(tex, ` (${tex.width || 0}×${tex.height || 0}, ${fmtTag})`);
+          } catch (err) {
+            setStatus(`Error al cargar KTX2 "${file.name}": ${err?.message || err}`, true);
           }
-          const tex = await viewport.ktx2Loader.loadFile(file, { colorSpace });
-          tex.name = file.name;
-          tex.userData = { ...(tex.userData || {}), customName: file.name };
-          const fmtTag = tex.compressed ? 'comprimida GPU' : 'RGBA32';
-          applyLoadedTexture(tex, ` (${tex.width || 0}×${tex.height || 0}, ${fmtTag})`);
-        } catch (err) {
-          setStatus(`Error al cargar KTX2 "${file.name}": ${err?.message || err}`, true);
+          return;
         }
-        return;
-      }
 
-      const reader = new FileReader();
-      reader.onload = () => {
-        const img = new Image();
-        img.onload = () => {
-          const tex = new Texture(img, {
-            width: img.naturalWidth || img.width,
-            height: img.naturalHeight || img.height,
-            colorSpace,
-            name: file.name,
-            userData: { customName: file.name },
-          });
-          tex.needsUpdate = true;
-          applyLoadedTexture(tex);
-        };
-        img.onerror = () => setStatus(`No se pudo decodificar la imagen "${file.name}".`, true);
-        img.src = reader.result;
-      };
-      reader.onerror = () => setStatus(`Error leyendo "${file.name}".`, true);
-      reader.readAsDataURL(file);
+        await new Promise((resolve) => {
+          const reader = new FileReader();
+          reader.onload = () => {
+            const img = new Image();
+            img.onload = () => {
+              const tex = new Texture(img, {
+                width: img.naturalWidth || img.width,
+                height: img.naturalHeight || img.height,
+                colorSpace,
+                name: file.name,
+                userData: { customName: file.name },
+              });
+              tex.needsUpdate = true;
+              applyLoadedTexture(tex);
+              resolve();
+            };
+            img.onerror = () => {
+              setStatus(`No se pudo decodificar la imagen "${file.name}".`, true);
+              resolve();
+            };
+            img.src = reader.result;
+          };
+          reader.onerror = () => {
+            setStatus(`Error leyendo "${file.name}".`, true);
+            resolve();
+          };
+          reader.readAsDataURL(file);
+        });
+      } finally {
+        setFileImportBusy(false);
+        if (input) input.value = '';
+      }
     });
   }
 

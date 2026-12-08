@@ -327,6 +327,9 @@ export async function renderThumbnailFromSceneData(sceneData, { width = 360, hei
   } catch (_) {
     return null;
   } finally {
+    try {
+      renderer?.backend?.gl?.getExtension?.('WEBGL_lose_context')?.loseContext?.();
+    } catch (_) { /* ignore */ }
     try { renderer?.dispose(); } catch (_) { /* ignore */ }
   }
 }

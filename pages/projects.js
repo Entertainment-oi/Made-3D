@@ -19,7 +19,11 @@ import {
   applyThemeToDocument,
   syncThemeAcrossTabs,
 } from '../editor/ui/themePreferences.js';
-import { initPWA } from '../editor/ui/pwa.js';
+import {
+  initPWA,
+  markFilePickerOpen,
+  isFileImportOrPickerActive,
+} from '../editor/ui/pwa.js';
 import { ensureInitialStoragePrompt } from '../editor/ui/storagePrompt.js';
 import { initProjectsTutorials } from '../editor/ui/tutorial.js';
 import {
@@ -58,14 +62,25 @@ function bindEvents() {
   ui.btnNew?.addEventListener('click', openNewProjectModal);
   ui.btnEmptyNew?.addEventListener('click', openNewProjectModal);
 
-  const triggerImport = () => ui.importInput?.click();
+  const triggerImport = () => {
+    markFilePickerOpen();
+    ui.importInput?.click();
+  };
   ui.btnImport?.addEventListener('click', triggerImport);
   ui.btnEmptyImport?.addEventListener('click', triggerImport);
 
-  ui.importInput?.addEventListener('change', (e) => {
-    const files = e.target?.files ? Array.from(e.target.files) : [];
-    if (e.target) e.target.value = '';
-    if (files.length) void handleImportFiles(files);
+  ui.importInput?.addEventListener('change', async (e) => {
+    const input = e.target;
+    const files = input?.files ? Array.from(input.files) : [];
+    if (!files.length) {
+      if (input) input.value = '';
+      return;
+    }
+    try {
+      await handleImportFiles(files);
+    } finally {
+      if (input) input.value = '';
+    }
   });
 
   ui.templateGrid?.addEventListener('click', (e) => {
@@ -166,16 +181,22 @@ function bindEvents() {
     projectsTutorials?.maybeShowWelcome();
   };
 
+  let lastReturnResyncAt = 0;
   const resyncOnReturn = (ev) => {
+    const now = Date.now();
+    if (!ev?.persisted && now - lastReturnResyncAt < 200) return;
+    lastReturnResyncAt = now;
     dragDepth = 0;
     if (ui.dropOverlay) ui.dropOverlay.hidden = true;
     verifyOrientationBeforeSwitch();
     applyThemeToDocument();
-    syncInitialPrompts();
+    if (!state.busy && !isFileImportOrPickerActive()) {
+      syncInitialPrompts();
+      void refreshProjects();
+    }
     if (ev && ev.persisted) {
       finishPageBoot({ immediate: true });
     }
-    void refreshProjects();
     requestAnimationFrame(syncAllScrollbars);
   };
 

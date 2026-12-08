@@ -56,6 +56,7 @@ import {
 } from './projectSerializer.js';
 import { navigateWithPreload } from './ui/pageTransition.js';
 import { getLayoutEditorMode } from './ui/layoutEditor.js';
+import { isFileImportOrPickerActive } from './ui/pwa.js';
 
 export const projectState = {
   currentProject: null,
@@ -311,7 +312,11 @@ function bindProjectUI() {
   }
 
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden' && (projectState.dirty || projectState.cameraDirty)) {
+    if (
+      document.visibilityState === 'hidden' &&
+      !isFileImportOrPickerActive() &&
+      (projectState.dirty || projectState.cameraDirty)
+    ) {
       void saveCurrentProject({ silent: true });
     }
   });

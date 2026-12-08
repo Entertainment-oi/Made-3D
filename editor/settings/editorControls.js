@@ -19,6 +19,7 @@ import {
 } from '../ui/layoutConfig.js';
 import { saveOrDownloadBlob } from '../deviceStorage.js';
 import { showToast, settingsRuntime } from './state.js';
+import { markFilePickerOpen, setFileImportBusy } from '../ui/pwa.js';
 
 export function initEditorSection() {
   const btnVertical = document.getElementById('btn-editor-layout-vertical');
@@ -559,10 +560,14 @@ export function initEditorSection() {
   });
 
   btnImportCancel?.addEventListener('click', closeAllEditorModals);
-  btnImportPick?.addEventListener('click', () => importFileEl?.click());
+  btnImportPick?.addEventListener('click', () => {
+    markFilePickerOpen();
+    importFileEl?.click();
+  });
   importFileEl?.addEventListener('change', async () => {
     const file = importFileEl.files?.[0];
     if (!file) return;
+    setFileImportBusy(true);
     if (importFileNameEl) importFileNameEl.textContent = file.name;
     try {
       const text = await file.text();
@@ -573,6 +578,9 @@ export function initEditorSection() {
         importErrorEl.textContent = 'No se pudo leer el archivo seleccionado.';
         importErrorEl.hidden = false;
       }
+    } finally {
+      setFileImportBusy(false);
+      importFileEl.value = '';
     }
   });
   btnImportConfirm?.addEventListener('click', () => {

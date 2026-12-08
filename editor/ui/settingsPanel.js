@@ -31,6 +31,7 @@ import {
 import { syncAnimatedInspectorValues } from './objectInspector.js';
 import { syncRangeVisual } from './rangeControls.js';
 import { syncViewportContextMenu } from './viewportMenu.js';
+import { markFilePickerOpen, setFileImportBusy } from './pwa.js';
 
 function exitNeutralModeIfNeeded() {
   if (lighting.neutralMode) {
@@ -133,16 +134,26 @@ export function bindSettingsPanel() {
       syncViewportContextMenu();
     }
   });
-  dom.btnEnvUpload?.addEventListener('click', () => dom.envFileInput?.click());
+  dom.btnEnvUpload?.addEventListener('click', () => {
+    markFilePickerOpen();
+    dom.envFileInput?.click();
+  });
   dom.envFileInput?.addEventListener('change', async (e) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
+    const input = e.target;
+    const file = input?.files?.[0];
+    if (!file) {
+      if (input) input.value = '';
+      return;
+    }
+    setFileImportBusy(true);
     try {
       await loadEnvironmentFile(file);
       syncViewportContextMenu();
     } catch (err) {
       setStatus(`Error cargando HDRI: ${err.message}`, true);
+    } finally {
+      setFileImportBusy(false);
+      if (input) input.value = '';
     }
   });
   dom.btnEnvClear?.addEventListener('click', () => {

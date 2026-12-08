@@ -82,7 +82,7 @@ import {
   applyThemeToDocument,
   syncThemeAcrossTabs,
 } from '../editor/ui/themePreferences.js';
-import { initPWA } from '../editor/ui/pwa.js';
+import { initPWA, isFileImportOrPickerActive } from '../editor/ui/pwa.js';
 import { ensureInitialStoragePrompt } from '../editor/ui/storagePrompt.js';
 import { initStudioTutorials } from '../editor/ui/tutorial.js';
 import { closeAllPopovers, syncAppModeUI } from '../editor/ui/popovers.js';
@@ -379,12 +379,25 @@ const syncStudioInitialPrompts = () => {
   studioTutorials?.maybeShowWelcome();
 };
 
+let lastStudioReturnSyncAt = 0;
 const resyncStudioOnReturn = (ev) => {
+  const now = Date.now();
+  const isImmediateTrigger =
+    ev?.persisted ||
+    ev?.type === 'resize' ||
+    ev?.type === 'orientationchange' ||
+    ev?.type === 'storage' ||
+    (typeof window !== 'undefined' && window.visualViewport && ev?.target === window.visualViewport);
+  if (!isImmediateTrigger && now - lastStudioReturnSyncAt < 180) return;
+  lastStudioReturnSyncAt = now;
+
   const hadRotate = document.documentElement.classList.contains('is-mobile-landscape-90');
   verifyOrientationBeforeSwitch();
   const hasRotate = document.documentElement.classList.contains('is-mobile-landscape-90');
   applyThemeToDocument();
-  syncStudioInitialPrompts();
+  if (!isFileImportOrPickerActive()) {
+    syncStudioInitialPrompts();
+  }
   syncSavedStudioLayout();
   if (
     hadRotate !== hasRotate ||

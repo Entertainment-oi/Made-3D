@@ -211,6 +211,81 @@ export async function triggerPWAInstall({ onInstalled } = {}) {
   return false;
 }
 
+const DEFAULT_PICKER_GUARD_MS = 120000;
+const RETURN_GRACE_MS = 8000;
+const POST_IMPORT_GRACE_MS = 5000;
+
+function getSharedImportGuard() {
+  if (typeof window === 'undefined') {
+    return { busyCount: 0, pickerOpenUntil: 0, graceUntil: 0 };
+  }
+  if (!window.__made3dFileImportGuard) {
+    window.__made3dFileImportGuard = {
+      busyCount: 0,
+      pickerOpenUntil: 0,
+      graceUntil: 0,
+    };
+  }
+  return window.__made3dFileImportGuard;
+}
+
+export function markFilePickerOpen(durationMs = DEFAULT_PICKER_GUARD_MS) {
+  const guard = getSharedImportGuard();
+  const ms = Math.max(5000, Number(durationMs) || DEFAULT_PICKER_GUARD_MS);
+  guard.pickerOpenUntil = Math.max(guard.pickerOpenUntil, Date.now() + ms);
+}
+
+export function setFileImportBusy(busy) {
+  const guard = getSharedImportGuard();
+  if (busy) {
+    guard.busyCount = (guard.busyCount || 0) + 1;
+    guard.pickerOpenUntil = 0;
+  } else {
+    guard.busyCount = Math.max(0, (guard.busyCount || 0) - 1);
+    guard.pickerOpenUntil = 0;
+    guard.graceUntil = Math.max(guard.graceUntil, Date.now() + POST_IMPORT_GRACE_MS);
+  }
+}
+
+export function isFileImportOrPickerActive() {
+  const guard = getSharedImportGuard();
+  const now = Date.now();
+  return (
+    (guard.busyCount || 0) > 0 ||
+    now < (guard.pickerOpenUntil || 0) ||
+    now < (guard.graceUntil || 0)
+  );
+}
+
+function isStudioRuntimePage() {
+  if (typeof window === 'undefined') return false;
+  try {
+    return String(window.location?.pathname || '').toLowerCase().endsWith('/studio.html');
+  } catch (_) {
+    return false;
+  }
+}
+
+function resolveServiceWorkerTarget() {
+  if (typeof window === 'undefined') {
+    return { scriptUrl: './sw.js', scope: './' };
+  }
+  try {
+    const loc = new URL(window.location.href);
+    const lastSeg = loc.pathname.split('/').pop() || '';
+    const baseDirUrl =
+      loc.pathname.endsWith('/') || lastSeg.includes('.')
+        ? new URL('./', loc.href)
+        : new URL(`${loc.pathname}/`, loc.origin);
+    return {
+      scriptUrl: new URL('sw.js', baseDirUrl.href).href,
+      scope: baseDirUrl.href,
+    };
+  } catch (_) {
+    return { scriptUrl: './sw.js', scope: './' };
+  }
+}
+
 export function initPWA({ onInstalled } = {}) {
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
   if (_initialized) {
@@ -223,11 +298,35 @@ export function initPWA({ onInstalled } = {}) {
   _isInstalled = detectStandalone();
   _isIOS = detectIOS();
 
+  const onPickerReturnSignal = () => {
+    const guard = getSharedImportGuard();
+    if ((guard.pickerOpenUntil || 0) > Date.now()) {
+      guard.pickerOpenUntil = 0;
+      guard.graceUntil = Math.max(guard.graceUntil || 0, Date.now() + RETURN_GRACE_MS);
+    }
+  };
+  window.addEventListener('focus', onPickerReturnSignal);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      onPickerReturnSignal();
+    }
+  });
+
   if ('serviceWorker' in navigator) {
     const hadController = Boolean(navigator.serviceWorker.controller);
     let reloadedForController = false;
+    let activeRegistration = null;
     navigator.serviceWorker.addEventListener?.('controllerchange', () => {
-      if (!hadController || reloadedForController) return;
+      if (
+        !hadController ||
+        reloadedForController ||
+        navigator.onLine === false ||
+        (document.visibilityState && document.visibilityState !== 'visible') ||
+        isFileImportOrPickerActive() ||
+        isStudioRuntimePage()
+      ) {
+        return;
+      }
       try {
         const params = new URLSearchParams(window.location.search);
         if (
@@ -246,9 +345,14 @@ export function initPWA({ onInstalled } = {}) {
     });
 
     const activateWaitingWorker = (registration) => {
-      if (registration?.waiting) {
+      if (registration?.waiting && !isFileImportOrPickerActive() && !isStudioRuntimePage()) {
         registration.waiting.postMessage?.({ type: 'SKIP_WAITING' });
       }
+    };
+
+    const safeUpdate = (registration) => {
+      if (!registration || navigator.onLine === false || isFileImportOrPickerActive()) return;
+      registration.update().catch(() => {});
     };
 
     const cleanupConflictingRegistrations = async () => {
@@ -270,30 +374,43 @@ export function initPWA({ onInstalled } = {}) {
       );
     };
 
+    const { scriptUrl, scope } = resolveServiceWorkerTarget();
+
     cleanupConflictingRegistrations()
       .catch(() => {})
       .finally(() => {
+        if (typeof navigator === 'undefined' || !navigator.serviceWorker?.register) return;
         navigator.serviceWorker
-          .register('./sw.js', { scope: './', updateViaCache: 'none' })
+          .register(scriptUrl, { scope, updateViaCache: 'none' })
           .then((registration) => {
             if (!registration) return;
+            activeRegistration = registration;
             activateWaitingWorker(registration);
             registration.addEventListener?.('updatefound', () => {
               const installing = registration.installing;
               if (!installing) return;
               installing.addEventListener?.('statechange', () => {
-                if (installing.state === 'installed' && navigator.serviceWorker.controller) {
+                if (
+                  installing.state === 'installed' &&
+                  navigator.serviceWorker.controller &&
+                  !isFileImportOrPickerActive() &&
+                  !isStudioRuntimePage()
+                ) {
                   installing.postMessage?.({ type: 'SKIP_WAITING' });
                 }
               });
             });
-            registration.update().catch(() => {});
-            window.addEventListener('pageshow', () => {
-              registration.update().catch(() => {});
+            const initialUpdateTimer = setTimeout(() => {
+              safeUpdate(registration);
+            }, 6000);
+            initialUpdateTimer?.unref?.();
+            window.addEventListener('online', () => {
+              safeUpdate(activeRegistration || registration);
             });
-            setInterval(() => {
-              registration.update().catch(() => {});
+            const periodicUpdateTimer = setInterval(() => {
+              safeUpdate(registration);
             }, 60 * 60 * 1000);
+            periodicUpdateTimer?.unref?.();
           })
           .catch(() => {});
       });

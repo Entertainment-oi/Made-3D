@@ -17,28 +17,11 @@ import {
   serializeLayoutProfileJson,
   countLayoutCustomizations,
 } from '../ui/layoutConfig.js';
-import {
-  readActiveEditorMode,
-  writeActiveEditorMode,
-  syncActiveEditorModeAcrossTabs,
-  getEditorModeMeta,
-} from '../ui/editorModePreferences.js';
 import { saveOrDownloadBlob } from '../deviceStorage.js';
 import { showToast, settingsRuntime } from './state.js';
 import { markFilePickerOpen, setFileImportBusy } from '../ui/pwa.js';
 
 export function initEditorSection() {
-  const btnEnvStudio = document.getElementById('btn-editor-env-studio');
-  const btnEnvBoxel = document.getElementById('btn-editor-env-boxel');
-  const envStateLabel = document.getElementById('editor-env-state');
-  const envHintEl = document.getElementById('editor-env-hint');
-  const studioLayoutCard = document.getElementById('editor-studio-layout-card');
-  const studioProfilesCard = document.getElementById('editor-studio-profiles-card');
-  const boxelInfoCard = document.getElementById('editor-boxel-info-card');
-  const btnBoxelOpen = document.getElementById('btn-editor-boxel-open');
-  const btnBoxelProjects = document.getElementById('btn-editor-boxel-projects');
-  const headerStudioBtn = document.getElementById('btn-settings-studio');
-
   const btnVertical = document.getElementById('btn-editor-layout-vertical');
   const btnHorizontal = document.getElementById('btn-editor-layout-horizontal');
   const stateLabel = document.getElementById('editor-layout-state');
@@ -98,64 +81,9 @@ export function initEditorSection() {
     return readEditorLayoutMode(isPhone);
   })();
 
-  let activeEditorEnv = (() => {
-    try {
-      const urlEnv = new URLSearchParams(window.location.search).get('editor');
-      if (urlEnv === 'boxel' || urlEnv === 'studio') {
-        return writeActiveEditorMode(urlEnv);
-      }
-    } catch (_) {}
-    return readActiveEditorMode();
-  })();
-
   let _nameAction = null;
   let _exportProfile = null;
   let _confirmAction = null;
-
-  const syncEditorEnvironmentUI = () => {
-    activeEditorEnv = readActiveEditorMode();
-    const isBoxel = activeEditorEnv === 'boxel';
-    const meta = getEditorModeMeta(activeEditorEnv);
-
-    if (btnEnvStudio) {
-      btnEnvStudio.classList.toggle('is-active', !isBoxel);
-      btnEnvStudio.setAttribute('aria-pressed', !isBoxel ? 'true' : 'false');
-    }
-    if (btnEnvBoxel) {
-      btnEnvBoxel.classList.toggle('is-active', isBoxel);
-      btnEnvBoxel.setAttribute('aria-pressed', isBoxel ? 'true' : 'false');
-    }
-    if (envStateLabel) {
-      envStateLabel.textContent = meta.label;
-    }
-    if (envHintEl) {
-      envHintEl.textContent = isBoxel
-        ? 'Modo Boxel activo: Gestión mostrará tus modelos de vóxeles por separado y la carpeta del dispositivo usará boxel/ (.madeboxel).'
-        : 'Made3D Studio activo: puedes personalizar controles horizontales/verticales y abrir escenas 3D estándar desde Gestión.';
-    }
-    if (studioLayoutCard) studioLayoutCard.hidden = isBoxel;
-    if (studioProfilesCard) studioProfilesCard.hidden = isBoxel;
-    if (boxelInfoCard) boxelInfoCard.hidden = !isBoxel;
-
-    if (headerStudioBtn) {
-      headerStudioBtn.setAttribute('href', meta.entryUrl);
-      const labelSpan = headerStudioBtn.querySelector('span');
-      if (labelSpan) labelSpan.textContent = meta.ctaLabel;
-    }
-
-    requestAnimationFrame(() => settingsRuntime.syncScrollbars());
-  };
-
-  function selectEditorEnvironment(nextEnv) {
-    const resolved = writeActiveEditorMode(nextEnv);
-    activeEditorEnv = resolved;
-    syncEditorEnvironmentUI();
-    showToast(
-      resolved === 'boxel'
-        ? 'Editor cambiado a Made Boxel (proyectos y carpeta boxel/ separados).'
-        : 'Editor cambiado a Made3D Studio.'
-    );
-  }
 
   function openLayoutEditorForProfile(mode, profileId) {
     const isPhone = isMobilePhoneDevice();
@@ -520,31 +448,6 @@ export function initEditorSection() {
     syncEditorLayoutUI();
   }
 
-  btnEnvStudio?.addEventListener('click', () => selectEditorEnvironment('studio'));
-  btnEnvBoxel?.addEventListener('click', () => selectEditorEnvironment('boxel'));
-  btnBoxelOpen?.addEventListener('click', (e) => {
-    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-    e.preventDefault();
-    writeActiveEditorMode('boxel');
-    void navigateWithPreload('./boxel.html', {
-      targetKind: 'boxel',
-      message: 'Abriendo Made Boxel...',
-      preloadMessage: 'Verificando orientación y cargando editor Boxel...',
-      nextBootMessage: 'Abriendo Made Boxel...',
-    });
-  });
-  btnBoxelProjects?.addEventListener('click', (e) => {
-    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-    e.preventDefault();
-    writeActiveEditorMode('boxel');
-    void navigateWithPreload('./index.html', {
-      targetKind: 'projects',
-      message: 'Abriendo proyectos Boxel...',
-      preloadMessage: 'Verificando orientación y cargando proyectos...',
-      nextBootMessage: 'Abriendo gestor de proyectos...',
-    });
-  });
-
   btnVertical?.addEventListener('click', () => {
     if (!isMobilePhoneDevice()) {
       syncEditorLayoutUI();
@@ -715,15 +618,6 @@ export function initEditorSection() {
     window.matchMedia('(pointer: coarse)').addEventListener?.('change', syncEditorLayoutUI);
   }
 
-  syncActiveEditorModeAcrossTabs(() => {
-    syncEditorEnvironmentUI();
-  });
-
-  settingsRuntime.syncEditorLayout = () => {
-    syncEditorEnvironmentUI();
-    syncEditorLayoutUI();
-  };
-  settingsRuntime.syncActiveEditorEnv = syncEditorEnvironmentUI;
-  syncEditorEnvironmentUI();
+  settingsRuntime.syncEditorLayout = syncEditorLayoutUI;
   syncEditorLayoutUI();
 }

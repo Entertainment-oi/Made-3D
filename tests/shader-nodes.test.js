@@ -40,7 +40,7 @@ import {
 import { ShaderGraphHistory } from '../editor/shader/shaderHistory.js';
 import { computePinchTransform, ShaderNodeCanvas } from '../editor/shader/nodeCanvas.js';
 import { MATERIAL_UNIFORM_BYTES } from '../src/render/WebGPU/GPUDevice.js';
-import { WGSL_PRELUDE } from '../src/shaders/WGSL/prelude.js';
+import { buildWgslSource, WGSL_PRELUDE } from '../src/shaders/WGSL/prelude.js';
 
 test('WebGPU uniform layout reserves space for 16 vec4 nodeParams', () => {
   assert.ok(MATERIAL_UNIFORM_BYTES >= 704);
@@ -478,4 +478,24 @@ test('shader editor markup and CSS prevent mobile landscape button overflow and 
   assert.ok(css.includes('.is-shader-panel-collapsed'));
   assert.ok(css.includes('.shader-restore-pill'));
 });
+
+test('NodeShaderMaterial WGSL keeps derivatives in uniform control flow and passes preprocessing', () => {
+  const combos = [
+    { HAS_NORMAL: 1, HAS_UV: 1, USE_FOG: 1, USE_NEUTRAL: 1 },
+    { HAS_NORMAL: 1, HAS_UV: 1, USE_FOG: 1, USE_SHADOW: 1, USE_MAP: 1, USE_ALPHATEST: 1 },
+  ];
+  for (const tpl of SHADER_TEMPLATES) {
+    const res = compileShaderGraph(createDefaultShaderGraph(tpl.id));
+    for (const defs of combos) {
+      const wgsl = buildWgslSource(res.wgslShader, defs, false, true, false);
+      assert.equal(/^\s*#/m.test(wgsl), false, `${tpl.id} WGSL has unexpanded directive`);
+      const bumpFn = wgsl.slice(wgsl.indexOf('fn m3dBumpNormal'), wgsl.indexOf('fn m3dEvalPrincipled'));
+      assert.ok(bumpFn.includes('dpdx(') && bumpFn.includes('dpdy('), 'm3dBumpNormal should evaluate derivatives');
+      assert.equal(/\bif\s*\(/.test(bumpFn), false, 'm3dBumpNormal must avoid non-uniform branches before dpdx/dpdy');
+      const fsBody = wgsl.slice(wgsl.indexOf('fn fs_main'));
+      assert.equal(/if\s*\(\s*!frontFacing\s*\)/.test(fsBody), false, 'fs_main should use branchless select for frontFacing');
+    }
+  }
+});
+
 

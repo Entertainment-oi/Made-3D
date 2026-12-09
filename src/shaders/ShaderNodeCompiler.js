@@ -642,15 +642,17 @@ struct M3dShaderOut {
 fn m3dBumpNormal(wp: vec3<f32>, n: vec3<f32>, h: f32, strength: f32) -> vec3<f32> {
   let dPosX = dpdx(wp);
   let dPosY = dpdy(wp);
+  let dHx = dpdx(h);
+  let dHy = dpdy(h);
   let r1 = cross(dPosY, n);
   let r2 = cross(n, dPosX);
   let det = dot(dPosX, r1);
-  if (abs(det) < 1e-10) { return n; }
-  let dHx = dpdx(h);
-  let dHy = dpdy(h);
   let s = sign(det) * strength;
   let surfGrad = s * (dHx * r1 + dHy * r2);
-  return normalize(abs(det) * n - surfGrad);
+  let perturbed = abs(det) * n - surfGrad;
+  let pLenSq = dot(perturbed, perturbed);
+  let safePerturbed = select(n, perturbed * inverseSqrt(max(pLenSq, 1e-20)), pLenSq > 1e-20);
+  return select(n, safePerturbed, abs(det) >= 1e-10);
 }
 
 fn m3dEvalPrincipled(
@@ -1222,10 +1224,19 @@ export function compileShaderGraph(rawGraph) {
               const c0 = colE(stops[i].colAlloc);
               const c1 = colE(stops[i + 1].colAlloc);
               if (interp === 'constant') {
-                lines.push(`  if (${pfx}_t >= ${p1}) { ${pfx}_col = ${c1}; } else if (${pfx}_t >= ${p0}) { ${pfx}_col = ${c0}; }`);
+                if (isGlsl) {
+                  lines.push(`  if (${pfx}_t >= ${p1}) { ${pfx}_col = ${c1}; } else if (${pfx}_t >= ${p0}) { ${pfx}_col = ${c0}; }`);
+                } else {
+                  lines.push(`  ${pfx}_col = select(${pfx}_col, ${c0}, ${pfx}_t >= ${p0});`);
+                  lines.push(`  ${pfx}_col = select(${pfx}_col, ${c1}, ${pfx}_t >= ${p1});`);
+                }
               } else {
                 const seg = `clamp((${pfx}_t - ${p0}) / max(${p1} - ${p0}, 1e-4), 0.0, 1.0)`;
-                lines.push(`  if (${pfx}_t >= ${p0}) { ${pfx}_col = mix(${c0}, ${c1}, ${seg}); }`);
+                if (isGlsl) {
+                  lines.push(`  if (${pfx}_t >= ${p0}) { ${pfx}_col = mix(${c0}, ${c1}, ${seg}); }`);
+                } else {
+                  lines.push(`  ${pfx}_col = select(${pfx}_col, mix(${c0}, ${c1}, ${seg}), ${pfx}_t >= ${p0});`);
+                }
               }
             }
           }
@@ -1615,8 +1626,8 @@ ${hasDisplacement ? wgslVertLines.join('\n') + `\n  displacedPos = v.pos + (${wg
 @fragment
 fn fs_main(in: VsOut, @builtin(front_facing) frontFacing: bool) -> @location(0) vec4<f32> {
   let nlBase = dot(in.vNormal, in.vNormal);
-  var nBase = select(vec3<f32>(0.0, 1.0, 0.0), in.vNormal * inverseSqrt(nlBase), nlBase > 1e-10);
-  if (!frontFacing) { nBase = -nBase; }
+  let nBaseRaw = select(vec3<f32>(0.0, 1.0, 0.0), in.vNormal * inverseSqrt(nlBase), nlBase > 1e-10);
+  let nBase = select(-nBaseRaw, nBaseRaw, frontFacing);
   let vd = uGlobals.cameraPos_time.xyz - in.vWorldPos;
   let vl = dot(vd, vd);
   let viewDir = select(vec3<f32>(0.0, 0.0, 1.0), vd * inverseSqrt(vl), vl > 1e-10);

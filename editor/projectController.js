@@ -21,6 +21,7 @@ import {
 import { setEditMode } from './editController.js';
 import { setSculptMode } from './sculptController.js';
 import { setPaintMode } from './paintController.js';
+import { registerShaderCallbacks, closeShaderCodeModal } from './shaderController.js';
 import { history } from './history.js';
 import {
   selectObject,
@@ -298,6 +299,8 @@ function bindProjectUI() {
   if (_bound) return;
   _bound = true;
 
+  registerShaderCallbacks({ onProjectDirty: markProjectDirty });
+
   // Auto-guardado solo tras cambios reales en el historial, en momentos inactivos
   history.on('change', (ev) => {
     if (ev?.action === 'clear') return;
@@ -330,6 +333,7 @@ function bindProjectUI() {
     if (e && (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)) return;
     e?.preventDefault?.();
     closeAllPopovers();
+    closeShaderCodeModal();
     if (edit.active) setEditMode(false);
     if (sculpt.active) setSculptMode(false);
     if (paint.active) setPaintMode(false);

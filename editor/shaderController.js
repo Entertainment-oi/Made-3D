@@ -32,9 +32,14 @@ const _shaderHistory = new ShaderGraphHistory({ maxDepth: 60 });
 let _callbacks = {
   syncMaterialUI: null,
   syncPopoverMode: null,
+  onProjectDirty: null,
 };
 let _codeTab = 'glsl';
 let _seenShaderEpoch = Number(sceneStore.shaderSessionEpoch) || 0;
+
+function notifyProjectDirty() {
+  _callbacks.onProjectDirty?.();
+}
 
 function checkShaderHistoryEpoch() {
   const epoch = Number(sceneStore.shaderSessionEpoch) || 0;
@@ -44,9 +49,10 @@ function checkShaderHistoryEpoch() {
   }
 }
 
-export function registerShaderCallbacks({ syncMaterialUI = null, syncPopoverMode = null } = {}) {
+export function registerShaderCallbacks({ syncMaterialUI = null, syncPopoverMode = null, onProjectDirty = null } = {}) {
   if (syncMaterialUI) _callbacks.syncMaterialUI = syncMaterialUI;
   if (syncPopoverMode) _callbacks.syncPopoverMode = syncPopoverMode;
+  if (onProjectDirty) _callbacks.onProjectDirty = onProjectDirty;
 }
 
 function getWorkspaceEl() {
@@ -149,6 +155,7 @@ export function undoShaderGraph() {
   updateShaderStatusUI(active, res);
   syncShaderUndoRedoButtons();
   _callbacks.syncMaterialUI?.();
+  notifyProjectDirty();
   if (restored.label) setStatus(`Deshecho: ${restored.label}`);
   return true;
 }
@@ -164,6 +171,7 @@ export function redoShaderGraph() {
   updateShaderStatusUI(active, res);
   syncShaderUndoRedoButtons();
   _callbacks.syncMaterialUI?.();
+  notifyProjectDirty();
   if (restored.label) setStatus(`Rehecho: ${restored.label}`);
   return true;
 }
@@ -184,6 +192,7 @@ export function ensureShaderCanvas() {
       if (structural) {
         _callbacks.syncMaterialUI?.();
       }
+      notifyProjectDirty();
     },
     onLayoutChange(graph, meta = null) {
       const active = findShaderById(shaderEditor.activeShaderId);
@@ -193,6 +202,7 @@ export function ensureShaderCanvas() {
         syncShaderUndoRedoButtons();
       }
       active.graph = graph;
+      notifyProjectDirty();
     },
     onSelectionChange(sel) {
       if (dom.btnShaderDelNode) {
@@ -300,8 +310,14 @@ export function setShaderModeLayout(active) {
   syncShaderSplitLayout();
 
   if (shaderEditor.active) {
+    const prevCount = sceneStore.shaders.length;
+    const prevObjShaderId = sceneStore.selected ? getObjectShaderId(sceneStore.selected) : null;
     const asset = ensureActiveShader({ forObject: sceneStore.selected });
     shaderEditor.activeShaderId = asset?.id || null;
+    const afterObjShaderId = sceneStore.selected ? getObjectShaderId(sceneStore.selected) : null;
+    if (sceneStore.shaders.length !== prevCount || prevObjShaderId !== afterObjShaderId) {
+      notifyProjectDirty();
+    }
     syncShaderUI({ fit: true });
     if (!lighting.neutralMode && !hasAnyActiveSceneLight() && !viewport.scene?.environment) {
       setStatus('Modo neutro apagado y sin luces: activa Modo neutro o el Sol para iluminar la escena.');
@@ -333,13 +349,20 @@ export function openShaderEditorForObject(obj = sceneStore.selected, { templateI
     selectObject(obj);
   }
   let asset = null;
+  let mutated = false;
   if (templateId) {
     asset = createShaderAsset({ templateId });
     if (obj) assignShaderToObject(obj, asset.id);
+    mutated = true;
   } else {
+    const prevCount = sceneStore.shaders.length;
+    const prevObjId = obj ? getObjectShaderId(obj) : null;
     asset = ensureActiveShader({ forObject: obj });
     if (obj && asset && getObjectShaderId(obj) !== asset.id) {
       assignShaderToObject(obj, asset.id);
+      mutated = true;
+    } else if (sceneStore.shaders.length !== prevCount || (obj && getObjectShaderId(obj) !== prevObjId)) {
+      mutated = true;
     }
   }
   shaderEditor.activeShaderId = asset?.id || null;
@@ -350,6 +373,7 @@ export function openShaderEditorForObject(obj = sceneStore.selected, { templateI
   }
   syncShaderUI({ fit: true });
   _callbacks.syncMaterialUI?.();
+  if (mutated) notifyProjectDirty();
 }
 
 function resetPopoverPosition(pop) {
@@ -443,6 +467,7 @@ function buildTemplatesMenu() {
         syncShaderUI({ fit: true });
       }
       _callbacks.syncMaterialUI?.();
+      notifyProjectDirty();
       closeShaderPopovers();
     });
     dom.shaderTemplatesList.appendChild(btn);
@@ -489,6 +514,7 @@ export function bindShaderController() {
     renameShaderAsset(active.id, dom.shaderNameInput.value);
     syncShaderUI({ fit: false });
     _callbacks.syncMaterialUI?.();
+    notifyProjectDirty();
   });
 
   dom.btnShaderNew?.addEventListener('click', () => {
@@ -496,6 +522,7 @@ export function bindShaderController() {
     shaderEditor.activeShaderId = created.id;
     syncShaderUI({ fit: true });
     _callbacks.syncMaterialUI?.();
+    notifyProjectDirty();
     setStatus(`Shader "${created.name}" creado`);
   });
 
@@ -505,6 +532,7 @@ export function bindShaderController() {
     shaderEditor.activeShaderId = dup.id;
     syncShaderUI({ fit: true });
     _callbacks.syncMaterialUI?.();
+    notifyProjectDirty();
     setStatus(`Shader "${dup.name}" duplicado`);
   });
 
@@ -516,6 +544,7 @@ export function bindShaderController() {
     deleteShaderAsset(active.id);
     syncShaderUI({ fit: true });
     _callbacks.syncMaterialUI?.();
+    notifyProjectDirty();
     setStatus(`Shader "${oldName}" eliminado`);
   });
 
@@ -526,6 +555,7 @@ export function bindShaderController() {
     if (n > 0) {
       syncShaderUI({ fit: false });
       _callbacks.syncMaterialUI?.();
+      notifyProjectDirty();
       setStatus(`"${active.name}" aplicado a ${sceneStore.selected.name || 'objeto'}`);
     } else {
       setStatus('Selecciona un objeto con malla para aplicar el shader.', true);
@@ -538,6 +568,7 @@ export function bindShaderController() {
     const n = assignShaderToScene(active.id);
     syncShaderUI({ fit: false });
     _callbacks.syncMaterialUI?.();
+    if (n > 0) notifyProjectDirty();
     setStatus(n > 0 ? `"${active.name}" aplicado a ${n} mallas de la escena` : 'No hay mallas en la escena.', n === 0);
   });
 

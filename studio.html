@@ -392,7 +392,7 @@
           id="model-file-input"
           class="sr-only"
           multiple
-          accept=".glb,.gltf,.prisma,.prisma3d,.proj,.pclip,.pobject,.meta,.drc,.obj,.mtl,.ktx2,.bin,.png,.jpg,.jpeg,.webp,.gif,.bmp,.mp4,.webm,.mov,.m4v,.ogv,.mp3,.wav,.ogg,.m4a,.aac,.flac,.weba,.opus,.zip"
+          accept=".glb,.gltf,.fbx,.prisma,.prisma3d,.proj,.pclip,.pobject,.meta,.drc,.obj,.mtl,.ktx2,.bin,.png,.jpg,.jpeg,.webp,.gif,.bmp,.mp4,.webm,.mov,.m4v,.ogv,.mp3,.wav,.ogg,.m4a,.aac,.flac,.weba,.opus,.zip"
         />
       </header>
 
@@ -1113,7 +1113,7 @@
                   <button type="button" id="btn-paint-fill-all" class="mini-accent-btn">Rellenar</button>
                   <button type="button" id="btn-paint-clear" class="mini-btn is-danger">Limpiar</button>
                 </div>
-                <button type="button" id="btn-paint-create-tex" class="mini-accent-btn" hidden>Crear textura...</button>
+                <button type="button" id="btn-paint-create-tex" class="mini-accent-btn" hidden>Configurar textura / UV...</button>
                 <div id="paint-mesh-info" class="flyout-info"></div>
               </div>
             </div>
@@ -1475,7 +1475,7 @@
               <div class="menu-stack">
                 <button type="button" id="btn-import-model" class="menu-item-btn is-accent">
                   <span>Importar modelo / imagen / video / audio</span>
-                  <small>.glb .prisma .png .mp4 .mp3 .zip</small>
+                  <small>.glb .fbx .prisma .png .mp4 .zip</small>
                 </button>
                 <button type="button" id="btn-export-sub-toggle" class="menu-item-btn">
                   <span>Exportar...</span>
@@ -2398,7 +2398,7 @@
           <div id="drop-overlay" class="drop-overlay" hidden>
             <div class="drop-card">
               <h2 class="drop-title">Suelta tu archivo aquí</h2>
-              <p class="drop-sub">Compatible con .glb, .gltf, .prisma, .drc, .obj, imágenes (.png/.jpg/.webp), videos (.mp4/.webm), audio (.mp3/.wav/.ogg) y .zip</p>
+              <p class="drop-sub">Compatible con .glb, .gltf, .fbx, .prisma, .drc, .obj, imágenes (.png/.jpg/.webp), videos (.mp4/.webm), audio (.mp3/.wav/.ogg) y .zip</p>
             </div>
           </div>
 

@@ -17,11 +17,13 @@ import {
   PointLight,
   SpotLight,
 } from '../made3d.module.js';
+import { loadFBXLoader } from '../made3d.module.js';
 import { Bone, Skeleton, SkinnedMesh } from '../src/modules/rigging.js';
 import { ChunkedInstances } from '../src/modules/helpers.js';
 import {
   GLTFLoader,
   OBJLoader,
+  FBXLoader,
   KTX2Loader,
   DRACOLoader,
   PrismaLoader,
@@ -1577,6 +1579,290 @@ test('PrismaLoader soporta PBR completo, Text3D, entorno, curvas Hermite, pistas
   assert.equal(deser.twistConstraints.length, 1);
   assert.equal(deser.lookAtConstraints.length, 1);
 });
+
+function buildBinaryFbxTestBuffer(nodes) {
+  const parts = [];
+  let cursor = 0;
+  const pushBytes = (u8) => {
+    parts.push(u8);
+    cursor += u8.byteLength;
+  };
+
+  // 27-byte header: "Kaydara FBX Binary  \x00" (21) + 0x1a 0x00 (2) + uint32 version 7400 (4)
+  const magic = Buffer.from('Kaydara FBX Binary  \x00\x1a\x00', 'latin1');
+  const ver = Buffer.alloc(4);
+  ver.writeUInt32LE(7400, 0);
+  pushBytes(magic);
+  pushBytes(ver);
+
+  const encodeProp = (p) => {
+    const type = p.type;
+    if (type === 'S') {
+      const sb = Buffer.from(p.value, 'utf8');
+      const out = Buffer.alloc(5 + sb.length);
+      out[0] = 'S'.charCodeAt(0);
+      out.writeUInt32LE(sb.length, 1);
+      sb.copy(out, 5);
+      return out;
+    }
+    if (type === 'L') {
+      const out = Buffer.alloc(9);
+      out[0] = 'L'.charCodeAt(0);
+      out.writeBigInt64LE(BigInt(p.value), 1);
+      return out;
+    }
+    if (type === 'I') {
+      const out = Buffer.alloc(5);
+      out[0] = 'I'.charCodeAt(0);
+      out.writeInt32LE(p.value | 0, 1);
+      return out;
+    }
+    if (type === 'D') {
+      const out = Buffer.alloc(9);
+      out[0] = 'D'.charCodeAt(0);
+      out.writeDoubleLE(Number(p.value), 1);
+      return out;
+    }
+    if (type === 'd' || type === 'i' || type === 'l') {
+      const arr = p.value;
+      const elemSize = type === 'i' ? 4 : 8;
+      const raw = Buffer.alloc(arr.length * elemSize);
+      for (let k = 0; k < arr.length; k++) {
+        if (type === 'd') raw.writeDoubleLE(arr[k], k * 8);
+        else if (type === 'i') raw.writeInt32LE(arr[k] | 0, k * 4);
+        else raw.writeBigInt64LE(BigInt(arr[k]), k * 8);
+      }
+      const compressed = p.compress !== false;
+      const payload = compressed ? deflateSync(raw) : raw;
+      const out = Buffer.alloc(13 + payload.length);
+      out[0] = type.charCodeAt(0);
+      out.writeUInt32LE(arr.length, 1);
+      out.writeUInt32LE(compressed ? 1 : 0, 5);
+      out.writeUInt32LE(payload.length, 9);
+      payload.copy(out, 13);
+      return out;
+    }
+    throw new Error(`Unsupported test prop type ${type}`);
+  };
+
+  const writeNode = (node) => {
+    const startOffset = cursor;
+    const nameBytes = Buffer.from(node.name, 'utf8');
+    const propBufs = (node.props || []).map(encodeProp);
+    const propListLen = propBufs.reduce((s, b) => s + b.length, 0);
+
+    const header = Buffer.alloc(13 + nameBytes.length);
+    header.writeUInt32LE(0, 0); // patched endOffset
+    header.writeUInt32LE(propBufs.length, 4);
+    header.writeUInt32LE(propListLen, 8);
+    header.writeUInt8(nameBytes.length, 12);
+    nameBytes.copy(header, 13);
+    pushBytes(header);
+    for (const pb of propBufs) pushBytes(pb);
+
+    if (node.children && node.children.length > 0) {
+      for (const ch of node.children) writeNode(ch);
+      pushBytes(Buffer.alloc(13));
+    }
+
+    const endOffset = cursor;
+    header.writeUInt32LE(endOffset, 0);
+  };
+
+  for (const n of nodes) writeNode(n);
+  pushBytes(Buffer.alloc(13));
+
+  const combined = Buffer.concat(parts);
+  return combined.buffer.slice(combined.byteOffset, combined.byteOffset + combined.byteLength);
+}
+
+test('FBXLoader soporta ASCII FBX, Binario FBX 7.4 con compresión zlib, rigging, animación y plantilla de proyecto', async () => {
+  const { FBXLoader: LazyFBX } = await loadFBXLoader();
+  assert.equal(LazyFBX, FBXLoader);
+
+  // 1) ASCII FBX con malla, normales, UVs y material
+  const asciiFbx = `; FBX 7.4.0 project file
+FBXHeaderExtension:  {
+  FBXHeaderVersion: 1003
+  FBXVersion: 7400
+}
+Objects:  {
+  Geometry: 1001, "Geometry::CuadroGeom", "Mesh" {
+    Vertices: *12 {
+      a: 0,0,0,1,0,0,1,1,0,0,1,0
+    }
+    PolygonVertexIndex: *4 {
+      a: 0,1,2,-4
+    }
+    LayerElementNormal: 0 {
+      MappingInformationType: "ByPolygonVertex"
+      ReferenceInformationType: "Direct"
+      Normals: *12 {
+        a: 0,0,1,0,0,1,0,0,1,0,0,1
+      }
+    }
+    LayerElementUV: 0 {
+      MappingInformationType: "ByPolygonVertex"
+      ReferenceInformationType: "IndexToDirect"
+      UV: *8 {
+        a: 0,0,1,0,1,1,0,1
+      }
+      UVIndex: *4 {
+        a: 0,1,2,3
+      }
+    }
+  }
+  Model: 2001, "Model::PlanoASCII", "Mesh" {
+    Properties70:  {
+      P: "Lcl Translation", "Lcl Translation", "", "A",2,3,0
+    }
+  }
+  Material: 3001, "Material::RojoMat", "" {
+    Properties70:  {
+      P: "DiffuseColor", "Color", "", "A",0.8,0.2,0.1
+    }
+  }
+}
+Connections:  {
+  C: "OO",1001,2001
+  C: "OO",3001,2001
+  C: "OO",2001,0
+}
+`;
+
+  const asciiRes = await new FBXLoader({ autoScale: false }).parse(asciiFbx);
+  let asciiMesh = null;
+  asciiRes.scene.traverse((o) => {
+    if (o.isMesh && o.name === 'PlanoASCII') asciiMesh = o;
+  });
+  assert.ok(asciiMesh, 'Debe importar la malla ASCII FBX');
+  assert.equal(asciiMesh.position.x, 2);
+  assert.equal(asciiMesh.position.y, 3);
+  assert.equal(asciiMesh.geometry.attributes.position.count, 6);
+  assert.ok(asciiMesh.geometry.attributes.uv);
+  assert.ok(asciiMesh.material.color.r > 0.7);
+
+  // 2) Binary FBX 7.4 con arrays zlib-comprimidos, Skeleton/Skin/Cluster y AnimationStack
+  const FBX_TICK = 46186158000;
+  const binBuffer = buildBinaryFbxTestBuffer([
+    {
+      name: 'Objects',
+      children: [
+        {
+          name: 'Geometry',
+          props: [{ type: 'L', value: 10 }, { type: 'S', value: 'MeshGeo\x00\x01Geometry' }, { type: 'S', value: 'Mesh' }],
+          children: [
+            { name: 'Vertices', props: [{ type: 'd', value: [0, 0, 0, 1, 0, 0, 0, 1, 0], compress: true }] },
+            { name: 'PolygonVertexIndex', props: [{ type: 'i', value: [0, 1, -3], compress: true }] },
+            {
+              name: 'LayerElementUV',
+              props: [{ type: 'I', value: 0 }],
+              children: [
+                { name: 'MappingInformationType', props: [{ type: 'S', value: 'ByPolygonVertex' }] },
+                { name: 'ReferenceInformationType', props: [{ type: 'S', value: 'Direct' }] },
+                { name: 'UV', props: [{ type: 'd', value: [0, 0, 1, 0, 0, 1], compress: true }] },
+              ],
+            },
+          ],
+        },
+        {
+          name: 'Model',
+          props: [{ type: 'L', value: 20 }, { type: 'S', value: 'TriRig\x00\x01Model' }, { type: 'S', value: 'Mesh' }],
+        },
+        {
+          name: 'Model',
+          props: [{ type: 'L', value: 30 }, { type: 'S', value: 'HuesoRoot\x00\x01Model' }, { type: 'S', value: 'LimbNode' }],
+          children: [
+            {
+              name: 'Properties70',
+              children: [
+                { name: 'P', props: [{ type: 'S', value: 'Lcl Translation' }, { type: 'S', value: 'Lcl Translation' }, { type: 'S', value: '' }, { type: 'S', value: 'A' }, { type: 'D', value: 0 }, { type: 'D', value: 0.5 }, { type: 'D', value: 0 }] },
+              ],
+            },
+          ],
+        },
+        {
+          name: 'Deformer',
+          props: [{ type: 'L', value: 40 }, { type: 'S', value: 'SkinDeformer\x00\x01Deformer' }, { type: 'S', value: 'Skin' }],
+        },
+        {
+          name: 'Deformer',
+          props: [{ type: 'L', value: 41 }, { type: 'S', value: 'Cluster0\x00\x01SubDeformer' }, { type: 'S', value: 'Cluster' }],
+          children: [
+            { name: 'Indexes', props: [{ type: 'i', value: [0, 1, 2], compress: true }] },
+            { name: 'Weights', props: [{ type: 'd', value: [1, 1, 1], compress: true }] },
+            { name: 'Transform', props: [{ type: 'd', value: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], compress: true }] },
+            { name: 'TransformLink', props: [{ type: 'd', value: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0.5, 0, 1], compress: true }] },
+          ],
+        },
+        {
+          name: 'AnimationStack',
+          props: [{ type: 'L', value: 50 }, { type: 'S', value: 'Take01\x00\x01AnimStack' }, { type: 'S', value: '' }],
+        },
+        {
+          name: 'AnimationLayer',
+          props: [{ type: 'L', value: 51 }, { type: 'S', value: 'BaseLayer\x00\x01AnimLayer' }, { type: 'S', value: '' }],
+        },
+        {
+          name: 'AnimationCurveNode',
+          props: [{ type: 'L', value: 52 }, { type: 'S', value: 'T\x00\x01AnimCurveNode' }, { type: 'S', value: '' }],
+        },
+        {
+          name: 'AnimationCurve',
+          props: [{ type: 'L', value: 53 }, { type: 'S', value: 'CurveX\x00\x01AnimCurve' }, { type: 'S', value: '' }],
+          children: [
+            { name: 'KeyTime', props: [{ type: 'l', value: [0, FBX_TICK], compress: false }] },
+            { name: 'KeyValueFloat', props: [{ type: 'd', value: [0, 3], compress: false }] },
+          ],
+        },
+      ],
+    },
+    {
+      name: 'Connections',
+      children: [
+        { name: 'C', props: [{ type: 'S', value: 'OO' }, { type: 'L', value: 10 }, { type: 'L', value: 20 }] },
+        { name: 'C', props: [{ type: 'S', value: 'OO' }, { type: 'L', value: 20 }, { type: 'L', value: 0 }] },
+        { name: 'C', props: [{ type: 'S', value: 'OO' }, { type: 'L', value: 30 }, { type: 'L', value: 0 }] },
+        { name: 'C', props: [{ type: 'S', value: 'OO' }, { type: 'L', value: 40 }, { type: 'L', value: 10 }] },
+        { name: 'C', props: [{ type: 'S', value: 'OO' }, { type: 'L', value: 41 }, { type: 'L', value: 40 }] },
+        { name: 'C', props: [{ type: 'S', value: 'OO' }, { type: 'L', value: 30 }, { type: 'L', value: 41 }] },
+        { name: 'C', props: [{ type: 'S', value: 'OO' }, { type: 'L', value: 51 }, { type: 'L', value: 50 }] },
+        { name: 'C', props: [{ type: 'S', value: 'OO' }, { type: 'L', value: 52 }, { type: 'L', value: 51 }] },
+        { name: 'C', props: [{ type: 'S', value: 'OP' }, { type: 'L', value: 52 }, { type: 'L', value: 30 }, { type: 'S', value: 'Lcl Translation' }] },
+        { name: 'C', props: [{ type: 'S', value: 'OP' }, { type: 'L', value: 53 }, { type: 'L', value: 52 }, { type: 'S', value: 'd|X' }] },
+      ],
+    },
+  ]);
+
+  const binRes = await new FBXLoader({ autoScale: false }).parse(binBuffer);
+  let skinned = null;
+  let bone = null;
+  binRes.scene.traverse((o) => {
+    if (o.isSkinnedMesh) skinned = o;
+    if (o.isBone && o.name === 'HuesoRoot') bone = o;
+  });
+  assert.ok(skinned, 'Binary FBX con Skin/Cluster debe construir SkinnedMesh');
+  assert.ok(bone, 'Binary FBX LimbNode debe construir Bone');
+  assert.ok(skinned.skeleton?.bones?.includes(bone));
+  assert.equal(binRes.animations.length, 1);
+  assert.equal(binRes.animations[0].name, 'Take01');
+  binRes.animations[0].evaluateAt(1.0, binRes.scene);
+  assert.ok(Math.abs(bone.position.x - 3) < 1e-4, `Animación FBX debe mover HuesoRoot.x a 3, obtuvo ${bone.position.x}`);
+
+  // 3) Plantilla de proyecto desde archivo .fbx
+  const mockFbxFile = {
+    name: 'modelo_prueba.fbx',
+    size: asciiFbx.length,
+    async arrayBuffer() {
+      return Buffer.from(asciiFbx, 'utf8').buffer;
+    },
+  };
+  const proj = await buildProjectFromModelFiles([mockFbxFile]);
+  assert.equal(proj.name, 'modelo_prueba');
+  assert.equal(proj.objectCount, 1);
+  assert.ok(Array.isArray(proj.sceneData?.nodes) && proj.sceneData.nodes.length >= 1, 'buildProjectFromModelFiles debe serializar el FBX importado');
+});
+
 
 
 

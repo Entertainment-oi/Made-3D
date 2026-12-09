@@ -3,7 +3,7 @@ import { Mat4 } from '../math/Mat4.js';
 const _invMat = new Mat4();
 export const _triCache = new WeakMap();
 
-const GUTTER_RADIUS = 4;
+const GUTTER_RADIUS = 6;
 
 /**
  * Detecta si la geometría carece de UVs válidas, salen de rango o tienen solapamientos reales.
@@ -654,9 +654,9 @@ function buildChartedAtlas(topo, tris) {
           const nt3 = nt * 3;
           const nnx = triNormals[nt3], nny = triNormals[nt3 + 1], nnz = triNormals[nt3 + 2];
 
-          // Quebrar en aristas duras (> ~65°) y evitar que la isla se doble sobre sí misma (> ~69°)
-          if (cnx * nnx + cny * nny + cnz * nnz < 0.42) continue;
-          if (avgNx * nnx + avgNy * nny + avgNz * nnz < 0.35) continue;
+          // Quebrar en aristas duras (> ~73°) y evitar que la isla se doble sobre sí misma (> ~77°)
+          if (cnx * nnx + cny * nny + cnz * nnz < 0.28) continue;
+          if (avgNx * nnx + avgNy * nny + avgNz * nnz < 0.22) continue;
 
           const wa = triWeld[nt3], wb = triWeld[nt3 + 1], wc = triWeld[nt3 + 2];
           const p0 = getProj(wa), p1 = getProj(wb), p2 = getProj(wc);
@@ -889,7 +889,7 @@ function buildChartedAtlas(topo, tris) {
     if (it.height > maxItemH) maxItemH = it.height;
   }
   const baseSide = Math.max(1e-4, maxItemW, maxItemH, Math.sqrt(totalBoxArea));
-  const gap = baseSide * 0.032;
+  const gap = baseSide * 0.024;
 
   const tryShelfPack = (targetW) => {
     let x = 0, y = 0, shelfH = 0;
@@ -920,7 +920,7 @@ function buildChartedAtlas(topo, tris) {
     if (!bestPack || res.span < bestPack.span) bestPack = res;
   }
 
-  const outerPad = 0.025;
+  const outerPad = 0.02;
   const usable = 1 - outerPad * 2;
   const normScale = usable / bestPack.span;
   const offX = outerPad + (usable - bestPack.usedW * normScale) * 0.5;
@@ -1008,6 +1008,9 @@ export function ensurePixelTriOwner(entry, texW, texH) {
     const y0 = Math.max(0, Math.floor(minV * texH) - 1);
     const y1 = Math.min(texH - 1, Math.ceil(maxV * texH) + 1);
 
+    const triUvSpanPx = Math.max(1, Math.max((maxU - minU) * texW, (maxV - minV) * texH));
+    const ownerPad = -Math.min(0.035, 0.75 / triUvSpanPx);
+
     let hitAny = false;
     for (let py = y0; py <= y1; py++) {
       const pv = (py + 0.5) / texH;
@@ -1018,8 +1021,13 @@ export function ensurePixelTriOwner(entry, texW, texH) {
         const w1 = (dx * u1y - u1x * dy) * invDet;
         const w2 = (u0x * dy - dx * u0y) * invDet;
         const w0 = 1 - w1 - w2;
-        if (w0 >= -0.002 && w1 >= -0.002 && w2 >= -0.002) {
+        if (w0 >= 0 && w1 >= 0 && w2 >= 0) {
           pixelTriOwner[rowOff + px] = t;
+          hitAny = true;
+        } else if (w0 >= ownerPad && w1 >= ownerPad && w2 >= ownerPad) {
+          if (pixelTriOwner[rowOff + px] === -1) {
+            pixelTriOwner[rowOff + px] = t;
+          }
           hitAny = true;
         }
       }

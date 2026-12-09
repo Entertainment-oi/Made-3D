@@ -24,6 +24,17 @@ import { drawTimelineCanvas, syncAnimationHeader } from '../animation/timelineCa
 
 let _activeObjSub = 'material';
 
+export function resetObjectInspectorShellScroll() {
+  if (dom.menuObject) {
+    if (dom.menuObject.scrollTop !== 0) dom.menuObject.scrollTop = 0;
+    if (dom.menuObject.scrollLeft !== 0) dom.menuObject.scrollLeft = 0;
+  }
+  if (dom.objectEditor) {
+    if (dom.objectEditor.scrollTop !== 0) dom.objectEditor.scrollTop = 0;
+    if (dom.objectEditor.scrollLeft !== 0) dom.objectEditor.scrollLeft = 0;
+  }
+}
+
 export function switchObjectSubtab(subName) {
   _activeObjSub = subName;
   document.querySelectorAll('#object-subtabs [data-obj-sub]').forEach((btn) => {
@@ -32,6 +43,7 @@ export function switchObjectSubtab(subName) {
   document.querySelectorAll('#menu-object [data-obj-panel]').forEach((panel) => {
     panel.hidden = panel.dataset.objPanel !== subName;
   });
+  resetObjectInspectorShellScroll();
 }
 
 export function syncAnimatedInspectorValues() {
@@ -242,6 +254,17 @@ export function bindObjectInspector() {
   bindLightAndCameraControls();
   bindTextInspectorControls();
   bindMaterialInspectorControls({ onSyncSelectedUI: syncSelectedUI });
+
+  [dom.menuObject, dom.objectEditor].forEach((shell) => {
+    if (!shell) return;
+    shell.addEventListener('scroll', resetObjectInspectorShellScroll, { passive: true });
+    shell.addEventListener('focusin', () => {
+      resetObjectInspectorShellScroll();
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(resetObjectInspectorShellScroll);
+      }
+    });
+  });
 
   dom.audioVolume?.addEventListener('input', (e) => {
     const sel = sceneStore.selected;

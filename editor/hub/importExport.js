@@ -67,7 +67,7 @@ export async function handleImportFiles(fileList) {
 
     if (assetFiles.length > 0) {
       const hasSplitScene = assetFiles.some((f) => /\.(gltf|obj|proj)$/i.test(f.name));
-      const standaloneModels = assetFiles.filter((f) => /\.(glb|zip|drc|prisma|prisma3d)$/i.test(f.name));
+      const standaloneModels = assetFiles.filter((f) => /\.(glb|fbx|zip|drc|prisma|prisma3d)$/i.test(f.name));
 
       if (!hasSplitScene && standaloneModels.length > 1) {
         for (const modelFile of standaloneModels) {

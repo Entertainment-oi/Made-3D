@@ -233,6 +233,7 @@
   box-shadow: var(--shadow);
   backdrop-filter: blur(16px);
   overflow: hidden;
+  overflow: clip;
 }
 
 .top-popover:not([hidden]) {
@@ -355,6 +356,7 @@ html.is-mobile-landscape-90 .top-popover.popover-mode .menu-stack {
   flex: 1;
   min-height: 0;
   overflow: hidden;
+  overflow: clip;
 }
 
 .popover-body,
@@ -562,6 +564,10 @@ html.is-mobile-landscape-90 .top-popover.popover-mode .menu-stack {
   padding: 10px 12px 8px;
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
+}
+
+.obj-popover-head > div:first-child {
+  min-width: 0;
 }
 
 .group-title {
@@ -857,6 +863,7 @@ input[type="range"]:disabled {
   padding: 6px 12px;
   border-bottom: 1px solid var(--border);
   background: rgba(255, 255, 255, 0.02);
+  flex-shrink: 0;
 }
 
 .obj-parent-bar .field-label {
@@ -906,6 +913,7 @@ input[type="range"]:disabled {
   box-shadow: var(--shadow);
   backdrop-filter: blur(16px);
   overflow: hidden;
+  overflow: clip;
 }
 
 .outliner-drawer:not([hidden]) {

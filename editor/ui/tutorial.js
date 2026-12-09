@@ -81,7 +81,7 @@ const TUTORIAL_STEPS_BY_SECTION = Object.freeze({
       id: 'studio-scene',
       selectors: ['#btn-nav-scene'],
       title: 'Agrega objetos e importa modelos',
-      body: 'Toca Escena para añadir cubos, esferas, luces, cámaras, personajes IK o importar archivos .glb, .obj y .zip.',
+      body: 'Toca Escena para añadir cubos, esferas, luces, cámaras, personajes IK o importar archivos .glb, .fbx, .obj y .zip.',
       preferredSide: 'bottom',
     },
     {
@@ -118,7 +118,7 @@ const TUTORIAL_STEPS_BY_SECTION = Object.freeze({
       id: 'proj-import',
       selectors: ['#btn-import-files', '#btn-empty-import'],
       title: 'Importa modelos o respaldos',
-      body: 'Carga proyectos .made3d o importa modelos .glb, .gltf, .drc, .obj y .zip directo a tu lista.',
+      body: 'Carga proyectos .made3d o importa modelos .glb, .gltf, .fbx, .drc, .obj y .zip directo a tu lista.',
       preferredSide: 'bottom',
     },
     {

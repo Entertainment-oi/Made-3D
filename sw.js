@@ -1,4 +1,4 @@
-const CACHE_NAME = 'made3d-studio-static-v19';
+const CACHE_NAME = 'made3d-studio-static-v20';
 
 const CORE_PRECACHE_ASSETS = [
   './',
@@ -143,6 +143,7 @@ const CORE_PRECACHE_ASSETS = [
   './src/lights/LightOverlay.js',
   './src/lights/Lights.js',
   './src/loaders/DRACOLoader.js',
+  './src/loaders/FBXLoader.js',
   './src/loaders/GLTFLoader.js',
   './src/loaders/KTX2Loader.js',
   './src/loaders/OBJLoader.js',

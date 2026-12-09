@@ -248,7 +248,7 @@ export function applyBucketFillImpl(painter, hit) {
   }
 
   if (gutterSource && dirtyMaxX >= dirtyMinX) {
-    dilateDirtyGutter(painter, st, gutterSource, w, h, dirtyMinX, dirtyMinY, dirtyMaxX, dirtyMaxY, 4);
+    dilateDirtyGutter(painter, st, gutterSource, w, h, dirtyMinX, dirtyMinY, dirtyMaxX, dirtyMaxY, 6);
   }
 
   st.texture.needsUpdate = true;
@@ -398,7 +398,7 @@ export function applyTextureSegmentsImpl(painter, st, segs, segCount, localR, r2
       if (maxX < seg.minX || minX > seg.maxX || maxY < seg.minY || minY > seg.maxY || maxZ < seg.minZ || minZ > seg.maxZ) {
         continue;
       }
-      if (frontOnly && (fnx * seg.nx + fny * seg.ny + fnz * seg.nz) < -0.15) continue;
+      if (frontOnly && (fnx * seg.nx + fny * seg.ny + fnz * seg.nz) < -0.26) continue;
       nearSegIdx[nearCount++] = s;
     }
     if (nearCount === 0) return;
@@ -479,7 +479,7 @@ export function applyTextureSegmentsImpl(painter, st, segs, segCount, localR, r2
     }
 
     const triUvSpan = Math.max(1e-4, Math.max((maxU - minU) * w, (maxV - minV) * h));
-    const baryPad = -Math.min(0.09, 1.55 / triUvSpan);
+    const baryPad = -Math.min(0.14, 2.25 / triUvSpan);
 
     for (let py = y0; py <= y1; py++) {
       const pv = (py + 0.5) * invH;
@@ -638,7 +638,7 @@ export function applyTextureSegmentsImpl(painter, st, segs, segCount, localR, r2
   }
 
   if (dirtyMaxX >= dirtyMinX) {
-    const dilated = dilateDirtyGutter(painter, st, gutterSource, w, h, dirtyMinX, dirtyMinY, dirtyMaxX, dirtyMaxY, 4);
+    const dilated = dilateDirtyGutter(painter, st, gutterSource, w, h, dirtyMinX, dirtyMinY, dirtyMaxX, dirtyMaxY, 6);
     st.texture.markRegionDirty(dilated.minX, dilated.minY, dilated.maxX, dilated.maxY, true);
   }
 }
@@ -838,7 +838,7 @@ export function applyTextureDabImpl(painter, st, symDabs, symCount, localR, r2, 
       const cz = d.cz < minZ ? minZ : d.cz > maxZ ? maxZ : d.cz;
       const dx = cx - d.cx, dy = cy - d.cy, dz = cz - d.cz;
       if (dx * dx + dy * dy + dz * dz <= r2) {
-        if (!frontOnly || (fnx * d.nx + fny * d.ny + fnz * d.nz) >= -0.15) {
+        if (!frontOnly || (fnx * d.nx + fny * d.ny + fnz * d.nz) >= -0.26) {
           nearDabs[nearCount++] = s;
         }
       }
@@ -908,7 +908,7 @@ export function applyTextureDabImpl(painter, st, symDabs, symCount, localR, r2, 
     }
 
     const triUvSpan = Math.max(1e-4, Math.max((maxU - minU) * w, (maxV - minV) * h));
-    const baryPad = -Math.min(0.09, 1.55 / triUvSpan);
+    const baryPad = -Math.min(0.14, 2.25 / triUvSpan);
 
     for (let py = y0; py <= y1; py++) {
       const pv = (py + 0.5) * invH;
@@ -1091,7 +1091,7 @@ export function applyTextureDabImpl(painter, st, symDabs, symCount, localR, r2, 
   }
 
   if (dirtyMaxX >= dirtyMinX) {
-    const dilated = dilateDirtyGutter(painter, st, gutterSource, w, h, dirtyMinX, dirtyMinY, dirtyMaxX, dirtyMaxY, 4);
+    const dilated = dilateDirtyGutter(painter, st, gutterSource, w, h, dirtyMinX, dirtyMinY, dirtyMaxX, dirtyMaxY, 6);
     st.texture.markRegionDirty(dilated.minX, dilated.minY, dilated.maxX, dilated.maxY, true);
   }
 }

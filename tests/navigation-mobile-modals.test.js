@@ -1700,3 +1700,33 @@ test('file picker & import guard prevents SW controllerchange reloads and premat
   const templatesCode = readRoot('editor/project/serializer/templates.js');
   assert.match(templatesCode, /WEBGL_lose_context/);
 });
+
+test('menús horizontales móviles compactos y pintura sin modal automático bloqueante', () => {
+  const mobileCss = readRoot('styles/mobile-landscape.css');
+  assert.match(mobileCss, /html\.is-mobile-landscape-90 #object-editor:not\(\[hidden\]\)\s*\{[\s\S]*?display:\s*grid;[\s\S]*?grid-template-columns:/);
+  assert.match(mobileCss, /html\.is-mobile-landscape-90 #obj-parent-row:not\(\[hidden\]\)/);
+  assert.match(mobileCss, /@media \(max-height: 540px\) and \(pointer: coarse\) and \(orientation: landscape\)/);
+  assert.match(mobileCss, /html\.is-mobile-landscape-90 \.top-popover\.popover-wide\s*\{[\s\S]*?width:\s*min\(440px/);
+
+  const paintCtrl = readRoot('editor/paintController.js');
+  assert.match(paintCtrl, /function ensureTargetPaintTexture/);
+  const setPaintModeSlice = paintCtrl.slice(paintCtrl.indexOf('export function setPaintMode'));
+  const setPaintModeEnd = setPaintModeSlice.indexOf('\nexport function ');
+  const setPaintModeBody = setPaintModeEnd > 0 ? setPaintModeSlice.slice(0, setPaintModeEnd) : setPaintModeSlice;
+  assert.doesNotMatch(setPaintModeBody, /openPaintTextureSetupModal\(/);
+  assert.doesNotMatch(paintCtrl, /beforeBeginStroke:\s*\(mesh\)\s*=>\s*\{[\s\S]{0,400}?openPaintTextureSetupModal\(/);
+
+  const dockCss = readRoot('styles/dock-and-popovers.css');
+  assert.match(dockCss, /\.top-popover\s*\{[\s\S]*?overflow:\s*clip;/);
+  assert.match(dockCss, /#object-editor\s*\{[\s\S]*?overflow:\s*clip;/);
+
+  const vkJs = readRoot('editor/ui/virtualKeyboard.js');
+  assert.doesNotMatch(vkJs, /\.scrollIntoView\?\.\(/);
+  assert.match(vkJs, /scrollTargetSafelyInContainer/);
+  assert.match(vkJs, /resetClippedAncestorsScroll/);
+
+  const objInspJs = readRoot('editor/ui/objectInspector.js');
+  assert.match(objInspJs, /export function resetObjectInspectorShellScroll/);
+});
+
+

@@ -16,6 +16,7 @@ import {
   autoScaleObject,
   loadGLTFLoader,
   loadOBJLoader,
+  loadFBXLoader,
   loadDRACOLoader,
   loadPrismaLoader,
   loadZipLoader,
@@ -352,6 +353,7 @@ export async function buildProjectFromModelFiles(fileList) {
 
   const mainModel =
     files.find((f) => /\.(glb|gltf)$/i.test(f.name)) ||
+    files.find((f) => /\.fbx$/i.test(f.name)) ||
     files.find((f) => /\.(prisma|prisma3d)$/i.test(f.name)) ||
     files.find((f) => /(^|\/)project\.proj$/i.test(f.relativePath || f.name)) ||
     files.find((f) => /\.proj$/i.test(f.name)) ||
@@ -359,7 +361,7 @@ export async function buildProjectFromModelFiles(fileList) {
     files.find((f) => /\.obj$/i.test(f.name)) ||
     null;
   if (!mainModel) {
-    throw new Error('Selecciona un archivo .glb, .gltf, .prisma, .drc, .obj o .zip con un modelo 3D.');
+    throw new Error('Selecciona un archivo .glb, .gltf, .fbx, .prisma, .drc, .obj o .zip con un modelo 3D.');
   }
 
   const extras = files.filter((f) => f !== mainModel);
@@ -387,6 +389,12 @@ export async function buildProjectFromModelFiles(fileList) {
       geo.computeNormals();
     }
     root = new Mesh(geo, new StandardMaterial({ color: 0xcbd5e1, roughness: 0.55 }));
+  } else if (/\.fbx$/i.test(mainModel.name)) {
+    const { FBXLoader } = await loadFBXLoader();
+    const loader = new FBXLoader();
+    const fbx = await loader.loadFile(mainModel, extras);
+    root = fbx.scene;
+    clips = fbx.animations || [];
   } else if (/\.obj$/i.test(mainModel.name)) {
     const { OBJLoader } = await loadOBJLoader();
     const loader = new OBJLoader();

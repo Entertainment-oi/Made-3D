@@ -5,6 +5,7 @@ import {
   autoScaleObject,
   loadGLTFLoader,
   loadOBJLoader,
+  loadFBXLoader,
   loadDRACOLoader,
   loadPrismaLoader,
   loadZipLoader,
@@ -540,6 +541,7 @@ async function handleModelFilesInternal(files) {
 
   const mainModel =
     files.find((f) => /\.(glb|gltf)$/i.test(f.name)) ||
+    files.find((f) => /\.fbx$/i.test(f.name)) ||
     files.find((f) => /\.(prisma|prisma3d)$/i.test(f.name)) ||
     files.find((f) => /(^|\/)project\.proj$/i.test(f.relativePath || f.name)) ||
     files.find((f) => /\.proj$/i.test(f.name)) ||
@@ -788,7 +790,7 @@ async function handleModelFilesInternal(files) {
   }
 
   if (!mainModel) {
-    setStatus('Selecciona un archivo .glb, .gltf, .prisma, .drc, .obj, .zip, .ktx2, imagen (.png, .jpg, .webp), video (.mp4, .webm) o audio (.mp3, .wav, .ogg).', true);
+    setStatus('Selecciona un archivo .glb, .gltf, .fbx, .prisma, .drc, .obj, .zip, .ktx2, imagen (.png, .jpg, .webp), video (.mp4, .webm) o audio (.mp3, .wav, .ogg).', true);
     return;
   }
 
@@ -820,6 +822,12 @@ async function handleModelFilesInternal(files) {
       const mesh = new Mesh(geo, new StandardMaterial({ color: 0xcbd5e1, roughness: 0.55 }));
       mesh.name = mainModel.name.replace(/\.drc$/i, '') || 'Modelo Draco';
       root = mesh;
+    } else if (/\.fbx$/i.test(mainModel.name)) {
+      const { FBXLoader } = await loadFBXLoader();
+      const loader = new FBXLoader();
+      const fbx = await loader.loadFile(mainModel, extras);
+      root = fbx.scene;
+      clips = fbx.animations || [];
     } else if (/\.obj$/i.test(mainModel.name)) {
       const { OBJLoader } = await loadOBJLoader();
       const loader = new OBJLoader();

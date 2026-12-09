@@ -824,6 +824,82 @@ test('attachPainterEvents intercepta beforeBeginStroke antes de crear textura o 
   }
 });
 
+test('pintura en modelo low-poly auto-genera atlas limpio y cubre aristas/costuras sin grietas', () => {
+  const scene = new Scene();
+  const cam = new PerspectiveCamera(50, 1, 0.1, 100);
+  cam.position.set(1.6, 1.1, 2.2);
+  cam.lookAt(0, 0, 0);
+  cam.updateMatrixWorld(true);
+  cam.updateProjectionMatrix();
+
+  // Cubo low-poly (24 vértices, 12 triángulos) sin textura previa
+  const mesh = new Mesh(new BoxGeometry(1.4, 1.4, 1.4), new StandardMaterial({ color: 0xe2e8f0 }));
+  scene.add(mesh);
+  mesh.updateMatrixWorld(true);
+
+  const tex = Painter.ensurePaintTexture(mesh, {
+    width: 128,
+    height: 128,
+    backgroundMode: 'solid',
+    scene,
+  });
+  assert.ok(tex, 'Debe auto-crear textura sólida sin bloquear con modal');
+  assert.equal(tex.userData.backgroundMode, 'solid');
+  assert.equal(hasOverlappingOrMissingUVs(mesh), false, 'El atlas auto-generado no debe tener UVs superpuestas ni vacías');
+
+  const painter = new Painter({
+    enabled: true,
+    paintMode: 'texture',
+    tool: 'brush',
+    color: '#ff2244',
+    radius: 0.5,
+    strength: 1.0,
+    hardness: 0.9,
+    opacity: 1,
+    frontOnly: true,
+  });
+
+  // Pintar cerca de la arista/esquina visible entre caras +Z, +X y +Y
+  const hit = painter.pickSurface(cam, 0.0, 0.0, [mesh]);
+  assert.ok(hit, 'pickSurface debe impactar el cubo low-poly en la esquina');
+  const started = painter.beginStroke(mesh, hit, cam, { scene });
+  assert.equal(started, true);
+  painter.commitStroke();
+
+  const rgba = tex.mipmaps[0].data;
+  const uvArr = mesh.geometry.attributes.uv.array;
+  const idxArr = mesh.geometry.index?.array;
+  const triCount = idxArr ? (idxArr.length / 3) | 0 : (mesh.geometry.attributes.position.count / 3) | 0;
+  let paintedTriangles = 0;
+  for (let t = 0; t < triCount; t++) {
+    const i0 = idxArr ? idxArr[t * 3] : t * 3;
+    const i1 = idxArr ? idxArr[t * 3 + 1] : t * 3 + 1;
+    const i2 = idxArr ? idxArr[t * 3 + 2] : t * 3 + 2;
+    const u0 = uvArr[i0 * 2], v0 = uvArr[i0 * 2 + 1];
+    const u1 = uvArr[i1 * 2], v1 = uvArr[i1 * 2 + 1];
+    const u2 = uvArr[i2 * 2], v2 = uvArr[i2 * 2 + 1];
+    let triHit = false;
+    const uvSamples = [
+      [(u0 + u1 + u2) / 3, (v0 + v1 + v2) / 3],
+      [u0, v0],
+      [u1, v1],
+      [u2, v2],
+    ];
+    for (const [u, v] of uvSamples) {
+      const px = Math.min(127, Math.max(0, Math.round(u * 127)));
+      const py = Math.min(127, Math.max(0, Math.round(v * 127)));
+      const pIdx = (py * 128 + px) * 4;
+      if (rgba[pIdx] > 230 && rgba[pIdx + 1] < 80) {
+        triHit = true;
+        break;
+      }
+    }
+    if (triHit) paintedTriangles++;
+  }
+  assert.ok(paintedTriangles >= 3, `El trazo sobre la esquina del cubo low-poly debe cubrir al menos 3 triángulos sin cortes en la costura, cubrió ${paintedTriangles}`);
+});
+
+
 
 
 

@@ -763,10 +763,60 @@ export function openVirtualKeyboardFor(el) {
   renderKeyboardKeys();
 
   requestAnimationFrame(() => {
-    try {
-      el.scrollIntoView?.({ block: 'center', inline: 'nearest' });
-    } catch (_) {}
+    scrollTargetSafelyInContainer(el);
   });
+}
+
+function resetClippedAncestorsScroll(el) {
+  let cur = el?.parentElement;
+  while (cur && cur !== document.documentElement) {
+    if (
+      cur.id === 'object-editor' ||
+      cur.classList?.contains('top-popover') ||
+      cur.classList?.contains('outliner-drawer') ||
+      cur.classList?.contains('app-shell')
+    ) {
+      if (cur.scrollTop !== 0) cur.scrollTop = 0;
+      if (cur.scrollLeft !== 0) cur.scrollLeft = 0;
+    }
+    cur = cur.parentElement;
+  }
+  if (document.documentElement) {
+    if (document.documentElement.scrollTop !== 0) document.documentElement.scrollTop = 0;
+    if (document.documentElement.scrollLeft !== 0) document.documentElement.scrollLeft = 0;
+  }
+}
+
+function scrollTargetSafelyInContainer(el) {
+  if (!el || typeof window === 'undefined') return;
+  resetClippedAncestorsScroll(el);
+
+  let scrollParent = null;
+  let cur = el.parentElement;
+  while (cur && cur !== document.body && cur !== document.documentElement) {
+    try {
+      const ovY = window.getComputedStyle(cur).overflowY;
+      if ((ovY === 'auto' || ovY === 'scroll') && cur.scrollHeight > cur.clientHeight + 2) {
+        scrollParent = cur;
+        break;
+      }
+    } catch (_) {
+      break;
+    }
+    cur = cur.parentElement;
+  }
+
+  if (!scrollParent) return;
+  const elTop = el.offsetTop;
+  const elBottom = elTop + el.offsetHeight;
+  const curTop = scrollParent.scrollTop;
+  const viewH = scrollParent.clientHeight;
+  if (elTop < curTop + 6) {
+    scrollParent.scrollTop = Math.max(0, elTop - 8);
+  } else if (elBottom > curTop + viewH - 6) {
+    scrollParent.scrollTop = Math.max(0, elBottom - viewH + 8);
+  }
+  resetClippedAncestorsScroll(el);
 }
 
 export function syncVirtualKeyboardMode() {

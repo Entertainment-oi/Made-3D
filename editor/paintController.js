@@ -43,7 +43,7 @@ import {
 let _bound = false;
 let _pendingTexSetupMesh = null;
 let _pendingTexSetupCallback = null;
-let _lastTexBgChoice = 'uv-only';
+let _lastTexBgChoice = 'solid';
 let _declinedSetupMeshes = new WeakSet();
 
 export function hasMeshTexture(mesh) {
@@ -54,6 +54,28 @@ function getMeshBaseColorHex(mesh) {
   const c = mesh?.material?.color;
   if (!c) return '#ffffff';
   return rgbToHex(c.r * 255, c.g * 255, c.b * 255);
+}
+
+function ensureTargetPaintTexture(mesh, { showStatus = true } = {}) {
+  if (!mesh || !Painter.isPaintable(mesh)) return null;
+  if (hasMeshTexture(mesh)) return mesh.material.map;
+  const defRes = Math.max(64, Math.min(4096, Number(paint.painter.resolution) || 512));
+  const tex = Painter.ensurePaintTexture(mesh, {
+    resolution: defRes,
+    backgroundMode: _lastTexBgChoice,
+    scene: viewport.scene,
+  });
+  if (tex) {
+    syncSelectedUI();
+    syncPaintUI();
+    updatePaintUvPreview(mesh);
+    if (showStatus) {
+      const w = tex.mipmaps?.[0]?.width || tex.width || defRes;
+      const h = tex.mipmaps?.[0]?.height || tex.height || defRes;
+      setStatus(`Textura UV lista (${w}×${h} px).`);
+    }
+  }
+  return tex;
 }
 
 export function closePaintTextureSetupModal({ markDeclined = false } = {}) {
@@ -67,28 +89,34 @@ export function closePaintTextureSetupModal({ markDeclined = false } = {}) {
   }
 }
 
-export function openPaintTextureSetupModal(mesh, { onCreated = null } = {}) {
+export function openPaintTextureSetupModal(mesh, { onCreated = null, allowExisting = false } = {}) {
   if (!mesh || !Painter.isPaintable(mesh) || !dom.paintTexSetupModal) return false;
-  if (hasMeshTexture(mesh)) {
+  if (hasMeshTexture(mesh) && !allowExisting) {
     onCreated?.(mesh.material.map, mesh);
     return false;
   }
   _pendingTexSetupMesh = mesh;
   _pendingTexSetupCallback = typeof onCreated === 'function' ? onCreated : null;
 
+  const existingTex = mesh.material?.map;
   const meshLabel = mesh.name || `Malla #${mesh.id}`;
   if (dom.paintTexSetupMesh) {
-    dom.paintTexSetupMesh.textContent = `"${meshLabel}" no tiene textura aún. Elige medidas y fondo antes de pintar.`;
+    dom.paintTexSetupMesh.textContent = existingTex
+      ? `Configura medidas o fondo de "${meshLabel}".`
+      : `"${meshLabel}" aún no tiene textura. Elige medidas y fondo para pintar.`;
   }
 
-  const defRes = Math.max(64, Math.min(4096, Number(paint.painter.resolution) || 1024));
-  const presetVal = `${defRes}x${defRes}`;
+  const curW = existingTex?.mipmaps?.[0]?.width || existingTex?.width || Number(paint.painter.resolution) || 512;
+  const curH = existingTex?.mipmaps?.[0]?.height || existingTex?.height || curW;
+  const defW = Math.max(64, Math.min(4096, Math.round(curW)));
+  const defH = Math.max(64, Math.min(4096, Math.round(curH)));
+  const presetVal = `${defW}x${defH}`;
   if (dom.paintTexSetupPreset) {
     const hasOpt = Array.from(dom.paintTexSetupPreset.options).some((o) => o.value === presetVal);
     dom.paintTexSetupPreset.value = hasOpt ? presetVal : 'custom';
   }
-  if (dom.paintTexSetupWidth) dom.paintTexSetupWidth.value = String(defRes);
-  if (dom.paintTexSetupHeight) dom.paintTexSetupHeight.value = String(defRes);
+  if (dom.paintTexSetupWidth) dom.paintTexSetupWidth.value = String(defW);
+  if (dom.paintTexSetupHeight) dom.paintTexSetupHeight.value = String(defH);
 
   const baseHex = getMeshBaseColorHex(mesh);
   if (dom.paintTexSetupSwatch) dom.paintTexSetupSwatch.style.background = baseHex;
@@ -96,7 +124,8 @@ export function openPaintTextureSetupModal(mesh, { onCreated = null } = {}) {
     dom.paintTexSetupBaseLabel.textContent = `Color base actual: ${baseHex.toUpperCase()}`;
   }
 
-  const useUvOnly = _lastTexBgChoice !== 'solid';
+  const curBgMode = existingTex?.userData?.backgroundMode || _lastTexBgChoice;
+  const useUvOnly = curBgMode === 'uv-only';
   if (dom.paintTexBgUv) dom.paintTexBgUv.checked = useUvOnly;
   if (dom.paintTexBgSolid) dom.paintTexBgSolid.checked = !useUvOnly;
 
@@ -117,12 +146,40 @@ function confirmPaintTextureSetup() {
   _lastTexBgChoice = backgroundMode;
   _declinedSetupMeshes.delete(mesh);
 
-  const tex = Painter.ensurePaintTexture(mesh, {
-    width,
-    height,
-    backgroundMode,
-    scene: viewport.scene,
-  });
+  let tex = null;
+  const existing = mesh.material?.map;
+  if (existing?.userData?.isPaintTexture && existing?.mipmaps?.[0]?.data) {
+    if (existing.userData.backgroundMode !== backgroundMode) {
+      const w = existing.mipmaps[0].width;
+      const h = existing.mipmaps[0].height;
+      const px = existing.mipmaps[0].data;
+      const base = existing.userData.basePixels;
+      const baseHex = mesh.material?.color;
+      const br = baseHex ? Math.round(baseHex.r * 255) : 255;
+      const bg = baseHex ? Math.round(baseHex.g * 255) : 255;
+      const bb = baseHex ? Math.round(baseHex.b * 255) : 255;
+      existing.userData.backgroundMode = backgroundMode;
+      if (backgroundMode === 'solid') {
+        for (let i = 0; i < px.length; i += 4) {
+          if (px[i + 3] === 0) {
+            px[i] = br; px[i + 1] = bg; px[i + 2] = bb; px[i + 3] = 255;
+            if (base) { base[i] = br; base[i + 1] = bg; base[i + 2] = bb; base[i + 3] = 255; }
+          }
+        }
+        existing.needsUpdate = true;
+      } else {
+        existing.needsUpdate = true;
+      }
+    }
+    tex = Painter.resizePaintTexture(mesh, { width, height }, viewport.scene);
+  } else {
+    tex = Painter.ensurePaintTexture(mesh, {
+      width,
+      height,
+      backgroundMode,
+      scene: viewport.scene,
+    });
+  }
 
   if (width === height && PAINT_RESOLUTIONS.includes(width)) {
     paint.painter.resolution = width;
@@ -135,7 +192,7 @@ function confirmPaintTextureSetup() {
     syncPaintUI();
     updatePaintUvPreview(mesh);
     const bgLabel = backgroundMode === 'uv-only' ? 'solo UVs (fondo transparente)' : 'fondo completo con color base';
-    setStatus(`Textura ${width}×${height} px creada (${bgLabel}).`);
+    setStatus(`Textura ${width}×${height} px lista (${bgLabel}).`);
     cb?.(tex, mesh);
   }
 }
@@ -291,27 +348,34 @@ export function syncPaintUI() {
   const paintTargets = getPaintTargets();
   const targetMesh = getPaintPrimaryMesh();
   syncMeshTargetSelect(dom.paintTargetMesh, paintTargets, targetMesh, 'Sin mallas');
-  const needsTexSetup = Boolean(targetMesh && painter.paintMode === 'texture' && !hasMeshTexture(targetMesh));
   if (dom.btnPaintFillAll) dom.btnPaintFillAll.disabled = !targetMesh;
   if (dom.btnPaintClear) dom.btnPaintClear.disabled = !targetMesh;
-  if (dom.btnPaintCreateTex) dom.btnPaintCreateTex.hidden = !needsTexSetup;
+  if (dom.btnPaintCreateTex) {
+    dom.btnPaintCreateTex.hidden = !targetMesh || painter.paintMode !== 'texture';
+  }
 
   if (dom.paintMeshInfo) {
     if (targetMesh) {
+      const vCount = targetMesh.geometry?.attributes?.position?.count || 0;
       const tex = targetMesh.material?.map;
       const isPaintTex = Boolean(tex?.userData?.isPaintTexture && tex?.mipmaps?.[0]);
       const bgHint = tex?.userData?.backgroundMode === 'uv-only' ? ' · Solo UVs' : '';
+      const uvHint = targetMesh.geometry?._customUnwrappedUvs ? ' · Atlas UV auto' : '';
       const detail =
         painter.paintMode === 'vertex'
-          ? `${(targetMesh.geometry?.attributes?.position?.count || 0).toLocaleString('es-ES')} vértices`
+          ? `${vCount.toLocaleString('es-ES')} vértices`
           : isPaintTex
-          ? `Textura ${tex.mipmaps[0].width}×${tex.mipmaps[0].height} px${bgHint}`
+          ? `Textura ${tex.mipmaps[0].width}×${tex.mipmaps[0].height} px${bgHint}${uvHint}`
           : tex?.image?.width
           ? `Textura ${tex.image.width}×${tex.image.height} px${bgHint}`
-          : 'Sin textura asignada';
+          : `Textura auto (${painter.resolution}×${painter.resolution} px)`;
+      const lowPolyTip =
+        painter.paintMode === 'vertex' && vCount < 400
+          ? '<br><em>Pocos vértices: usa Textura (UV) para trazos nítidos.</em>'
+          : '';
       const multiSuffix = paintTargets.length > 1 ? `<br>${paintTargets.length} mallas pintables` : '';
       dom.paintMeshInfo.innerHTML =
-        `<strong>${targetMesh.name || `Malla #${targetMesh.id}`}</strong><br>${detail}${multiSuffix}`;
+        `<strong>${targetMesh.name || `Malla #${targetMesh.id}`}</strong><br>${detail}${lowPolyTip}${multiSuffix}`;
     } else {
       dom.paintMeshInfo.textContent = 'Selecciona o crea una malla para pintar.';
     }
@@ -398,8 +462,8 @@ export function setPaintMode(enabled) {
 
   if (next && paint.painter.paintMode === 'texture' && !viewport.isLayoutEditor) {
     const primary = getPaintPrimaryMesh();
-    if (primary && !hasMeshTexture(primary) && !_declinedSetupMeshes.has(primary)) {
-      openPaintTextureSetupModal(primary);
+    if (primary && !hasMeshTexture(primary)) {
+      ensureTargetPaintTexture(primary, { showStatus: false });
     }
   }
 }
@@ -416,10 +480,7 @@ export function fillPaintTargetAll() {
     return;
   }
   if (paint.painter.paintMode === 'texture' && !hasMeshTexture(mesh)) {
-    openPaintTextureSetupModal(mesh, {
-      onCreated: () => fillPaintTargetAll(),
-    });
-    return;
+    ensureTargetPaintTexture(mesh, { showStatus: false });
   }
   if (paint.painter.isStroking) paint.painter.commitStroke();
   const res = paint.painter.fillAll(mesh, paint.painter.color, viewport.scene);
@@ -608,14 +669,14 @@ export function bindPaintControls() {
 
   dom.paintMode?.addEventListener('change', (e) => {
     paint.painter.paintMode = e.target.value;
-    syncPaintUI();
-    syncSelectedUI();
     if (paint.active && paint.painter.paintMode === 'texture') {
       const primary = getPaintPrimaryMesh();
-      if (primary && !hasMeshTexture(primary) && !_declinedSetupMeshes.has(primary)) {
-        openPaintTextureSetupModal(primary);
+      if (primary && !hasMeshTexture(primary)) {
+        ensureTargetPaintTexture(primary);
       }
     }
+    syncPaintUI();
+    syncSelectedUI();
   });
 
   dom.paintResolution?.addEventListener('change', (e) => {
@@ -641,10 +702,10 @@ export function bindPaintControls() {
     if (paint.painter.isStroking) paint.painter.commitStroke();
     selectObject(nextMesh);
     paint.painter.previewHoverAtCenter?.(viewport.camera, [nextMesh]);
-    setStatus(`Pintando: ${nextMesh.name || `Malla #${nextMesh.id}`}`);
     if (paint.active && paint.painter.paintMode === 'texture' && !hasMeshTexture(nextMesh)) {
-      openPaintTextureSetupModal(nextMesh);
+      ensureTargetPaintTexture(nextMesh, { showStatus: false });
     }
+    setStatus(`Pintando: ${nextMesh.name || `Malla #${nextMesh.id}`}`);
   });
 
   dom.btnPaintFillAll?.addEventListener('click', fillPaintTargetAll);
@@ -652,7 +713,7 @@ export function bindPaintControls() {
   dom.btnPaintCreateTex?.addEventListener('click', () => {
     closePaintFlyouts();
     const mesh = getPaintPrimaryMesh();
-    if (mesh) openPaintTextureSetupModal(mesh);
+    if (mesh) openPaintTextureSetupModal(mesh, { allowExisting: true });
   });
 
   dom.paintTexSetupPreset?.addEventListener('change', () => {
@@ -702,8 +763,7 @@ export function bindPaintControls() {
     },
     beforeBeginStroke: (mesh) => {
       if (paint.painter.paintMode === 'texture' && paint.painter.tool !== 'picker' && !hasMeshTexture(mesh)) {
-        openPaintTextureSetupModal(mesh);
-        return false;
+        ensureTargetPaintTexture(mesh, { showStatus: false });
       }
       return true;
     },

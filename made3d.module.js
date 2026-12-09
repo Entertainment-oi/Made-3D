@@ -80,6 +80,7 @@ const _moduleRegistry = {
   loaders: () => import('./src/modules/loaders.js'),
   gltfLoader: () => import('./src/loaders/GLTFLoader.js'),
   objLoader: () => import('./src/loaders/OBJLoader.js'),
+  fbxLoader: () => import('./src/loaders/FBXLoader.js'),
   ktx2Loader: () => import('./src/loaders/KTX2Loader.js'),
   dracoLoader: () => import('./src/loaders/DRACOLoader.js'),
   prismaLoader: () => import('./src/loaders/PrismaLoader.js'),
@@ -151,6 +152,7 @@ export function getLoadedModules() {
 export const loadLoaders = () => loadModule('loaders');
 export const loadGLTFLoader = () => loadModule('gltfLoader');
 export const loadOBJLoader = () => loadModule('objLoader');
+export const loadFBXLoader = () => loadModule('fbxLoader');
 export const loadKTX2Loader = () => loadModule('ktx2Loader');
 export const loadDRACOLoader = () => loadModule('dracoLoader');
 export const loadPrismaLoader = () => loadModule('prismaLoader');

@@ -517,62 +517,147 @@ export const SHADER_TEMPLATES = [
   {
     id: 'water',
     name: 'Agua Animada',
-    description: 'Ondas en movimiento, relieve, reflejo Fresnel y oleaje en vértices.',
+    description: 'Oleaje cruzado con microondas 3D, reflejo y transparencia Fresnel realista.',
     create() {
-      const nTime = createShaderNodeInstance('time', { id: 't', x: 40, y: 80, params: { speed: 0.7 } });
-      const nWave = createShaderNodeInstance('wave', {
-        id: 'w',
-        x: 240,
-        y: 60,
-        params: { waveType: 'rings', axis: 'diag' },
-        inputValues: { scale: 5.5, distortion: 2.2 },
+      const nTime = createShaderNodeInstance('time', { id: 't', x: 20, y: 150, params: { speed: 0.45 } });
+      const nCoord = createShaderNodeInstance('tex_coord', { id: 'tc', x: 20, y: 310 });
+      const nDriftSpd = createShaderNodeInstance('math', {
+        id: 'tdrift',
+        x: 210,
+        y: 230,
+        params: { operation: 'mul' },
+        inputValues: { b: 0.22 },
       });
-      const nRamp = createShaderNodeInstance('color_ramp', {
-        id: 'cr',
-        x: 470,
-        y: 40,
-        params: {
-          interpolation: 'linear',
-          stops: [
-            { pos: 0.0, color: '#0b3b6e' },
-            { pos: 0.65, color: '#0ea5e9' },
-            { pos: 1.0, color: '#bae6fd' },
-          ],
-        },
+      const nCombOff = createShaderNodeInstance('combine_xyz', { id: 'off', x: 400, y: 240 });
+      const nMap = createShaderNodeInstance('mapping', { id: 'map', x: 600, y: 260 });
+      const nWave1 = createShaderNodeInstance('wave', {
+        id: 'w1',
+        x: 400,
+        y: 20,
+        params: { waveType: 'bands', axis: 'diag' },
+        inputValues: { scale: 3.4, distortion: 2.6 },
+      });
+      const nWave2 = createShaderNodeInstance('wave', {
+        id: 'w2',
+        x: 820,
+        y: 160,
+        params: { waveType: 'bands', axis: 'x' },
+        inputValues: { scale: 6.5, distortion: 3.0 },
+      });
+      const nNoise = createShaderNodeInstance('noise', {
+        id: 'ns',
+        x: 820,
+        y: 350,
+        inputValues: { scale: 8.5, detail: 4 },
+      });
+      const nWaveSum = createShaderNodeInstance('math', {
+        id: 'wsum',
+        x: 1050,
+        y: 190,
+        params: { operation: 'add' },
+      });
+      const nNoiseScale = createShaderNodeInstance('math', {
+        id: 'nscale',
+        x: 1050,
+        y: 340,
+        params: { operation: 'mul' },
+        inputValues: { b: 0.65 },
+      });
+      const nHeightAdd = createShaderNodeInstance('math', {
+        id: 'hadd',
+        x: 1240,
+        y: 250,
+        params: { operation: 'add' },
       });
       const nBump = createShaderNodeInstance('bump', {
         id: 'bmp',
-        x: 470,
-        y: 255,
-        inputValues: { strength: 0.4 },
+        x: 1430,
+        y: 230,
+        inputValues: { strength: 0.22 },
+      });
+      const nFresnel = createShaderNodeInstance('fresnel', {
+        id: 'fr',
+        x: 1640,
+        y: 130,
+        inputValues: { power: 3.2 },
+      });
+      const nRamp = createShaderNodeInstance('color_ramp', {
+        id: 'cr',
+        x: 1850,
+        y: 30,
+        params: {
+          interpolation: 'linear',
+          stops: [
+            { pos: 0.0, color: '#062c43' },
+            { pos: 0.38, color: '#0e5a7a' },
+            { pos: 0.72, color: '#38bdf8' },
+            { pos: 1.0, color: '#e0f2fe' },
+          ],
+        },
+      });
+      const nAlphaMul = createShaderNodeInstance('math', {
+        id: 'amul',
+        x: 1850,
+        y: 310,
+        params: { operation: 'mul' },
+        inputValues: { b: 0.34 },
+      });
+      const nAlphaAdd = createShaderNodeInstance('math', {
+        id: 'aadd',
+        x: 2040,
+        y: 310,
+        params: { operation: 'add' },
+        inputValues: { b: 0.62 },
       });
       const nMulDisp = createShaderNodeInstance('math', {
         id: 'muld',
-        x: 470,
-        y: 385,
+        x: 640,
+        y: 480,
         params: { operation: 'mul' },
-        inputValues: { b: 0.08 },
+        inputValues: { b: 0.04 },
       });
-      const nComb = createShaderNodeInstance('combine_xyz', { id: 'cxyz', x: 690, y: 380 });
+      const nCombDisp = createShaderNodeInstance('combine_xyz', { id: 'cxyz', x: 860, y: 480 });
       const nPbr = createShaderNodeInstance('principled', {
         id: 'pbr',
-        x: 720,
-        y: 80,
-        inputValues: { metallic: 0.1, roughness: 0.08, alpha: 0.88 },
+        x: 2240,
+        y: 90,
+        inputValues: { metallic: 0.05, roughness: 0.05, emissionStrength: 0.0 },
       });
-      const nOut = createShaderNodeInstance('material_output', { id: 'out', x: 980, y: 150 });
+      const nOut = createShaderNodeInstance('material_output', { id: 'out', x: 2500, y: 170 });
       return makeGraph(
-        [nTime, nWave, nRamp, nBump, nMulDisp, nComb, nPbr, nOut],
         [
-          { id: 'l1', fromNode: 't', fromSocket: 'value', toNode: 'w', toSocket: 'phase' },
-          { id: 'l2', fromNode: 'w', fromSocket: 'fac', toNode: 'cr', toSocket: 'fac' },
-          { id: 'l3', fromNode: 'w', fromSocket: 'fac', toNode: 'bmp', toSocket: 'height' },
-          { id: 'l4', fromNode: 'cr', fromSocket: 'color', toNode: 'pbr', toSocket: 'baseColor' },
-          { id: 'l5', fromNode: 'bmp', fromSocket: 'normal', toNode: 'pbr', toSocket: 'normal' },
-          { id: 'l6', fromNode: 'w', fromSocket: 'fac', toNode: 'muld', toSocket: 'a' },
-          { id: 'l7', fromNode: 'muld', fromSocket: 'value', toNode: 'cxyz', toSocket: 'y' },
-          { id: 'l8', fromNode: 'pbr', fromSocket: 'shader', toNode: 'out', toSocket: 'surface' },
-          { id: 'l9', fromNode: 'cxyz', fromSocket: 'vector', toNode: 'out', toSocket: 'displacement' },
+          nTime, nCoord, nDriftSpd, nCombOff, nMap,
+          nWave1, nWave2, nNoise, nWaveSum, nNoiseScale, nHeightAdd,
+          nBump, nFresnel, nRamp, nAlphaMul, nAlphaAdd, nMulDisp, nCombDisp, nPbr, nOut,
+        ],
+        [
+          { id: 'l1', fromNode: 'tc', fromSocket: 'objectPos', toNode: 'w1', toSocket: 'vector' },
+          { id: 'l2', fromNode: 't', fromSocket: 'value', toNode: 'w1', toSocket: 'phase' },
+          { id: 'l3', fromNode: 't', fromSocket: 'value', toNode: 'tdrift', toSocket: 'a' },
+          { id: 'l4', fromNode: 'tdrift', fromSocket: 'value', toNode: 'off', toSocket: 'x' },
+          { id: 'l5', fromNode: 'tdrift', fromSocket: 'value', toNode: 'off', toSocket: 'z' },
+          { id: 'l6', fromNode: 'tc', fromSocket: 'objectPos', toNode: 'map', toSocket: 'vector' },
+          { id: 'l7', fromNode: 'off', fromSocket: 'vector', toNode: 'map', toSocket: 'location' },
+          { id: 'l8', fromNode: 'map', fromSocket: 'vector', toNode: 'w2', toSocket: 'vector' },
+          { id: 'l9', fromNode: 't', fromSocket: 'value', toNode: 'w2', toSocket: 'phase' },
+          { id: 'l10', fromNode: 'map', fromSocket: 'vector', toNode: 'ns', toSocket: 'vector' },
+          { id: 'l11', fromNode: 'w1', fromSocket: 'fac', toNode: 'wsum', toSocket: 'a' },
+          { id: 'l12', fromNode: 'w2', fromSocket: 'fac', toNode: 'wsum', toSocket: 'b' },
+          { id: 'l13', fromNode: 'ns', fromSocket: 'fac', toNode: 'nscale', toSocket: 'a' },
+          { id: 'l14', fromNode: 'wsum', fromSocket: 'value', toNode: 'hadd', toSocket: 'a' },
+          { id: 'l15', fromNode: 'nscale', fromSocket: 'value', toNode: 'hadd', toSocket: 'b' },
+          { id: 'l16', fromNode: 'hadd', fromSocket: 'value', toNode: 'bmp', toSocket: 'height' },
+          { id: 'l17', fromNode: 'bmp', fromSocket: 'normal', toNode: 'fr', toSocket: 'normal' },
+          { id: 'l18', fromNode: 'fr', fromSocket: 'fac', toNode: 'cr', toSocket: 'fac' },
+          { id: 'l19', fromNode: 'cr', fromSocket: 'color', toNode: 'pbr', toSocket: 'baseColor' },
+          { id: 'l20', fromNode: 'fr', fromSocket: 'fac', toNode: 'amul', toSocket: 'a' },
+          { id: 'l21', fromNode: 'amul', fromSocket: 'value', toNode: 'aadd', toSocket: 'a' },
+          { id: 'l22', fromNode: 'aadd', fromSocket: 'value', toNode: 'pbr', toSocket: 'alpha' },
+          { id: 'l23', fromNode: 'bmp', fromSocket: 'normal', toNode: 'pbr', toSocket: 'normal' },
+          { id: 'l24', fromNode: 'w1', fromSocket: 'fac', toNode: 'muld', toSocket: 'a' },
+          { id: 'l25', fromNode: 'muld', fromSocket: 'value', toNode: 'cxyz', toSocket: 'y' },
+          { id: 'l26', fromNode: 'pbr', fromSocket: 'shader', toNode: 'out', toSocket: 'surface' },
+          { id: 'l27', fromNode: 'cxyz', fromSocket: 'vector', toNode: 'out', toSocket: 'displacement' },
         ]
       );
     },

@@ -75,9 +75,14 @@ test('all shader templates compile cleanly to GLSL ES 3.00 and WGSL', () => {
     assert.ok(res.wgslShader.includes('uMat.nodeParams['), `${tpl.id} WGSL missing uMat.nodeParams`);
     assert.equal(res.hasCycle, false, `${tpl.id} unexpected cycle`);
   }
-  const waterRes = compileShaderGraph(createDefaultShaderGraph('water'));
+  const waterGraph = createDefaultShaderGraph('water');
+  const waterRes = compileShaderGraph(waterGraph);
+  assert.equal(waterRes.warnings.length, 0, `water template warnings: ${waterRes.warnings.join('; ')}`);
+  assert.ok(waterRes.paramSlotCount <= 64, `water template exceeded 64 uniform slots (${waterRes.paramSlotCount})`);
   assert.equal(waterRes.hasDisplacement, true);
   assert.equal(waterRes.usesLighting, true);
+  assert.equal(waterRes.usesAlpha, true);
+  assert.ok(waterGraph.nodes.some((n) => n.type === 'fresnel') && waterGraph.nodes.some((n) => n.type === 'noise'));
 });
 
 test('shader Principled and Toon compute neutral studio lighting and lit-only reflection fallback', () => {

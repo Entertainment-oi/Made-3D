@@ -13,6 +13,12 @@ import {
   BoxGeometry,
   PlaneGeometry,
   SphereGeometry,
+  CylinderGeometry,
+  TorusGeometry,
+  IcosahedronGeometry,
+  CapsuleGeometry,
+  TorusKnotGeometry,
+  ParticleEmitter,
   autoScaleObject,
   loadGLTFLoader,
   loadOBJLoader,
@@ -22,7 +28,10 @@ import {
   loadZipLoader,
   loadGLTFExporter,
 } from '../../../made3d.module.js';
-import { MatcapMaterial } from '../../../src/modules/stylized.js';
+import { MatcapMaterial, HologramMaterial, ToonMaterial } from '../../../src/modules/stylized.js';
+import { NodeShaderMaterial } from '../../../src/materials/NodeShaderMaterial.js';
+import { createDefaultShaderGraph } from '../../../src/shaders/ShaderNodeRegistry.js';
+import { AnimationClip, NumberKeyframeTrack } from '../../../src/modules/animation.js';
 import { Rigger } from '../../../src/modules/rigging.js';
 import { createProceduralEnvironment } from '../../../src/modules/environment.js';
 import { PROJECT_FORMAT_VERSION } from './buffers.js';
@@ -142,6 +151,8 @@ export function createBlankProjectSceneData(template = 'empty') {
   const scene = new Scene();
   const userObjects = [];
   const spinObjects = new Set();
+  let showcaseClip = null;
+  let emblem = null;
 
   if (template === 'cube') {
     const mesh = new Mesh(
@@ -176,8 +187,187 @@ export function createBlankProjectSceneData(template = 'empty') {
     userObjects.push(rig);
     base.viewportCamera.position = [3.6, 1.9, 4.4];
     base.viewportCamera.target = [0, 0.98, 0];
+  } else if (template === 'showcase') {
+    base.stage.bgMode = 'sky';
+    base.stage.bgColor = '#0d1117';
+    base.stage.fogEnabled = true;
+    base.stage.fogFar = 45;
+    base.stage.neutralMode = false;
+    base.stage.shadowsEnabled = true;
+    base.environment = { preset: 'sunset', intensity: 0.85 };
+    base.stage.dirLight = {
+      visible: true,
+      intensity: 1.3,
+      color: 0xffeedd,
+      castShadow: true,
+      mapSize: 1024,
+      autoQuality: true,
+      radius: 1.25,
+      position: [7, 10, 6],
+    };
+    base.stage.pointLight = {
+      visible: true,
+      intensity: 8.5,
+      color: 0xff6b1a,
+      castShadow: false,
+      mapSize: 1024,
+      autoQuality: true,
+      radius: 1.25,
+      position: [-2.2, 1.4, -0.6],
+    };
+
+    // 1. Pedestal Stage
+    const pedestal = new Mesh(
+      new CylinderGeometry(2.4, 2.6, 0.4, 32),
+      new StandardMaterial({ color: 0x1e293b, metalness: 0.8, roughness: 0.2 })
+    );
+    pedestal.name = 'Pedestal Showcase';
+    pedestal.position.set(0, 0.2, 0);
+    pedestal.castShadow = true;
+    pedestal.receiveShadow = true;
+    scene.add(pedestal);
+    userObjects.push(pedestal);
+
+    // 2. Torus Ring Trim
+    const trim = new Mesh(
+      new TorusGeometry(1.6, 0.08, 16, 32),
+      new StandardMaterial({ color: 0xf59e0b, metalness: 0.6, roughness: 0.25 })
+    );
+    trim.name = 'Anillo Decorativo';
+    trim.position.set(0, 0.42, 0);
+    trim.rotation.x = Math.PI / 2;
+    trim.castShadow = true;
+    trim.receiveShadow = true;
+    scene.add(trim);
+    userObjects.push(trim);
+
+    // 3. IK Rig Character
+    const rigModel = Rigger.createSampleIkModel({ color: 0x38bdf8, shininess: 45 });
+    rigModel.name = 'Personaje IK';
+    rigModel.position.set(-1.3, 0.4, 0.4);
+    scene.add(rigModel);
+    userObjects.push(rigModel);
+
+    // 4. Lava Orb & Fire Particle Emitter
+    const lavaSphere = new Mesh(
+      new SphereGeometry(0.65, 32, 24),
+      new StandardMaterial({ color: 0xff4500 })
+    );
+    lavaSphere.name = 'Orbe de Lava (Shader)';
+    lavaSphere.position.set(-0.8, 1.35, -0.6);
+    lavaSphere.castShadow = true;
+    lavaSphere.receiveShadow = true;
+    scene.add(lavaSphere);
+    userObjects.push(lavaSphere);
+
+    const lavaGraph = createDefaultShaderGraph('lava', { color: '#ff5500', roughness: 0.2, metallic: 0.1 });
+    lavaSphere.material = new NodeShaderMaterial({
+      shaderId: 'shader_lava_demo',
+      shaderName: 'Shader de Lava',
+      graph: lavaGraph,
+      roughness: 0.2,
+      metalness: 0.1,
+    });
+
+    const fireEmitter = new ParticleEmitter({
+      preset: 'fire',
+      name: 'Efecto Fuego',
+      rate: 32,
+      size: 0.32,
+      prewarm: true,
+    });
+    fireEmitter.position.set(-0.8, 2.1, -0.6);
+    scene.add(fireEmitter);
+    userObjects.push(fireEmitter);
+
+    // 5. Mystical Crystal with Hologram & Bubbles
+    const crystal = new Mesh(
+      new IcosahedronGeometry(0.6, 0),
+      new MatcapMaterial({ color: 0x38bdf8, glossiness: 0.8, metalness: 0.3 })
+    );
+    crystal.name = 'Cristal Holográfico';
+    crystal.position.set(0.9, 1.45, -0.4);
+    crystal.castShadow = true;
+    crystal.receiveShadow = true;
+    scene.add(crystal);
+    userObjects.push(crystal);
+
+    crystal.material = new HologramMaterial({
+      color: 0x38bdf8,
+      stripeColor: 0x06b6d4,
+      scanlineDensity: 24,
+    });
+
+    const bubbleEmitter = new ParticleEmitter({
+      preset: 'bubbles',
+      name: 'Aura Mística',
+      rate: 22,
+      size: 0.28,
+      prewarm: true,
+    });
+    bubbleEmitter.position.set(0.9, 1.45, -0.4);
+    scene.add(bubbleEmitter);
+    userObjects.push(bubbleEmitter);
+
+    // 6. Toon Mascot Trophy
+    const trophy = new Mesh(
+      new CapsuleGeometry(0.4, 0.8, 8, 24),
+      new StandardMaterial({ color: 0xec4899 })
+    );
+    trophy.name = 'Mascota Toon';
+    trophy.position.set(0.0, 1.3, 0.8);
+    trophy.castShadow = true;
+    trophy.receiveShadow = true;
+    scene.add(trophy);
+    userObjects.push(trophy);
+
+    trophy.material = new ToonMaterial({
+      color: 0xec4899,
+      steps: 3,
+      outlineWidth: 0.04,
+    });
+
+    // 7. Golden Emblem (TorusKnot) with animation clip
+    emblem = new Mesh(
+      new TorusKnotGeometry(0.45, 0.15, 64, 16, 2, 3),
+      new StandardMaterial({ color: 0xf59e0b, metalness: 0.9, roughness: 0.2 })
+    );
+    emblem.name = 'Emblema Made3D';
+    emblem.position.set(0.0, 2.6, 0.0);
+    emblem.castShadow = true;
+    emblem.receiveShadow = true;
+    scene.add(emblem);
+    userObjects.push(emblem);
+    spinObjects.add(emblem);
+
+    showcaseClip = new AnimationClip('Showcase Loop', 4.0);
+    emblem.position.set(0, 2.6, 0);
+    showcaseClip.setObjectKeyframe(emblem, 0, ['position']);
+    emblem.position.set(0, 2.88, 0);
+    showcaseClip.setObjectKeyframe(emblem, 2.0, ['position']);
+    emblem.position.set(0, 2.6, 0);
+    showcaseClip.setObjectKeyframe(emblem, 4.0, ['position']);
+
+    // 8. Secondary Cyan PointLight
+    const cyanLight = new PointLight(0x38bdf8, 7.0, 10, 2);
+    cyanLight.name = 'Luz de Acento';
+    cyanLight.position.set(2.5, 3.2, 1.8);
+    scene.add(cyanLight);
+    userObjects.push(cyanLight);
+
+    // 9. Showcase Cinematic Camera
+    const showcaseCam = new PerspectiveCamera(45, 16 / 9, 0.1, 500);
+    showcaseCam.name = 'Cámara Showcase';
+    showcaseCam.position.set(4.5, 2.8, 6.2);
+    showcaseCam.lookAt(0, 1.2, 0);
+    scene.add(showcaseCam);
+    userObjects.push(showcaseCam);
+
+    base.viewportCamera.position = [4.5, 2.8, 6.2];
+    base.viewportCamera.target = [0, 1.2, 0];
   }
 
+  const isShowcase = template === 'showcase';
   const serialized = serializeStudioScene({
     viewport: {
       scene,
@@ -186,10 +376,25 @@ export function createBlankProjectSceneData(template = 'empty') {
       controls: { target: { x: base.viewportCamera.target[0], y: base.viewportCamera.target[1], z: base.viewportCamera.target[2] } },
       orthoHalfH: 5.5,
     },
-    sceneStore: { userObjects, spinObjects, objectCounter: userObjects.length, folderCounter: 0, cameraCounter: 0, lightCounter: 0, grid: { visible: true }, floor: { visible: true }, animations: [] },
-    lighting: { fogColorHex: '#000000', fogEnabled: true, fogFar: 38, neutralMode: false, orbitLight: false, ambientLight: { intensity: 0.35 }, dirLight: null, pointLight: null },
+    sceneStore: {
+      userObjects,
+      spinObjects,
+      objectCounter: userObjects.length,
+      folderCounter: 0,
+      cameraCounter: 0,
+      lightCounter: 0,
+      grid: { visible: true },
+      floor: { visible: true },
+      animations: isShowcase && typeof showcaseClip !== 'undefined' ? [showcaseClip] : [],
+    },
+    lighting: isShowcase
+      ? { fogColorHex: '#0d1117', fogEnabled: true, fogFar: 45, neutralMode: false, orbitLight: false, ambientLight: { intensity: 0.2 }, dirLight: null, pointLight: null }
+      : { fogColorHex: '#000000', fogEnabled: true, fogFar: 38, neutralMode: false, orbitLight: false, ambientLight: { intensity: 0.35 }, dirLight: null, pointLight: null },
     cameraView: null,
-    timeline: null,
+    timeline: isShowcase && typeof showcaseClip !== 'undefined' ? {
+      getAllClips: () => [showcaseClip],
+      getClipOwner: () => emblem,
+    } : null,
     getCameraMeta: null,
     binaryTypedArrays: true,
   });

@@ -36,4 +36,5 @@ export {
   addParticleEmitter,
   initDefaultScene,
   playAnimationClip,
+  loadShowcaseScene,
 } from './scene/objects.js';

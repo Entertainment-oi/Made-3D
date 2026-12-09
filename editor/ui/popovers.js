@@ -221,6 +221,20 @@ export function bindPopoverNav() {
     if (dom.exportSubmenu) dom.exportSubmenu.hidden = !dom.exportSubmenu.hidden;
   });
 
+  const btnDemoScene = document.getElementById('btn-load-demo-scene');
+  if (btnDemoScene) {
+    btnDemoScene.addEventListener('click', async () => {
+      closeAllPopovers();
+      try {
+        setStatus('Cargando escena demo (Showcase)...', false, 0);
+        const { loadShowcaseScene } = await import('../sceneActions.js');
+        await loadShowcaseScene();
+      } catch (err) {
+        setStatus(`Error al cargar demo: ${err?.message || err}`, true);
+      }
+    });
+  }
+
   // Subtabs Objeto & Ajustes
   document.querySelectorAll('[data-obj-sub]').forEach((btn) => {
     btn.addEventListener('click', () => switchObjectSubtab(btn.dataset.objSub));

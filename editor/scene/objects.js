@@ -954,3 +954,21 @@ export function playAnimationClip(index) {
   sceneStore.animPlaying = true;
   if (dom.btnAnimPlay) dom.btnAnimPlay.textContent = 'Pausar';
 }
+
+export async function loadShowcaseScene({ recordHistory = true } = {}) {
+  const { createBlankProjectSceneData } = await import('../projectSerializer.js');
+  const { restoreProjectSceneData } = await import('../project/serializer/sceneGraph.js');
+  const sceneData = createBlankProjectSceneData('showcase');
+  await restoreProjectSceneData(sceneData, {
+    viewport,
+    sceneStore,
+    lighting,
+    cameraView: {},
+    timeline,
+    applyEnvironmentPreset,
+    setNeutralLightingMode,
+  });
+  setStatus('¡Escena demo (Showcase) cargada con éxito!');
+  return sceneData;
+}
+

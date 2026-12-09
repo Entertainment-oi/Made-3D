@@ -33,7 +33,13 @@ import {
   duplicateShaderAsset,
   deleteShaderAsset,
   assignShaderToObject,
+  removeShaderFromObject,
   assignShaderToScene,
+  removeShaderFromScene,
+  ensureActiveShader,
+  getObjectShaderId,
+  getShaderAssignedObjects,
+  isShaderAppliedToWholeScene,
   exportShaderLibraryData,
   restoreShaderLibraryData,
 } from '../editor/shader/shaderLibrary.js';
@@ -329,8 +335,13 @@ function createMockElement(tag = 'div', stageRect = { left: 0, top: 0, width: 60
     tagName: tag.toUpperCase(),
     children,
     style: {
-      setProperty() {},
-      removeProperty() {},
+      _vars: {},
+      setProperty(k, v) {
+        this._vars[k] = v;
+      },
+      removeProperty(k) {
+        delete this._vars[k];
+      },
     },
     dataset: {},
     hidden: false,
@@ -465,18 +476,157 @@ test('shader editor markup and CSS prevent mobile landscape button overflow and 
   const html = fs.readFileSync(path.resolve('studio.html'), 'utf8');
   const css = fs.readFileSync(path.resolve('styles/shader-editor.css'), 'utf8');
 
+  assert.ok(html.includes('id="btn-shader-menu"'));
+  assert.ok(html.includes('id="shader-manager-popover"'));
+  assert.ok(html.includes('id="shader-manager-list"'));
   assert.ok(html.includes('id="btn-shader-swap-sides"'));
   assert.ok(html.includes('id="btn-shader-toggle-panel"'));
   assert.ok(html.includes('id="btn-shader-restore-preview"'));
   assert.ok(html.includes('id="btn-shader-restore-panel"'));
   assert.ok(html.includes('id="shader-split-resizer"'));
   assert.ok(html.includes('class="sn-popover-head"'));
+  assert.ok(!html.includes('id="btn-shader-exit"'), 'Salir button must be removed from shader editor');
+
+  const idxMenu = html.indexOf('id="btn-shader-menu"');
+  const idx3d = html.indexOf('id="btn-shader-toggle-preview"');
+  const idxSwap = html.indexOf('id="btn-shader-swap-sides"');
+  const idxNodos = html.indexOf('id="btn-shader-toggle-panel"');
+  assert.ok(idxMenu > 0 && idxMenu < idx3d && idx3d < idxSwap && idxSwap < idxNodos, 'Topbar right actions must follow order: hamburger -> 3D -> swap sides -> Nodos');
 
   assert.ok(!/overflow-x:\s*auto/.test(css), 'shader toolbars must wrap instead of clipping horizontally off-screen');
   assert.ok(/\.sn-node\s*\*[\s\S]*touch-action:\s*none/.test(css), '.sn-node children must allow 2-finger pinch via touch-action: none');
   assert.ok(css.includes('.is-shader-swapped'));
   assert.ok(css.includes('.is-shader-panel-collapsed'));
   assert.ok(css.includes('.shader-restore-pill'));
+  assert.ok(css.includes('.shader-manager-popover'));
+  assert.ok(css.includes('.shader-scene-dot'));
+});
+
+test('ensureActiveShader creates individual per-object shaders and tracks object/scene ownership', () => {
+  const prevObjects = sceneStore.userObjects;
+  const prevShaders = sceneStore.shaders;
+  const prevCounter = sceneStore.shaderCounter;
+  const prevSceneShaderId = sceneStore.sceneShaderId;
+  const prevActive = shaderEditor.activeShaderId;
+
+  try {
+    sceneStore.userObjects = [];
+    sceneStore.shaders = [];
+    sceneStore.shaderCounter = 0;
+    sceneStore.sceneShaderId = null;
+    shaderEditor.activeShaderId = null;
+
+    const cube = new Mesh(new BoxGeometry(1, 1, 1), new StandardMaterial());
+    cube.name = 'Cubo';
+    const sphere = new Mesh(new BoxGeometry(1, 1, 1), new StandardMaterial());
+    sphere.name = 'Esfera';
+    sceneStore.userObjects.push(cube, sphere);
+
+    // Entering shader mode for Cubo creates Cubo's individual shader
+    const sCube = ensureActiveShader({ forObject: cube });
+    assert.equal(sCube.name, 'Shader Cubo');
+    assert.equal(getObjectShaderId(cube), sCube.id);
+    assert.equal(getObjectShaderId(sphere), null);
+    assert.equal(isShaderAppliedToWholeScene(sCube.id), false);
+    assert.deepEqual(getShaderAssignedObjects(sCube.id), [cube]);
+
+    // Selecting Esfera and calling ensureActiveShader creates Esfera's own shader instead of reusing Cubo's
+    const sSphere = ensureActiveShader({ forObject: sphere });
+    assert.notEqual(sSphere.id, sCube.id);
+    assert.equal(sSphere.name, 'Shader Esfera');
+    assert.equal(getObjectShaderId(sphere), sSphere.id);
+    assert.deepEqual(getShaderAssignedObjects(sSphere.id), [sphere]);
+
+    // Creating extra shaders for Cubo generates unique names
+    const sCube2 = createShaderAsset({ templateId: 'principled', forObject: cube });
+    assert.equal(sCube2.name, 'Shader Cubo 2');
+    assignShaderToObject(cube, sCube2.id);
+    assert.deepEqual(getShaderAssignedObjects(sCube.id), []);
+    assert.deepEqual(getShaderAssignedObjects(sCube2.id), [cube]);
+
+    // Applying a shader to the whole scene sets scene-wide status
+    assert.equal(assignShaderToScene(sCube2.id), 2);
+    assert.equal(isShaderAppliedToWholeScene(sCube2.id), true);
+    assert.equal(isShaderAppliedToWholeScene(sCube.id), false);
+    assert.deepEqual(getShaderAssignedObjects(sCube2.id), [cube, sphere]);
+
+    // Reassigning a single object clears whole-scene state
+    assignShaderToObject(sphere, sSphere.id);
+    assert.equal(isShaderAppliedToWholeScene(sCube2.id), false);
+
+    // Toggling off an object shader reverts it back to StandardMaterial while keeping properties
+    assert.equal(removeShaderFromObject(sphere, sSphere.id), 1);
+    assert.equal(sphere.material.type, 'standard');
+    assert.equal(getObjectShaderId(sphere), null);
+    assert.deepEqual(getShaderAssignedObjects(sSphere.id), []);
+
+    // Applying to scene and then deactivating from scene reverts all objects and clears sceneShaderId
+    assert.equal(assignShaderToScene(sCube2.id), 2);
+    assert.equal(isShaderAppliedToWholeScene(sCube2.id), true);
+    assert.equal(removeShaderFromScene(sCube2.id), 2);
+    assert.equal(isShaderAppliedToWholeScene(sCube2.id), false);
+    assert.equal(sceneStore.sceneShaderId, null);
+    assert.equal(cube.material.type, 'standard');
+    assert.equal(sphere.material.type, 'standard');
+  } finally {
+    sceneStore.userObjects = prevObjects;
+    sceneStore.shaders = prevShaders;
+    sceneStore.shaderCounter = prevCounter;
+    sceneStore.sceneShaderId = prevSceneShaderId;
+    shaderEditor.activeShaderId = prevActive;
+  }
+});
+
+test('ShaderNodeCanvas initializes --range-pct and --range-fill on sliders and aligns range controls', () => {
+  const prevDoc = globalThis.document;
+  const prevRaf = globalThis.requestAnimationFrame;
+  const stageRect = { left: 0, top: 0, width: 600, height: 400, right: 600, bottom: 400 };
+  globalThis.requestAnimationFrame = (fn) => {
+    fn();
+    return 1;
+  };
+  globalThis.document = {
+    createElement: (tag) => createMockElement(tag, stageRect),
+    createElementNS: (_ns, tag) => createMockElement(tag, stageRect),
+  };
+
+  try {
+    const stageEl = createMockElement('div', stageRect);
+    const canvas = new ShaderNodeCanvas(stageEl);
+    const graph = createDefaultShaderGraph('principled', { roughness: 0.42, metallic: 0 });
+    canvas.setGraph(graph, { fit: false });
+
+    const ranges = [];
+    const collect = (node) => {
+      if (node.tagName === 'INPUT' && node.type === 'range') ranges.push(node);
+      for (const ch of node.children || []) collect(ch);
+    };
+    collect(canvas.nodesLayerEl);
+
+    assert.ok(ranges.length >= 4, 'principled node should render multiple range sliders');
+    for (const r of ranges) {
+      assert.ok(r.style._vars['--range-pct'], 'range slider must initialize --range-pct immediately');
+      assert.ok(r.style._vars['--range-fill'], 'range slider must initialize --range-fill immediately');
+    }
+    const zeroSlider = ranges.find((r) => Number(r.value) === 0);
+    const fullSlider = ranges.find((r) => Number(r.value) === 1 && Number(r.max) === 1);
+    assert.equal(zeroSlider?.style._vars['--range-pct'], '0.00%');
+    assert.equal(fullSlider?.style._vars['--range-pct'], '100.00%');
+
+    canvas.destroy();
+  } finally {
+    globalThis.document = prevDoc;
+    globalThis.requestAnimationFrame = prevRaf;
+  }
+
+  const css = fs.readFileSync(path.resolve('styles/shader-editor.css'), 'utf8');
+  const controller = fs.readFileSync(path.resolve('editor/shaderController.js'), 'utf8');
+  assert.ok(/\.sn-range-input\s*\{[^}]*height:\s*22px/.test(css));
+  assert.ok(/\.sn-range-input\s*\{[^}]*min-width:\s*0/.test(css));
+  assert.ok(css.includes('.shader-mgr-info-btn'));
+  assert.ok(css.includes('.shader-mgr-info-box'));
+  assert.ok(!controller.includes('bindDoubleTap'), 'Al objeto must no longer use double-tap inspection');
+  assert.ok(controller.includes('removeShaderFromObject') && controller.includes('removeShaderFromScene'));
 });
 
 test('NodeShaderMaterial WGSL keeps derivatives in uniform control flow and passes preprocessing', () => {
@@ -497,5 +647,6 @@ test('NodeShaderMaterial WGSL keeps derivatives in uniform control flow and pass
     }
   }
 });
+
 
 

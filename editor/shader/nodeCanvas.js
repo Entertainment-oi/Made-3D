@@ -1,4 +1,5 @@
 import { clientToLocalPoint } from '../../made3d.module.js';
+import { syncRangeVisual } from '../ui/rangeControls.js';
 import {
   SHADER_NODE_DEFS,
   SOCKET_TYPES,
@@ -798,6 +799,7 @@ export class ShaderNodeCanvas {
     rng.max = String(max);
     rng.step = String(step);
     rng.value = String(clamp(Number(initialVal ?? 0), min, max));
+    syncRangeVisual(rng);
 
     const hist = this._createGestureRecorder(histLabel || (label ? `Ajustar ${label}` : 'Ajustar valor'));
     const bindCommit = (el) => {
@@ -813,6 +815,7 @@ export class ShaderNodeCanvas {
       hist.capture();
       const v = Number(rng.value);
       num.value = String(v);
+      syncRangeVisual(rng);
       onInput(v);
     });
     num.addEventListener('input', () => {
@@ -820,6 +823,7 @@ export class ShaderNodeCanvas {
       if (!Number.isFinite(v)) return;
       hist.capture();
       rng.value = String(clamp(v, min, max));
+      syncRangeVisual(rng);
       onInput(v);
     });
 
@@ -957,11 +961,13 @@ export class ShaderNodeCanvas {
         posRng.max = '1';
         posRng.step = '0.01';
         posRng.value = String(clamp(Number(cur.pos ?? 0), 0, 1));
+        syncRangeVisual(posRng);
         posRng.addEventListener('pointerdown', histPos.capture);
         posRng.addEventListener('focus', histPos.capture);
         posRng.addEventListener('input', () => {
           histPos.capture();
           cur.pos = Number(posRng.value);
+          syncRangeVisual(posRng);
           updateGradient();
           this._emitChange(false);
         });

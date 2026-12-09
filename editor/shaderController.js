@@ -14,18 +14,28 @@ import {
   listShaders,
   findShaderById,
   createShaderAsset,
-  duplicateShaderAsset,
   renameShaderAsset,
   deleteShaderAsset,
   assignShaderToObject,
+  removeShaderFromObject,
   assignShaderToScene,
+  removeShaderFromScene,
   applyShaderGraphUpdate,
   ensureActiveShader,
   getObjectShaderId,
+  getFirstMesh,
+  getShaderAssignedObjects,
+  isShaderAppliedToWholeScene,
 } from './shader/shaderLibrary.js';
-import { getFirstMesh } from './shader/shaderLibrary.js';
 import { selectObject, resizeRenderer } from './viewport.js';
 import { hasAnyActiveSceneLight } from './scene/lighting.js';
+import { prepareVirtualKeyboardInput } from './ui/virtualKeyboard.js';
+import { bindScrollbar } from './ui/scrollbars.js';
+
+const SHADER_PENCIL_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
+const SHADER_CODE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>';
+const SHADER_TRASH_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>';
+const SHADER_DOTS_SVG = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>';
 
 let _canvas = null;
 const _shaderHistory = new ShaderGraphHistory({ maxDepth: 60 });
@@ -35,6 +45,9 @@ let _callbacks = {
   onProjectDirty: null,
 };
 let _codeTab = 'glsl';
+let _codeModalShaderId = null;
+let _openMoreShaderId = null;
+let _infoShaderId = null;
 let _seenShaderEpoch = Number(sceneStore.shaderSessionEpoch) || 0;
 
 function notifyProjectDirty() {
@@ -244,6 +257,328 @@ function updateShaderStatusUI(asset, compileRes = null) {
   }
 }
 
+function buildShaderInfoBox(shader, { isWholeScene = false } = {}) {
+  const box = document.createElement('div');
+  box.className = 'shader-mgr-info-box';
+
+  const owners = getShaderAssignedObjects(shader.id);
+  const ownerNames = owners.length
+    ? owners.map((o) => o.name || `#${o.id}`).join(', ')
+    : 'Ninguno';
+  const nodes = Array.isArray(shader.graph?.nodes) ? shader.graph.nodes : [];
+  const links = Array.isArray(shader.graph?.links) ? shader.graph.links : [];
+  const nodeTitles = [];
+  for (const n of nodes) {
+    const title = SHADER_NODE_DEFS[n.type]?.title || n.type;
+    if (!nodeTitles.includes(title)) nodeTitles.push(title);
+  }
+
+  const rows = [
+    { label: 'Nombre', value: shader.name || 'Shader', accent: true },
+    { label: 'En escena', value: isWholeScene ? 'Sí (toda la escena)' : 'No', accent: isWholeScene },
+    { label: `Objetos (${owners.length})`, value: ownerNames, accent: owners.length > 0 },
+    {
+      label: 'Grafo',
+      value: `${nodes.length} nodos · ${links.length} cables${nodeTitles.length ? ` (${nodeTitles.join(', ')})` : ''}`,
+      accent: false,
+    },
+  ];
+
+  for (const r of rows) {
+    const rowEl = document.createElement('div');
+    rowEl.className = 'shader-mgr-info-row';
+    const k = document.createElement('span');
+    k.className = 'shader-mgr-info-k';
+    k.textContent = r.label;
+    const v = document.createElement('span');
+    v.className = 'shader-mgr-info-v' + (r.accent ? ' is-accent' : '');
+    v.textContent = r.value;
+    rowEl.append(k, v);
+    box.appendChild(rowEl);
+  }
+
+  return box;
+}
+
+function startInlineShaderRename(asset, nameSpan) {
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.className = 'object-rename-input';
+  input.value = asset.name || 'Shader';
+  prepareVirtualKeyboardInput(input);
+  nameSpan.replaceWith(input);
+  input.focus();
+  input.select();
+
+  let done = false;
+  const commit = (save) => {
+    if (done) return;
+    done = true;
+    if (save) {
+      renameShaderAsset(asset.id, input.value);
+      syncShaderUI({ fit: false });
+      _callbacks.syncMaterialUI?.();
+      notifyProjectDirty();
+    } else {
+      renderShaderManagerList();
+    }
+  };
+  input.addEventListener('click', (e) => e.stopPropagation());
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); commit(true); }
+    else if (e.key === 'Escape') { e.preventDefault(); commit(false); }
+  });
+  input.addEventListener('blur', () => commit(true));
+}
+
+export function renderShaderManagerList() {
+  const listEl = dom.shaderManagerList;
+  if (!listEl) return;
+
+  const shaders = listShaders();
+  const activeId = shaderEditor.activeShaderId;
+  const sel = sceneStore.selected;
+  const hasMeshSel = Boolean(getFirstMesh(sel));
+  const selShaderId = hasMeshSel ? getObjectShaderId(sel) : null;
+
+  if (dom.shaderMgrTarget) {
+    dom.shaderMgrTarget.textContent = hasMeshSel
+      ? `Objeto: ${sel.name || `#${sel.id}`}`
+      : (sel ? `${sel.name || 'Selección'} (sin malla)` : 'Sin objeto seleccionado');
+  }
+
+  if (_openMoreShaderId && !findShaderById(_openMoreShaderId)) {
+    _openMoreShaderId = null;
+  }
+  if (_infoShaderId && !findShaderById(_infoShaderId)) {
+    _infoShaderId = null;
+  }
+
+  listEl.innerHTML = '';
+  if (!shaders.length) {
+    const empty = document.createElement('div');
+    empty.className = 'helper-text';
+    empty.textContent = 'No hay shaders aún. Pulsa "+ Nuevo" para crear uno.';
+    listEl.appendChild(empty);
+    return;
+  }
+
+  for (const s of shaders) {
+    const isActive = s.id === activeId;
+    const isWholeScene = isShaderAppliedToWholeScene(s.id);
+    const isAssignedToSel = Boolean(selShaderId && selShaderId === s.id);
+    const isMoreOpen = _openMoreShaderId === s.id;
+
+    const wrap = document.createElement('div');
+    wrap.className = 'shader-mgr-item-wrap' + (isActive ? ' is-active' : '');
+
+    const row = document.createElement('div');
+    row.className = 'shader-mgr-item';
+
+    const main = document.createElement('div');
+    main.className = 'shader-mgr-item-main';
+
+    const nameRow = document.createElement('div');
+    nameRow.className = 'shader-mgr-name-row';
+    if (isWholeScene) {
+      const dot = document.createElement('span');
+      dot.className = 'shader-scene-dot';
+      dot.title = 'Aplicado a toda la escena';
+      dot.setAttribute('aria-label', 'Aplicado a toda la escena');
+      nameRow.appendChild(dot);
+    }
+
+    const nameSpan = document.createElement('span');
+    nameSpan.className = 'shader-mgr-item-name';
+    nameSpan.textContent = s.name || 'Shader';
+    nameRow.appendChild(nameSpan);
+
+    const nCount = s.graph?.nodes?.length || 0;
+    const metaParts = [`${nCount} nodos`];
+    if (isWholeScene) metaParts.push('Escena');
+    else if (isAssignedToSel) metaParts.push('En selección');
+
+    const metaSpan = document.createElement('span');
+    metaSpan.className = 'shader-mgr-item-meta';
+    metaSpan.textContent = metaParts.join(' · ');
+
+    main.append(nameRow, metaSpan);
+    main.addEventListener('click', () => {
+      shaderEditor.activeShaderId = s.id;
+      syncShaderUI({ fit: true });
+    });
+
+    const actions = document.createElement('div');
+    actions.className = 'shader-mgr-item-actions';
+
+    const renBtn = document.createElement('button');
+    renBtn.type = 'button';
+    renBtn.className = 'shader-mgr-icon-btn';
+    renBtn.title = 'Renombrar shader';
+    renBtn.setAttribute('aria-label', `Renombrar ${s.name}`);
+    renBtn.innerHTML = SHADER_PENCIL_SVG;
+    renBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      startInlineShaderRename(s, nameSpan);
+    });
+
+    const codeBtn = document.createElement('button');
+    codeBtn.type = 'button';
+    codeBtn.className = 'shader-mgr-icon-btn';
+    codeBtn.title = 'Ver código del shader';
+    codeBtn.setAttribute('aria-label', `Ver código de ${s.name}`);
+    codeBtn.innerHTML = SHADER_CODE_SVG;
+    codeBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openShaderCodeModal(s.id);
+    });
+
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'shader-mgr-icon-btn is-danger';
+    delBtn.title = shaders.length <= 1 ? 'Debe existir al menos un shader' : 'Borrar shader';
+    delBtn.setAttribute('aria-label', `Borrar ${s.name}`);
+    delBtn.disabled = shaders.length <= 1;
+    delBtn.innerHTML = SHADER_TRASH_SVG;
+    delBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (listShaders().length <= 1) return;
+      const oldName = s.name;
+      if (_openMoreShaderId === s.id) _openMoreShaderId = null;
+      if (_infoShaderId === s.id) _infoShaderId = null;
+      _shaderHistory.clearShader(s.id);
+      deleteShaderAsset(s.id);
+      syncShaderUI({ fit: true });
+      _callbacks.syncMaterialUI?.();
+      notifyProjectDirty();
+      setStatus(`Shader "${oldName}" eliminado`);
+    });
+
+    const moreBtn = document.createElement('button');
+    moreBtn.type = 'button';
+    moreBtn.className = 'shader-mgr-icon-btn' + (isMoreOpen ? ' is-active' : '');
+    moreBtn.title = 'Opciones de aplicación';
+    moreBtn.setAttribute('aria-label', `Más opciones para ${s.name}`);
+    moreBtn.setAttribute('aria-expanded', isMoreOpen ? 'true' : 'false');
+    moreBtn.innerHTML = SHADER_DOTS_SVG;
+    moreBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      _openMoreShaderId = _openMoreShaderId === s.id ? null : s.id;
+      if (_openMoreShaderId !== s.id) {
+        _infoShaderId = null;
+      }
+      renderShaderManagerList();
+    });
+
+    actions.append(renBtn, codeBtn, delBtn, moreBtn);
+    row.append(main, actions);
+    wrap.appendChild(row);
+
+    if (isMoreOpen) {
+      const sub = document.createElement('div');
+      sub.className = 'shader-mgr-subopts';
+
+      const btnRow = document.createElement('div');
+      btnRow.className = 'shader-mgr-subopts-row';
+
+      const objBtn = document.createElement('button');
+      objBtn.type = 'button';
+      objBtn.className =
+        'shader-mgr-opt-btn' +
+        (isAssignedToSel ? ' is-assigned' : '') +
+        (!hasMeshSel ? ' is-muted' : '');
+      objBtn.textContent = isAssignedToSel ? 'En objeto ✓' : 'Al objeto';
+      objBtn.title = isAssignedToSel
+        ? 'Desactivar este shader en el objeto seleccionado'
+        : 'Aplicar este shader al objeto seleccionado';
+      objBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (!sceneStore.selected || !getFirstMesh(sceneStore.selected)) {
+          setStatus('Selecciona un objeto con malla para aplicar el shader.', true);
+          return;
+        }
+        if (isAssignedToSel) {
+          const removed = removeShaderFromObject(sceneStore.selected, s.id);
+          if (removed > 0) {
+            syncShaderUI({ fit: false });
+            _callbacks.syncMaterialUI?.();
+            notifyProjectDirty();
+            setStatus(`"${s.name}" desactivado en ${sceneStore.selected.name || 'objeto'}`);
+          }
+          return;
+        }
+        const n = assignShaderToObject(sceneStore.selected, s.id);
+        if (n > 0) {
+          shaderEditor.activeShaderId = s.id;
+          syncShaderUI({ fit: false });
+          _callbacks.syncMaterialUI?.();
+          notifyProjectDirty();
+          setStatus(`"${s.name}" aplicado a ${sceneStore.selected.name || 'objeto'}`);
+        } else {
+          setStatus('Selecciona un objeto con malla para aplicar el shader.', true);
+        }
+      });
+
+      const sceneBtn = document.createElement('button');
+      sceneBtn.type = 'button';
+      sceneBtn.className = 'shader-mgr-opt-btn' + (isWholeScene ? ' is-assigned' : '');
+      sceneBtn.textContent = isWholeScene ? 'En escena ✓' : 'A la escena';
+      sceneBtn.title = isWholeScene
+        ? 'Desactivar este shader de toda la escena'
+        : 'Aplicar este shader a todos los objetos de la escena';
+      sceneBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (isWholeScene) {
+          const removed = removeShaderFromScene(s.id);
+          if (removed > 0) {
+            syncShaderUI({ fit: false });
+            _callbacks.syncMaterialUI?.();
+            notifyProjectDirty();
+            setStatus(`"${s.name}" desactivado de la escena`);
+          }
+          return;
+        }
+        const n = assignShaderToScene(s.id);
+        if (n > 0) {
+          shaderEditor.activeShaderId = s.id;
+          syncShaderUI({ fit: false });
+          _callbacks.syncMaterialUI?.();
+          notifyProjectDirty();
+          setStatus(`"${s.name}" aplicado a toda la escena (${n} mallas)`);
+        } else {
+          setStatus('No hay mallas en la escena.', true);
+        }
+      });
+
+      const isInfoOpen = _infoShaderId === s.id;
+      const infoBtn = document.createElement('button');
+      infoBtn.type = 'button';
+      infoBtn.className = 'shader-mgr-opt-btn shader-mgr-info-btn' + (isInfoOpen ? ' is-active' : '');
+      infoBtn.textContent = '?';
+      infoBtn.title = 'Ver información y objetos que usan este shader';
+      infoBtn.setAttribute('aria-label', `Información de ${s.name || 'shader'}`);
+      infoBtn.setAttribute('aria-expanded', isInfoOpen ? 'true' : 'false');
+      infoBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        _infoShaderId = _infoShaderId === s.id ? null : s.id;
+        _openMoreShaderId = s.id;
+        renderShaderManagerList();
+      });
+
+      btnRow.append(objBtn, sceneBtn, infoBtn);
+      sub.appendChild(btnRow);
+
+      if (isInfoOpen) {
+        sub.appendChild(buildShaderInfoBox(s, { isWholeScene }));
+      }
+
+      wrap.appendChild(sub);
+    }
+
+    listEl.appendChild(wrap);
+  }
+}
+
 export function syncShaderUI({ fit = false } = {}) {
   checkShaderHistoryEpoch();
   const shaders = listShaders();
@@ -253,45 +588,16 @@ export function syncShaderUI({ fit = false } = {}) {
     shaderEditor.activeShaderId = active.id;
   }
 
-  if (dom.shaderSelect) {
-    dom.shaderSelect.innerHTML = '';
-    if (!shaders.length) {
-      const opt = document.createElement('option');
-      opt.value = '';
-      opt.textContent = 'Sin shaders';
-      dom.shaderSelect.appendChild(opt);
-      dom.shaderSelect.disabled = true;
-    } else {
-      dom.shaderSelect.disabled = false;
-      for (const s of shaders) {
-        const opt = document.createElement('option');
-        opt.value = s.id;
-        opt.textContent = s.name;
-        opt.selected = Boolean(active && s.id === active.id);
-        dom.shaderSelect.appendChild(opt);
-      }
-    }
+  if (dom.shaderActiveLabel) {
+    dom.shaderActiveLabel.textContent = active ? active.name : 'Sin shader';
+    dom.shaderActiveLabel.title = active
+      ? `Shader activo: ${active.name} (toca para abrir lista)`
+      : 'Abrir menú de shaders';
   }
 
-  if (dom.shaderNameInput) {
-    dom.shaderNameInput.value = active ? active.name : '';
-    dom.shaderNameInput.disabled = !active;
+  if (dom.shaderManagerPopover && !dom.shaderManagerPopover.hidden) {
+    renderShaderManagerList();
   }
-
-  const hasMeshSel = Boolean(getFirstMesh(sceneStore.selected));
-  const selShaderId = hasMeshSel ? getObjectShaderId(sceneStore.selected) : null;
-  if (dom.btnShaderApplyObj) {
-    dom.btnShaderApplyObj.disabled = !active || !hasMeshSel;
-    dom.btnShaderApplyObj.textContent = selShaderId && active && selShaderId === active.id
-      ? 'En objeto ✓'
-      : 'Al objeto';
-    dom.btnShaderApplyObj.classList.toggle('is-assigned', Boolean(selShaderId && active && selShaderId === active.id));
-  }
-  if (dom.btnShaderApplyScene) {
-    dom.btnShaderApplyScene.disabled = !active || !sceneStore.userObjects.length;
-  }
-  if (dom.btnShaderDup) dom.btnShaderDup.disabled = !active;
-  if (dom.btnShaderDel) dom.btnShaderDel.disabled = !active || shaders.length <= 1;
   syncShaderUndoRedoButtons();
 
   if (shaderEditor.active && dom.shaderNodeStage) {
@@ -316,6 +622,7 @@ export function setShaderModeLayout(active) {
     shaderEditor.activeShaderId = asset?.id || null;
     const afterObjShaderId = sceneStore.selected ? getObjectShaderId(sceneStore.selected) : null;
     if (sceneStore.shaders.length !== prevCount || prevObjShaderId !== afterObjShaderId) {
+      _callbacks.syncMaterialUI?.();
       notifyProjectDirty();
     }
     syncShaderUI({ fit: true });
@@ -351,7 +658,7 @@ export function openShaderEditorForObject(obj = sceneStore.selected, { templateI
   let asset = null;
   let mutated = false;
   if (templateId) {
-    asset = createShaderAsset({ templateId });
+    asset = createShaderAsset({ templateId, forObject: obj });
     if (obj) assignShaderToObject(obj, asset.id);
     mutated = true;
   } else {
@@ -384,7 +691,7 @@ function resetPopoverPosition(pop) {
   pop.style.bottom = '';
 }
 
-function closeShaderPopovers() {
+function closeShaderStagePopovers() {
   if (dom.popShaderAddNode) {
     dom.popShaderAddNode.hidden = true;
     resetPopoverPosition(dom.popShaderAddNode);
@@ -395,6 +702,32 @@ function closeShaderPopovers() {
   }
   dom.btnShaderAddNode?.classList.remove('is-active');
   dom.btnShaderTemplates?.classList.remove('is-active');
+}
+
+function closeShaderManagerPopover() {
+  if (dom.shaderManagerPopover) {
+    dom.shaderManagerPopover.hidden = true;
+  }
+  dom.btnShaderMenu?.classList.remove('is-active');
+  dom.btnShaderMenu?.setAttribute('aria-expanded', 'false');
+  _infoShaderId = null;
+}
+
+function openShaderManagerPopover() {
+  if (!dom.shaderManagerPopover) return;
+  closeShaderStagePopovers();
+  if (dom.shaderTopbar) {
+    dom.shaderManagerPopover.style.top = `${Math.max(32, dom.shaderTopbar.offsetHeight + 4)}px`;
+  }
+  renderShaderManagerList();
+  dom.shaderManagerPopover.hidden = false;
+  dom.btnShaderMenu?.classList.add('is-active');
+  dom.btnShaderMenu?.setAttribute('aria-expanded', 'true');
+}
+
+function closeShaderPopovers() {
+  closeShaderStagePopovers();
+  closeShaderManagerPopover();
 }
 
 function buildAddNodeMenu(filterText = '') {
@@ -474,11 +807,24 @@ function buildTemplatesMenu() {
   }
 }
 
-function renderShaderCodeModal() {
+function openShaderCodeModal(shaderId = shaderEditor.activeShaderId) {
+  _codeModalShaderId = shaderId || shaderEditor.activeShaderId;
+  closeShaderPopovers();
+  if (dom.shaderCodeModal) {
+    dom.shaderCodeModal.hidden = false;
+    renderShaderCodeModal(_codeModalShaderId);
+  }
+}
+
+function renderShaderCodeModal(shaderId = _codeModalShaderId || shaderEditor.activeShaderId) {
   if (!dom.shaderCodeModal || !dom.shaderCodePre) return;
-  const active = findShaderById(shaderEditor.activeShaderId);
-  if (!active) return;
-  const compiled = compileShaderGraph(active.graph);
+  const target = findShaderById(shaderId) || findShaderById(shaderEditor.activeShaderId);
+  if (!target) return;
+  _codeModalShaderId = target.id;
+  if (dom.shaderCodeTitle) {
+    dom.shaderCodeTitle.textContent = `Código: ${target.name || 'Shader'}`;
+  }
+  const compiled = compileShaderGraph(target.graph);
   if (dom.btnCodeTabGlsl) dom.btnCodeTabGlsl.classList.toggle('is-active', _codeTab === 'glsl');
   if (dom.btnCodeTabWgsl) dom.btnCodeTabWgsl.classList.toggle('is-active', _codeTab === 'wgsl');
 
@@ -491,85 +837,68 @@ function renderShaderCodeModal() {
 
 export function closeShaderCodeModal() {
   if (dom.shaderCodeModal) dom.shaderCodeModal.hidden = true;
+  _codeModalShaderId = null;
 }
 
 export function hasOpenShaderModal() {
   return Boolean(dom.shaderCodeModal && !dom.shaderCodeModal.hidden);
 }
 
+function createNewShaderForSelection() {
+  const sel = sceneStore.selected;
+  const hasMesh = Boolean(getFirstMesh(sel));
+  const created = createShaderAsset({
+    templateId: 'principled',
+    forObject: hasMesh ? sel : null,
+  });
+  if (hasMesh) {
+    assignShaderToObject(sel, created.id);
+  }
+  shaderEditor.activeShaderId = created.id;
+  _openMoreShaderId = null;
+  _infoShaderId = null;
+  syncShaderUI({ fit: true });
+  _callbacks.syncMaterialUI?.();
+  notifyProjectDirty();
+  setStatus(
+    hasMesh
+      ? `Shader "${created.name}" creado para ${sel.name || 'objeto'}`
+      : `Shader "${created.name}" creado`
+  );
+  return created;
+}
+
 export function bindShaderController() {
   buildAddNodeMenu('');
   buildTemplatesMenu();
-
-  dom.shaderSelect?.addEventListener('change', () => {
-    const id = dom.shaderSelect.value;
-    if (!id) return;
-    shaderEditor.activeShaderId = id;
-    syncShaderUI({ fit: true });
-  });
-
-  dom.shaderNameInput?.addEventListener('change', () => {
-    const active = findShaderById(shaderEditor.activeShaderId);
-    if (!active) return;
-    renameShaderAsset(active.id, dom.shaderNameInput.value);
-    syncShaderUI({ fit: false });
-    _callbacks.syncMaterialUI?.();
-    notifyProjectDirty();
-  });
+  if (dom.shaderManagerList) {
+    bindScrollbar(dom.shaderManagerList, { axis: 'y' });
+  }
 
   dom.btnShaderNew?.addEventListener('click', () => {
-    const created = createShaderAsset({ templateId: 'principled' });
-    shaderEditor.activeShaderId = created.id;
-    syncShaderUI({ fit: true });
-    _callbacks.syncMaterialUI?.();
-    notifyProjectDirty();
-    setStatus(`Shader "${created.name}" creado`);
+    createNewShaderForSelection();
   });
 
-  dom.btnShaderDup?.addEventListener('click', () => {
-    const dup = duplicateShaderAsset(shaderEditor.activeShaderId);
-    if (!dup) return;
-    shaderEditor.activeShaderId = dup.id;
-    syncShaderUI({ fit: true });
-    _callbacks.syncMaterialUI?.();
-    notifyProjectDirty();
-    setStatus(`Shader "${dup.name}" duplicado`);
+  dom.btnShaderMgrCreate?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    createNewShaderForSelection();
   });
 
-  dom.btnShaderDel?.addEventListener('click', () => {
-    const active = findShaderById(shaderEditor.activeShaderId);
-    if (!active || listShaders().length <= 1) return;
-    const oldName = active.name;
-    _shaderHistory.clearShader(active.id);
-    deleteShaderAsset(active.id);
-    syncShaderUI({ fit: true });
-    _callbacks.syncMaterialUI?.();
-    notifyProjectDirty();
-    setStatus(`Shader "${oldName}" eliminado`);
-  });
-
-  dom.btnShaderApplyObj?.addEventListener('click', () => {
-    const active = findShaderById(shaderEditor.activeShaderId);
-    if (!active || !sceneStore.selected) return;
-    const n = assignShaderToObject(sceneStore.selected, active.id);
-    if (n > 0) {
-      syncShaderUI({ fit: false });
-      _callbacks.syncMaterialUI?.();
-      notifyProjectDirty();
-      setStatus(`"${active.name}" aplicado a ${sceneStore.selected.name || 'objeto'}`);
+  const toggleShaderManagerMenu = (e) => {
+    e?.stopPropagation?.();
+    if (!dom.shaderManagerPopover) return;
+    if (dom.shaderManagerPopover.hidden) {
+      openShaderManagerPopover();
     } else {
-      setStatus('Selecciona un objeto con malla para aplicar el shader.', true);
+      closeShaderManagerPopover();
     }
-  });
+  };
 
-  dom.btnShaderApplyScene?.addEventListener('click', () => {
-    const active = findShaderById(shaderEditor.activeShaderId);
-    if (!active) return;
-    const n = assignShaderToScene(active.id);
-    syncShaderUI({ fit: false });
-    _callbacks.syncMaterialUI?.();
-    if (n > 0) notifyProjectDirty();
-    setStatus(n > 0 ? `"${active.name}" aplicado a ${n} mallas de la escena` : 'No hay mallas en la escena.', n === 0);
+  dom.btnShaderMenu?.addEventListener('click', toggleShaderManagerMenu);
+  dom.shaderActiveLabel?.addEventListener('click', toggleShaderManagerMenu);
+  dom.btnShaderMgrClose?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    closeShaderManagerPopover();
   });
 
   dom.btnShaderAddNode?.addEventListener('click', (e) => {
@@ -769,11 +1098,7 @@ export function bindShaderController() {
   }
 
   dom.btnShaderCode?.addEventListener('click', () => {
-    closeShaderPopovers();
-    if (dom.shaderCodeModal) {
-      dom.shaderCodeModal.hidden = false;
-      renderShaderCodeModal();
-    }
+    openShaderCodeModal(shaderEditor.activeShaderId);
   });
 
   dom.btnCodeTabGlsl?.addEventListener('click', () => {
@@ -803,7 +1128,7 @@ export function bindShaderController() {
     if (e.target === dom.shaderCodeModal) closeShaderCodeModal();
   });
 
-  // Close node/template popovers when clicking elsewhere inside shader panel
+  // Close node/template popovers & shader manager when clicking outside
   dom.shaderEditorPanel?.addEventListener('pointerdown', (e) => {
     if (
       !e.target.closest('#pop-shader-add-node') &&
@@ -811,12 +1136,18 @@ export function bindShaderController() {
       !e.target.closest('#pop-shader-templates') &&
       !e.target.closest('#btn-shader-templates')
     ) {
-      closeShaderPopovers();
+      closeShaderStagePopovers();
     }
   });
 
-  // Exit button back to General mode
-  dom.btnShaderExit?.addEventListener('click', () => {
-    _callbacks.syncPopoverMode?.('pose');
+  document.addEventListener('pointerdown', (e) => {
+    if (!dom.shaderManagerPopover || dom.shaderManagerPopover.hidden) return;
+    if (
+      !e.target.closest('#shader-manager-popover') &&
+      !e.target.closest('#btn-shader-menu') &&
+      !e.target.closest('#shader-active-label')
+    ) {
+      closeShaderManagerPopover();
+    }
   });
 }

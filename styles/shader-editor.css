@@ -284,38 +284,43 @@ html.is-mobile-landscape-90 .shader-editor-panel {
   min-width: 0;
 }
 
+.shader-topbar-left {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
 .shader-topbar-actions {
   margin-left: auto;
 }
 
-.shader-select {
-  min-width: 110px;
-  max-width: 162px;
+.shader-active-label {
   height: var(--shader-btn-h);
-  padding: 0 7px;
-  border-radius: 7px;
-  border: 1px solid var(--border-strong);
-  background: rgba(255, 255, 255, 0.05);
-  color: var(--text);
-  font-size: 11.5px;
-  font-weight: 600;
-}
-
-.shader-name-input {
-  width: 112px;
-  height: var(--shader-btn-h);
-  padding: 0 7px;
+  min-width: 0;
+  max-width: 150px;
+  padding: 0 8px;
   border-radius: 7px;
   border: 1px solid var(--border);
-  background: rgba(0, 0, 0, 0.28);
-  color: var(--text);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-dim);
   font-size: 11.5px;
-  font-weight: 500;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
 }
 
-.shader-name-input:focus {
-  border-color: var(--accent-border);
-  outline: none;
+.shader-active-label:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.shader-menu-btn svg {
+  width: 15px;
+  height: 15px;
+  display: block;
 }
 
 .shader-btn {
@@ -455,19 +460,9 @@ html.is-mobile-landscape-90 .shader-editor-panel {
     gap: 3px;
   }
 
-  .shader-select {
-    min-width: 78px;
-    flex: 1 1 92px;
-    max-width: 132px;
-    padding: 0 5px;
-    font-size: 11px;
-  }
-
-  .shader-name-input {
-    width: 76px;
-    min-width: 58px;
-    flex: 0 1 92px;
-    padding: 0 5px;
+  .shader-active-label {
+    max-width: 112px;
+    padding: 0 6px;
     font-size: 11px;
   }
 
@@ -518,20 +513,10 @@ html.is-mobile-landscape-90 .shader-btn {
   border-radius: 6px;
 }
 
-html.is-mobile-landscape-90 .shader-select {
-  min-width: 74px;
-  max-width: 120px;
-  flex: 1 1 82px;
+html.is-mobile-landscape-90 .shader-active-label {
+  max-width: 100px;
+  padding: 0 6px;
   font-size: 10.5px;
-  padding: 0 5px;
-}
-
-html.is-mobile-landscape-90 .shader-name-input {
-  width: 68px;
-  min-width: 54px;
-  flex: 0 1 82px;
-  font-size: 10.5px;
-  padding: 0 5px;
 }
 
 html.is-mobile-landscape-90 .shader-restore-pill {
@@ -564,25 +549,292 @@ html.is-mobile-landscape-90 .shader-restore-pill {
     border-radius: 6px;
   }
 
-  .shader-select {
-    min-width: 74px;
-    max-width: 120px;
-    flex: 1 1 82px;
+  .shader-active-label {
+    max-width: 100px;
+    padding: 0 6px;
     font-size: 10.5px;
-    padding: 0 5px;
-  }
-
-  .shader-name-input {
-    width: 68px;
-    min-width: 54px;
-    flex: 0 1 82px;
-    font-size: 10.5px;
-    padding: 0 5px;
   }
 
   .shader-code-pre {
     max-height: min(44vh, 240px);
   }
+}
+
+/* ============================================================
+   MENÚ HAMBURGUESA DE SHADERS (LISTA, RENOMBRAR, CÓDIGO, 3 PUNTOS)
+   ============================================================ */
+.shader-manager-popover {
+  position: absolute;
+  top: 40px;
+  right: 8px;
+  z-index: 38;
+  width: min(300px, calc(100% - 16px));
+  max-height: min(350px, calc(100% - 48px));
+  display: flex;
+  flex-direction: column;
+  background: var(--panel-solid);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+  animation: popDropIn 130ms ease;
+}
+
+.shader-manager-popover[hidden] {
+  display: none !important;
+}
+
+.shader-mgr-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.shader-mgr-title-wrap {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.shader-mgr-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.shader-mgr-target {
+  font-size: 10.5px;
+  color: var(--accent-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shader-mgr-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.shader-manager-list {
+  padding: 6px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-height: 0;
+}
+
+.shader-mgr-item-wrap {
+  display: flex;
+  flex-direction: column;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: rgba(255, 255, 255, 0.03);
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.shader-mgr-item-wrap:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.shader-mgr-item-wrap.is-active {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+}
+
+.shader-mgr-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 8px;
+}
+
+.shader-mgr-item-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  cursor: pointer;
+}
+
+.shader-mgr-name-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.shader-scene-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.shader-mgr-item-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shader-mgr-item-meta {
+  font-size: 10px;
+  font-family: var(--mono);
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shader-mgr-item-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.shader-mgr-icon-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-dim);
+  background: transparent;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.shader-mgr-icon-btn svg {
+  width: 13.5px;
+  height: 13.5px;
+  display: block;
+}
+
+.shader-mgr-icon-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.11);
+  color: var(--text);
+}
+
+.shader-mgr-icon-btn.is-active {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.shader-mgr-icon-btn.is-danger:hover:not(:disabled) {
+  background: rgba(239, 68, 68, 0.22);
+  color: #fca5a5;
+}
+
+.shader-mgr-icon-btn:disabled {
+  opacity: 0.32;
+  cursor: not-allowed;
+}
+
+.shader-mgr-subopts {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px 8px 7px;
+  border-top: 1px solid var(--border);
+  background: rgba(0, 0, 0, 0.2);
+}
+
+.shader-mgr-subopts-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: 5px;
+}
+
+.shader-mgr-opt-btn {
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+  text-align: center;
+  white-space: nowrap;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.shader-mgr-opt-btn:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent-ink);
+}
+
+.shader-mgr-opt-btn.is-assigned {
+  background: rgba(34, 197, 94, 0.18);
+  border-color: rgba(34, 197, 94, 0.45);
+  color: #86efac;
+}
+
+.shader-mgr-opt-btn.is-muted {
+  opacity: 0.72;
+}
+
+.shader-mgr-info-btn {
+  min-width: 28px;
+  padding: 0 8px;
+  font-weight: 700;
+}
+
+.shader-mgr-info-btn.is-active {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent-ink);
+}
+
+.shader-mgr-info-box {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid var(--border);
+  font-size: 10.5px;
+  line-height: 1.35;
+}
+
+.shader-mgr-info-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.shader-mgr-info-k {
+  color: var(--text-muted);
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.shader-mgr-info-v {
+  color: var(--text);
+  text-align: right;
+  word-break: break-word;
+}
+
+.shader-mgr-info-v.is-accent {
+  color: var(--accent-ink);
+  font-weight: 600;
 }
 
 /* ============================================================
@@ -899,11 +1151,12 @@ html.is-mobile-landscape-90 .shader-restore-pill {
   flex-direction: column;
   gap: 3px;
   width: 100%;
+  min-width: 0;
 }
 
 .sn-slider-wrap.is-compact {
   display: grid;
-  grid-template-columns: 1fr 50px;
+  grid-template-columns: minmax(0, 1fr) 50px;
   align-items: center;
   gap: 5px;
 }
@@ -917,7 +1170,11 @@ html.is-mobile-landscape-90 .shader-restore-pill {
 
 .sn-range-input {
   width: 100%;
-  height: 18px;
+  min-width: 0;
+  height: 22px;
+  margin: 0;
+  padding: 0;
+  display: block;
   accent-color: var(--accent);
   cursor: pointer;
 }
@@ -1069,7 +1326,7 @@ html.is-mobile-landscape-90 .shader-restore-pill {
 
 .sn-ramp-editor {
   display: grid;
-  grid-template-columns: 36px 1fr;
+  grid-template-columns: 36px minmax(0, 1fr);
   align-items: center;
   gap: 6px;
 }

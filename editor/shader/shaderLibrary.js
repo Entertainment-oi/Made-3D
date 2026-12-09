@@ -28,6 +28,21 @@ export function findShaderById(id) {
   return sceneStore.shaders.find((s) => s && s.id === id) || null;
 }
 
+function ensureUniqueShaderName(desiredName) {
+  const raw = String(desiredName || '').trim() || 'Shader';
+  const existing = new Set(
+    (sceneStore.shaders || [])
+      .map((s) => String(s?.name || '').trim().toLowerCase())
+      .filter(Boolean)
+  );
+  if (!existing.has(raw.toLowerCase())) return raw;
+  let n = 2;
+  while (existing.has(`${raw} ${n}`.toLowerCase())) {
+    n++;
+  }
+  return `${raw} ${n}`;
+}
+
 export function createShaderAsset({
   id = null,
   name = '',
@@ -36,11 +51,15 @@ export function createShaderAsset({
   color = null,
   roughness = null,
   metallic = null,
+  forObject = null,
 } = {}) {
   const finalId = id && !findShaderById(id) ? id : nextShaderId();
   const tpl = SHADER_TEMPLATES.find((t) => t.id === templateId);
   const index = sceneStore.shaders.length + 1;
-  const baseName = String(name || '').trim() || (tpl && templateId !== 'principled' ? tpl.name : `Shader ${index}`);
+  const fallbackName = forObject?.name
+    ? `Shader ${forObject.name}`
+    : (tpl && templateId !== 'principled' ? tpl.name : `Shader ${index}`);
+  const baseName = ensureUniqueShaderName(String(name || '').trim() || fallbackName);
   const finalGraph = graph
     ? cloneShaderGraph(graph)
     : createDefaultShaderGraph(templateId, {
@@ -81,6 +100,25 @@ export function renameShaderAsset(shaderId, nextName) {
   return asset;
 }
 
+function createStandardMaterialFromNode(mat) {
+  const std = new StandardMaterial({
+    name: mat.name || '',
+    color: mat.color ? mat.color.getHex() : 0x60a5fa,
+    roughness: mat.roughness ?? 0.45,
+    metalness: mat.metalness ?? 0,
+    opacity: mat.opacity ?? 1,
+    wireframe: Boolean(mat.wireframe),
+    side: mat.side || 'front',
+    fog: mat.fog ?? true,
+    receiveShadow: mat.receiveShadow ?? true,
+    map: mat.map || null,
+  });
+  if (mat.userData?.texturePreset && mat.userData.texturePreset !== 'none') {
+    std.userData = { ...(std.userData || {}), texturePreset: mat.userData.texturePreset };
+  }
+  return std;
+}
+
 export function deleteShaderAsset(shaderId) {
   const idx = sceneStore.shaders.findIndex((s) => s && s.id === shaderId);
   if (idx < 0) return false;
@@ -89,6 +127,9 @@ export function deleteShaderAsset(shaderId) {
   if (shaderEditor.activeShaderId === shaderId) {
     shaderEditor.activeShaderId = sceneStore.shaders[0]?.id || null;
   }
+  if (sceneStore.sceneShaderId === shaderId) {
+    sceneStore.sceneShaderId = null;
+  }
 
   forEachSceneMesh((mesh) => {
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
@@ -96,14 +137,7 @@ export function deleteShaderAsset(shaderId) {
     const next = mats.map((mat) => {
       if (mat?.isNodeShaderMaterial && mat.shaderId === shaderId) {
         changed = true;
-        return new StandardMaterial({
-          name: mat.name || '',
-          color: mat.color ? mat.color.getHex() : 0x60a5fa,
-          roughness: mat.roughness ?? 0.45,
-          metalness: mat.metalness ?? 0,
-          opacity: mat.opacity ?? 1,
-          map: mat.map || null,
-        });
+        return createStandardMaterialFromNode(mat);
       }
       return mat;
     });
@@ -203,6 +237,68 @@ function createMaterialInstanceFromAsset(asset, prevMat = null) {
   return mat;
 }
 
+function collectAssignableObjects(nodes = sceneStore.userObjects, out = [], seen = new Set()) {
+  for (const node of nodes || []) {
+    if (!node || seen.has(node)) continue;
+    if (node.isFolder) {
+      collectAssignableObjects(node.children || [], out, seen);
+    } else {
+      seen.add(node);
+      out.push(node);
+    }
+  }
+  return out;
+}
+
+export function getShaderAssignedObjects(shaderId) {
+  if (!shaderId) return [];
+  const objs = collectAssignableObjects();
+  const matched = [];
+  for (const obj of objs) {
+    let hasShader = false;
+    obj.traverse?.((node) => {
+      if (hasShader || !node?.isMesh) return;
+      if (node.userData?.isSkeletonHelper || node.userData?.isIkHelper) return;
+      const mats = Array.isArray(node.material) ? node.material : [node.material];
+      for (const mat of mats) {
+        if (mat?.isNodeShaderMaterial && mat.shaderId === shaderId) {
+          hasShader = true;
+          break;
+        }
+      }
+    });
+    if (hasShader) matched.push(obj);
+  }
+  return matched;
+}
+
+export function isShaderAppliedToWholeScene(shaderId) {
+  if (!shaderId) return false;
+  let meshCount = 0;
+  let allUseShader = true;
+  forEachSceneMesh((mesh) => {
+    meshCount++;
+    if (!allUseShader) return;
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    const validMats = mats.filter(Boolean);
+    if (!validMats.length) {
+      allUseShader = false;
+      return;
+    }
+    for (const mat of validMats) {
+      if (!mat.isNodeShaderMaterial || mat.shaderId !== shaderId) {
+        allUseShader = false;
+        return;
+      }
+    }
+  });
+  if (meshCount === 0 || !allUseShader) return false;
+  if (meshCount === 1) {
+    return sceneStore.sceneShaderId === shaderId;
+  }
+  return true;
+}
+
 export function assignShaderToObject(obj, shaderId) {
   const asset = findShaderById(shaderId);
   if (!obj || !asset) return 0;
@@ -233,6 +329,35 @@ export function assignShaderToObject(obj, shaderId) {
     }
     updatedMeshes++;
   });
+  if (updatedMeshes > 0 && sceneStore.sceneShaderId && sceneStore.sceneShaderId !== shaderId) {
+    sceneStore.sceneShaderId = null;
+  }
+  return updatedMeshes;
+}
+
+export function removeShaderFromObject(obj, shaderId) {
+  if (!obj || !shaderId) return 0;
+  let updatedMeshes = 0;
+  obj.traverse?.((node) => {
+    if (!node?.isMesh) return;
+    if (node.userData?.isSkeletonHelper || node.userData?.isIkHelper) return;
+    const mats = Array.isArray(node.material) ? node.material : [node.material];
+    let changed = false;
+    const next = mats.map((mat) => {
+      if (mat?.isNodeShaderMaterial && mat.shaderId === shaderId) {
+        changed = true;
+        return createStandardMaterialFromNode(mat);
+      }
+      return mat;
+    });
+    if (changed) {
+      node.material = Array.isArray(node.material) ? next : next[0];
+      updatedMeshes++;
+    }
+  });
+  if (updatedMeshes > 0 && sceneStore.sceneShaderId === shaderId) {
+    sceneStore.sceneShaderId = null;
+  }
   return updatedMeshes;
 }
 
@@ -243,7 +368,34 @@ export function assignShaderToScene(shaderId) {
   for (const obj of sceneStore.userObjects || []) {
     count += assignShaderToObject(obj, shaderId);
   }
+  if (count > 0) {
+    sceneStore.sceneShaderId = shaderId;
+  }
   return count;
+}
+
+export function removeShaderFromScene(shaderId) {
+  if (!shaderId) return 0;
+  let updatedMeshes = 0;
+  forEachSceneMesh((mesh) => {
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    let changed = false;
+    const next = mats.map((mat) => {
+      if (mat?.isNodeShaderMaterial && mat.shaderId === shaderId) {
+        changed = true;
+        return createStandardMaterialFromNode(mat);
+      }
+      return mat;
+    });
+    if (changed) {
+      mesh.material = Array.isArray(mesh.material) ? next : next[0];
+      updatedMeshes++;
+    }
+  });
+  if (sceneStore.sceneShaderId === shaderId) {
+    sceneStore.sceneShaderId = null;
+  }
+  return updatedMeshes;
 }
 
 export function convertObjectToNodeShader(obj, templateId = 'principled') {
@@ -298,6 +450,11 @@ export function ensureActiveShader({ forObject = null } = {}) {
       shaderEditor.activeShaderId = objShaderId;
       return findShaderById(objShaderId);
     }
+    if (getFirstMesh(forObject)) {
+      const asset = convertObjectToNodeShader(forObject, 'principled');
+      shaderEditor.activeShaderId = asset.id;
+      return asset;
+    }
   }
   if (shaderEditor.activeShaderId && findShaderById(shaderEditor.activeShaderId)) {
     return findShaderById(shaderEditor.activeShaderId);
@@ -305,11 +462,6 @@ export function ensureActiveShader({ forObject = null } = {}) {
   if (sceneStore.shaders.length > 0) {
     shaderEditor.activeShaderId = sceneStore.shaders[0].id;
     return sceneStore.shaders[0];
-  }
-  if (forObject) {
-    const asset = convertObjectToNodeShader(forObject, 'principled');
-    shaderEditor.activeShaderId = asset.id;
-    return asset;
   }
   const asset = createShaderAsset({ name: 'Shader 1', templateId: 'principled' });
   shaderEditor.activeShaderId = asset.id;
@@ -319,6 +471,7 @@ export function ensureActiveShader({ forObject = null } = {}) {
 export function exportShaderLibraryData() {
   return {
     shaderCounter: sceneStore.shaderCounter || 0,
+    sceneShaderId: sceneStore.sceneShaderId || null,
     shaders: sceneStore.shaders.map((s) => ({
       id: s.id,
       name: s.name,
@@ -330,6 +483,7 @@ export function exportShaderLibraryData() {
 export function restoreShaderLibraryData(data) {
   sceneStore.shaders = [];
   sceneStore.shaderCounter = Number(data?.shaderCounter) || 0;
+  sceneStore.sceneShaderId = data?.sceneShaderId ? String(data.sceneShaderId) : null;
   sceneStore.shaderSessionEpoch = (Number(sceneStore.shaderSessionEpoch) || 0) + 1;
   const rawList = Array.isArray(data?.shaders) ? data.shaders : [];
   for (const item of rawList) {

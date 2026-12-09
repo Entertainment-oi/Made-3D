@@ -24,6 +24,18 @@ test('computeRangeRatio calcula el eje correcto en modo normal y modo mÃ³vil 90Â
   assert.equal(computeRangeRatio(hRotRect, { clientX: 211, clientY: 100 }, { isVertical: false, isRot90: true }), 0);
   assert.equal(computeRangeRatio(hRotRect, { clientX: 211, clientY: 300 }, { isVertical: false, isRot90: true }), 1);
   assert.ok(Math.abs(computeRangeRatio(hRotRect, { clientX: 211, clientY: 200 }, { isVertical: false, isRot90: true }) - 0.5) < 1e-6);
+
+  // Slider con zoom CSS (localLen = 120, rect.height = 42 -> scale 0.35): el padding del pulgar escala con el zoom
+  const zoomedRect = { left: 10, right: 18, top: 100, bottom: 142, width: 8, height: 42 };
+  const padScaled = 7 * (42 / 120);
+  assert.equal(
+    computeRangeRatio(zoomedRect, { clientX: 14, clientY: 100 + padScaled }, { isVertical: false, isRot90: true, localLen: 120 }),
+    0
+  );
+  assert.equal(
+    computeRangeRatio(zoomedRect, { clientX: 14, clientY: 142 - padScaled }, { isVertical: false, isRot90: true, localLen: 120 }),
+    1
+  );
 });
 
 test('ratioToInputValue y syncRangeVisual respetan min/max/step y actualizan --range-pct', () => {

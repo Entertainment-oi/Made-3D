@@ -2092,22 +2092,37 @@
 
         <!-- Editor visual de Shaders por nodos (derecha en horizontal, abajo en vertical) -->
         <section id="shader-editor-panel" class="shader-editor-panel" aria-label="Editor de Shaders por nodos" hidden>
-          <div class="shader-topbar">
-            <div class="shader-topbar-group">
-              <select id="shader-select" class="shader-select" aria-label="Shader activo"></select>
-              <input type="text" id="shader-name-input" class="shader-name-input" placeholder="Nombre" aria-label="Nombre del shader" />
-              <button type="button" id="btn-shader-new" class="shader-btn is-primary" title="Crear nuevo shader">+ Nuevo</button>
-              <button type="button" id="btn-shader-dup" class="shader-btn" title="Duplicar shader">Dup</button>
-              <button type="button" id="btn-shader-del" class="shader-btn is-danger" title="Eliminar shader">Borrar</button>
+          <div id="shader-topbar" class="shader-topbar">
+            <div class="shader-topbar-group shader-topbar-left">
+              <button type="button" id="btn-shader-new" class="shader-btn is-primary" title="Crear nuevo shader para el objeto">+ Nuevo</button>
+              <button type="button" id="shader-active-label" class="shader-active-label" title="Shader activo (toca para abrir lista)">Shader 1</button>
             </div>
             <div class="shader-topbar-group shader-topbar-actions">
-              <button type="button" id="btn-shader-apply-obj" class="shader-btn" title="Asignar shader al objeto seleccionado">Al objeto</button>
-              <button type="button" id="btn-shader-apply-scene" class="shader-btn" title="Aplicar shader a toda la escena">A escena</button>
+              <button type="button" id="btn-shader-menu" class="shader-btn is-icon shader-menu-btn" title="Lista y opciones de shaders" aria-label="Menú de shaders" aria-expanded="false">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="4" y1="6" x2="20" y2="6" />
+                  <line x1="4" y1="12" x2="20" y2="12" />
+                  <line x1="4" y1="18" x2="20" y2="18" />
+                </svg>
+              </button>
               <button type="button" id="btn-shader-toggle-preview" class="shader-btn is-active" title="Mostrar u ocultar vista previa 3D">3D</button>
               <button type="button" id="btn-shader-swap-sides" class="shader-btn" title="Intercambiar lado de la vista 3D y nodos">⇄ Mover</button>
               <button type="button" id="btn-shader-toggle-panel" class="shader-btn is-active" title="Ocultar editor de nodos para ver 3D completo">Nodos</button>
-              <button type="button" id="btn-shader-exit" class="shader-btn" title="Volver al modo General">Salir</button>
             </div>
+          </div>
+
+          <div id="shader-manager-popover" class="shader-manager-popover" hidden>
+            <div class="shader-mgr-head">
+              <div class="shader-mgr-title-wrap">
+                <span class="shader-mgr-title">Shaders</span>
+                <span id="shader-mgr-target" class="shader-mgr-target">Sin selección</span>
+              </div>
+              <div class="shader-mgr-head-actions">
+                <button type="button" id="btn-shader-mgr-create" class="shader-btn is-primary" title="Crear nuevo shader">+ Nuevo</button>
+                <button type="button" id="btn-shader-mgr-close" class="sn-popover-close" aria-label="Cerrar menú de shaders">×</button>
+              </div>
+            </div>
+            <div id="shader-manager-list" class="shader-manager-list"></div>
           </div>
 
           <div class="shader-subbar">
@@ -2178,7 +2193,7 @@
           <div id="shader-code-modal" class="studio-modal" hidden>
             <div class="studio-modal-card shader-code-card">
               <div class="studio-modal-head">
-                <h2 class="group-title">Código generado del Shader</h2>
+                <h2 id="shader-code-title" class="group-title">Código generado del Shader</h2>
                 <button type="button" id="btn-shader-code-x" class="xyz-panel-close" aria-label="Cerrar">×</button>
               </div>
               <div class="shader-code-tabs">

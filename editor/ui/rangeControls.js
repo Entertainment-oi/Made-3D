@@ -1,29 +1,33 @@
 import { isCssLandscape90 } from '../../made3d.module.js';
 
-export function computeRangeRatio(rect, e, { isVertical = false, isRot90 = false } = {}) {
+export function computeRangeRatio(rect, e, { isVertical = false, isRot90 = false, localLen = null } = {}) {
   if (!rect) return 0;
   const cx = Number(e?.clientX ?? 0);
   const cy = Number(e?.clientY ?? 0);
+  const computePad = (len) => {
+    const scale = localLen && localLen > 0 ? len / localLen : 1;
+    return Math.min(7 * scale, len * 0.14);
+  };
   if (isVertical && !isRot90) {
     const len = rect.height || 1;
-    const pad = Math.min(7, len * 0.14);
+    const pad = computePad(len);
     const usable = Math.max(1, len - pad * 2);
     return Math.max(0, Math.min(1, (rect.bottom - pad - cy) / usable));
   }
   if (isVertical && isRot90) {
     const len = rect.width || 1;
-    const pad = Math.min(7, len * 0.14);
+    const pad = computePad(len);
     const usable = Math.max(1, len - pad * 2);
     return Math.max(0, Math.min(1, (cx - (rect.left + pad)) / usable));
   }
   if (isRot90) {
     const len = rect.height || 1;
-    const pad = Math.min(7, len * 0.14);
+    const pad = computePad(len);
     const usable = Math.max(1, len - pad * 2);
     return Math.max(0, Math.min(1, (cy - (rect.top + pad)) / usable));
   }
   const len = rect.width || 1;
-  const pad = Math.min(7, len * 0.14);
+  const pad = computePad(len);
   const usable = Math.max(1, len - pad * 2);
   return Math.max(0, Math.min(1, (cx - (rect.left + pad)) / usable));
 }
@@ -91,7 +95,8 @@ export function bindRangeControls() {
     const rect = input.getBoundingClientRect();
     const isVertical = input.classList.contains('v-range');
     const isRot90 = isCssLandscape90();
-    const ratio = computeRangeRatio(rect, e, { isVertical, isRot90 });
+    const localLen = isVertical ? input.offsetHeight || 0 : input.offsetWidth || 0;
+    const ratio = computeRangeRatio(rect, e, { isVertical, isRot90, localLen });
     const nextVal = ratioToInputValue(input, ratio);
     const nextStr = String(nextVal);
     if (input.value !== nextStr) {

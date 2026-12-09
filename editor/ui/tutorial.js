@@ -237,9 +237,9 @@ const TUTORIAL_STEPS_BY_SECTION = Object.freeze({
     },
     {
       id: 'shader-apply',
-      selectors: ['#btn-shader-apply-obj', '#btn-shader-exit'],
-      title: 'Aplica a objetos o a la escena',
-      body: 'Asigna el shader al objeto seleccionado o a toda la escena y usa Código para inspeccionar el GLSL y WGSL generado.',
+      selectors: ['#btn-shader-menu', '#btn-shader-code'],
+      title: 'Gestiona y aplica shaders',
+      body: 'En el menú ☰ puedes crear, renombrar, borrar, ver código o activar/desactivar cada shader en el objeto o toda la escena; con ? ves su nombre, detalles y qué objetos lo usan.',
       preferredSide: 'bottom',
     },
   ],

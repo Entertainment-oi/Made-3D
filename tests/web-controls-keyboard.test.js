@@ -6,12 +6,14 @@ import {
   computePopoverPosition,
 } from '../editor/ui/webControls.js';
 import { getLogicalSafeAreaInsets } from '../made3d.module.js';
+import { readFileSync } from 'node:fs';
 import {
   detectVirtualKeyboardMode,
   getNumericFieldSpec,
   parseValidNumericBuffer,
   normalizeHexBuffer,
   applyVirtualKeyAction,
+  resolveCaretIndexFromRects,
 } from '../editor/ui/virtualKeyboard.js';
 
 test('rectToLogicalRect y computePopoverPosition adaptan rectángulos y popovers a 90°', () => {
@@ -153,4 +155,81 @@ test('applyVirtualKeyAction gestiona modo hexadecimal y teclado español de text
 
   txtSt = applyVirtualKeyAction(txtSt, { type: 'backspace' });
   assert.equal(txtSt.buffer, 'Hola');
+});
+
+test('applyVirtualKeyAction permite mover el cursor sin borrar e insertar ¿/¡ en medio del texto', () => {
+  let st = {
+    mode: 'text',
+    buffer: 'hola como estás?',
+    selStart: 16,
+    selEnd: 16,
+    shift: false,
+    capsLock: false,
+    symbols: false,
+    replaceAll: false,
+  };
+  st = applyVirtualKeyAction(st, { type: 'moveCaret', index: 0 });
+  assert.equal(st.selStart, 0);
+  assert.equal(st.buffer, 'hola como estás?');
+
+  st = applyVirtualKeyAction(st, { type: 'toggleSymbols' });
+  st = applyVirtualKeyAction(st, { type: 'char', value: '¿' });
+  assert.equal(st.buffer, '¿hola como estás?');
+  assert.equal(st.selStart, 1);
+
+  st = applyVirtualKeyAction(st, { type: 'stepCaret', delta: 4 });
+  assert.equal(st.selStart, 5);
+  st = applyVirtualKeyAction(st, { type: 'char', value: ',' });
+  assert.equal(st.buffer, '¿hola, como estás?');
+
+  // También desactiva replaceAll al mover el cursor manualmente
+  let ren = { mode: 'text', buffer: 'Cubo', selStart: 4, selEnd: 4, shift: false, capsLock: false, symbols: false, replaceAll: true };
+  ren = applyVirtualKeyAction(ren, { type: 'stepCaret', delta: -1 });
+  assert.equal(ren.replaceAll, false);
+  ren = applyVirtualKeyAction(ren, { type: 'char', value: 'X' });
+  assert.equal(ren.buffer, 'CubXo');
+});
+
+test('resolveCaretIndexFromRects ubica el cursor en múltiples líneas (hasta 5 líneas y líneas vacías)', () => {
+  // 5 líneas simuladas: "ab\n\ncd\nef\ngh" (length = 12)
+  const lineRects = [
+    { start: 0, end: 2, left: 10, right: 34, top: 10, bottom: 26 },
+    { start: 3, end: 3, left: 10, right: 10, top: 26, bottom: 42 }, // línea vacía
+    { start: 4, end: 6, left: 10, right: 34, top: 42, bottom: 58 },
+    { start: 7, end: 9, left: 10, right: 34, top: 58, bottom: 74 },
+    { start: 10, end: 12, left: 10, right: 34, top: 74, bottom: 90 },
+  ];
+  const charRects = [
+    { idx: 0, left: 10, right: 20, top: 10, bottom: 26 }, // 'a'
+    { idx: 1, left: 20, right: 30, top: 10, bottom: 26 }, // 'b'
+    { idx: 4, left: 10, right: 20, top: 42, bottom: 58 }, // 'c'
+    { idx: 5, left: 20, right: 30, top: 42, bottom: 58 }, // 'd'
+    { idx: 7, left: 10, right: 20, top: 58, bottom: 74 }, // 'e'
+    { idx: 8, left: 20, right: 30, top: 58, bottom: 74 }, // 'f'
+    { idx: 10, left: 10, right: 20, top: 74, bottom: 90 }, // 'g'
+    { idx: 11, left: 20, right: 30, top: 74, bottom: 90 }, // 'h'
+  ];
+
+  // Toque antes de 'a'
+  assert.equal(resolveCaretIndexFromRects(charRects, lineRects, { x: 8, y: 18 }, 12), 0);
+  // Mitad derecha de 'a' -> entre 'a' y 'b' (índice 1)
+  assert.equal(resolveCaretIndexFromRects(charRects, lineRects, { x: 18, y: 18 }, 12), 1);
+  // Línea 2 vacía
+  assert.equal(resolveCaretIndexFromRects(charRects, lineRects, { x: 25, y: 34 }, 12), 3);
+  // Línea 4 mitad derecha de 'e' -> índice 8
+  assert.equal(resolveCaretIndexFromRects(charRects, lineRects, { x: 17, y: 66 }, 12), 8);
+  // Final de línea 5 después de 'h'
+  assert.equal(resolveCaretIndexFromRects(charRects, lineRects, { x: 50, y: 82 }, 12), 12);
+});
+
+test('teclado virtual expone ¿/¡, flechas de cursor y vista previa de hasta 5 líneas', () => {
+  const vkSrc = readFileSync(new URL('../editor/ui/virtualKeyboard.js', import.meta.url), 'utf8');
+  const cssSrc = readFileSync(new URL('../styles/web-controls.css', import.meta.url), 'utf8');
+
+  assert.match(vkSrc, /'¿'/);
+  assert.match(vkSrc, /'¡'/);
+  assert.match(vkSrc, /stepCaret/);
+  assert.match(cssSrc, /\.m3d-vk-preview\s*\{[\s\S]*max-height:\s*calc\(5 \* 1\.32em \+ 10px\)/);
+  assert.match(cssSrc, /html\.is-mobile-landscape-90 \.m3d-vk-preview\s*\{[\s\S]*max-height:\s*calc\(5 \* 1\.28em \+ 8px\)/);
+  assert.match(cssSrc, /\.m3d-vk-preview-val\s*\{[\s\S]*white-space:\s*pre-wrap;/);
 });

@@ -1,4 +1,9 @@
-import { isCssLandscape90, isMobilePhoneDevice } from '../../made3d.module.js';
+import {
+  clientToViewportPoint,
+  getVisibleViewportSize,
+  isCssLandscape90,
+  isMobilePhoneDevice,
+} from '../../made3d.module.js';
 import { ensurePortalLayer } from './webControls.js';
 
 const NON_TEXT_INPUT_TYPES = new Set([
@@ -35,9 +40,10 @@ const LETTERS_ROWS = [
 const SYMBOLS_ROWS = [
   ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'],
   ['-', '/', ':', ';', '(', ')', '_', '&', '@', '#'],
-  ['á', 'é', 'í', 'ó', 'ú', 'ü', '?', '!', { type: 'backspace' }],
+  ['á', 'é', 'í', 'ó', 'ú', 'ü', '¿', '?', '!', { type: 'backspace' }],
   [
     { type: 'symbols', label: 'ABC' },
+    '¡',
     "'",
     { type: 'space', label: 'Espacio' },
     '+',
@@ -160,6 +166,26 @@ export function applyVirtualKeyAction(state, action, spec = {}) {
     return next;
   }
 
+  if (action.type === 'moveCaret') {
+    const pos = Math.max(0, Math.min(next.buffer.length, Math.round(Number(action.index) || 0)));
+    next.selStart = pos;
+    next.selEnd = pos;
+    next.replaceAll = false;
+    return next;
+  }
+
+  if (action.type === 'stepCaret') {
+    const delta = Math.round(Number(action.delta) || 0);
+    const base = next.selEnd > next.selStart
+      ? (delta < 0 ? next.selStart : next.selEnd)
+      : next.selStart;
+    const pos = Math.max(0, Math.min(next.buffer.length, base + delta));
+    next.selStart = pos;
+    next.selEnd = pos;
+    next.replaceAll = false;
+    return next;
+  }
+
   if (action.type === 'toggleShift') {
     if (next.capsLock) {
       next.capsLock = false;
@@ -247,11 +273,15 @@ export function applyVirtualKeyAction(state, action, spec = {}) {
         if (next.buffer.includes('.')) return next;
         if (next.buffer === '' || next.buffer === '-') {
           next.buffer = `${next.buffer}0.`;
+          next.selStart = next.buffer.length;
+          next.selEnd = next.buffer.length;
         } else {
-          next.buffer = `${next.buffer}.`;
+          if (next.buffer.startsWith('-') && next.selStart === 0) {
+            next.selStart = 1;
+            next.selEnd = 1;
+          }
+          replaceRange('.');
         }
-        next.selStart = next.buffer.length;
-        next.selEnd = next.buffer.length;
         return next;
       }
       if (!/^[0-9]$/.test(ch)) return next;
@@ -425,28 +455,210 @@ function syncInputFromSession({ commit = false } = {}) {
   renderKeyboardPreview();
 }
 
+function rectToLogicalViewport(rect) {
+  if (!rect) return { left: 0, right: 0, top: 0, bottom: 0 };
+  if (isCssLandscape90()) {
+    const { width } = getVisibleViewportSize();
+    return {
+      left: rect.top,
+      right: rect.bottom,
+      top: width - rect.right,
+      bottom: width - rect.left,
+    };
+  }
+  return {
+    left: rect.left,
+    right: rect.right,
+    top: rect.top,
+    bottom: rect.bottom,
+  };
+}
+
+/**
+ * Resuelve la posición exacta del cursor dentro de un bloque multilínea/envuelto
+ * usando rectángulos lógicos de caracteres y líneas.
+ */
+export function resolveCaretIndexFromRects(charRects = [], lineRects = [], pt = { x: 0, y: 0 }, bufferLength = 0) {
+  const maxLen = Math.max(0, Number(bufferLength) || 0);
+  if (maxLen === 0) return 0;
+
+  const visualRows = [];
+  let curRow = null;
+  for (const ch of charRects) {
+    if (!ch || ch.right <= ch.left) continue;
+    const chCy = (ch.top + ch.bottom) * 0.5;
+    const chH = Math.max(10, ch.bottom - ch.top);
+    if (!curRow || Math.abs(chCy - curRow.cy) > Math.max(6, chH * 0.55)) {
+      curRow = {
+        top: ch.top,
+        bottom: ch.bottom,
+        cy: chCy,
+        chars: [ch],
+        emptyIndex: null,
+      };
+      visualRows.push(curRow);
+    } else {
+      curRow.top = Math.min(curRow.top, ch.top);
+      curRow.bottom = Math.max(curRow.bottom, ch.bottom);
+      curRow.cy = (curRow.top + curRow.bottom) * 0.5;
+      curRow.chars.push(ch);
+    }
+  }
+
+  for (const ln of lineRects) {
+    if (!ln || ln.start !== ln.end) continue;
+    visualRows.push({
+      top: ln.top,
+      bottom: ln.bottom,
+      cy: (ln.top + ln.bottom) * 0.5,
+      chars: [],
+      emptyIndex: Math.max(0, Math.min(maxLen, ln.end)),
+    });
+  }
+
+  if (!visualRows.length) return maxLen;
+  visualRows.sort((a, b) => a.top - b.top);
+
+  let targetRow = null;
+  let bestDist = Infinity;
+  for (const row of visualRows) {
+    if (pt.y >= row.top - 2 && pt.y <= row.bottom + 2) {
+      targetRow = row;
+      break;
+    }
+    const dist = Math.abs(pt.y - row.cy);
+    if (dist < bestDist) {
+      bestDist = dist;
+      targetRow = row;
+    }
+  }
+  if (!targetRow) return maxLen;
+  if (!targetRow.chars.length) {
+    return targetRow.emptyIndex ?? maxLen;
+  }
+
+  const chars = targetRow.chars.slice().sort((a, b) => a.left - b.left);
+  if (pt.x <= chars[0].left) return Math.max(0, Math.min(maxLen, chars[0].idx));
+  const last = chars[chars.length - 1];
+  if (pt.x >= last.right) return Math.max(0, Math.min(maxLen, last.idx + 1));
+
+  let bestChar = chars[0];
+  let bestXDist = Infinity;
+  for (const ch of chars) {
+    if (pt.x >= ch.left && pt.x <= ch.right) {
+      bestChar = ch;
+      bestXDist = 0;
+      break;
+    }
+    const cx = (ch.left + ch.right) * 0.5;
+    const d = Math.abs(pt.x - cx);
+    if (d < bestXDist) {
+      bestXDist = d;
+      bestChar = ch;
+    }
+  }
+
+  const mid = (bestChar.left + bestChar.right) * 0.5;
+  const idx = pt.x < mid ? bestChar.idx : bestChar.idx + 1;
+  return Math.max(0, Math.min(maxLen, idx));
+}
+
+function resolveCaretIndexFromPointer(previewBox, e, buffer) {
+  const len = String(buffer ?? '').length;
+  if (!previewBox || len === 0) return 0;
+
+  const charRects = [];
+  previewBox.querySelectorAll('.m3d-vk-ch').forEach((span) => {
+    const idx = Number(span.dataset.vkIdx);
+    if (!Number.isFinite(idx)) return;
+    const lr = rectToLogicalViewport(span.getBoundingClientRect());
+    charRects.push({ idx, ...lr });
+  });
+
+  const lineRects = [];
+  previewBox.querySelectorAll('.m3d-vk-line').forEach((lineEl) => {
+    const start = Number(lineEl.dataset.lineStart);
+    const end = Number(lineEl.dataset.lineEnd);
+    if (!Number.isFinite(start) || !Number.isFinite(end)) return;
+    const lr = rectToLogicalViewport(lineEl.getBoundingClientRect());
+    lineRects.push({ start, end, ...lr });
+  });
+
+  const pt = clientToViewportPoint(e);
+  return resolveCaretIndexFromRects(charRects, lineRects, pt, len);
+}
+
+function scrollPreviewCaretIntoView(previewBox, caretSpan) {
+  if (!previewBox || !caretSpan) return;
+  try {
+    const caretTop = caretSpan.offsetTop;
+    const caretBottom = caretTop + Math.max(14, caretSpan.offsetHeight || 16);
+    const curTop = previewBox.scrollTop;
+    const viewH = previewBox.clientHeight;
+    if (viewH <= 0) return;
+    if (caretTop < curTop + 3) {
+      previewBox.scrollTop = Math.max(0, caretTop - 4);
+    } else if (caretBottom > curTop + viewH - 3) {
+      previewBox.scrollTop = Math.max(0, caretBottom - viewH + 4);
+    }
+  } catch (_) {}
+}
+
 function renderKeyboardPreview() {
   if (!_vkEl || !_activeSession) return;
   const { labelEl, modeBadgeEl, previewValEl, previewBox } = _vkEl;
   const modeNames = { number: 'NÚMERO', hex: 'HEX', text: 'TEXTO' };
   labelEl.textContent = getFieldLabel(_activeInput);
   modeBadgeEl.textContent = modeNames[_activeSession.mode] || 'TEXTO';
+  previewBox.classList.toggle('is-single-line', _activeSession.mode !== 'text');
 
   const buf = _activeSession.buffer;
   const s0 = Math.max(0, Math.min(buf.length, _activeSession.selStart));
-  const before = buf.slice(0, s0);
-  const after = buf.slice(s0);
 
   previewValEl.innerHTML = '';
-  const beforeNode = document.createTextNode(before);
   const caretSpan = document.createElement('span');
   caretSpan.className = 'm3d-vk-caret';
-  const afterNode = document.createTextNode(after);
-  previewValEl.append(beforeNode, caretSpan, afterNode);
+
+  const lines = buf.split('\n');
+  let offset = 0;
+  for (let li = 0; li < lines.length; li++) {
+    const lineText = lines[li];
+    const lineStart = offset;
+    const lineEnd = lineStart + lineText.length;
+
+    const lineEl = document.createElement('div');
+    lineEl.className = 'm3d-vk-line';
+    lineEl.dataset.lineStart = String(lineStart);
+    lineEl.dataset.lineEnd = String(lineEnd);
+
+    for (let k = 0; k < lineText.length; k++) {
+      const charIdx = lineStart + k;
+      if (charIdx === s0) {
+        lineEl.appendChild(caretSpan);
+      }
+      const chSpan = document.createElement('span');
+      chSpan.className = 'm3d-vk-ch';
+      chSpan.dataset.vkIdx = String(charIdx);
+      chSpan.textContent = lineText[k];
+      lineEl.appendChild(chSpan);
+    }
+
+    if (s0 === lineEnd) {
+      lineEl.appendChild(caretSpan);
+    }
+
+    previewValEl.appendChild(lineEl);
+    offset = lineEnd + 1;
+  }
+
   if (!buf) {
     previewBox.classList.add('is-empty');
   } else {
     previewBox.classList.remove('is-empty');
+  }
+
+  if (typeof requestAnimationFrame === 'function') {
+    requestAnimationFrame(() => scrollPreviewCaretIntoView(previewBox, caretSpan));
   }
 }
 
@@ -467,6 +679,17 @@ function createKeyButton({ label, extraClass = '', action, ariaLabel = '' }) {
 
 function handleVirtualKeyPress(action) {
   if (!_activeInput || !_activeSession) return;
+
+  if (action.type === 'moveCaret' || action.type === 'stepCaret') {
+    _activeSession = applyVirtualKeyAction(_activeSession, action);
+    try {
+      if (_activeInput.type !== 'number' && typeof _activeInput.setSelectionRange === 'function') {
+        _activeInput.setSelectionRange(_activeSession.selStart, _activeSession.selEnd);
+      }
+    } catch (_) {}
+    renderKeyboardPreview();
+    return;
+  }
 
   if (action.type === 'close' || action.type === 'done') {
     closeVirtualKeyboard({ commit: true, blurInput: true });
@@ -652,6 +875,9 @@ function ensureVirtualKeyboardDom() {
   const head = document.createElement('div');
   head.className = 'm3d-vk-head';
 
+  const headTop = document.createElement('div');
+  headTop.className = 'm3d-vk-head-top';
+
   const meta = document.createElement('div');
   meta.className = 'm3d-vk-meta';
   const labelEl = document.createElement('span');
@@ -662,13 +888,71 @@ function ensureVirtualKeyboardDom() {
 
   const previewBox = document.createElement('div');
   previewBox.className = 'm3d-vk-preview';
-  const previewValEl = document.createElement('span');
+  previewBox.setAttribute('role', 'textbox');
+  previewBox.setAttribute('aria-label', 'Vista previa del texto; toca para mover el cursor');
+  const previewValEl = document.createElement('div');
   previewValEl.className = 'm3d-vk-preview-val';
   previewBox.appendChild(previewValEl);
+
+  let previewDrag = null;
+  previewBox.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const pt = clientToViewportPoint(e);
+    previewDrag = {
+      pointerId: e.pointerId,
+      startY: pt.y,
+      startX: pt.x,
+      startScrollTop: previewBox.scrollTop,
+      moved: false,
+    };
+    try { previewBox.setPointerCapture(e.pointerId); } catch (_) {}
+  });
+  previewBox.addEventListener('pointermove', (e) => {
+    if (!previewDrag || previewDrag.pointerId !== e.pointerId) return;
+    const pt = clientToViewportPoint(e);
+    const dy = pt.y - previewDrag.startY;
+    const dx = pt.x - previewDrag.startX;
+    if (!previewDrag.moved && Math.hypot(dx, dy) > 6 && previewBox.scrollHeight > previewBox.clientHeight + 2) {
+      previewDrag.moved = true;
+    }
+    if (previewDrag.moved) {
+      const maxScroll = Math.max(0, previewBox.scrollHeight - previewBox.clientHeight);
+      previewBox.scrollTop = Math.max(0, Math.min(maxScroll, previewDrag.startScrollTop - dy));
+    }
+  });
+  const endPreviewPointer = (e) => {
+    if (!previewDrag || previewDrag.pointerId !== e.pointerId) return;
+    const wasMoved = previewDrag.moved;
+    previewDrag = null;
+    try {
+      if (previewBox.hasPointerCapture?.(e.pointerId)) {
+        previewBox.releasePointerCapture(e.pointerId);
+      }
+    } catch (_) {}
+    if (!wasMoved && _activeSession && e.type === 'pointerup') {
+      const idx = resolveCaretIndexFromPointer(previewBox, e, _activeSession.buffer);
+      handleVirtualKeyPress({ type: 'moveCaret', index: idx });
+    }
+  };
+  previewBox.addEventListener('pointerup', endPreviewPointer);
+  previewBox.addEventListener('pointercancel', endPreviewPointer);
 
   const headActions = document.createElement('div');
   headActions.className = 'm3d-vk-head-actions';
 
+  const leftCaretBtn = createKeyButton({
+    label: '◀',
+    extraClass: 'm3d-vk-head-btn',
+    action: { type: 'stepCaret', delta: -1 },
+    ariaLabel: 'Mover cursor a la izquierda',
+  });
+  const rightCaretBtn = createKeyButton({
+    label: '▶',
+    extraClass: 'm3d-vk-head-btn',
+    action: { type: 'stepCaret', delta: 1 },
+    ariaLabel: 'Mover cursor a la derecha',
+  });
   const clearBtn = createKeyButton({
     label: 'C',
     extraClass: 'm3d-vk-head-btn',
@@ -687,9 +971,10 @@ function ensureVirtualKeyboardDom() {
     action: { type: 'close' },
     ariaLabel: 'Ocultar teclado',
   });
-  headActions.append(clearBtn, doneBtn, hideBtn);
+  headActions.append(leftCaretBtn, rightCaretBtn, clearBtn, doneBtn, hideBtn);
 
-  head.append(meta, previewBox, headActions);
+  headTop.append(meta, headActions);
+  head.append(headTop, previewBox);
 
   const keysWrap = document.createElement('div');
   keysWrap.className = 'm3d-vk-keys';
@@ -726,10 +1011,27 @@ export function closeVirtualKeyboard({ commit = true, blurInput = false } = {}) 
   }
 }
 
+function syncCaretFromActiveInput(el) {
+  if (!_activeInput || _activeInput !== el || !_activeSession || !_vkEl || _vkEl.root.hidden) return;
+  if (_activeSession.replaceAll || _activeSession.mode === 'number') return;
+  try {
+    if (el.type === 'number' || typeof el.selectionStart !== 'number') return;
+    const maxLen = _activeSession.buffer.length;
+    const rawPos = Math.max(0, Math.min(maxLen, el.selectionStart));
+    if (rawPos !== _activeSession.selStart || rawPos !== _activeSession.selEnd) {
+      _activeSession = applyVirtualKeyAction(_activeSession, { type: 'moveCaret', index: rawPos });
+      renderKeyboardPreview();
+    }
+  } catch (_) {}
+}
+
 export function openVirtualKeyboardFor(el) {
   if (!isPhoneLandscape90Active() || !isEditableTextTarget(el)) return;
   if (_activeInput === el && _vkEl && !_vkEl.root.hidden) {
     renderKeyboardPreview();
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => syncCaretFromActiveInput(el));
+    }
     return;
   }
 
@@ -858,6 +1160,18 @@ export function bindVirtualKeyboard() {
 
       if (isVirtualKeyboardOpen() && target !== _activeInput) {
         closeVirtualKeyboard({ commit: true, blurInput: true });
+      }
+    },
+    true
+  );
+
+  document.addEventListener(
+    'pointerup',
+    (e) => {
+      if (!isPhoneLandscape90Active() || !isVirtualKeyboardOpen()) return;
+      if (e.target === _activeInput) {
+        const el = _activeInput;
+        requestAnimationFrame(() => syncCaretFromActiveInput(el));
       }
     },
     true

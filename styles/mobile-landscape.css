@@ -174,7 +174,7 @@ html.is-mobile-landscape-90 .top-popover {
 }
 
 html.is-mobile-landscape-90.has-m3d-vk-open .top-popover {
-  max-height: calc(var(--app-vh) - var(--topbar-h) - var(--safe-bar-top) - var(--safe-bottom) - 186px);
+  max-height: calc(var(--app-vh) - var(--topbar-h) - var(--safe-bar-top) - var(--safe-bottom) - 196px);
 }
 
 html.is-mobile-landscape-90 .top-popover.popover-wide {

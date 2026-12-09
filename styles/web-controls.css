@@ -484,17 +484,24 @@ html.is-mobile-landscape-90 .m3d-color-wheel-wrap {
 
 .m3d-vk-head {
   display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.m3d-vk-head-top {
+  display: flex;
   align-items: center;
-  gap: 7px;
-  min-height: 28px;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 24px;
 }
 
 .m3d-vk-meta {
   display: flex;
   align-items: center;
   gap: 5px;
-  flex-shrink: 0;
-  max-width: 34%;
+  flex: 1;
+  min-width: 0;
 }
 
 .m3d-vk-mode-badge {
@@ -506,6 +513,7 @@ html.is-mobile-landscape-90 .m3d-color-wheel-wrap {
   background: var(--accent-soft);
   color: var(--accent-ink);
   letter-spacing: 0.04em;
+  flex-shrink: 0;
 }
 
 .m3d-vk-label {
@@ -518,32 +526,49 @@ html.is-mobile-landscape-90 .m3d-color-wheel-wrap {
 }
 
 .m3d-vk-preview {
-  flex: 1;
-  min-width: 0;
-  height: 28px;
-  padding: 0 9px;
+  width: 100%;
+  min-height: 28px;
+  max-height: calc(5 * 1.32em + 10px);
+  padding: 5px 9px;
   border-radius: 7px;
   border: 1px solid var(--border-strong);
-  background: rgba(8, 10, 14, 0.9);
-  display: flex;
-  align-items: center;
-  overflow-x: auto;
-  scrollbar-width: none;
+  background: rgba(8, 10, 14, 0.92);
+  font-family: var(--mono);
+  font-size: 12.5px;
+  line-height: 1.32;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  cursor: text;
+  touch-action: none;
+}
+
+.m3d-vk-preview.is-single-line {
+  max-height: calc(2 * 1.32em + 10px);
 }
 
 .m3d-vk-preview-val {
-  font-family: var(--mono);
-  font-size: 12.5px;
+  display: block;
+  width: 100%;
   color: var(--text);
-  white-space: pre;
-  display: inline-flex;
-  align-items: center;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.m3d-vk-line {
+  min-height: 1.32em;
+}
+
+.m3d-vk-ch {
+  display: inline;
 }
 
 .m3d-vk-caret {
   display: inline-block;
-  width: 1.5px;
-  height: 14px;
+  width: 1.8px;
+  height: 1.15em;
+  vertical-align: text-bottom;
   background: var(--accent);
   margin: 0 0.5px;
   animation: m3dCaretBlink 1s steps(1) infinite;
@@ -633,9 +658,9 @@ html.is-mobile-landscape-90 .m3d-color-wheel-wrap {
 
 .m3d-vk-head-btn {
   flex: 0 0 auto;
-  height: 28px;
-  min-width: 28px;
-  padding: 0 9px;
+  height: 24px;
+  min-width: 26px;
+  padding: 0 8px;
   font-size: 11.5px;
 }
 
@@ -649,6 +674,17 @@ html.is-mobile-landscape-90 .m3d-color-wheel-wrap {
 html.is-mobile-landscape-90 .m3d-vk-dock {
   padding: 4px 6px calc(5px + var(--safe-bottom));
   gap: 3px;
+}
+
+html.is-mobile-landscape-90 .m3d-vk-preview {
+  padding: 4px 8px;
+  font-size: 12px;
+  line-height: 1.28;
+  max-height: calc(5 * 1.28em + 8px);
+}
+
+html.is-mobile-landscape-90 .m3d-vk-line {
+  min-height: 1.28em;
 }
 
 html.is-mobile-landscape-90 .m3d-vk-key {

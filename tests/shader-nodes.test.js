@@ -869,6 +869,202 @@ test('shader manager shows status, highlights assigned shader in green, disables
   }
 });
 
+test('ShaderNodeCanvas purges stale pointers across controls, setGraph switches, and outside releases so single-finger drag never zooms', () => {
+  const prevDoc = globalThis.document;
+  const prevWin = globalThis.window;
+  const prevRaf = globalThis.requestAnimationFrame;
+  const stageRect = { left: 0, top: 0, width: 600, height: 400, right: 600, bottom: 400 };
+  const winListeners = new Map();
+  const docListeners = new Map();
+
+  globalThis.requestAnimationFrame = (fn) => {
+    fn();
+    return 1;
+  };
+  globalThis.window = {
+    addEventListener(type, fn, opts) {
+      const capture = typeof opts === 'boolean' ? opts : Boolean(opts?.capture);
+      if (!winListeners.has(type)) winListeners.set(type, []);
+      winListeners.get(type).push({ fn, capture });
+    },
+    removeEventListener(type, fn, opts) {
+      const capture = typeof opts === 'boolean' ? opts : Boolean(opts?.capture);
+      const list = winListeners.get(type);
+      if (!list) return;
+      winListeners.set(type, list.filter((h) => h.fn !== fn || h.capture !== capture));
+    },
+    dispatchMock(type, eventObj) {
+      for (const h of winListeners.get(type) || []) {
+        h.fn(eventObj);
+      }
+    },
+  };
+  globalThis.document = {
+    hidden: false,
+    createElement: (tag) => createMockElement(tag, stageRect),
+    createElementNS: (_ns, tag) => createMockElement(tag, stageRect),
+    addEventListener(type, fn) {
+      if (!docListeners.has(type)) docListeners.set(type, []);
+      docListeners.get(type).push(fn);
+    },
+    removeEventListener(type, fn) {
+      const list = docListeners.get(type);
+      if (!list) return;
+      docListeners.set(type, list.filter((f) => f !== fn));
+    },
+  };
+
+  try {
+    const stageEl = createMockElement('div', stageRect);
+    const canvas = new ShaderNodeCanvas(stageEl);
+    canvas.zoom = 1.0;
+    canvas.panX = 0;
+    canvas.panY = 0;
+
+    const baseEv = { preventDefault() {}, stopPropagation() {} };
+
+    // 1. Tapping native form controls (<select>, <input type="color">, <input type="number">) must NOT track pinch pointers
+    const selectTarget = createMockElement('select', stageRect);
+    const colorTarget = createMockElement('input', stageRect);
+    colorTarget.type = 'color';
+    stageEl.dispatchMock('pointerdown', {
+      ...baseEv,
+      pointerId: 50,
+      pointerType: 'touch',
+      isPrimary: true,
+      target: selectTarget,
+      clientX: 120,
+      clientY: 120,
+    }, { captureOnly: true });
+    stageEl.dispatchMock('pointerdown', {
+      ...baseEv,
+      pointerId: 51,
+      pointerType: 'touch',
+      isPrimary: true,
+      target: colorTarget,
+      clientX: 160,
+      clientY: 160,
+    }, { captureOnly: true });
+    assert.equal(canvas._pointers.size, 0);
+
+    // 2. Simulate a leaked touch pointer (no pointerup fired on stageEl), then a new single-finger primary touch
+    stageEl.dispatchMock('pointerdown', {
+      ...baseEv,
+      pointerId: 101,
+      pointerType: 'touch',
+      isPrimary: true,
+      target: stageEl,
+      clientX: 50,
+      clientY: 50,
+    }, { captureOnly: true });
+    assert.equal(canvas._pointers.size, 1);
+
+    // New single finger starts with a fresh pointerId -> stale pointer 101 MUST be purged so pan works and zoom stays 1.0
+    stageEl.dispatchMock('pointerdown', {
+      ...baseEv,
+      pointerId: 102,
+      pointerType: 'touch',
+      isPrimary: true,
+      target: stageEl,
+      clientX: 200,
+      clientY: 200,
+    });
+    assert.equal(canvas._pointers.size, 1);
+    assert.equal(canvas._pinchState, null);
+
+    stageEl.dispatchMock('pointermove', {
+      ...baseEv,
+      pointerId: 102,
+      pointerType: 'touch',
+      isPrimary: true,
+      target: stageEl,
+      clientX: 280,
+      clientY: 240,
+    });
+    assert.equal(canvas.zoom, 1.0, 'Single-finger drag must NOT trigger pinch zoom');
+    assert.equal(canvas.panX, 80);
+    assert.equal(canvas.panY, 40);
+
+    // 3. Releasing pointer outside stageEl cleans up via window pointerup
+    const outsideTarget = createMockElement('div', stageRect);
+    globalThis.window.dispatchMock('pointerup', {
+      ...baseEv,
+      pointerId: 102,
+      pointerType: 'touch',
+      target: outsideTarget,
+    });
+    assert.equal(canvas._pointers.size, 0);
+    assert.equal(canvas._dragState, null);
+
+    // 4. Switching graph via setGraph clears any active pinch/pointer state (e.g., selecting new object)
+    stageEl.dispatchMock('pointerdown', {
+      ...baseEv,
+      pointerId: 201,
+      pointerType: 'touch',
+      isPrimary: true,
+      target: stageEl,
+      clientX: 100,
+      clientY: 100,
+    });
+    canvas.setGraph(createDefaultShaderGraph('principled'), { fit: false });
+    assert.equal(canvas._pointers.size, 0);
+    assert.equal(canvas._pinchState, null);
+    assert.equal(canvas._dragState, null);
+
+    // 5. Genuine 2-finger pinch (isPrimary true + isPrimary false) still zooms accurately
+    canvas.zoom = 1.0;
+    canvas.panX = 0;
+    canvas.panY = 0;
+    stageEl.dispatchMock('pointerdown', {
+      ...baseEv,
+      pointerId: 301,
+      pointerType: 'touch',
+      isPrimary: true,
+      target: stageEl,
+      clientX: 200,
+      clientY: 200,
+    }, { captureOnly: true });
+    stageEl.dispatchMock('pointerdown', {
+      ...baseEv,
+      pointerId: 302,
+      pointerType: 'touch',
+      isPrimary: false,
+      target: stageEl,
+      clientX: 300,
+      clientY: 200,
+    }, { captureOnly: true });
+    assert.equal(canvas._pointers.size, 2);
+    assert.ok(canvas._pinchState);
+
+    stageEl.dispatchMock('pointermove', {
+      ...baseEv,
+      pointerId: 301,
+      pointerType: 'touch',
+      isPrimary: true,
+      target: stageEl,
+      clientX: 150,
+      clientY: 200,
+    }, { captureOnly: true });
+    stageEl.dispatchMock('pointermove', {
+      ...baseEv,
+      pointerId: 302,
+      pointerType: 'touch',
+      isPrimary: false,
+      target: stageEl,
+      clientX: 350,
+      clientY: 200,
+    }, { captureOnly: true });
+    assert.ok(Math.abs(canvas.zoom - 2.0) < 1e-6);
+
+    canvas.destroy();
+  } finally {
+    globalThis.document = prevDoc;
+    globalThis.window = prevWin;
+    globalThis.requestAnimationFrame = prevRaf;
+  }
+});
+
+
 
 
 

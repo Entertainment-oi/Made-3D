@@ -107,21 +107,58 @@ export class ShaderNodeCanvas {
     this.pendingSocket = null; // { nodeId, socketId, dir: 'out'|'in', socketType }
     this._dragState = null;
     this._pointers = new Map();
+    this._pointerMeta = new Map();
     this._pinchState = null;
     this._autoFitPending = false;
     this._resizeObserver = null;
     this._nodeEls = new Map();
     this._socketEls = new Map(); // key `${nodeId}:${dir}:${socketId}` -> HTMLElement
     this._wireHitPaths = new Map();
-    this._onWindowBlur = () => {
-      this._pointers.clear();
-      this._pinchState = null;
-      this._dragState = null;
+    this._onWindowBlur = () => this._resetPointerTracking();
+    this._onVisibilityChange = () => {
+      if (typeof document !== 'undefined' && document.hidden) {
+        this._resetPointerTracking();
+      }
     };
+    this._onWindowPointerEnd = null;
+    this._onWindowPointerEndBubble = null;
 
     this._buildDOM();
     this._bindStageEvents();
     this._observeStageResize();
+  }
+
+  _resetPointerTracking() {
+    this._pointers.clear();
+    this._pointerMeta.clear();
+    this._pinchState = null;
+    this._dragState = null;
+  }
+
+  _isInteractiveFormControl(target) {
+    const tag = String(target?.tagName || '').toUpperCase();
+    if (tag === 'SELECT' || tag === 'OPTION' || tag === 'TEXTAREA') return true;
+    if (tag === 'INPUT') {
+      const inputType = String(target?.type || '').toLowerCase();
+      return inputType !== 'range';
+    }
+    return false;
+  }
+
+  _deleteTrackedPointer(pointerId) {
+    const had = this._pointers.delete(pointerId);
+    this._pointerMeta.delete(pointerId);
+    if (this._pinchState && (
+      pointerId === this._pinchState.id1 ||
+      pointerId === this._pinchState.id2 ||
+      !this._pointers.has(this._pinchState.id1) ||
+      !this._pointers.has(this._pinchState.id2) ||
+      this._pointers.size < 2
+    )) {
+      this._pinchState = null;
+      this._dragState = null;
+    }
+    return had;
   }
 
   _buildDOM() {
@@ -150,6 +187,9 @@ export class ShaderNodeCanvas {
     if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
       window.addEventListener('blur', this._onWindowBlur);
     }
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      document.addEventListener('visibilitychange', this._onVisibilityChange);
+    }
     if (typeof ResizeObserver !== 'undefined' && this.stageEl) {
       this._resizeObserver = new ResizeObserver(() => {
         const w = this.stageEl?.clientWidth || 0;
@@ -166,12 +206,24 @@ export class ShaderNodeCanvas {
   }
 
   destroy() {
+    this._resetPointerTracking();
     if (this._resizeObserver) {
       this._resizeObserver.disconnect();
       this._resizeObserver = null;
     }
     if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
       window.removeEventListener('blur', this._onWindowBlur);
+      if (this._onWindowPointerEnd) {
+        window.removeEventListener('pointerup', this._onWindowPointerEnd, { capture: true });
+        window.removeEventListener('pointercancel', this._onWindowPointerEnd, { capture: true });
+      }
+      if (this._onWindowPointerEndBubble) {
+        window.removeEventListener('pointerup', this._onWindowPointerEndBubble);
+        window.removeEventListener('pointercancel', this._onWindowPointerEndBubble);
+      }
+    }
+    if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+      document.removeEventListener('visibilitychange', this._onVisibilityChange);
     }
   }
 
@@ -211,6 +263,7 @@ export class ShaderNodeCanvas {
   }
 
   setGraph(graph, { fit = false, preserveSelection = false } = {}) {
+    this._resetPointerTracking();
     this.graph = cloneShaderGraph(graph);
     if (preserveSelection && this.selectedNodeId) {
       const stillExists = this.graph.nodes.some((n) => n.id === this.selectedNodeId);
@@ -468,9 +521,16 @@ export class ShaderNodeCanvas {
   }
 
   render() {
+    this._dragState = null;
     this._nodeEls.clear();
     this._socketEls.clear();
     this.nodesLayerEl.innerHTML = '';
+
+    for (const [id, meta] of Array.from(this._pointerMeta.entries())) {
+      if (meta?.target && meta.target.isConnected === false) {
+        this._deleteTrackedPointer(id);
+      }
+    }
 
     const incomingSet = new Set(
       (this.graph.links || []).map((l) => `${l.toNode}:${l.toSocket}`)
@@ -1162,7 +1222,37 @@ export class ShaderNodeCanvas {
   _bindStageEvents() {
     // Multi-touch pinch-to-zoom + two-finger pan in capture phase so it works even over node cards and controls
     this.stageEl.addEventListener('pointerdown', (e) => {
-      this._pointers.set(e.pointerId, this._stagePoint(e));
+      const pid = e.pointerId;
+      const pType = e.pointerType || 'unknown';
+      if (pType === 'mouse' && e.button && e.button !== 0) return;
+      if (this._isInteractiveFormControl(e.target)) return;
+
+      if (pType === 'mouse' && (e.buttons === undefined || (e.buttons & ~1) === 0)) {
+        for (const [id, meta] of this._pointerMeta) {
+          if (id !== pid && meta.type === 'mouse') {
+            this._pointers.delete(id);
+            this._pointerMeta.delete(id);
+          }
+        }
+      } else if (pType === 'touch' && e.isPrimary === true) {
+        for (const [id, meta] of this._pointerMeta) {
+          if (id !== pid && meta.type === 'touch') {
+            this._pointers.delete(id);
+            this._pointerMeta.delete(id);
+          }
+        }
+      }
+
+      if (this._pinchState && (
+        !this._pointers.has(this._pinchState.id1) ||
+        !this._pointers.has(this._pinchState.id2) ||
+        this._pointers.size < 2
+      )) {
+        this._pinchState = null;
+      }
+
+      this._pointers.set(pid, this._stagePoint(e));
+      this._pointerMeta.set(pid, { type: pType, target: e.target || null });
       if (this._pointers.size >= 2 && !this._pinchState) {
         this._autoFitPending = false;
         this._cancelSingleDragForPinch();
@@ -1180,14 +1270,26 @@ export class ShaderNodeCanvas {
       }
     }, { capture: true });
 
+    const endPinchPointer = (e) => {
+      this._deleteTrackedPointer(e.pointerId);
+    };
+
     this.stageEl.addEventListener('pointermove', (e) => {
+      if (e.pointerType === 'mouse' && e.buttons === 0 && this._pointers.has(e.pointerId)) {
+        endPinchPointer(e);
+        if (this._dragState?.pointerId === e.pointerId) this._dragState = null;
+        return;
+      }
       if (this._pointers.has(e.pointerId)) {
         this._pointers.set(e.pointerId, this._stagePoint(e));
       }
       if (!this._pinchState) return;
       const p1Curr = this._pointers.get(this._pinchState.id1);
       const p2Curr = this._pointers.get(this._pinchState.id2);
-      if (!p1Curr || !p2Curr) return;
+      if (!p1Curr || !p2Curr || this._pointers.size < 2) {
+        this._pinchState = null;
+        return;
+      }
       this._autoFitPending = false;
       e.preventDefault();
       e.stopPropagation();
@@ -1212,19 +1314,9 @@ export class ShaderNodeCanvas {
       this._pinchState.prev2 = { ...p2Curr };
     }, { capture: true });
 
-    const endPinchPointer = (e) => {
-      this._pointers.delete(e.pointerId);
-      if (this._pinchState && (
-        e.pointerId === this._pinchState.id1 ||
-        e.pointerId === this._pinchState.id2 ||
-        this._pointers.size < 2
-      )) {
-        this._pinchState = null;
-        this._dragState = null;
-      }
-    };
     this.stageEl.addEventListener('pointerup', endPinchPointer, { capture: true });
     this.stageEl.addEventListener('pointercancel', endPinchPointer, { capture: true });
+    this.stageEl.addEventListener('lostpointercapture', endPinchPointer);
 
     this.stageEl.addEventListener('pointerdown', (e) => {
       if (e.button && e.button !== 0) return;
@@ -1252,9 +1344,13 @@ export class ShaderNodeCanvas {
     });
 
     this.stageEl.addEventListener('pointermove', (e) => {
-      if (this._pinchState) return;
+      if (this._pinchState || this._pointers.size >= 2) return;
       const st = this._dragState;
       if (!st || st.pointerId !== e.pointerId) return;
+      if (e.pointerType === 'mouse' && e.buttons === 0) {
+        endDrag(e);
+        return;
+      }
       const pt = this._stagePoint(e);
       if (st.kind === 'pan') {
         const nextPanX = st.origPanX + (pt.x - st.startX);
@@ -1326,6 +1422,31 @@ export class ShaderNodeCanvas {
 
     this.stageEl.addEventListener('pointerup', endDrag);
     this.stageEl.addEventListener('pointercancel', endDrag);
+
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      this._onWindowPointerEnd = (e) => {
+        const insideStage =
+          e.target &&
+          typeof this.stageEl?.contains === 'function' &&
+          this.stageEl.contains(e.target);
+        if (!insideStage) {
+          endPinchPointer(e);
+          endDrag(e);
+        }
+      };
+      this._onWindowPointerEndBubble = (e) => {
+        if (this._pointers.has(e.pointerId)) {
+          endPinchPointer(e);
+        }
+        if (this._dragState?.pointerId === e.pointerId) {
+          endDrag(e);
+        }
+      };
+      window.addEventListener('pointerup', this._onWindowPointerEnd, { capture: true });
+      window.addEventListener('pointercancel', this._onWindowPointerEnd, { capture: true });
+      window.addEventListener('pointerup', this._onWindowPointerEndBubble);
+      window.addEventListener('pointercancel', this._onWindowPointerEndBubble);
+    }
 
     this.stageEl.addEventListener('wheel', (e) => {
       e.preventDefault();

@@ -216,7 +216,7 @@ export class Object3D extends EventEmitter {
   collectMeshes({ includeHelpers = false, onlyPickable = true, recursive = true, includeSelf = false } = {}) {
     const out = [];
     const accept = (n) => {
-      if (!n || (!includeHelpers && n.isHelper())) return false;
+      if (!n || (!includeHelpers && (n.isHelper() || n.isParticleMesh))) return false;
       if (!n.isMesh) return false;
       if (onlyPickable && n.isPickable && !n.isPickable()) return false;
       return true;

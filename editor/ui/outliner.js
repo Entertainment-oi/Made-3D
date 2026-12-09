@@ -48,7 +48,8 @@ function isInternalHelper(node) {
     node.isSkeletonHelper ||
     node.isCameraHelper ||
     node.isLightOverlay ||
-    node.isCameraOverlay
+    node.isCameraOverlay ||
+    node.isParticleMesh
   ) {
     return true;
   }
@@ -377,6 +378,8 @@ export function renderObjectList() {
         ? ' is-video'
         : obj.isLight
         ? ' is-light'
+        : obj.isParticleEmitter
+        ? ' is-particles'
         : obj.isCamera
         ? ' is-camera'
         : '');

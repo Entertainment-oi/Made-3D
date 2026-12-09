@@ -38,7 +38,8 @@ function isValidParentCandidate(node) {
     node.isSkeletonHelper ||
     node.isCameraHelper ||
     node.isLightOverlay ||
-    node.isCameraOverlay
+    node.isCameraOverlay ||
+    node.isParticleMesh
   ) {
     return false;
   }
@@ -70,7 +71,7 @@ export function syncParentSelectorUI(o) {
     const opt = document.createElement('option');
     opt.value = idStr;
     const indent = depth > 0 ? `${'  '.repeat(depth)}↳ ` : '';
-    const tag = node.isFolder ? '[Carpeta] ' : node.isBone ? '[Hueso] ' : '';
+    const tag = node.isFolder ? '[Carpeta] ' : node.isBone ? '[Hueso] ' : node.isParticleEmitter ? '[Partículas] ' : '';
     opt.textContent = `${indent}${tag}${node.name || `Objeto #${node.id}`}`;
     dom.objParentSelect.appendChild(opt);
 

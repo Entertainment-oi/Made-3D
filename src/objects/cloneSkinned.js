@@ -9,7 +9,7 @@ import { cloneSubsurfState } from '../modeling/SubdivisionSurface.js';
 import { cloneIkRigData } from './rigging/ikSolver.js';
 
 function isHelperNode(o) {
-  return Boolean(o && (o.isGizmo || o.isTransformGizmo || o.isGridHelper || o.isSkeletonHelper || o.isCameraHelper));
+  return Boolean(o && (o.isGizmo || o.isTransformGizmo || o.isGridHelper || o.isSkeletonHelper || o.isCameraHelper || o.isParticleMesh));
 }
 
 function isDescendant(node, ancestor) {
@@ -124,6 +124,9 @@ export function cloneObject(source, opts = {}) {
   const ignoreBonesInPlainClone = opts.ignoreBonesInPlainClone !== false;
 
   if (source.isCamera) {
+    return source.clone(true);
+  }
+  if (source.isParticleEmitter) {
     return source.clone(true);
   }
 

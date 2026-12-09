@@ -401,6 +401,8 @@ export function buildGizmo(style) {
       setStatus(`Luz seleccionada: ${hit.object.name || 'Luz'}`);
     } else if (hit.type === 'camera' && hit.object) {
       setStatus(`Cámara seleccionada: ${hit.object.name || 'Cámara'}`);
+    } else if (hit.type === 'particle' && hit.object) {
+      setStatus(`Emisor seleccionado: ${hit.object.name || 'Partículas'}`);
     }
   });
 

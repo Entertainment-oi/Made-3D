@@ -17,6 +17,10 @@ import {
   syncMaterialInspectorControls,
   bindMaterialInspectorControls,
 } from './inspector/material.js';
+import {
+  syncParticleInspectorControls,
+  bindParticleInspectorControls,
+} from './inspector/particles.js';
 import { updateAudioMediaNode, clampAudioVolume } from '../media/audioRuntime.js';
 import { getVideoMediaTotalEnd } from '../media/videoSegments.js';
 import { recordAutoKeyframeIfNeeded, syncAnimationUI } from '../animationController.js';
@@ -87,6 +91,10 @@ export function syncAnimatedInspectorValues() {
     return;
   }
 
+  if (o.isParticleEmitter) {
+    syncParticleInspectorControls(o, { respectFocus: true });
+  }
+
   const mat = o.getPrimaryMaterial?.();
   if (mat) {
     syncAnimatedMaterialControls(mat);
@@ -102,6 +110,7 @@ export function syncSelectedUI() {
   const isAudio = Boolean(o && o.userData?.audioMedia);
   const isCam = Boolean(o && o.isCamera);
   const isLight = Boolean(o && o.isLight);
+  const isParticles = Boolean(o && o.isParticleEmitter);
   const canDup = hasSelection && !isBone && !o.isInstancedMesh;
 
   if (dom.btnToolbarDelete) dom.btnToolbarDelete.disabled = !hasSelection;
@@ -130,6 +139,8 @@ export function syncSelectedUI() {
       ? 'Carpeta / Grupo'
       : isCam
       ? 'Cámara'
+      : isParticles
+      ? 'Emisor de Partículas'
       : o.isPointLight
       ? 'Luz puntual'
       : o.isSpotLight
@@ -155,13 +166,14 @@ export function syncSelectedUI() {
 
   const mat = !isCam && !isLight && !isFolder && !isAudio ? o.getPrimaryMaterial?.() : null;
   const isTextMesh = Boolean(o.isMesh && o.geometry?.isTextGeometry);
-  const hasSubsurf = Boolean(!isCam && !isLight && !isFolder && !isAudio && o.isMesh);
+  const hasSubsurf = Boolean(!isCam && !isLight && !isFolder && !isAudio && !isParticles && o.isMesh);
 
   const tabMat = document.getElementById('tab-btn-obj-material');
   const tabSub = document.getElementById('tab-btn-obj-subsurf');
   const tabTxt = document.getElementById('tab-btn-obj-text');
   const tabCam = document.getElementById('tab-btn-obj-camera');
   const tabLight = document.getElementById('tab-btn-obj-light');
+  const tabParticles = document.getElementById('tab-btn-obj-particles');
   const tabAudio = document.getElementById('tab-btn-obj-audio');
   const tabFolder = document.getElementById('tab-btn-obj-folder');
   const tabPiv = document.getElementById('tab-btn-obj-pivot');
@@ -171,11 +183,13 @@ export function syncSelectedUI() {
   if (tabTxt) tabTxt.hidden = !isTextMesh;
   if (tabCam) tabCam.hidden = !isCam;
   if (tabLight) tabLight.hidden = !isLight;
+  if (tabParticles) tabParticles.hidden = !isParticles;
   if (tabAudio) tabAudio.hidden = !isAudio;
   if (tabFolder) tabFolder.hidden = !isFolder;
   if (tabPiv) tabPiv.hidden = isBone || isAudio;
 
   const validSubs = [];
+  if (isParticles) validSubs.push('particles');
   if (isAudio) validSubs.push('audio');
   if (isFolder) validSubs.push('folder');
   if (mat) validSubs.push('material');
@@ -240,6 +254,10 @@ export function syncSelectedUI() {
     syncTextInspectorControls(o);
   }
 
+  if (isParticles) {
+    syncParticleInspectorControls(o);
+  }
+
   if (mat) {
     syncMaterialInspectorControls(mat);
   }
@@ -252,6 +270,7 @@ export function syncSelectedUI() {
 export function bindObjectInspector() {
   bindParentAndCommonControls();
   bindLightAndCameraControls();
+  bindParticleInspectorControls();
   bindTextInspectorControls();
   bindMaterialInspectorControls({ onSyncSelectedUI: syncSelectedUI });
 

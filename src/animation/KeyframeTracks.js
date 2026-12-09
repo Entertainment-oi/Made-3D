@@ -4,6 +4,7 @@ const NESTED_PROP_PREFIXES = ['.material.', '.shadow.', '.audio.'];
 
 export const BOOLEAN_PROPS = new Set([
   'visible',
+  'enabled',
   'castShadow',
   'material.wireframe',
   'material.autoAnimate',
@@ -67,6 +68,13 @@ export const NUMBER_PROPS = new Set([
   'material.edgeWidth',
   'material.noiseScale',
   'audio.volume',
+  'rate',
+  'speed',
+  'gravity',
+  'size',
+  'turbulence',
+  'emitterRadius',
+  'opacity',
 ]);
 
 export function evalInterp(interpolation, t) {
@@ -358,6 +366,7 @@ export function applyAnimatedProperty(obj, property, evaluatedValue) {
     const num = Number(evaluatedValue);
     if (!Number.isFinite(num)) return false;
     obj[prop] = num;
+    if (obj.isParticleEmitter && prop === 'opacity') obj.syncShapeAndMaterial?.();
     return true;
   }
   if (targetVal && typeof targetVal.set === 'function' && targetVal.r !== undefined && targetVal.g !== undefined && targetVal.b !== undefined) {
@@ -366,6 +375,7 @@ export function applyAnimatedProperty(obj, property, evaluatedValue) {
     } else if (Array.isArray(evaluatedValue)) {
       targetVal.set(evaluatedValue[0] ?? 0, evaluatedValue[1] ?? 0, evaluatedValue[2] ?? 0);
     }
+    if (obj.isParticleEmitter && prop === 'color') obj.syncShapeAndMaterial?.();
     return true;
   }
   return false;

@@ -1546,6 +1546,7 @@
                 <button type="button" class="action-btn" data-add="pointLight">+ Luz puntual</button>
                 <button type="button" class="action-btn" data-add="camera">+ Cámara</button>
                 <button type="button" class="action-btn" data-add="rig">+ Personaje IK</button>
+                <button type="button" class="action-btn is-accent" data-add="particles">+ Partículas</button>
                 <button type="button" class="action-btn is-accent" data-add="folder">+ Carpeta</button>
               </div>
             </div>
@@ -1589,6 +1590,7 @@
                 <button type="button" class="chip-tab" data-obj-sub="text" id="tab-btn-obj-text" hidden>Texto 3D</button>
                 <button type="button" class="chip-tab" data-obj-sub="camera" id="tab-btn-obj-camera" hidden>Cámara</button>
                 <button type="button" class="chip-tab" data-obj-sub="light" id="tab-btn-obj-light" hidden>Luz</button>
+                <button type="button" class="chip-tab" data-obj-sub="particles" id="tab-btn-obj-particles" hidden>Partículas</button>
                 <button type="button" class="chip-tab" data-obj-sub="audio" id="tab-btn-obj-audio" hidden>Audio</button>
                 <button type="button" class="chip-tab" data-obj-sub="folder" id="tab-btn-obj-folder" hidden>Carpeta</button>
                 <button type="button" class="chip-tab" data-obj-sub="pivot" id="tab-btn-obj-pivot">Pivote</button>
@@ -1887,6 +1889,65 @@
                   <div id="sel-light-dir-fields" hidden>
                     <label class="check-row"><input type="checkbox" id="sel-light-shadows" checked /> Proyectar sombras</label>
                     <div class="field-row"><label class="field-label" for="sel-light-shadow-soft">Suavizado <span id="sel-light-shadow-soft-val" class="val-num">1.25</span></label><input type="range" id="sel-light-shadow-soft" min="0" max="4" step="0.25" value="1.25" /></div>
+                  </div>
+                </div>
+
+                <!-- Subpanel Partículas -->
+                <div id="particles-group" class="obj-subpanel" data-obj-panel="particles" hidden>
+                  <label class="check-row"><input type="checkbox" id="sel-particles-enabled" checked /> Activar emisión</label>
+                  <div class="field-row">
+                    <label class="field-label" for="sel-particles-preset">Preajuste</label>
+                    <select id="sel-particles-preset" class="input-select">
+                      <option value="sparks">Chispas</option>
+                      <option value="fire">Fuego</option>
+                      <option value="smoke">Humo</option>
+                      <option value="rain">Lluvia</option>
+                      <option value="snow">Nieve</option>
+                      <option value="bubbles">Burbujas</option>
+                      <option value="custom" hidden>Personalizado</option>
+                    </select>
+                  </div>
+                  <div class="field-row">
+                    <label class="field-label" for="sel-particles-shape">Forma de partícula</label>
+                    <select id="sel-particles-shape" class="input-select">
+                      <option value="quad">Sprite suave (2D cámara)</option>
+                      <option value="sphere">Esfera 3D</option>
+                      <option value="box">Cubo 3D</option>
+                      <option value="cone">Cono 3D</option>
+                    </select>
+                  </div>
+                  <div class="field-row">
+                    <label class="field-label" for="sel-particles-emitter-shape">Área de emisión</label>
+                    <select id="sel-particles-emitter-shape" class="input-select">
+                      <option value="point">Punto</option>
+                      <option value="sphere">Esfera</option>
+                      <option value="box">Caja / Nube</option>
+                      <option value="ring">Anillo</option>
+                    </select>
+                  </div>
+                  <div class="field-row"><label class="field-label" for="sel-particles-radius">Radio del emisor <span id="sel-particles-radius-val" class="val-num">0.25</span></label><input type="range" id="sel-particles-radius" min="0" max="6" step="0.05" value="0.25" /></div>
+                  <div class="field-row"><label class="field-label" for="sel-particles-color">Color</label><input type="color" id="sel-particles-color" class="input-color" value="#ff9b2f" /></div>
+                  <div class="field-row"><label class="field-label" for="sel-particles-opacity">Opacidad <span id="sel-particles-opacity-val" class="val-num">0.96</span></label><input type="range" id="sel-particles-opacity" min="0" max="1" step="0.02" value="0.96" /></div>
+                  <div class="field-row">
+                    <label class="field-label" for="sel-particles-blending">Mezcla (Blending)</label>
+                    <select id="sel-particles-blending" class="input-select">
+                      <option value="additive">Aditiva (Brillo)</option>
+                      <option value="normal">Normal (Sólido / Humo)</option>
+                    </select>
+                  </div>
+                  <div class="field-row"><label class="field-label" for="sel-particles-rate">Partículas / seg <span id="sel-particles-rate-val" class="val-num">44</span></label><input type="range" id="sel-particles-rate" min="1" max="200" step="1" value="44" /></div>
+                  <div class="field-row"><label class="field-label" for="sel-particles-max">Límite máximo <span id="sel-particles-max-val" class="val-num">240</span></label><input type="range" id="sel-particles-max" min="20" max="600" step="10" value="240" /></div>
+                  <div class="field-row"><label class="field-label" for="sel-particles-lifetime">Vida (s) <span id="sel-particles-lifetime-val" class="val-num">1.35</span></label><input type="range" id="sel-particles-lifetime" min="0.2" max="6" step="0.05" value="1.35" /></div>
+                  <div class="field-row"><label class="field-label" for="sel-particles-size">Tamaño inicial <span id="sel-particles-size-val" class="val-num">0.16</span></label><input type="range" id="sel-particles-size" min="0.02" max="1.5" step="0.02" value="0.16" /></div>
+                  <div class="field-row"><label class="field-label" for="sel-particles-size-end">Escala final <span id="sel-particles-size-end-val" class="val-num">0.08</span></label><input type="range" id="sel-particles-size-end" min="0" max="3" step="0.05" value="0.08" /></div>
+                  <div class="field-row"><label class="field-label" for="sel-particles-speed">Velocidad <span id="sel-particles-speed-val" class="val-num">3.4</span></label><input type="range" id="sel-particles-speed" min="0" max="12" step="0.1" value="3.4" /></div>
+                  <div class="field-row"><label class="field-label" for="sel-particles-spread">Dispersión <span id="sel-particles-spread-val" class="val-num">0.72</span></label><input type="range" id="sel-particles-spread" min="0" max="1" step="0.02" value="0.72" /></div>
+                  <div class="field-row"><label class="field-label" for="sel-particles-gravity">Gravedad <span id="sel-particles-gravity-val" class="val-num">-4.4</span></label><input type="range" id="sel-particles-gravity" min="-12" max="8" step="0.1" value="-4.4" /></div>
+                  <div class="field-row"><label class="field-label" for="sel-particles-turbulence">Turbulencia <span id="sel-particles-turbulence-val" class="val-num">0.65</span></label><input type="range" id="sel-particles-turbulence" min="0" max="2.5" step="0.05" value="0.65" /></div>
+                  <label class="check-row"><input type="checkbox" id="sel-particles-world-space" checked /> Espacio mundial (estela al mover)</label>
+                  <div class="btn-row">
+                    <button type="button" id="btn-particles-reset" class="action-btn">Reiniciar</button>
+                    <button type="button" id="btn-particles-open-shader" class="action-btn is-accent">Shader de nodos</button>
                   </div>
                 </div>
 

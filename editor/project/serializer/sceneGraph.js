@@ -10,6 +10,7 @@ import {
   DirectionalLight,
   PointLight,
   SpotLight,
+  ParticleEmitter,
 } from '../../../made3d.module.js';
 import {
   Bone,
@@ -103,6 +104,8 @@ export function serializeStudioScene({
       uid,
       kind: node.isSkinnedMesh
         ? 'skinnedMesh'
+        : node.isParticleEmitter
+        ? 'particleEmitter'
         : node.isMesh
         ? 'mesh'
         : node.isBone
@@ -235,6 +238,12 @@ export function serializeStudioScene({
           bindMatrix: node.bindMatrix ? Array.from(node.bindMatrix.elements) : null,
         };
       }
+    } else if (out.kind === 'particleEmitter') {
+      out.particle = typeof node.toData === 'function' ? node.toData() : {};
+      out.usesDefaultMaterial = Boolean(node.material?.userData?.isParticleDefaultMaterial);
+      if (!out.usesDefaultMaterial && node.material) {
+        out.material = serializeMaterialPool(materials, matMap, textures, texMap, node.material);
+      }
     }
 
     if (node.userData && node.userData.ikRig) {
@@ -346,6 +355,7 @@ export function serializeStudioScene({
       folderCounter: sceneStore.folderCounter || 0,
       cameraCounter: sceneStore.cameraCounter || 0,
       lightCounter: sceneStore.lightCounter || 0,
+      particleCounter: sceneStore.particleCounter || 0,
     },
     viewportCamera: {
       type: isOrtho ? 'orthographic' : 'perspective',
@@ -569,6 +579,18 @@ export async function restoreProjectSceneData(sceneData, {
         obj.shadow.radius = nd.shadow.radius ?? 1.25;
         obj.shadow.autoQuality = nd.shadow.autoQuality !== false;
       }
+    } else if (nd.kind === 'particleEmitter') {
+      const customMat = !nd.usesDefaultMaterial && nd.material != null ? resolveMaterial(nd.material) : null;
+      obj = new ParticleEmitter({
+        ...(nd.particle || {}),
+        name: nd.name || 'Partículas',
+        material: customMat,
+        prewarm: false,
+      });
+      obj.syncShapeAndMaterial();
+      if (obj.enabled && obj.prewarm) {
+        obj.prewarmSimulation();
+      }
     } else {
       obj = new Object3D();
     }
@@ -708,6 +730,7 @@ export async function restoreProjectSceneData(sceneData, {
     sceneStore.folderCounter = sceneData.counters.folderCounter || 0;
     sceneStore.cameraCounter = sceneData.counters.cameraCounter || 0;
     sceneStore.lightCounter = sceneData.counters.lightCounter || 0;
+    sceneStore.particleCounter = sceneData.counters.particleCounter || 0;
   }
 
   // Entorno

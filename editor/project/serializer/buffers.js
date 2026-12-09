@@ -11,6 +11,7 @@ export function isInternalHelperNode(node) {
       node.isCameraHelper ||
       node.isLightOverlay ||
       node.isCameraOverlay ||
+      node.isParticleMesh ||
       node.isGridHelper ||
       node.isFloor
   );

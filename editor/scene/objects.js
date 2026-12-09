@@ -16,6 +16,7 @@ import {
   IcosahedronGeometry,
   StandardMaterial,
   Mesh,
+  ParticleEmitter,
   Object3D,
   Fog,
   Color,
@@ -126,7 +127,12 @@ export function clearUserObjects({ dispose = false, keepSceneLights = false } = 
       }
     });
     obj.removeFromParent();
-    if (dispose && !obj.isLight) viewport.renderer?.disposeObject(obj);
+    if (dispose && !obj.isLight) {
+      obj.traverse?.((n) => {
+        if (n?.isParticleEmitter) n.dispose?.();
+      });
+      viewport.renderer?.disposeObject(obj);
+    }
   }
   sceneStore.userObjects = kept;
   sceneStore.spinObjects.clear();
@@ -134,6 +140,7 @@ export function clearUserObjects({ dispose = false, keepSceneLights = false } = 
   sceneStore.selectedList = [];
   sceneStore.folderCounter = 0;
   sceneStore.cameraCounter = 0;
+  sceneStore.particleCounter = 0;
   sceneStore.mixer = null;
   sceneStore.animations = [];
   sceneStore.activeAction = null;
@@ -340,6 +347,7 @@ export function deleteSelected(explicitTarget = null) {
         !owner.isMesh &&
         !owner.isLight &&
         !owner.isCamera &&
+        !owner.isParticleEmitter &&
         !owner.hasMeshDescendant()
       ) {
         const ownerRec = history.buildRemovalRecord(owner);
@@ -843,11 +851,38 @@ export function addTestRig(opts = {}) {
   return skinned;
 }
 
+export function addParticleEmitter(opts = {}) {
+  const n = ++sceneStore.particleCounter;
+  const emitter = new ParticleEmitter({
+    preset: opts.preset || 'sparks',
+    name: opts.name || `Partículas ${n}`,
+    prewarm: opts.prewarm !== false,
+  });
+
+  if (opts.position) {
+    emitter.position.set(opts.position[0], opts.position[1], opts.position[2]);
+  } else if (sceneStore.selected && sceneStore.selected !== viewport.scene && !sceneStore.selected.isBone) {
+    sceneStore.selected.updateWorldMatrix?.(true, false);
+    const wp = sceneStore.selected.getWorldPosition?.();
+    if (wp) emitter.position.copy(wp);
+    else emitter.position.set(0, 0.4, 0);
+  } else {
+    emitter.position.set(0, 0.4, 0);
+  }
+
+  registerUserObject(emitter, emitter.name, Boolean(opts.recordHistory));
+  if (opts.select !== false) selectObject(emitter);
+  setGizmoMode('translate');
+  setStatus(`Emisor "${emitter.name}" añadido.`);
+  return emitter;
+}
+
 export function initDefaultScene() {
   clearUserObjects({ dispose: true });
   history.clear();
   sceneStore.objectCounter = 0;
   sceneStore.folderCounter = 0;
+  sceneStore.particleCounter = 0;
   setStatus('');
 
   if (lighting.ambientLight) {

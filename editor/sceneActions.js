@@ -33,6 +33,7 @@ export {
   addPrimitive,
   addText3D,
   addTestRig,
+  addParticleEmitter,
   initDefaultScene,
   playAnimationClip,
 } from './scene/objects.js';

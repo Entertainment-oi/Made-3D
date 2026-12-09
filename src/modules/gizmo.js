@@ -15,4 +15,5 @@ export {
 export { SelectionOutline } from '../gizmo/SelectionOutline.js';
 export { drawLightsOverlay } from '../lights/LightOverlay.js';
 export { drawCamerasOverlay } from '../cameras/CameraOverlay.js';
+export { drawParticlesOverlay } from '../objects/ParticleOverlay.js';
 

@@ -1101,6 +1101,10 @@ input[type="range"]:disabled {
 }
 
 .object-item-dot.is-light { background: #fde047; }
+.object-item-dot.is-particles {
+  background: #fb923c;
+  box-shadow: 0 0 0 2px rgba(251, 146, 60, 0.28);
+}
 .object-item-dot.is-camera { background: #38bdf8; }
 .object-item-dot.is-video { background: #38bdf8; border-radius: 2px; }
 .object-item-dot.is-audio {

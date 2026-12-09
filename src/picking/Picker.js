@@ -29,6 +29,7 @@ export class Picker {
     this.boneTolerance = opts.boneTolerance ?? 10;
     this.lightTolerance = opts.lightTolerance ?? 20;
     this.cameraTolerance = opts.cameraTolerance ?? 20;
+    this.particleTolerance = opts.particleTolerance ?? 20;
     this.prefer = opts.prefer ?? 'bone';     // 'bone' | 'mesh' | 'auto'
     this.mixer = opts.mixer || null;
     this.filter = opts.filter || null;       // fn(object) -> boolean
@@ -77,6 +78,7 @@ export class Picker {
     }
     const lightHit = this._pickLight(ndcX, ndcY, camera, roots);
     const cameraHit = this._pickCamera(ndcX, ndcY, camera, roots);
+    const particleHit = this._pickParticle(ndcX, ndcY, camera, roots);
 
     let hit = null;
     if (boneHit && meshHit) {
@@ -91,11 +93,14 @@ export class Picker {
     if (cameraHit && (!hit || cameraHit.depth < (hit.distance ?? hit.depth ?? Infinity) + 0.05)) {
       hit = cameraHit;
     }
+    if (particleHit && (!hit || particleHit.depth < (hit.distance ?? hit.depth ?? Infinity) + 0.05)) {
+      hit = particleHit;
+    }
 
     if (!hit) { this._lastBonePick = null; return null; }
     if (hit.type !== 'bone') this._lastBonePick = null;
 
-    const pickedObject = (hit.type !== 'bone' && hit.type !== 'light' && hit.type !== 'camera')
+    const pickedObject = (hit.type !== 'bone' && hit.type !== 'light' && hit.type !== 'camera' && hit.type !== 'particle')
       ? (hit.object.getPickTarget ? hit.object.getPickTarget() : (hit.object.userData?.pickTarget || hit.object))
       : hit.object;
 
@@ -119,6 +124,13 @@ export class Picker {
       type: 'camera',
       object: hit.object,
       camera: hit.object,
+      distance: hit.depth,
+      point: hit.point,
+      screenDistance: hit.px,
+    } : hit.type === 'particle' ? {
+      type: 'particle',
+      object: hit.object,
+      particleEmitter: hit.object,
       distance: hit.depth,
       point: hit.point,
       screenDistance: hit.px,
@@ -297,6 +309,36 @@ export class Picker {
             const depth = this.raycaster.distanceToPoint(wp);
             if (!best || d < best.px - 2 || (Math.abs(d - best.px) <= 2 && depth < best.depth)) {
               best = { type: 'light', object: o, depth, px: d, point: wp.clone() };
+            }
+          }
+        }
+      }
+      for (const c of o.children) walk(c);
+    };
+    for (const r of roots) walk(r);
+    return best;
+  }
+
+  _pickParticle(ndcX, ndcY, camera, roots) {
+    const W = this.width, H = this.height;
+    const px = (ndcX * 0.5 + 0.5) * W, py = (1 - (ndcY * 0.5 + 0.5)) * H;
+    const ve = camera.matrixWorldInverse.elements;
+    let best = null;
+    const walk = (o) => {
+      if (!o || !o.visible) return;
+      if (o.isParticleEmitter && this._isPickAllowed(o, camera)) {
+        o.updateWorldMatrix(true, false);
+        const wp = _v1.setFromMatrixPosition(o.matrixWorld);
+        const z = -(ve[2] * wp.x + ve[6] * wp.y + ve[10] * wp.z + ve[14]);
+        if (z > 0.02 || camera.fov === undefined) {
+          const p = _p1.copy(wp).project(camera);
+          const sx = (p.x * 0.5 + 0.5) * W;
+          const sy = (1 - (p.y * 0.5 + 0.5)) * H;
+          const d = Math.hypot(px - sx, py - sy);
+          if (d <= this.particleTolerance) {
+            const depth = this.raycaster.distanceToPoint(wp);
+            if (!best || d < best.px - 2 || (Math.abs(d - best.px) <= 2 && depth < best.depth)) {
+              best = { type: 'particle', object: o, particleEmitter: o, depth, px: d, point: wp.clone() };
             }
           }
         }

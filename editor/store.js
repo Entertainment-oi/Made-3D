@@ -44,6 +44,7 @@ export const sceneStore = {
   folderCounter: 0,
   cameraCounter: 0,
   lightCounter: 0,
+  particleCounter: 0,
   shaderCounter: 0,
   shaders: [],
 };

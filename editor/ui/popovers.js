@@ -12,6 +12,7 @@ import {
   addText3D,
   addSceneLight,
   addTestRig,
+  addParticleEmitter,
   createFolder,
 } from '../sceneActions.js';
 import { exportSceneFormat, handleModelFiles } from '../ioActions.js';
@@ -346,6 +347,7 @@ export function bindPopoverNav() {
       else if (kind === 'spotLight') addSceneLight('spot', { recordHistory: true });
       else if (kind === 'pointLight') addSceneLight('point', { recordHistory: true });
       else if (kind === 'rig') addTestRig({ recordHistory: true });
+      else if (kind === 'particles') addParticleEmitter({ recordHistory: true });
       else if (kind === 'folder') createFolder({ groupSelected: sceneStore.selectedList.length > 1, recordHistory: true });
       else if (kind === 'camera') addSceneCamera({ recordHistory: true });
       else if (kind === 'clay') addClaySphere({ recordHistory: true, enterSculpt: true });

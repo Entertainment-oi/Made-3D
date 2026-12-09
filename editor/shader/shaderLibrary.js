@@ -137,6 +137,9 @@ export function deleteShaderAsset(shaderId) {
     const next = mats.map((mat) => {
       if (mat?.isNodeShaderMaterial && mat.shaderId === shaderId) {
         changed = true;
+        if (mesh.isParticleMesh && mesh.userData?.particleEmitter) {
+          return mesh.userData.particleEmitter.restoreDefaultMaterial();
+        }
         return createStandardMaterialFromNode(mat);
       }
       return mat;
@@ -223,7 +226,8 @@ function forEachSceneMaterial(cb) {
   });
 }
 
-function createMaterialInstanceFromAsset(asset, prevMat = null) {
+function createMaterialInstanceFromAsset(asset, prevMat = null, mesh = null) {
+  const isParticleQuad = Boolean(mesh?.isParticleMesh && mesh.userData?.particleEmitter?.shape === 'quad');
   const mat = new NodeShaderMaterial({
     name: asset.name,
     shaderId: asset.id,
@@ -232,7 +236,7 @@ function createMaterialInstanceFromAsset(asset, prevMat = null) {
     map: prevMat?.map || null,
     opacity: prevMat?.opacity ?? 1,
     wireframe: Boolean(prevMat?.wireframe),
-    side: prevMat?.side || 'front',
+    side: isParticleQuad ? 'double' : (prevMat?.side || 'front'),
     fog: prevMat?.fog ?? true,
     receiveShadow: prevMat?.receiveShadow ?? true,
   });
@@ -310,16 +314,17 @@ export function assignShaderToObject(obj, shaderId) {
     if (!node?.isMesh) return;
     if (node.userData?.isSkeletonHelper || node.userData?.isIkHelper) return;
     const convertOne = (prevMat) => {
-      if (!prevMat) return createMaterialInstanceFromAsset(asset, null);
+      if (!prevMat) return createMaterialInstanceFromAsset(asset, null, node);
       if (prevMat.isNodeShaderMaterial && prevMat.shaderId === asset.id) {
         prevMat.shaderName = asset.name;
         prevMat.setGraph(asset.graph, { structural: true });
         return prevMat;
       }
-      const key = prevMat.map ? `m_${prevMat.map.id || prevMat.id}` : `plain_${prevMat.side || 'front'}_${prevMat.wireframe ? 1 : 0}`;
+      const isPQuad = node.isParticleMesh && node.userData?.particleEmitter?.shape === 'quad';
+      const key = `${prevMat.map ? `m_${prevMat.map.id || prevMat.id}` : `plain_${prevMat.side || 'front'}_${prevMat.wireframe ? 1 : 0}`}_${isPQuad ? 'pq' : 'm'}`;
       let created = cache.get(key);
       if (!created) {
-        created = createMaterialInstanceFromAsset(asset, prevMat);
+        created = createMaterialInstanceFromAsset(asset, prevMat, node);
         cache.set(key, created);
       }
       return created;
@@ -337,8 +342,9 @@ export function assignShaderToObject(obj, shaderId) {
   return updatedMeshes;
 }
 
-export function removeShaderFromObject(obj, shaderId) {
-  if (!obj || !shaderId) return 0;
+export function removeShaderFromObject(obj, shaderId = null) {
+  const targetId = shaderId || getObjectShaderId(obj);
+  if (!obj || !targetId) return 0;
   let updatedMeshes = 0;
   obj.traverse?.((node) => {
     if (!node?.isMesh) return;
@@ -346,8 +352,11 @@ export function removeShaderFromObject(obj, shaderId) {
     const mats = Array.isArray(node.material) ? node.material : [node.material];
     let changed = false;
     const next = mats.map((mat) => {
-      if (mat?.isNodeShaderMaterial && mat.shaderId === shaderId) {
+      if (mat?.isNodeShaderMaterial && mat.shaderId === targetId) {
         changed = true;
+        if (node.isParticleMesh && node.userData?.particleEmitter) {
+          return node.userData.particleEmitter.restoreDefaultMaterial();
+        }
         return createStandardMaterialFromNode(mat);
       }
       return mat;
@@ -385,6 +394,9 @@ export function removeShaderFromScene(shaderId) {
     const next = mats.map((mat) => {
       if (mat?.isNodeShaderMaterial && mat.shaderId === shaderId) {
         changed = true;
+        if (mesh.isParticleMesh && mesh.userData?.particleEmitter) {
+          return mesh.userData.particleEmitter.restoreDefaultMaterial();
+        }
         return createStandardMaterialFromNode(mat);
       }
       return mat;

@@ -62,6 +62,14 @@ export const PROP_LABELS = {
   'material.progress': 'Progreso Dissolve',
   'material.edgeColor': 'Color brasa',
   'audio.volume': 'Volumen de audio',
+  enabled: 'Emisión activa',
+  rate: 'Partículas/seg',
+  speed: 'Velocidad partículas',
+  gravity: 'Gravedad partículas',
+  size: 'Tamaño partículas',
+  turbulence: 'Turbulencia partículas',
+  emitterRadius: 'Radio del emisor',
+  opacity: 'Opacidad partículas',
 };
 
 export const PENCIL_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>`;

@@ -230,6 +230,19 @@ scheduler.register('cameraViewfinder', (_dt, ctx) => {
   ctx.activeViewportCam = activeViewportCam;
 });
 
+scheduler.register('particles', (dt, ctx) => {
+  if (!viewport.scene) return;
+  const billboardCam =
+    recorder.instance && recorder.instance.recording && !recorder.stopping && recorder.camera
+      ? recorder.camera
+      : (ctx.activeViewportCam || viewport.camera);
+  viewport.scene.traverse((n) => {
+    if (n?.isParticleEmitter) {
+      n.step(dt, billboardCam);
+    }
+  });
+});
+
 scheduler.register('videoRecorder', (dt, ctx) => {
   if (ctx.skipVideoRecorder) return;
   if (recorder.instance && recorder.instance.recording && !recorder.stopping) {

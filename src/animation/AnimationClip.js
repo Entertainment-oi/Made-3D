@@ -49,9 +49,9 @@ const _evalColor = new Color();
  * Clip de animación: un grupo de pistas con una duración común.
  */
 export class AnimationClip {
-  constructor(name = '', duration = -1) {
+  constructor(name = '', duration = -1, tracks = []) {
     this.name = name;
-    this.tracks = [];
+    this.tracks = Array.isArray(tracks) ? tracks.slice() : [];
     this.duration = duration;
   }
 

@@ -260,6 +260,7 @@ export const SHADER_NODE_DEFS = {
     outputs: [
       { id: 'distance', name: 'Distancia', type: 'float' },
       { id: 'color', name: 'Color', type: 'color' },
+      { id: 'edge', name: 'Grietas', type: 'float' },
     ],
     params: [],
   },
@@ -579,53 +580,110 @@ export const SHADER_TEMPLATES = [
   {
     id: 'lava',
     name: 'Lava Incandescente',
-    description: 'Celdas Voronoi hirviendo con corteza oscura y magma brillante.',
+    description: 'Grietas de magma hirviendo con turbulencia, corteza volcánica rugosa y relieve 3D.',
     create() {
-      const nTime = createShaderNodeInstance('time', { id: 't', x: 40, y: 120, params: { speed: 0.35 } });
-      const nCoord = createShaderNodeInstance('tex_coord', { id: 'tc', x: 40, y: 260 });
-      const nComb = createShaderNodeInstance('combine_xyz', { id: 'off', x: 230, y: 110 });
-      const nMap = createShaderNodeInstance('mapping', { id: 'map', x: 420, y: 140 });
-      const nVor = createShaderNodeInstance('voronoi', { id: 'vor', x: 640, y: 120, inputValues: { scale: 5.5, randomness: 1.0 } });
+      const nTime = createShaderNodeInstance('time', { id: 't', x: 20, y: 120, params: { speed: 0.22 } });
+      const nCoord = createShaderNodeInstance('tex_coord', { id: 'tc', x: 20, y: 260 });
+      const nComb = createShaderNodeInstance('combine_xyz', { id: 'off', x: 230, y: 90 });
+      const nMap = createShaderNodeInstance('mapping', { id: 'map', x: 450, y: 120 });
+      const nNoise = createShaderNodeInstance('noise', {
+        id: 'ns',
+        x: 680,
+        y: 280,
+        inputValues: { scale: 2.6, detail: 4 },
+      });
+      const nWarp = createShaderNodeInstance('mix_rgb', {
+        id: 'warp',
+        x: 680,
+        y: 60,
+        params: { blendMode: 'add' },
+        inputValues: { fac: 0.72 },
+      });
+      const nVor = createShaderNodeInstance('voronoi', {
+        id: 'vor',
+        x: 910,
+        y: 80,
+        inputValues: { scale: 3.0, randomness: 1.0 },
+      });
+      const nNoiseBump = createShaderNodeInstance('math', {
+        id: 'nbmp',
+        x: 910,
+        y: 320,
+        params: { operation: 'mul' },
+        inputValues: { b: 0.35 },
+      });
       const nRamp = createShaderNodeInstance('color_ramp', {
         id: 'cr',
-        x: 860,
-        y: 80,
+        x: 1150,
+        y: 30,
         params: {
           interpolation: 'linear',
           stops: [
             { pos: 0.0, color: '#fef08a' },
-            { pos: 0.22, color: '#f97316' },
-            { pos: 0.36, color: '#991b1b' },
-            { pos: 0.48, color: '#18181b' },
+            { pos: 0.14, color: '#fb923c' },
+            { pos: 0.28, color: '#ea580c' },
+            { pos: 0.40, color: '#b91c1c' },
+            { pos: 0.49, color: '#450a0a' },
+            { pos: 0.58, color: '#18181b' },
           ],
         },
       });
+      const nHeight = createShaderNodeInstance('math', {
+        id: 'hgt',
+        x: 1150,
+        y: 310,
+        params: { operation: 'add' },
+      });
+      const nRough = createShaderNodeInstance('math', {
+        id: 'rgh',
+        x: 1150,
+        y: 440,
+        params: { operation: 'smoothstep' },
+        inputValues: { b: 0.58 },
+      });
+      const nRockMix = createShaderNodeInstance('mix_rgb', {
+        id: 'rock',
+        x: 1400,
+        y: 30,
+        params: { blendMode: 'overlay' },
+        inputValues: { fac: 0.28 },
+      });
       const nBump = createShaderNodeInstance('bump', {
         id: 'bmp',
-        x: 860,
-        y: 300,
-        inputValues: { strength: 0.55 },
+        x: 1400,
+        y: 280,
+        inputValues: { strength: 0.78 },
       });
       const nPbr = createShaderNodeInstance('principled', {
         id: 'pbr',
-        x: 1120,
-        y: 100,
-        inputValues: { metallic: 0.05, roughness: 0.65, emissionStrength: 1.45 },
+        x: 1650,
+        y: 90,
+        inputValues: { metallic: 0.04, emissionStrength: 2.2 },
       });
-      const nOut = createShaderNodeInstance('material_output', { id: 'out', x: 1380, y: 140 });
+      const nOut = createShaderNodeInstance('material_output', { id: 'out', x: 1920, y: 130 });
       return makeGraph(
-        [nTime, nCoord, nComb, nMap, nVor, nRamp, nBump, nPbr, nOut],
+        [nTime, nCoord, nComb, nMap, nNoise, nWarp, nVor, nNoiseBump, nRamp, nHeight, nRough, nRockMix, nBump, nPbr, nOut],
         [
           { id: 'l1', fromNode: 't', fromSocket: 'value', toNode: 'off', toSocket: 'y' },
-          { id: 'l2', fromNode: 'tc', fromSocket: 'position', toNode: 'map', toSocket: 'vector' },
+          { id: 'l2', fromNode: 'tc', fromSocket: 'objectPos', toNode: 'map', toSocket: 'vector' },
           { id: 'l3', fromNode: 'off', fromSocket: 'vector', toNode: 'map', toSocket: 'location' },
-          { id: 'l4', fromNode: 'map', fromSocket: 'vector', toNode: 'vor', toSocket: 'vector' },
-          { id: 'l5', fromNode: 'vor', fromSocket: 'distance', toNode: 'cr', toSocket: 'fac' },
-          { id: 'l6', fromNode: 'cr', fromSocket: 'color', toNode: 'pbr', toSocket: 'baseColor' },
-          { id: 'l7', fromNode: 'cr', fromSocket: 'color', toNode: 'pbr', toSocket: 'emission' },
-          { id: 'l8', fromNode: 'vor', fromSocket: 'distance', toNode: 'bmp', toSocket: 'height' },
-          { id: 'l9', fromNode: 'bmp', fromSocket: 'normal', toNode: 'pbr', toSocket: 'normal' },
-          { id: 'l10', fromNode: 'pbr', fromSocket: 'shader', toNode: 'out', toSocket: 'surface' },
+          { id: 'l4', fromNode: 'map', fromSocket: 'vector', toNode: 'ns', toSocket: 'vector' },
+          { id: 'l5', fromNode: 'map', fromSocket: 'vector', toNode: 'warp', toSocket: 'colorA' },
+          { id: 'l6', fromNode: 'ns', fromSocket: 'color', toNode: 'warp', toSocket: 'colorB' },
+          { id: 'l7', fromNode: 'warp', fromSocket: 'color', toNode: 'vor', toSocket: 'vector' },
+          { id: 'l8', fromNode: 'vor', fromSocket: 'edge', toNode: 'cr', toSocket: 'fac' },
+          { id: 'l9', fromNode: 'cr', fromSocket: 'color', toNode: 'rock', toSocket: 'colorA' },
+          { id: 'l10', fromNode: 'ns', fromSocket: 'color', toNode: 'rock', toSocket: 'colorB' },
+          { id: 'l11', fromNode: 'rock', fromSocket: 'color', toNode: 'pbr', toSocket: 'baseColor' },
+          { id: 'l12', fromNode: 'cr', fromSocket: 'color', toNode: 'pbr', toSocket: 'emission' },
+          { id: 'l13', fromNode: 'vor', fromSocket: 'edge', toNode: 'rgh', toSocket: 'a' },
+          { id: 'l14', fromNode: 'rgh', fromSocket: 'value', toNode: 'pbr', toSocket: 'roughness' },
+          { id: 'l15', fromNode: 'ns', fromSocket: 'fac', toNode: 'nbmp', toSocket: 'a' },
+          { id: 'l16', fromNode: 'vor', fromSocket: 'edge', toNode: 'hgt', toSocket: 'a' },
+          { id: 'l17', fromNode: 'nbmp', fromSocket: 'value', toNode: 'hgt', toSocket: 'b' },
+          { id: 'l18', fromNode: 'hgt', fromSocket: 'value', toNode: 'bmp', toSocket: 'height' },
+          { id: 'l19', fromNode: 'bmp', fromSocket: 'normal', toNode: 'pbr', toSocket: 'normal' },
+          { id: 'l20', fromNode: 'pbr', fromSocket: 'shader', toNode: 'out', toSocket: 'surface' },
         ]
       );
     },

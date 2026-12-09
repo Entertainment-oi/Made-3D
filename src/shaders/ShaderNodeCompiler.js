@@ -179,10 +179,17 @@ float m3dFbm3(vec3 p, float detail) {
   return norm > 0.0 ? sum / norm : sum;
 }
 
-vec4 m3dVoronoi3(vec3 p, float randomness) {
+struct M3dVoronoiOut {
+  float dist;
+  float edge;
+  vec3 color;
+};
+
+M3dVoronoiOut m3dVoronoi3(vec3 p, float randomness) {
   vec3 n = floor(p);
   vec3 f = fract(p);
-  float md = 8.0;
+  float md = 32.0;
+  float md2 = 32.0;
   vec3 cellCol = vec3(0.5);
   float rnd = clamp(randomness, 0.0, 1.0);
   for (int k = -1; k <= 1; k++) {
@@ -193,13 +200,18 @@ vec4 m3dVoronoi3(vec3 p, float randomness) {
         vec3 r = g + mix(vec3(0.5), o, rnd) - f;
         float d = dot(r, r);
         if (d < md) {
+          md2 = md;
           md = d;
           cellCol = o;
+        } else if (d < md2) {
+          md2 = d;
         }
       }
     }
   }
-  return vec4(sqrt(max(md, 0.0)), cellCol);
+  float f1 = sqrt(max(md, 0.0));
+  float f2 = sqrt(max(md2, 0.0));
+  return M3dVoronoiOut(f1, max(f2 - f1, 0.0), cellCol);
 }
 
 vec3 m3dMapVector(vec3 v, vec3 loc, vec3 rotDeg, vec3 scl) {
@@ -257,10 +269,17 @@ fn m3dFbm3(p_in: vec3<f32>, detail: f32) -> f32 {
   return select(sum, sum / norm, norm > 0.0);
 }
 
-fn m3dVoronoi3(p: vec3<f32>, randomness: f32) -> vec4<f32> {
+struct M3dVoronoiOut {
+  dist: f32,
+  edge: f32,
+  color: vec3<f32>,
+};
+
+fn m3dVoronoi3(p: vec3<f32>, randomness: f32) -> M3dVoronoiOut {
   let n = floor(p);
   let f = fract(p);
-  var md: f32 = 8.0;
+  var md: f32 = 32.0;
+  var md2: f32 = 32.0;
   var cellCol = vec3<f32>(0.5);
   let rnd = clamp(randomness, 0.0, 1.0);
   for (var k: i32 = -1; k <= 1; k = k + 1) {
@@ -271,13 +290,18 @@ fn m3dVoronoi3(p: vec3<f32>, randomness: f32) -> vec4<f32> {
         let r = g + mix(vec3<f32>(0.5), o, rnd) - f;
         let d = dot(r, r);
         if (d < md) {
+          md2 = md;
           md = d;
           cellCol = o;
+        } else if (d < md2) {
+          md2 = d;
         }
       }
     }
   }
-  return vec4<f32>(sqrt(max(md, 0.0)), cellCol);
+  let f1 = sqrt(max(md, 0.0));
+  let f2 = sqrt(max(md2, 0.0));
+  return M3dVoronoiOut(f1, max(f2 - f1, 0.0), cellCol);
 }
 
 fn m3dMapVector(v: vec3<f32>, loc: vec3<f32>, rotDeg: vec3<f32>, scl: vec3<f32>) -> vec3<f32> {
@@ -1254,9 +1278,10 @@ export function compileShaderGraph(rawGraph) {
           const vec = resolveInput(node, 'vector', objPosExpr);
           const scale = resolveInput(node, 'scale');
           const rnd = resolveInput(node, 'randomness');
-          decl(isGlsl ? 'vec4' : 'vec4<f32>', `${pfx}_vor`, `m3dVoronoi3(${vec} * ${scale}, ${rnd})`);
-          out.distance = `${pfx}_vor.x`;
-          out.color = `${pfx}_vor.yzw`;
+          decl('M3dVoronoiOut', `${pfx}_vor`, `m3dVoronoi3(${vec} * ${scale}, ${rnd})`);
+          out.distance = `${pfx}_vor.dist`;
+          out.color = `${pfx}_vor.color`;
+          out.edge = `${pfx}_vor.edge`;
           break;
         }
         case 'wave': {

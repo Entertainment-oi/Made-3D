@@ -695,10 +695,19 @@ test('GL2Program handles non-zero active uniform offsets and connected inputs sk
   assert.equal(firstBinding, 0, 'first allocated uniform slot should start at 0 with connected inputs skipped');
 
   const lavaGraph = createDefaultShaderGraph('lava');
+  const lavaCompiled = compileShaderGraph(lavaGraph);
+  assert.equal(lavaCompiled.warnings.length, 0, `lava template should compile with zero warnings (got: ${lavaCompiled.warnings.join('; ')})`);
+  assert.ok(lavaCompiled.paramSlotCount <= 64, `lava template must stay within 64 uniform slots (got ${lavaCompiled.paramSlotCount})`);
+  assert.ok(lavaCompiled.fragmentShader.includes('M3dVoronoiOut') && lavaCompiled.fragmentShader.includes('f2 - f1'), 'GLSL voronoi should expose F2-F1 edge');
+  assert.ok(lavaCompiled.wgslShader.includes('M3dVoronoiOut') && lavaCompiled.wgslShader.includes('f2 - f1'), 'WGSL voronoi should expose F2-F1 edge');
   const lavaRamp = lavaGraph.nodes.find((n) => n.type === 'color_ramp');
   const darkStop = lavaRamp?.params?.stops?.find((s) => s.color === '#18181b');
-  assert.ok(darkStop && darkStop.pos <= 0.5, 'lava dark crust stop should sit inside 3D Voronoi F1 range (<= 0.5)');
+  const orangeStops = lavaRamp?.params?.stops?.filter((s) => s.color === '#fb923c' || s.color === '#ea580c') || [];
+  assert.ok(orangeStops.length >= 2, 'lava ramp should include multiple bright orange stops');
+  assert.ok(darkStop && darkStop.pos >= 0.5 && darkStop.pos <= 0.65, 'lava dark crust stop should leave room for glowing orange magma');
+  assert.ok(lavaGraph.nodes.some((n) => n.type === 'noise'), 'lava template should include domain-warping noise');
   assert.ok(lavaGraph.nodes.some((n) => n.type === 'bump'), 'lava template should include bump normal node');
+  assert.ok(lavaGraph.links.some((l) => l.fromSocket === 'edge' && l.toSocket === 'fac'), 'lava template should drive color ramp with voronoi edge cracks');
 });
 
 test('sharing one shader across multiple objects keeps scene mode false and removes independently', () => {

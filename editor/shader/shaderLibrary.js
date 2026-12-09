@@ -204,6 +204,12 @@ function forEachSceneMesh(cb) {
   if (visited.size === 0 && viewport.scene) walk(viewport.scene);
 }
 
+export function getSceneMeshCount() {
+  let count = 0;
+  forEachSceneMesh(() => { count++; });
+  return count;
+}
+
 function forEachSceneMaterial(cb) {
   const seen = new Set();
   forEachSceneMesh((mesh) => {
@@ -273,7 +279,7 @@ export function getShaderAssignedObjects(shaderId) {
 }
 
 export function isShaderAppliedToWholeScene(shaderId) {
-  if (!shaderId) return false;
+  if (!shaderId || sceneStore.sceneShaderId !== shaderId) return false;
   let meshCount = 0;
   let allUseShader = true;
   forEachSceneMesh((mesh) => {
@@ -292,11 +298,7 @@ export function isShaderAppliedToWholeScene(shaderId) {
       }
     }
   });
-  if (meshCount === 0 || !allUseShader) return false;
-  if (meshCount === 1) {
-    return sceneStore.sceneShaderId === shaderId;
-  }
-  return true;
+  return meshCount > 0 && allUseShader;
 }
 
 export function assignShaderToObject(obj, shaderId) {
@@ -329,7 +331,7 @@ export function assignShaderToObject(obj, shaderId) {
     }
     updatedMeshes++;
   });
-  if (updatedMeshes > 0 && sceneStore.sceneShaderId && sceneStore.sceneShaderId !== shaderId) {
+  if (updatedMeshes > 0 && sceneStore.sceneShaderId) {
     sceneStore.sceneShaderId = null;
   }
   return updatedMeshes;

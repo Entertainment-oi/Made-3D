@@ -1597,6 +1597,10 @@
               <div class="popover-scroll">
                 <!-- Subpanel Material -->
                 <div id="material-group" class="obj-subpanel" data-obj-panel="material">
+                  <div id="mat-node-status-bar" class="mat-node-status-bar">
+                    <span id="mat-node-status-text" class="mat-node-status-text">Sin shader</span>
+                    <button type="button" id="btn-mat-remove-shader" class="mini-btn" disabled>Quitar shader</button>
+                  </div>
                   <div class="field-row">
                     <label class="field-label" for="mat-shader-type">Shader</label>
                     <select id="mat-shader-type" class="input-select">
@@ -2139,6 +2143,7 @@
               </div>
             </div>
             <div class="shader-topbar-group shader-topbar-actions">
+              <span id="shader-object-status" class="shader-status-pill shader-obj-pill">Sin selección</span>
               <span id="shader-status-badge" class="shader-status-pill">0n</span>
               <button type="button" id="btn-shader-code" class="shader-btn" title="Ver GLSL y WGSL generado">Código</button>
             </div>

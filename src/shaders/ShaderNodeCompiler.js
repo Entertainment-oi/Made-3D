@@ -145,13 +145,10 @@ float m3dHash31(vec3 p) {
   return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
 }
 
-vec3 m3dHash33(vec3 p) {
-  p = vec3(
-    dot(p, vec3(127.1, 311.7, 74.7)),
-    dot(p, vec3(269.5, 183.3, 246.1)),
-    dot(p, vec3(113.5, 271.9, 124.6))
-  );
-  return fract(sin(p) * 43758.5453123);
+vec3 m3dHash33(vec3 p3) {
+  p3 = fract((p3 + vec3(17.31, 41.17, 73.53)) * vec3(0.1031, 0.1030, 0.0973));
+  p3 += dot(p3, p3.yxz + 33.33);
+  return fract((p3.xxy + p3.yxx) * p3.zyx);
 }
 
 float m3dValueNoise3(vec3 x) {
@@ -226,12 +223,9 @@ fn m3dHash31(p_in: vec3<f32>) -> f32 {
 }
 
 fn m3dHash33(p_in: vec3<f32>) -> vec3<f32> {
-  let p = vec3<f32>(
-    dot(p_in, vec3<f32>(127.1, 311.7, 74.7)),
-    dot(p_in, vec3<f32>(269.5, 183.3, 246.1)),
-    dot(p_in, vec3<f32>(113.5, 271.9, 124.6))
-  );
-  return fract(sin(p) * 43758.5453123);
+  var p3 = fract((p_in + vec3<f32>(17.31, 41.17, 73.53)) * vec3<f32>(0.1031, 0.1030, 0.0973));
+  p3 = p3 + dot(p3, p3.yxz + 33.33);
+  return fract((p3.xxy + p3.yxx) * p3.zyx);
 }
 
 fn m3dValueNoise3(x: vec3<f32>) -> f32 {
@@ -952,7 +946,9 @@ export function compileShaderGraph(rawGraph) {
     const def = SHADER_NODE_DEFS[node.type];
     if (!def) continue;
     const slotInfo = { inputs: {}, params: {}, stops: [] };
+    const nodeIncoming = incomingByNode.get(node.id);
     for (const inp of def.inputs || []) {
+      if (nodeIncoming?.has(inp.id)) continue;
       const val = node.inputValues?.[inp.id] ?? inp.default;
       if (val === undefined) continue;
       if (inp.type === 'color') {

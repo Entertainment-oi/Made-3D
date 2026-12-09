@@ -3,6 +3,24 @@ import { Color } from '../math/Color.js';
 import { createDefaultShaderGraph, cloneShaderGraph } from '../shaders/ShaderNodeRegistry.js';
 import { compileShaderGraph, packGraphUniformParams } from '../shaders/ShaderNodeCompiler.js';
 
+function hashShaderCode(vs = '', fs = '', wgsl = '') {
+  let h1 = 2166136261 >>> 0;
+  let h2 = 33554467 >>> 0;
+  const parts = [vs, fs, wgsl];
+  for (let p = 0; p < parts.length; p++) {
+    const str = String(parts[p] || '');
+    for (let i = 0; i < str.length; i++) {
+      const c = str.charCodeAt(i);
+      h1 ^= c;
+      h1 = Math.imul(h1, 16777619) >>> 0;
+      h2 = (Math.imul(h2, 31) ^ (c + p)) >>> 0;
+    }
+    h1 ^= 0xff;
+    h1 = Math.imul(h1, 16777619) >>> 0;
+  }
+  return `${h1.toString(36)}_${h2.toString(36)}`;
+}
+
 export class NodeShaderMaterial extends SurfaceMaterial {
   constructor(o = {}) {
     super(o);
@@ -19,6 +37,7 @@ export class NodeShaderMaterial extends SurfaceMaterial {
     this.uniforms.uNodeParams = this.nodeParams;
 
     this._shaderRevision = 0;
+    this._shaderCodeHash = '0';
     this._paramBindings = [];
     this._lastCompileResult = null;
     this._autoAlpha = false;
@@ -65,6 +84,7 @@ export class NodeShaderMaterial extends SurfaceMaterial {
     this._applyRepresentative(compiled.representative);
     this._syncTransparentState();
     this._shaderRevision++;
+    this._shaderCodeHash = hashShaderCode(this.vertexShader, this.fragmentShader, this.wgslShader);
     this.invalidate();
     return compiled;
   }
@@ -141,7 +161,7 @@ export class NodeShaderMaterial extends SurfaceMaterial {
   }
 
   _computeKey() {
-    return `${super._computeKey()}:ns${this._shaderRevision}`;
+    return `${super._computeKey()}:ns${this._shaderRevision}:${this._shaderCodeHash}`;
   }
 
   updateUniforms() {

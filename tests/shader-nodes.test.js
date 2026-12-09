@@ -47,6 +47,13 @@ import { ShaderGraphHistory } from '../editor/shader/shaderHistory.js';
 import { computePinchTransform, ShaderNodeCanvas } from '../editor/shader/nodeCanvas.js';
 import { MATERIAL_UNIFORM_BYTES } from '../src/render/WebGPU/GPUDevice.js';
 import { buildWgslSource, WGSL_PRELUDE } from '../src/shaders/WGSL/prelude.js';
+import { parseActiveUniformName, sliceUniformArray } from '../src/render/WebGL2/GL2Program.js';
+import { dom } from '../editor/dom.js';
+import {
+  formatSelectedShaderSummary,
+  renderShaderManagerList,
+  setShaderModeLayout,
+} from '../editor/shaderController.js';
 
 test('WebGPU uniform layout reserves space for 16 vec4 nodeParams', () => {
   assert.ok(MATERIAL_UNIFORM_BYTES >= 704);
@@ -372,16 +379,27 @@ function createMockElement(tag = 'div', stageRect = { left: 0, top: 0, width: 60
       },
       contains: (c) => classSet.has(c),
     },
+    get className() {
+      return Array.from(classSet).join(' ');
+    },
+    set className(val) {
+      classSet.clear();
+      String(val || '').split(/\s+/).filter(Boolean).forEach((c) => classSet.add(c));
+    },
     setAttribute(k, v) {
       if (k === 'class') {
-        classSet.clear();
-        String(v).split(/\s+/).filter(Boolean).forEach((c) => classSet.add(c));
+        el.className = v;
       }
     },
     appendChild(child) {
       child.parentElement = el;
       children.push(child);
       return child;
+    },
+    append(...nodes) {
+      for (const node of nodes) {
+        if (node && typeof node === 'object') el.appendChild(node);
+      }
     },
     contains(target) {
       return target === el || children.some((c) => c.contains?.(target));
@@ -647,6 +665,210 @@ test('NodeShaderMaterial WGSL keeps derivatives in uniform control flow and pass
     }
   }
 });
+
+test('NodeShaderMaterial programKey is unique across distinct templates and shared for identical graphs', () => {
+  const mats = SHADER_TEMPLATES.map((t) => new NodeShaderMaterial({ templateId: t.id }));
+  const keys = new Set(mats.map((m) => m.programKey));
+  assert.equal(keys.size, SHADER_TEMPLATES.length, 'each template must produce a distinct programKey');
+
+  const lavaA = new NodeShaderMaterial({ templateId: 'lava' });
+  const lavaB = new NodeShaderMaterial({ templateId: 'lava' });
+  assert.equal(lavaA.programKey, lavaB.programKey, 'identical shader graphs must share the same programKey');
+});
+
+test('GL2Program handles non-zero active uniform offsets and connected inputs skip unused slots', () => {
+  assert.deepEqual(parseActiveUniformName('uNodeParams[0]'), { name: 'uNodeParams', offset: 0 });
+  assert.deepEqual(parseActiveUniformName('uNodeParams[2]'), { name: 'uNodeParams', offset: 2 });
+  assert.deepEqual(parseActiveUniformName('uOpacity'), { name: 'uOpacity', offset: 0 });
+
+  const full = new Float32Array(64);
+  for (let i = 0; i < 64; i++) full[i] = i;
+  const sliced = sliceUniformArray(full, 1, 3, 4);
+  assert.equal(sliced.length, 12);
+  assert.equal(sliced[0], 4);
+  assert.equal(sliced[11], 15);
+
+  const holo = compileShaderGraph(createDefaultShaderGraph('hologram'));
+  assert.ok(!holo.fragmentShader.includes('fract(sin(p)'), 'must use trig-free m3dHash33');
+  assert.ok(!holo.wgslShader.includes('fract(sin(p)'), 'WGSL must use trig-free m3dHash33');
+  const firstBinding = holo.paramBindings.reduce((min, b) => Math.min(min, b.startSlot), Infinity);
+  assert.equal(firstBinding, 0, 'first allocated uniform slot should start at 0 with connected inputs skipped');
+
+  const lavaGraph = createDefaultShaderGraph('lava');
+  const lavaRamp = lavaGraph.nodes.find((n) => n.type === 'color_ramp');
+  const darkStop = lavaRamp?.params?.stops?.find((s) => s.color === '#18181b');
+  assert.ok(darkStop && darkStop.pos <= 0.5, 'lava dark crust stop should sit inside 3D Voronoi F1 range (<= 0.5)');
+  assert.ok(lavaGraph.nodes.some((n) => n.type === 'bump'), 'lava template should include bump normal node');
+});
+
+test('sharing one shader across multiple objects keeps scene mode false and removes independently', () => {
+  const prevObjects = sceneStore.userObjects;
+  const prevShaders = sceneStore.shaders;
+  const prevCounter = sceneStore.shaderCounter;
+  const prevSceneShaderId = sceneStore.sceneShaderId;
+  const prevActive = shaderEditor.activeShaderId;
+
+  try {
+    sceneStore.userObjects = [];
+    sceneStore.shaders = [];
+    sceneStore.shaderCounter = 0;
+    sceneStore.sceneShaderId = null;
+    shaderEditor.activeShaderId = null;
+
+    const cube = new Mesh(new BoxGeometry(1, 1, 1), new StandardMaterial());
+    cube.name = 'Cubo';
+    const sphere = new Mesh(new BoxGeometry(1, 1, 1), new StandardMaterial());
+    sphere.name = 'Esfera';
+    sceneStore.userObjects.push(cube, sphere);
+
+    const lava = createShaderAsset({ name: 'Lava', templateId: 'lava' });
+    assignShaderToObject(cube, lava.id);
+    assignShaderToObject(sphere, lava.id);
+
+    assert.equal(getObjectShaderId(cube), lava.id);
+    assert.equal(getObjectShaderId(sphere), lava.id);
+    assert.deepEqual(getShaderAssignedObjects(lava.id), [cube, sphere]);
+    assert.equal(isShaderAppliedToWholeScene(lava.id), false, 'sharing on all objects individually must NOT mark whole scene');
+
+    assert.equal(removeShaderFromObject(cube, lava.id), 1);
+    assert.equal(getObjectShaderId(cube), null);
+    assert.equal(getObjectShaderId(sphere), lava.id);
+  } finally {
+    sceneStore.userObjects = prevObjects;
+    sceneStore.shaders = prevShaders;
+    sceneStore.shaderCounter = prevCounter;
+    sceneStore.sceneShaderId = prevSceneShaderId;
+    shaderEditor.activeShaderId = prevActive;
+  }
+});
+
+test('shader manager shows status, highlights assigned shader in green, disables invalid put/remove buttons, and avoids auto-attaching on mode switch', () => {
+  const prevDoc = globalThis.document;
+  const prevRaf = globalThis.requestAnimationFrame;
+  const prevObjects = sceneStore.userObjects;
+  const prevSelected = sceneStore.selected;
+  const prevShaders = sceneStore.shaders;
+  const prevCounter = sceneStore.shaderCounter;
+  const prevSceneShaderId = sceneStore.sceneShaderId;
+  const prevActiveId = shaderEditor.activeShaderId;
+  const prevActiveMode = shaderEditor.active;
+  const prevDom = {
+    shaderManagerList: dom.shaderManagerList,
+    shaderManagerPopover: dom.shaderManagerPopover,
+    shaderMgrTarget: dom.shaderMgrTarget,
+    shaderObjectStatus: dom.shaderObjectStatus,
+    shaderEditorPanel: dom.shaderEditorPanel,
+    shaderNodeStage: dom.shaderNodeStage,
+  };
+
+  const stageRect = { left: 0, top: 0, width: 600, height: 400, right: 600, bottom: 400 };
+  globalThis.requestAnimationFrame = () => 1;
+  globalThis.document = {
+    createElement: (tag) => createMockElement(tag, stageRect),
+    createElementNS: (_ns, tag) => createMockElement(tag, stageRect),
+    querySelector: () => null,
+  };
+
+  try {
+    const listEl = createMockElement('div', stageRect);
+    const mgrTarget = createMockElement('span', stageRect);
+    const objStatus = createMockElement('span', stageRect);
+    dom.shaderManagerList = listEl;
+    dom.shaderManagerPopover = { hidden: false };
+    dom.shaderMgrTarget = mgrTarget;
+    dom.shaderObjectStatus = objStatus;
+    dom.shaderEditorPanel = null;
+    dom.shaderNodeStage = null;
+
+    sceneStore.userObjects = [];
+    sceneStore.shaders = [];
+    sceneStore.shaderCounter = 0;
+    sceneStore.sceneShaderId = null;
+    shaderEditor.activeShaderId = null;
+
+    const cube = new Mesh(new BoxGeometry(1, 1, 1), new StandardMaterial());
+    cube.name = 'Cubo';
+    const sphere = new Mesh(new BoxGeometry(1, 1, 1), new StandardMaterial());
+    sphere.name = 'Esfera';
+    sceneStore.userObjects.push(cube, sphere);
+    sceneStore.selected = cube;
+
+    const s1 = createShaderAsset({ name: 'Principled', templateId: 'principled' });
+    const s2 = createShaderAsset({ name: 'Lava', templateId: 'lava' });
+
+    // Entering shader mode on unshaded cube must NOT auto-attach any shader
+    setShaderModeLayout(true);
+    assert.equal(getObjectShaderId(cube), null);
+    assert.equal(formatSelectedShaderSummary(cube).text, 'Cubo · Sin shader');
+
+    // Put s1 on Cubo -> Cubo shows s1, row for s1 is green (.is-assigned)
+    assignShaderToObject(cube, s1.id);
+    shaderEditor.activeShaderId = s2.id;
+    renderShaderManagerList();
+
+    assert.equal(mgrTarget.textContent, 'Cubo · Shader: Principled');
+    assert.equal(objStatus.textContent, 'Cubo · Shader: Principled');
+    assert.equal(mgrTarget.classList.contains('is-assigned'), true);
+    assert.equal(listEl.children.length, 2);
+    assert.equal(listEl.children[0].classList.contains('is-assigned'), true);
+    assert.equal(listEl.children[1].classList.contains('is-assigned'), false);
+    assert.equal(listEl.children[1].classList.contains('is-active'), true);
+
+    // Open 3-dots on s1 (already on Cubo) -> Al objeto disabled, Quitar objeto enabled
+    const s1DotsBtn = listEl.children[0].children[0].children[1].children[3];
+    s1DotsBtn.dispatchMock('click', { stopPropagation() {} });
+    const findButtons = (node, out = []) => {
+      if (node.tagName === 'BUTTON') out.push(node);
+      for (const c of node.children || []) findButtons(c, out);
+      return out;
+    };
+    const s1Buttons = findButtons(listEl.children[0]);
+    const putObj1 = s1Buttons.find((b) => b.dataset?.shaderOpt === 'put-object');
+    const remObj1 = s1Buttons.find((b) => b.dataset?.shaderOpt === 'remove-object');
+    assert.equal(putObj1.disabled, true);
+    assert.equal(remObj1.disabled, false);
+
+    // Open 3-dots on s2 (NOT on Cubo) -> Al objeto enabled, Quitar objeto disabled; click Al objeto -> puts s2 on Cubo only
+    const s2DotsBtn = listEl.children[1].children[0].children[1].children[3];
+    s2DotsBtn.dispatchMock('click', { stopPropagation() {} });
+    const s2Buttons = findButtons(listEl.children[1]);
+    const putObj2 = s2Buttons.find((b) => b.dataset?.shaderOpt === 'put-object');
+    const remObj2 = s2Buttons.find((b) => b.dataset?.shaderOpt === 'remove-object');
+    assert.equal(putObj2.disabled, false);
+    assert.equal(remObj2.disabled, true);
+
+    putObj2.dispatchMock('click', { stopPropagation() {} });
+    assert.equal(getObjectShaderId(cube), s2.id);
+    assert.equal(getObjectShaderId(sphere), null);
+    assert.equal(isShaderAppliedToWholeScene(s2.id), false);
+    assert.equal(listEl.children[1].classList.contains('is-assigned'), true);
+
+    // Remove s2 from Cubo via Quitar objeto button -> Cubo reverts to Sin shader
+    const s2ButtonsAfter = findButtons(listEl.children[1]);
+    const remObj2After = s2ButtonsAfter.find((b) => b.dataset?.shaderOpt === 'remove-object');
+    assert.equal(remObj2After.disabled, false);
+    remObj2After.dispatchMock('click', { stopPropagation() {} });
+    assert.equal(getObjectShaderId(cube), null);
+    assert.equal(mgrTarget.textContent, 'Cubo · Sin shader');
+  } finally {
+    globalThis.document = prevDoc;
+    globalThis.requestAnimationFrame = prevRaf;
+    dom.shaderManagerList = prevDom.shaderManagerList;
+    dom.shaderManagerPopover = prevDom.shaderManagerPopover;
+    dom.shaderMgrTarget = prevDom.shaderMgrTarget;
+    dom.shaderObjectStatus = prevDom.shaderObjectStatus;
+    dom.shaderEditorPanel = prevDom.shaderEditorPanel;
+    dom.shaderNodeStage = prevDom.shaderNodeStage;
+    sceneStore.userObjects = prevObjects;
+    sceneStore.selected = prevSelected;
+    sceneStore.shaders = prevShaders;
+    sceneStore.shaderCounter = prevCounter;
+    sceneStore.sceneShaderId = prevSceneShaderId;
+    shaderEditor.activeShaderId = prevActiveId;
+    shaderEditor.active = prevActiveMode;
+  }
+});
+
 
 
 

@@ -24,6 +24,7 @@ import {
   ensureActiveShader,
   getObjectShaderId,
   getFirstMesh,
+  getSceneMeshCount,
   getShaderAssignedObjects,
   isShaderAppliedToWholeScene,
 } from './shader/shaderLibrary.js';
@@ -238,6 +239,50 @@ export function ensureShaderCanvas() {
   return _canvas;
 }
 
+export function formatSelectedShaderSummary(sel = sceneStore.selected) {
+  if (!sel) {
+    return { text: 'Sin objeto seleccionado', hasMesh: false, shaderId: null, shaderName: null, assigned: false };
+  }
+  const hasMesh = Boolean(getFirstMesh(sel));
+  const objName = sel.name || `#${sel.id}`;
+  if (!hasMesh) {
+    return { text: `${objName} · Sin malla`, hasMesh: false, shaderId: null, shaderName: null, assigned: false };
+  }
+  const shaderId = getObjectShaderId(sel);
+  if (shaderId) {
+    const asset = findShaderById(shaderId);
+    const shaderName = asset?.name || sel.getPrimaryMaterial?.()?.shaderName || 'Personalizado';
+    return {
+      text: `${objName} · Shader: ${shaderName}`,
+      hasMesh: true,
+      shaderId,
+      shaderName,
+      assigned: true,
+    };
+  }
+  return {
+    text: `${objName} · Sin shader`,
+    hasMesh: true,
+    shaderId: null,
+    shaderName: null,
+    assigned: false,
+  };
+}
+
+function updateSelectedShaderIndicators(sel = sceneStore.selected) {
+  const summary = formatSelectedShaderSummary(sel);
+  if (dom.shaderMgrTarget) {
+    dom.shaderMgrTarget.textContent = summary.text;
+    dom.shaderMgrTarget.classList.toggle('is-assigned', summary.assigned);
+  }
+  if (dom.shaderObjectStatus) {
+    dom.shaderObjectStatus.textContent = summary.text;
+    dom.shaderObjectStatus.classList.toggle('is-assigned', summary.assigned);
+    dom.shaderObjectStatus.title = summary.text;
+  }
+  return summary;
+}
+
 function updateShaderStatusUI(asset, compileRes = null) {
   if (!dom.shaderStatusBadge) return;
   if (!asset) {
@@ -338,14 +383,10 @@ export function renderShaderManagerList() {
   const shaders = listShaders();
   const activeId = shaderEditor.activeShaderId;
   const sel = sceneStore.selected;
-  const hasMeshSel = Boolean(getFirstMesh(sel));
-  const selShaderId = hasMeshSel ? getObjectShaderId(sel) : null;
-
-  if (dom.shaderMgrTarget) {
-    dom.shaderMgrTarget.textContent = hasMeshSel
-      ? `Objeto: ${sel.name || `#${sel.id}`}`
-      : (sel ? `${sel.name || 'Selección'} (sin malla)` : 'Sin objeto seleccionado');
-  }
+  const summary = updateSelectedShaderIndicators(sel);
+  const hasMeshSel = summary.hasMesh;
+  const selShaderId = summary.shaderId;
+  const sceneMeshCount = getSceneMeshCount();
 
   if (_openMoreShaderId && !findShaderById(_openMoreShaderId)) {
     _openMoreShaderId = null;
@@ -367,10 +408,15 @@ export function renderShaderManagerList() {
     const isActive = s.id === activeId;
     const isWholeScene = isShaderAppliedToWholeScene(s.id);
     const isAssignedToSel = Boolean(selShaderId && selShaderId === s.id);
+    const owners = getShaderAssignedObjects(s.id);
+    const ownersCount = owners.length;
     const isMoreOpen = _openMoreShaderId === s.id;
 
     const wrap = document.createElement('div');
-    wrap.className = 'shader-mgr-item-wrap' + (isActive ? ' is-active' : '');
+    wrap.className =
+      'shader-mgr-item-wrap' +
+      (isActive ? ' is-active' : '') +
+      (isAssignedToSel ? ' is-assigned' : '');
 
     const row = document.createElement('div');
     row.className = 'shader-mgr-item';
@@ -393,10 +439,17 @@ export function renderShaderManagerList() {
     nameSpan.textContent = s.name || 'Shader';
     nameRow.appendChild(nameSpan);
 
+    if (isAssignedToSel) {
+      const badge = document.createElement('span');
+      badge.className = 'shader-assigned-badge';
+      badge.textContent = 'Puesto';
+      nameRow.appendChild(badge);
+    }
+
     const nCount = s.graph?.nodes?.length || 0;
     const metaParts = [`${nCount} nodos`];
     if (isWholeScene) metaParts.push('Escena');
-    else if (isAssignedToSel) metaParts.push('En selección');
+    else if (ownersCount > 0) metaParts.push(`${ownersCount} obj`);
 
     const metaSpan = document.createElement('span');
     metaSpan.className = 'shader-mgr-item-meta';
@@ -478,66 +531,75 @@ export function renderShaderManagerList() {
       const sub = document.createElement('div');
       sub.className = 'shader-mgr-subopts';
 
-      const btnRow = document.createElement('div');
-      btnRow.className = 'shader-mgr-subopts-row';
+      const objRow = document.createElement('div');
+      objRow.className = 'shader-mgr-subopts-row is-two';
 
-      const objBtn = document.createElement('button');
-      objBtn.type = 'button';
-      objBtn.className =
-        'shader-mgr-opt-btn' +
-        (isAssignedToSel ? ' is-assigned' : '') +
-        (!hasMeshSel ? ' is-muted' : '');
-      objBtn.textContent = isAssignedToSel ? 'En objeto ✓' : 'Al objeto';
-      objBtn.title = isAssignedToSel
-        ? 'Desactivar este shader en el objeto seleccionado'
-        : 'Aplicar este shader al objeto seleccionado';
-      objBtn.addEventListener('click', (e) => {
+      const putObjBtn = document.createElement('button');
+      putObjBtn.type = 'button';
+      putObjBtn.className = 'shader-mgr-opt-btn' + (isAssignedToSel ? ' is-assigned' : '');
+      putObjBtn.dataset.shaderOpt = 'put-object';
+      putObjBtn.textContent = 'Al objeto';
+      putObjBtn.disabled = !hasMeshSel || isAssignedToSel;
+      putObjBtn.title = !hasMeshSel
+        ? 'Selecciona un objeto con malla'
+        : isAssignedToSel
+          ? 'Este shader ya está puesto en el objeto'
+          : 'Poner este shader solo al objeto seleccionado';
+      putObjBtn.addEventListener('click', (e) => {
         e.stopPropagation();
-        if (!sceneStore.selected || !getFirstMesh(sceneStore.selected)) {
-          setStatus('Selecciona un objeto con malla para aplicar el shader.', true);
-          return;
-        }
-        if (isAssignedToSel) {
-          const removed = removeShaderFromObject(sceneStore.selected, s.id);
-          if (removed > 0) {
-            syncShaderUI({ fit: false });
-            _callbacks.syncMaterialUI?.();
-            notifyProjectDirty();
-            setStatus(`"${s.name}" desactivado en ${sceneStore.selected.name || 'objeto'}`);
-          }
-          return;
-        }
+        if (putObjBtn.disabled || !sceneStore.selected || !getFirstMesh(sceneStore.selected)) return;
         const n = assignShaderToObject(sceneStore.selected, s.id);
         if (n > 0) {
           shaderEditor.activeShaderId = s.id;
           syncShaderUI({ fit: false });
           _callbacks.syncMaterialUI?.();
           notifyProjectDirty();
-          setStatus(`"${s.name}" aplicado a ${sceneStore.selected.name || 'objeto'}`);
-        } else {
-          setStatus('Selecciona un objeto con malla para aplicar el shader.', true);
+          setStatus(`"${s.name}" puesto en ${sceneStore.selected.name || 'objeto'}`);
         }
       });
 
-      const sceneBtn = document.createElement('button');
-      sceneBtn.type = 'button';
-      sceneBtn.className = 'shader-mgr-opt-btn' + (isWholeScene ? ' is-assigned' : '');
-      sceneBtn.textContent = isWholeScene ? 'En escena ✓' : 'A la escena';
-      sceneBtn.title = isWholeScene
-        ? 'Desactivar este shader de toda la escena'
-        : 'Aplicar este shader a todos los objetos de la escena';
-      sceneBtn.addEventListener('click', (e) => {
+      const removeObjBtn = document.createElement('button');
+      removeObjBtn.type = 'button';
+      removeObjBtn.className = 'shader-mgr-opt-btn is-danger-opt';
+      removeObjBtn.dataset.shaderOpt = 'remove-object';
+      removeObjBtn.textContent = 'Quitar objeto';
+      removeObjBtn.disabled = !hasMeshSel || !isAssignedToSel;
+      removeObjBtn.title = !hasMeshSel
+        ? 'Selecciona un objeto con malla'
+        : !isAssignedToSel
+          ? 'El objeto seleccionado no tiene puesto este shader'
+          : 'Quitar este shader del objeto seleccionado';
+      removeObjBtn.addEventListener('click', (e) => {
         e.stopPropagation();
-        if (isWholeScene) {
-          const removed = removeShaderFromScene(s.id);
-          if (removed > 0) {
-            syncShaderUI({ fit: false });
-            _callbacks.syncMaterialUI?.();
-            notifyProjectDirty();
-            setStatus(`"${s.name}" desactivado de la escena`);
-          }
-          return;
+        if (removeObjBtn.disabled || !sceneStore.selected) return;
+        const removed = removeShaderFromObject(sceneStore.selected, s.id);
+        if (removed > 0) {
+          syncShaderUI({ fit: false });
+          _callbacks.syncMaterialUI?.();
+          notifyProjectDirty();
+          setStatus(`"${s.name}" quitado de ${sceneStore.selected.name || 'objeto'}`);
         }
+      });
+
+      objRow.append(putObjBtn, removeObjBtn);
+
+      const sceneRow = document.createElement('div');
+      sceneRow.className = 'shader-mgr-subopts-row';
+
+      const putSceneBtn = document.createElement('button');
+      putSceneBtn.type = 'button';
+      putSceneBtn.className = 'shader-mgr-opt-btn' + (isWholeScene ? ' is-assigned' : '');
+      putSceneBtn.dataset.shaderOpt = 'put-scene';
+      putSceneBtn.textContent = 'A la escena';
+      putSceneBtn.disabled = sceneMeshCount === 0 || isWholeScene;
+      putSceneBtn.title = sceneMeshCount === 0
+        ? 'No hay mallas en la escena'
+        : isWholeScene
+          ? 'Este shader ya está aplicado a toda la escena'
+          : 'Aplicar este shader a todos los objetos de la escena';
+      putSceneBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (putSceneBtn.disabled) return;
         const n = assignShaderToScene(s.id);
         if (n > 0) {
           shaderEditor.activeShaderId = s.id;
@@ -545,8 +607,27 @@ export function renderShaderManagerList() {
           _callbacks.syncMaterialUI?.();
           notifyProjectDirty();
           setStatus(`"${s.name}" aplicado a toda la escena (${n} mallas)`);
-        } else {
-          setStatus('No hay mallas en la escena.', true);
+        }
+      });
+
+      const removeSceneBtn = document.createElement('button');
+      removeSceneBtn.type = 'button';
+      removeSceneBtn.className = 'shader-mgr-opt-btn is-danger-opt';
+      removeSceneBtn.dataset.shaderOpt = 'remove-scene';
+      removeSceneBtn.textContent = 'Quitar escena';
+      removeSceneBtn.disabled = sceneMeshCount === 0 || ownersCount === 0;
+      removeSceneBtn.title = ownersCount === 0
+        ? 'Ningún objeto de la escena usa este shader'
+        : 'Quitar este shader de toda la escena';
+      removeSceneBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (removeSceneBtn.disabled) return;
+        const removed = removeShaderFromScene(s.id);
+        if (removed > 0) {
+          syncShaderUI({ fit: false });
+          _callbacks.syncMaterialUI?.();
+          notifyProjectDirty();
+          setStatus(`"${s.name}" quitado de la escena`);
         }
       });
 
@@ -565,8 +646,8 @@ export function renderShaderManagerList() {
         renderShaderManagerList();
       });
 
-      btnRow.append(objBtn, sceneBtn, infoBtn);
-      sub.appendChild(btnRow);
+      sceneRow.append(putSceneBtn, removeSceneBtn, infoBtn);
+      sub.append(objRow, sceneRow);
 
       if (isInfoOpen) {
         sub.appendChild(buildShaderInfoBox(s, { isWholeScene }));
@@ -588,10 +669,12 @@ export function syncShaderUI({ fit = false } = {}) {
     shaderEditor.activeShaderId = active.id;
   }
 
+  updateSelectedShaderIndicators();
+
   if (dom.shaderActiveLabel) {
     dom.shaderActiveLabel.textContent = active ? active.name : 'Sin shader';
     dom.shaderActiveLabel.title = active
-      ? `Shader activo: ${active.name} (toca para abrir lista)`
+      ? `Shader en edición: ${active.name} (toca para abrir lista)`
       : 'Abrir menú de shaders';
   }
 
@@ -616,14 +699,17 @@ export function setShaderModeLayout(active) {
   syncShaderSplitLayout();
 
   if (shaderEditor.active) {
-    const prevCount = sceneStore.shaders.length;
-    const prevObjShaderId = sceneStore.selected ? getObjectShaderId(sceneStore.selected) : null;
-    const asset = ensureActiveShader({ forObject: sceneStore.selected });
-    shaderEditor.activeShaderId = asset?.id || null;
-    const afterObjShaderId = sceneStore.selected ? getObjectShaderId(sceneStore.selected) : null;
-    if (sceneStore.shaders.length !== prevCount || prevObjShaderId !== afterObjShaderId) {
-      _callbacks.syncMaterialUI?.();
-      notifyProjectDirty();
+    const objShaderId = sceneStore.selected ? getObjectShaderId(sceneStore.selected) : null;
+    if (objShaderId && findShaderById(objShaderId)) {
+      shaderEditor.activeShaderId = objShaderId;
+    } else if (!shaderEditor.activeShaderId || !findShaderById(shaderEditor.activeShaderId)) {
+      if (sceneStore.shaders.length > 0) {
+        shaderEditor.activeShaderId = sceneStore.shaders[0].id;
+      } else {
+        const asset = createShaderAsset({ name: 'Shader 1', templateId: 'principled' });
+        shaderEditor.activeShaderId = asset.id;
+        notifyProjectDirty();
+      }
     }
     syncShaderUI({ fit: true });
     if (!lighting.neutralMode && !hasAnyActiveSceneLight() && !viewport.scene?.environment) {

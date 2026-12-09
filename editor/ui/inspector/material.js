@@ -10,10 +10,14 @@ import { markFilePickerOpen, setFileImportBusy } from '../pwa.js';
 import { closeAllPopovers } from '../popovers.js';
 import {
   listShaders,
+  findShaderById,
   assignShaderToObject,
+  removeShaderFromObject,
   assignShaderToScene,
   convertObjectToNodeShader,
   getObjectShaderId,
+  getSceneMeshCount,
+  isShaderAppliedToWholeScene,
 } from '../../shader/shaderLibrary.js';
 import { openShaderEditorForObject, syncShaderUI } from '../../shaderController.js';
 
@@ -69,6 +73,28 @@ export function syncMaterialPbrMapsUI(mat) {
     if (chip) chip.classList.toggle('has-map', active);
     if (stateEl) stateEl.textContent = directTex ? 'OK' : packedOrm ? 'ORM' : '—';
     if (clearBtn) clearBtn.hidden = !directTex;
+  }
+}
+
+export function syncNodeShaderStatusUI(mat) {
+  const isNode = Boolean(mat?.isNodeShaderMaterial);
+  const sid = isNode ? (mat.shaderId || getObjectShaderId(sceneStore.selected) || '') : '';
+  const asset = sid ? findShaderById(sid) : null;
+  const shaderName = asset?.name || mat?.shaderName || mat?.name || 'Personalizado';
+
+  if (dom.matNodeStatusBar) {
+    dom.matNodeStatusBar.classList.toggle('is-assigned', isNode);
+  }
+  if (dom.matNodeStatusText) {
+    dom.matNodeStatusText.textContent = isNode ? `Shader: ${shaderName}` : 'Sin shader';
+  }
+  if (dom.btnMatRemoveShader) {
+    dom.btnMatRemoveShader.disabled = !isNode;
+  }
+  if (dom.btnMatApplyShaderScene) {
+    const activeSid = sid || dom.matNodeShaderSelect?.value || '';
+    dom.btnMatApplyShaderScene.disabled =
+      !activeSid || isShaderAppliedToWholeScene(activeSid) || getSceneMeshCount() === 0;
   }
 }
 
@@ -215,6 +241,7 @@ export function syncAnimatedMaterialControls(mat) {
       dom.matNodeShaderSelect.value = sid;
     }
   }
+  syncNodeShaderStatusUI(mat);
 }
 
 export function syncMaterialInspectorControls(mat) {
@@ -321,6 +348,7 @@ export function syncMaterialInspectorControls(mat) {
       }
     }
   }
+  syncNodeShaderStatusUI(mat);
 }
 
 export function bindMaterialInspectorControls({ onSyncSelectedUI } = {}) {
@@ -355,6 +383,27 @@ export function bindMaterialInspectorControls({ onSyncSelectedUI } = {}) {
     if (!target) return;
     closeAllPopovers();
     openShaderEditorForObject(target);
+  });
+
+  dom.btnMatRemoveShader?.addEventListener('click', () => {
+    const target = sceneStore.selected;
+    if (!target) return;
+    const sid = getObjectShaderId(target);
+    let removed = 0;
+    if (sid) {
+      removed = removeShaderFromObject(target, sid);
+    } else {
+      const mat = target.getPrimaryMaterial?.();
+      if (mat?.isNodeShaderMaterial) {
+        applyMaterialType(target, 'standard');
+        removed = 1;
+      }
+    }
+    if (removed > 0) {
+      onSyncSelectedUI?.();
+      syncShaderUI?.({ fit: false });
+      setStatus(`Shader quitado de ${target.name || 'objeto'}.`);
+    }
   });
 
   dom.btnMatApplyShaderScene?.addEventListener('click', () => {

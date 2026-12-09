@@ -442,6 +442,18 @@ html.is-mobile-landscape-90 .shader-editor-panel {
   color: var(--accent-ink);
 }
 
+.shader-obj-pill {
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.shader-obj-pill.is-assigned {
+  background: rgba(34, 197, 94, 0.16);
+  border-color: rgba(34, 197, 94, 0.48);
+  color: #86efac;
+}
+
 /* En teléfonos, pantallas angostas y horizontal compacto: ajuste con flex-wrap para que ningún botón se salga */
 @media (max-width: 960px) {
   .shader-topbar,
@@ -608,10 +620,15 @@ html.is-mobile-landscape-90 .shader-restore-pill {
 
 .shader-mgr-target {
   font-size: 10.5px;
-  color: var(--accent-ink);
+  color: var(--text-dim);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.shader-mgr-target.is-assigned {
+  color: #86efac;
+  font-weight: 600;
 }
 
 .shader-mgr-head-actions {
@@ -646,6 +663,28 @@ html.is-mobile-landscape-90 .shader-restore-pill {
 .shader-mgr-item-wrap.is-active {
   background: var(--accent-soft);
   border-color: var(--accent-border);
+}
+
+.shader-mgr-item-wrap.is-assigned,
+.shader-mgr-item-wrap.is-active.is-assigned {
+  background: rgba(34, 197, 94, 0.14);
+  border-color: rgba(34, 197, 94, 0.55);
+}
+
+.shader-mgr-item-wrap.is-assigned .shader-mgr-item-name {
+  color: #86efac;
+}
+
+.shader-assigned-badge {
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 1.25;
+  background: rgba(34, 197, 94, 0.22);
+  border: 1px solid rgba(34, 197, 94, 0.45);
+  color: #86efac;
+  flex-shrink: 0;
 }
 
 .shader-mgr-item {
@@ -759,6 +798,10 @@ html.is-mobile-landscape-90 .shader-restore-pill {
   gap: 5px;
 }
 
+.shader-mgr-subopts-row.is-two {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
 .shader-mgr-opt-btn {
   height: 26px;
   padding: 0 8px;
@@ -773,16 +816,27 @@ html.is-mobile-landscape-90 .shader-restore-pill {
   transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
 }
 
-.shader-mgr-opt-btn:hover {
+.shader-mgr-opt-btn:hover:not(:disabled) {
   background: var(--accent-soft);
   border-color: var(--accent-border);
   color: var(--accent-ink);
+}
+
+.shader-mgr-opt-btn.is-danger-opt:hover:not(:disabled) {
+  background: rgba(239, 68, 68, 0.18);
+  border-color: rgba(239, 68, 68, 0.48);
+  color: #fca5a5;
 }
 
 .shader-mgr-opt-btn.is-assigned {
   background: rgba(34, 197, 94, 0.18);
   border-color: rgba(34, 197, 94, 0.45);
   color: #86efac;
+}
+
+.shader-mgr-opt-btn:disabled {
+  opacity: 0.36;
+  cursor: not-allowed;
 }
 
 .shader-mgr-opt-btn.is-muted {
@@ -1520,6 +1574,42 @@ html.is-mobile-landscape-90 .shader-restore-pill {
 }
 
 /* Inspector material personalizado */
+.mat-node-status-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  margin-bottom: 6px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.mat-node-status-bar.is-assigned {
+  border-color: rgba(34, 197, 94, 0.48);
+  background: rgba(34, 197, 94, 0.14);
+}
+
+.mat-node-status-text {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mat-node-status-bar.is-assigned .mat-node-status-text {
+  color: #86efac;
+}
+
+.mat-node-status-bar .mini-btn:disabled,
+.node-shader-box .action-btn:disabled {
+  opacity: 0.36;
+  cursor: not-allowed;
+}
+
 .node-shader-box {
   display: flex;
   flex-direction: column;

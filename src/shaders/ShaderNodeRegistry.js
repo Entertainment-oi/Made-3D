@@ -594,11 +594,17 @@ export const SHADER_TEMPLATES = [
           interpolation: 'linear',
           stops: [
             { pos: 0.0, color: '#fef08a' },
-            { pos: 0.38, color: '#f97316' },
-            { pos: 0.7, color: '#991b1b' },
-            { pos: 1.0, color: '#18181b' },
+            { pos: 0.22, color: '#f97316' },
+            { pos: 0.36, color: '#991b1b' },
+            { pos: 0.48, color: '#18181b' },
           ],
         },
+      });
+      const nBump = createShaderNodeInstance('bump', {
+        id: 'bmp',
+        x: 860,
+        y: 300,
+        inputValues: { strength: 0.55 },
       });
       const nPbr = createShaderNodeInstance('principled', {
         id: 'pbr',
@@ -608,7 +614,7 @@ export const SHADER_TEMPLATES = [
       });
       const nOut = createShaderNodeInstance('material_output', { id: 'out', x: 1380, y: 140 });
       return makeGraph(
-        [nTime, nCoord, nComb, nMap, nVor, nRamp, nPbr, nOut],
+        [nTime, nCoord, nComb, nMap, nVor, nRamp, nBump, nPbr, nOut],
         [
           { id: 'l1', fromNode: 't', fromSocket: 'value', toNode: 'off', toSocket: 'y' },
           { id: 'l2', fromNode: 'tc', fromSocket: 'position', toNode: 'map', toSocket: 'vector' },
@@ -617,7 +623,9 @@ export const SHADER_TEMPLATES = [
           { id: 'l5', fromNode: 'vor', fromSocket: 'distance', toNode: 'cr', toSocket: 'fac' },
           { id: 'l6', fromNode: 'cr', fromSocket: 'color', toNode: 'pbr', toSocket: 'baseColor' },
           { id: 'l7', fromNode: 'cr', fromSocket: 'color', toNode: 'pbr', toSocket: 'emission' },
-          { id: 'l8', fromNode: 'pbr', fromSocket: 'shader', toNode: 'out', toSocket: 'surface' },
+          { id: 'l8', fromNode: 'vor', fromSocket: 'distance', toNode: 'bmp', toSocket: 'height' },
+          { id: 'l9', fromNode: 'bmp', fromSocket: 'normal', toNode: 'pbr', toSocket: 'normal' },
+          { id: 'l10', fromNode: 'pbr', fromSocket: 'shader', toNode: 'out', toSocket: 'surface' },
         ]
       );
     },

@@ -312,6 +312,9 @@ export const dom = {
   textSpacingVal: el('text-spacing-val'),
 
   materialGroup: el('material-group'),
+  matNodeStatusBar: el('mat-node-status-bar'),
+  matNodeStatusText: el('mat-node-status-text'),
+  btnMatRemoveShader: el('btn-mat-remove-shader'),
   matShaderType: el('mat-shader-type'),
   matColor: el('mat-color'),
   matTexturePreset: el('mat-texture-preset'),
@@ -397,6 +400,7 @@ export const dom = {
   btnShaderZoomOut: el('btn-shader-zoom-out'),
   btnShaderFit: el('btn-shader-fit'),
   btnShaderZoomIn: el('btn-shader-zoom-in'),
+  shaderObjectStatus: el('shader-object-status'),
   shaderStatusBadge: el('shader-status-badge'),
   btnShaderCode: el('btn-shader-code'),
   shaderNodeStage: el('shader-node-stage'),

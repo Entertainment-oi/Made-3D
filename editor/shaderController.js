@@ -1,3 +1,4 @@
+import { clientToLocalPoint } from '../made3d.module.js';
 import { dom, setStatus } from './dom.js';
 import { viewport, sceneStore, shaderEditor, lighting } from './store.js';
 import {
@@ -50,6 +51,81 @@ export function registerShaderCallbacks({ syncMaterialUI = null, syncPopoverMode
 
 function getWorkspaceEl() {
   return dom.shaderEditorPanel?.parentElement || document.querySelector('.workspace');
+}
+
+function clampSplitRatio(val) {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return 0.38;
+  return Math.max(0.22, Math.min(0.72, n));
+}
+
+function scheduleLayoutRefresh({ fit = false } = {}) {
+  requestAnimationFrame(() => {
+    resizeRenderer();
+    if (fit) {
+      _canvas?.fitView({ keepAutoFit: true });
+    } else {
+      _canvas?._renderWires();
+    }
+  });
+}
+
+export function syncShaderSplitLayout() {
+  const ws = getWorkspaceEl();
+  const active = Boolean(shaderEditor.active);
+  if (shaderEditor.previewCollapsed && shaderEditor.panelCollapsed) {
+    shaderEditor.panelCollapsed = false;
+  }
+  const previewCollapsed = active && Boolean(shaderEditor.previewCollapsed);
+  const panelCollapsed = active && Boolean(shaderEditor.panelCollapsed);
+  const swapSides = active && Boolean(shaderEditor.swapSides);
+  shaderEditor.splitRatio = clampSplitRatio(shaderEditor.splitRatio);
+
+  if (ws) {
+    ws.classList.toggle('is-shader-mode', active);
+    ws.classList.toggle('is-shader-swapped', swapSides);
+    ws.classList.toggle('is-shader-preview-collapsed', previewCollapsed);
+    ws.classList.toggle('is-shader-panel-collapsed', panelCollapsed);
+    if (active) {
+      ws.style.setProperty('--shader-preview-basis', `${(shaderEditor.splitRatio * 100).toFixed(2)}%`);
+    } else {
+      ws.style.removeProperty('--shader-preview-basis');
+    }
+  }
+
+  if (dom.viewportWrap) {
+    dom.viewportWrap.classList.toggle('is-shader-preview', active);
+    dom.viewportWrap.classList.toggle('is-shader-preview-collapsed', previewCollapsed);
+  }
+  if (dom.shaderEditorPanel) {
+    dom.shaderEditorPanel.hidden = !active;
+  }
+  if (dom.shaderSplitResizer) {
+    dom.shaderSplitResizer.hidden = !active || previewCollapsed || panelCollapsed;
+  }
+  if (dom.btnShaderRestorePreview) {
+    dom.btnShaderRestorePreview.hidden = !previewCollapsed;
+  }
+  if (dom.btnShaderRestorePanel) {
+    dom.btnShaderRestorePanel.hidden = !panelCollapsed;
+  }
+  if (dom.btnShaderTogglePreview) {
+    dom.btnShaderTogglePreview.classList.toggle('is-active', !shaderEditor.previewCollapsed);
+    dom.btnShaderTogglePreview.textContent = '3D';
+    dom.btnShaderTogglePreview.title = shaderEditor.previewCollapsed ? 'Volver a mostrar vista 3D' : 'Ocultar vista 3D';
+  }
+  if (dom.btnShaderSwapSides) {
+    dom.btnShaderSwapSides.classList.toggle('is-active', Boolean(shaderEditor.swapSides));
+    dom.btnShaderSwapSides.title = shaderEditor.swapSides
+      ? 'Volver paneles a su lado original'
+      : 'Intercambiar lado de la vista 3D y nodos';
+  }
+  if (dom.btnShaderTogglePanel) {
+    dom.btnShaderTogglePanel.classList.toggle('is-active', !shaderEditor.panelCollapsed);
+    dom.btnShaderTogglePanel.title = shaderEditor.panelCollapsed
+      ? 'Volver al editor de nodos'
+      : 'Ocultar panel de nodos para ver 3D completo';
+  }
 }
 
 function syncShaderUndoRedoButtons() {
@@ -221,33 +297,16 @@ export function syncShaderUI({ fit = false } = {}) {
 
 export function setShaderModeLayout(active) {
   shaderEditor.active = Boolean(active);
-  const ws = getWorkspaceEl();
-  if (ws) ws.classList.toggle('is-shader-mode', shaderEditor.active);
-  if (dom.shaderEditorPanel) dom.shaderEditorPanel.hidden = !shaderEditor.active;
-  if (dom.viewportWrap) {
-    dom.viewportWrap.classList.toggle('is-shader-preview', shaderEditor.active);
-    dom.viewportWrap.classList.toggle('is-shader-preview-collapsed', shaderEditor.active && shaderEditor.previewCollapsed);
-  }
-  if (ws) {
-    ws.classList.toggle('is-shader-preview-collapsed', shaderEditor.active && shaderEditor.previewCollapsed);
-  }
+  syncShaderSplitLayout();
 
   if (shaderEditor.active) {
     const asset = ensureActiveShader({ forObject: sceneStore.selected });
     shaderEditor.activeShaderId = asset?.id || null;
-    if (dom.btnShaderTogglePreview) {
-      dom.btnShaderTogglePreview.classList.toggle('is-active', !shaderEditor.previewCollapsed);
-      dom.btnShaderTogglePreview.textContent = '3D';
-      dom.btnShaderTogglePreview.title = shaderEditor.previewCollapsed ? 'Mostrar vista 3D' : 'Ocultar vista 3D';
-    }
     syncShaderUI({ fit: true });
     if (!lighting.neutralMode && !hasAnyActiveSceneLight() && !viewport.scene?.environment) {
       setStatus('Modo neutro apagado y sin luces: activa Modo neutro o el Sol para iluminar la escena.');
     }
-    requestAnimationFrame(() => {
-      resizeRenderer();
-      _canvas?.fitView();
-    });
+    scheduleLayoutRefresh({ fit: true });
   } else {
     closeShaderPopovers();
     closeShaderCodeModal();
@@ -293,9 +352,23 @@ export function openShaderEditorForObject(obj = sceneStore.selected, { templateI
   _callbacks.syncMaterialUI?.();
 }
 
+function resetPopoverPosition(pop) {
+  if (!pop) return;
+  pop.style.left = '';
+  pop.style.top = '';
+  pop.style.right = '';
+  pop.style.bottom = '';
+}
+
 function closeShaderPopovers() {
-  if (dom.popShaderAddNode) dom.popShaderAddNode.hidden = true;
-  if (dom.popShaderTemplates) dom.popShaderTemplates.hidden = true;
+  if (dom.popShaderAddNode) {
+    dom.popShaderAddNode.hidden = true;
+    resetPopoverPosition(dom.popShaderAddNode);
+  }
+  if (dom.popShaderTemplates) {
+    dom.popShaderTemplates.hidden = true;
+    resetPopoverPosition(dom.popShaderTemplates);
+  }
   dom.btnShaderAddNode?.classList.remove('is-active');
   dom.btnShaderTemplates?.classList.remove('is-active');
 }
@@ -521,19 +594,148 @@ export function bindShaderController() {
     _canvas?.fitView();
   });
 
-  dom.btnShaderTogglePreview?.addEventListener('click', () => {
+  const togglePreviewPanel = () => {
     shaderEditor.previewCollapsed = !shaderEditor.previewCollapsed;
-    const ws = getWorkspaceEl();
-    if (ws) ws.classList.toggle('is-shader-preview-collapsed', shaderEditor.previewCollapsed);
-    if (dom.viewportWrap) dom.viewportWrap.classList.toggle('is-shader-preview-collapsed', shaderEditor.previewCollapsed);
-    dom.btnShaderTogglePreview.classList.toggle('is-active', !shaderEditor.previewCollapsed);
-    dom.btnShaderTogglePreview.textContent = '3D';
-    dom.btnShaderTogglePreview.title = shaderEditor.previewCollapsed ? 'Mostrar vista 3D' : 'Ocultar vista 3D';
-    requestAnimationFrame(() => {
-      resizeRenderer();
-      _canvas?.fitView();
-    });
+    if (shaderEditor.previewCollapsed) shaderEditor.panelCollapsed = false;
+    syncShaderSplitLayout();
+    scheduleLayoutRefresh({ fit: false });
+  };
+
+  dom.btnShaderTogglePreview?.addEventListener('click', togglePreviewPanel);
+  dom.btnShaderRestorePreview?.addEventListener('click', () => {
+    shaderEditor.previewCollapsed = false;
+    syncShaderSplitLayout();
+    scheduleLayoutRefresh({ fit: false });
   });
+
+  dom.btnShaderTogglePanel?.addEventListener('click', () => {
+    shaderEditor.panelCollapsed = !shaderEditor.panelCollapsed;
+    if (shaderEditor.panelCollapsed) {
+      shaderEditor.previewCollapsed = false;
+      closeShaderPopovers();
+    }
+    syncShaderSplitLayout();
+    scheduleLayoutRefresh({ fit: false });
+  });
+
+  dom.btnShaderRestorePanel?.addEventListener('click', () => {
+    shaderEditor.panelCollapsed = false;
+    syncShaderSplitLayout();
+    scheduleLayoutRefresh({ fit: false });
+  });
+
+  dom.btnShaderSwapSides?.addEventListener('click', () => {
+    shaderEditor.swapSides = !shaderEditor.swapSides;
+    syncShaderSplitLayout();
+    scheduleLayoutRefresh({ fit: false });
+  });
+
+  // Divisor arrastrable entre 3D y Nodos (ratón y táctil, incluso con rotación 90°)
+  if (dom.shaderSplitResizer) {
+    let splitDrag = null;
+    dom.shaderSplitResizer.addEventListener('pointerdown', (e) => {
+      if (e.button && e.button !== 0) return;
+      const ws = getWorkspaceEl();
+      if (!ws || !shaderEditor.active) return;
+      e.preventDefault();
+      e.stopPropagation();
+      ws.classList.add('is-resizing');
+      splitDrag = { pointerId: e.pointerId };
+      try { dom.shaderSplitResizer.setPointerCapture(e.pointerId); } catch (_) {}
+    });
+
+    dom.shaderSplitResizer.addEventListener('pointermove', (e) => {
+      if (!splitDrag || splitDrag.pointerId !== e.pointerId) return;
+      const ws = getWorkspaceEl();
+      if (!ws) return;
+      const w = ws.clientWidth || 1;
+      const h = ws.clientHeight || 1;
+      const [lx, ly] = clientToLocalPoint(ws, e, w, h);
+      const isCol = typeof getComputedStyle === 'function'
+        ? getComputedStyle(ws).flexDirection.startsWith('column')
+        : false;
+      const rawFrac = isCol ? ly / h : lx / w;
+      if (!Number.isFinite(rawFrac)) return;
+      const previewFrac = shaderEditor.swapSides ? 1 - rawFrac : rawFrac;
+      shaderEditor.splitRatio = clampSplitRatio(previewFrac);
+      ws.style.setProperty('--shader-preview-basis', `${(shaderEditor.splitRatio * 100).toFixed(2)}%`);
+      resizeRenderer();
+      _canvas?._renderWires();
+    });
+
+    const endSplitDrag = (e) => {
+      if (!splitDrag || splitDrag.pointerId !== e.pointerId) return;
+      splitDrag = null;
+      getWorkspaceEl()?.classList.remove('is-resizing');
+      try { dom.shaderSplitResizer.releasePointerCapture(e.pointerId); } catch (_) {}
+      scheduleLayoutRefresh({ fit: false });
+    };
+    dom.shaderSplitResizer.addEventListener('pointerup', endSplitDrag);
+    dom.shaderSplitResizer.addEventListener('pointercancel', endSplitDrag);
+  }
+
+  dom.viewportWrap?.addEventListener('transitionend', (e) => {
+    if (!shaderEditor.active || e.target !== dom.viewportWrap) return;
+    if (e.propertyName === 'flex-basis' || e.propertyName === 'width' || e.propertyName === 'height') {
+      resizeRenderer();
+      _canvas?._renderWires();
+    }
+  });
+
+  // Popovers (+ Nodo / Plantillas) arrastrables y con botón de cierre
+  const stageWrap = dom.shaderNodeStage?.parentElement;
+  for (const pop of [dom.popShaderAddNode, dom.popShaderTemplates]) {
+    if (!pop) continue;
+    const closeBtn = pop.querySelector('.sn-popover-close');
+    closeBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      closeShaderPopovers();
+    });
+    const head = pop.querySelector('.sn-popover-head');
+    if (head && stageWrap) {
+      let popDrag = null;
+      head.addEventListener('pointerdown', (e) => {
+        if (e.target.closest('.sn-popover-close')) return;
+        if (e.button && e.button !== 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const wrapW = stageWrap.clientWidth || 1;
+        const wrapH = stageWrap.clientHeight || 1;
+        const [lx, ly] = clientToLocalPoint(stageWrap, e, wrapW, wrapH);
+        popDrag = {
+          pointerId: e.pointerId,
+          startX: lx,
+          startY: ly,
+          origLeft: pop.offsetLeft,
+          origTop: pop.offsetTop,
+        };
+        pop.style.right = 'auto';
+        pop.style.left = `${popDrag.origLeft}px`;
+        pop.style.top = `${popDrag.origTop}px`;
+        try { head.setPointerCapture(e.pointerId); } catch (_) {}
+      });
+      head.addEventListener('pointermove', (e) => {
+        if (!popDrag || popDrag.pointerId !== e.pointerId) return;
+        const wrapW = stageWrap.clientWidth || 1;
+        const wrapH = stageWrap.clientHeight || 1;
+        const [lx, ly] = clientToLocalPoint(stageWrap, e, wrapW, wrapH);
+        const maxLeft = Math.max(4, wrapW - pop.offsetWidth - 4);
+        const maxTop = Math.max(4, wrapH - pop.offsetHeight - 4);
+        const nextLeft = Math.max(4, Math.min(maxLeft, popDrag.origLeft + (lx - popDrag.startX)));
+        const nextTop = Math.max(4, Math.min(maxTop, popDrag.origTop + (ly - popDrag.startY)));
+        pop.style.left = `${Math.round(nextLeft)}px`;
+        pop.style.top = `${Math.round(nextTop)}px`;
+      });
+      const endPopDrag = (e) => {
+        if (!popDrag || popDrag.pointerId !== e.pointerId) return;
+        popDrag = null;
+        try { head.releasePointerCapture(e.pointerId); } catch (_) {}
+      };
+      head.addEventListener('pointerup', endPopDrag);
+      head.addEventListener('pointercancel', endPopDrag);
+      head.addEventListener('dblclick', () => resetPopoverPosition(pop));
+    }
+  }
 
   dom.btnShaderCode?.addEventListener('click', () => {
     closeShaderPopovers();

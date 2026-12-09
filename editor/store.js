@@ -121,6 +121,8 @@ export const shaderEditor = {
   active: false,
   activeShaderId: null,
   previewCollapsed: false,
+  panelCollapsed: false,
+  swapSides: false,
   splitRatio: 0.38,
   pendingSocket: null,
 };

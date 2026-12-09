@@ -448,6 +448,8 @@
 
           <div id="gizmo-readout" class="gizmo-readout" hidden></div>
 
+          <button type="button" id="btn-shader-restore-panel" class="shader-restore-pill is-restore-nodes" title="Volver a mostrar editor de nodos" hidden>⇄ Volver Nodos</button>
+
           <!-- Mini-submenu contextual (mantener presionado el visor) -->
           <div id="viewport-context-menu" class="vp-context-menu" role="menu" aria-label="Opciones rápidas del visor" hidden>
             <div class="vp-ctx-head">
@@ -2084,6 +2086,10 @@
           </aside>
         </section>
 
+        <div id="shader-split-resizer" class="shader-split-resizer" role="separator" aria-label="Redimensionar paneles del editor de shaders" hidden>
+          <span class="shader-split-grip" aria-hidden="true"></span>
+        </div>
+
         <!-- Editor visual de Shaders por nodos (derecha en horizontal, abajo en vertical) -->
         <section id="shader-editor-panel" class="shader-editor-panel" aria-label="Editor de Shaders por nodos" hidden>
           <div class="shader-topbar">
@@ -2098,6 +2104,8 @@
               <button type="button" id="btn-shader-apply-obj" class="shader-btn" title="Asignar shader al objeto seleccionado">Al objeto</button>
               <button type="button" id="btn-shader-apply-scene" class="shader-btn" title="Aplicar shader a toda la escena">A escena</button>
               <button type="button" id="btn-shader-toggle-preview" class="shader-btn is-active" title="Mostrar u ocultar vista previa 3D">3D</button>
+              <button type="button" id="btn-shader-swap-sides" class="shader-btn" title="Intercambiar lado de la vista 3D y nodos">⇄ Mover</button>
+              <button type="button" id="btn-shader-toggle-panel" class="shader-btn is-active" title="Ocultar editor de nodos para ver 3D completo">Nodos</button>
               <button type="button" id="btn-shader-exit" class="shader-btn" title="Volver al modo General">Salir</button>
             </div>
           </div>
@@ -2124,13 +2132,22 @@
           <div class="sn-stage-wrap">
             <div id="shader-node-stage" class="sn-stage" aria-label="Lienzo de nodos de shader"></div>
 
+            <button type="button" id="btn-shader-restore-preview" class="shader-restore-pill is-restore-3d" title="Volver a mostrar vista previa 3D" hidden>⇄ Volver 3D</button>
+
             <div id="pop-shader-add-node" class="sn-popover" hidden>
+              <div class="sn-popover-head" data-drag-popover="add-node" title="Arrastra para mover este panel">
+                <span class="sn-popover-drag-title">Añadir nodo</span>
+                <button type="button" class="sn-popover-close" aria-label="Cerrar panel">×</button>
+              </div>
               <input type="search" id="shader-add-search" class="sn-picker-search" placeholder="Buscar nodo (Ruido, Fresnel, Ondas...)" />
               <div id="shader-add-node-list" class="sn-picker-scroll"></div>
             </div>
 
             <div id="pop-shader-templates" class="sn-popover sn-popover-right" hidden>
-              <div class="sn-picker-title" style="--cat-col: var(--accent)">Plantillas listas</div>
+              <div class="sn-popover-head" data-drag-popover="templates" title="Arrastra para mover este panel">
+                <span class="sn-popover-drag-title">Plantillas listas</span>
+                <button type="button" class="sn-popover-close" aria-label="Cerrar panel">×</button>
+              </div>
               <div id="shader-templates-list" class="sn-picker-scroll"></div>
             </div>
           </div>

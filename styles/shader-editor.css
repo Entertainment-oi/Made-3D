@@ -6,10 +6,16 @@
   display: flex;
   flex-direction: row;
   align-items: stretch;
+  min-width: 0;
+  min-height: 0;
+}
+
+.workspace.is-shader-mode.is-shader-swapped {
+  flex-direction: row-reverse;
 }
 
 .workspace.is-shader-mode .viewport-wrap {
-  flex: 0 0 38%;
+  flex: 0 0 var(--shader-preview-basis, 38%);
   width: auto;
   height: auto;
   min-width: 0;
@@ -18,14 +24,123 @@
   transition: flex-basis 180ms var(--ease-out), opacity 150ms ease;
 }
 
+.workspace.is-shader-mode.is-shader-swapped .viewport-wrap {
+  border-right: none;
+  border-left: 1px solid var(--border-strong);
+}
+
+.workspace.is-shader-mode.is-resizing .viewport-wrap,
+.workspace.is-shader-mode.is-resizing .shader-editor-panel {
+  transition: none !important;
+}
+
 .workspace.is-shader-mode.is-shader-preview-collapsed .viewport-wrap {
   flex: 0 0 0%;
   width: 0;
   min-width: 0;
   border-right: none;
+  border-left: none;
   border-bottom: none;
+  border-top: none;
   opacity: 0;
   pointer-events: none;
+}
+
+.workspace.is-shader-mode.is-shader-panel-collapsed .viewport-wrap {
+  flex: 1 1 100%;
+  width: auto;
+  height: auto;
+  border-right: none;
+  border-left: none;
+  border-bottom: none;
+  border-top: none;
+}
+
+.workspace.is-shader-mode.is-shader-panel-collapsed .shader-editor-panel {
+  flex: 0 0 0%;
+  width: 0;
+  height: 0;
+  min-width: 0;
+  min-height: 0;
+  opacity: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+/* Divisor arrastrable entre 3D y Nodos */
+.shader-split-resizer {
+  position: relative;
+  flex: 0 0 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #131620;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+  z-index: 14;
+  transition: background 120ms ease;
+}
+
+.shader-split-resizer[hidden] {
+  display: none !important;
+}
+
+.shader-split-grip {
+  width: 3px;
+  height: 36px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.24);
+  pointer-events: none;
+  transition: background 120ms ease, transform 120ms ease;
+}
+
+.shader-split-resizer:hover,
+.shader-split-resizer:active {
+  background: #1a2030;
+}
+
+.shader-split-resizer:hover .shader-split-grip,
+.shader-split-resizer:active .shader-split-grip {
+  background: var(--accent);
+}
+
+/* Botones flotantes para volver a mostrar el panel oculto */
+.shader-restore-pill {
+  position: absolute;
+  top: 10px;
+  z-index: 26;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 8px;
+  border: 1px solid var(--accent-border);
+  background: rgba(15, 18, 26, 0.92);
+  color: var(--accent-ink);
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(8px);
+  cursor: pointer;
+}
+
+.shader-restore-pill:hover {
+  background: var(--accent-soft);
+}
+
+.shader-restore-pill[hidden] {
+  display: none !important;
+}
+
+.shader-restore-pill.is-restore-3d {
+  left: 10px;
+}
+
+.shader-restore-pill.is-restore-nodes {
+  right: 10px;
 }
 
 /* En móviles verticales (cuando NO está rotado a 90°), escena arriba y nodos abajo */
@@ -34,18 +149,48 @@
     flex-direction: column;
   }
 
+  html:not(.is-mobile-landscape-90) .workspace.is-shader-mode.is-shader-swapped {
+    flex-direction: column-reverse;
+  }
+
   html:not(.is-mobile-landscape-90) .workspace.is-shader-mode .viewport-wrap {
-    flex: 0 0 33%;
+    flex: 0 0 var(--shader-preview-basis, 33%);
     width: 100%;
     height: auto;
     border-right: none;
+    border-left: none;
     border-bottom: 1px solid var(--border-strong);
+  }
+
+  html:not(.is-mobile-landscape-90) .workspace.is-shader-mode.is-shader-swapped .viewport-wrap {
+    border-bottom: none;
+    border-top: 1px solid var(--border-strong);
   }
 
   html:not(.is-mobile-landscape-90) .workspace.is-shader-mode.is-shader-preview-collapsed .viewport-wrap {
     flex: 0 0 0%;
     height: 0;
     border-bottom: none;
+    border-top: none;
+  }
+
+  html:not(.is-mobile-landscape-90) .workspace.is-shader-mode.is-shader-panel-collapsed .viewport-wrap {
+    flex: 1 1 100%;
+    height: auto;
+    border-bottom: none;
+    border-top: none;
+  }
+
+  html:not(.is-mobile-landscape-90) .shader-split-resizer {
+    flex: 0 0 10px;
+    width: 100%;
+    height: 10px;
+    cursor: row-resize;
+  }
+
+  html:not(.is-mobile-landscape-90) .shader-split-grip {
+    width: 38px;
+    height: 3px;
   }
 }
 
@@ -54,15 +199,31 @@ html.is-mobile-landscape-90 .workspace.is-shader-mode {
   flex-direction: row;
 }
 
+html.is-mobile-landscape-90 .workspace.is-shader-mode.is-shader-swapped {
+  flex-direction: row-reverse;
+}
+
 html.is-mobile-landscape-90 .workspace.is-shader-mode .viewport-wrap {
-  flex: 0 0 34%;
+  flex: 0 0 var(--shader-preview-basis, 34%);
   border-right: 1px solid var(--border-strong);
   border-bottom: none;
+}
+
+html.is-mobile-landscape-90 .workspace.is-shader-mode.is-shader-swapped .viewport-wrap {
+  border-right: none;
+  border-left: 1px solid var(--border-strong);
 }
 
 html.is-mobile-landscape-90 .workspace.is-shader-mode.is-shader-preview-collapsed .viewport-wrap {
   flex: 0 0 0%;
   border-right: none;
+  border-left: none;
+}
+
+html.is-mobile-landscape-90 .workspace.is-shader-mode.is-shader-panel-collapsed .viewport-wrap {
+  flex: 1 1 100%;
+  border-right: none;
+  border-left: none;
 }
 
 .shader-editor-panel {
@@ -71,22 +232,33 @@ html.is-mobile-landscape-90 .workspace.is-shader-mode.is-shader-preview-collapse
   flex: 1 1 0%;
   min-width: 0;
   min-height: 0;
+  max-width: 100%;
   display: flex;
   flex-direction: column;
   background: #101218;
   overflow: hidden;
   z-index: 10;
+  transition: opacity 150ms ease;
 }
 
 @media (pointer: coarse) {
   .shader-editor-panel {
-    --shader-btn-h: 31px;
+    --shader-btn-h: 28px;
   }
 }
 
-html.is-mobile-phone .shader-editor-panel,
+html.is-mobile-phone .shader-editor-panel {
+  --shader-btn-h: 27px;
+}
+
 html.is-mobile-landscape-90 .shader-editor-panel {
-  --shader-btn-h: 31px;
+  --shader-btn-h: 25px;
+}
+
+@media (max-height: 540px) and (pointer: coarse) and (orientation: landscape) {
+  .shader-editor-panel {
+    --shader-btn-h: 25px;
+  }
 }
 
 /* ============================================================
@@ -265,52 +437,59 @@ html.is-mobile-landscape-90 .shader-editor-panel {
   color: var(--accent-ink);
 }
 
-/* En teléfonos y pantallas angostas: 2 barras de una sola fila desplazables, compactas y limpias */
+/* En teléfonos, pantallas angostas y horizontal compacto: ajuste con flex-wrap para que ningún botón se salga */
 @media (max-width: 960px) {
   .shader-topbar,
   .shader-subbar {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    overflow-y: hidden;
-    scrollbar-width: none;
-    -webkit-overflow-scrolling: touch;
-    gap: 5px;
-    padding: 5px 8px;
-  }
-
-  .shader-topbar::-webkit-scrollbar,
-  .shader-subbar::-webkit-scrollbar {
-    display: none;
+    flex-wrap: wrap;
+    overflow-x: hidden;
+    max-width: 100%;
+    gap: 4px;
+    padding: 4px 6px;
   }
 
   .shader-topbar-group {
-    flex-wrap: nowrap;
-    flex-shrink: 0;
-    gap: 4px;
+    flex-wrap: wrap;
+    max-width: 100%;
+    min-width: 0;
+    gap: 3px;
   }
 
   .shader-select {
-    min-width: 90px;
-    max-width: 128px;
-    padding: 0 6px;
+    min-width: 78px;
+    flex: 1 1 92px;
+    max-width: 132px;
+    padding: 0 5px;
+    font-size: 11px;
   }
 
   .shader-name-input {
-    width: 88px;
-    padding: 0 6px;
+    width: 76px;
+    min-width: 58px;
+    flex: 0 1 92px;
+    padding: 0 5px;
+    font-size: 11px;
   }
 
   .shader-btn {
-    padding: 0 8px;
+    padding: 0 7px;
+    font-size: 11px;
   }
 
   .shader-btn.is-icon {
-    padding: 0 6px;
+    min-width: var(--shader-btn-h);
+    padding: 0 5px;
+  }
+
+  #btn-shader-fit {
+    min-width: 38px;
+    padding: 0 5px;
+    font-size: 10px;
   }
 
   .shader-status-pill {
-    padding: 2px 7px;
-    font-size: 10px;
+    padding: 2px 6px;
+    font-size: 9.5px;
   }
 }
 
@@ -318,27 +497,92 @@ html.is-mobile-phone .shader-topbar,
 html.is-mobile-phone .shader-subbar,
 html.is-mobile-landscape-90 .shader-topbar,
 html.is-mobile-landscape-90 .shader-subbar {
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  overflow-y: hidden;
-  scrollbar-width: none;
-  -webkit-overflow-scrolling: touch;
-  gap: 5px;
-  padding: 5px max(8px, var(--safe-right)) 5px 8px;
-}
-
-html.is-mobile-phone .shader-topbar::-webkit-scrollbar,
-html.is-mobile-phone .shader-subbar::-webkit-scrollbar,
-html.is-mobile-landscape-90 .shader-topbar::-webkit-scrollbar,
-html.is-mobile-landscape-90 .shader-subbar::-webkit-scrollbar {
-  display: none;
+  flex-wrap: wrap;
+  overflow-x: hidden;
+  max-width: 100%;
+  gap: 3px 4px;
+  padding: 4px max(6px, var(--safe-right)) 4px max(6px, var(--safe-left));
 }
 
 html.is-mobile-phone .shader-topbar-group,
 html.is-mobile-landscape-90 .shader-topbar-group {
-  flex-wrap: nowrap;
-  flex-shrink: 0;
-  gap: 4px;
+  flex-wrap: wrap;
+  max-width: 100%;
+  min-width: 0;
+  gap: 3px;
+}
+
+html.is-mobile-landscape-90 .shader-btn {
+  padding: 0 6px;
+  font-size: 10.5px;
+  border-radius: 6px;
+}
+
+html.is-mobile-landscape-90 .shader-select {
+  min-width: 74px;
+  max-width: 120px;
+  flex: 1 1 82px;
+  font-size: 10.5px;
+  padding: 0 5px;
+}
+
+html.is-mobile-landscape-90 .shader-name-input {
+  width: 68px;
+  min-width: 54px;
+  flex: 0 1 82px;
+  font-size: 10.5px;
+  padding: 0 5px;
+}
+
+html.is-mobile-landscape-90 .shader-restore-pill {
+  top: 8px;
+  height: 27px;
+  font-size: 11px;
+  padding: 0 9px;
+}
+
+@media (max-height: 540px) and (pointer: coarse) and (orientation: landscape) {
+  .shader-topbar,
+  .shader-subbar {
+    flex-wrap: wrap;
+    overflow-x: hidden;
+    max-width: 100%;
+    gap: 3px 4px;
+    padding: 4px max(6px, var(--safe-right)) 4px max(6px, var(--safe-left));
+  }
+
+  .shader-topbar-group {
+    flex-wrap: wrap;
+    max-width: 100%;
+    min-width: 0;
+    gap: 3px;
+  }
+
+  .shader-btn {
+    padding: 0 6px;
+    font-size: 10.5px;
+    border-radius: 6px;
+  }
+
+  .shader-select {
+    min-width: 74px;
+    max-width: 120px;
+    flex: 1 1 82px;
+    font-size: 10.5px;
+    padding: 0 5px;
+  }
+
+  .shader-name-input {
+    width: 68px;
+    min-width: 54px;
+    flex: 0 1 82px;
+    font-size: 10.5px;
+    padding: 0 5px;
+  }
+
+  .shader-code-pre {
+    max-height: min(44vh, 240px);
+  }
 }
 
 /* ============================================================
@@ -458,7 +702,12 @@ html.is-mobile-landscape-90 .shader-topbar-group {
   box-shadow: 0 10px 26px rgba(0, 0, 0, 0.52);
   color: var(--text);
   overflow: visible;
+  touch-action: none;
   transition: border-color 110ms ease, box-shadow 110ms ease;
+}
+
+.sn-node * {
+  touch-action: none;
 }
 
 .sn-node.is-selected {
@@ -852,6 +1101,43 @@ html.is-mobile-landscape-90 .shader-topbar-group {
   right: 8px;
 }
 
+.sn-popover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 2px 4px;
+  border-bottom: 1px solid var(--border);
+  cursor: move;
+  touch-action: none;
+  user-select: none;
+}
+
+.sn-popover-drag-title {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: var(--text-dim);
+}
+
+.sn-popover-close {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  line-height: 1;
+  color: var(--text-dim);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.sn-popover-close:hover {
+  background: rgba(239, 68, 68, 0.28);
+  color: #fff;
+}
+
 .sn-picker-search {
   width: 100%;
   height: 31px;
@@ -955,6 +1241,7 @@ html.is-mobile-landscape-90 .shader-topbar-group {
 
 .shader-code-tabs {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
 }

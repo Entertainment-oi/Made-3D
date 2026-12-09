@@ -38,7 +38,7 @@ import {
   restoreShaderLibraryData,
 } from '../editor/shader/shaderLibrary.js';
 import { ShaderGraphHistory } from '../editor/shader/shaderHistory.js';
-import { computePinchTransform } from '../editor/shader/nodeCanvas.js';
+import { computePinchTransform, ShaderNodeCanvas } from '../editor/shader/nodeCanvas.js';
 import { MATERIAL_UNIFORM_BYTES } from '../src/render/WebGPU/GPUDevice.js';
 import { WGSL_PRELUDE } from '../src/shaders/WGSL/prelude.js';
 
@@ -319,5 +319,163 @@ test('styles/shader-editor.css uses theme tokens instead of hardcoded amber lite
   const css = fs.readFileSync(path.resolve('styles/shader-editor.css'), 'utf8');
   assert.ok(!css.includes('#fde68a'), 'shader-editor.css must use var(--accent-ink) instead of #fde68a');
   assert.ok(!/rgba\(\s*245\s*,\s*158\s*,\s*11\s*,/.test(css), 'shader-editor.css must use var(--accent-soft) instead of hardcoded amber rgba');
+});
+
+function createMockElement(tag = 'div', stageRect = { left: 0, top: 0, width: 600, height: 400, right: 600, bottom: 400 }) {
+  const listeners = new Map();
+  const children = [];
+  const classSet = new Set();
+  const el = {
+    tagName: tag.toUpperCase(),
+    children,
+    style: {
+      setProperty() {},
+      removeProperty() {},
+    },
+    dataset: {},
+    hidden: false,
+    offsetWidth: 210,
+    offsetHeight: 160,
+    offsetLeft: 0,
+    offsetTop: 0,
+    offsetParent: null,
+    clientWidth: stageRect.width,
+    clientHeight: stageRect.height,
+    _innerHTML: '',
+    get innerHTML() {
+      return this._innerHTML;
+    },
+    set innerHTML(val) {
+      this._innerHTML = String(val || '');
+      if (!val) children.length = 0;
+    },
+    classList: {
+      add: (...cls) => cls.forEach((c) => classSet.add(c)),
+      remove: (...cls) => cls.forEach((c) => classSet.delete(c)),
+      toggle: (c, force) => {
+        if (force === undefined) {
+          if (classSet.has(c)) classSet.delete(c);
+          else classSet.add(c);
+        } else if (force) classSet.add(c);
+        else classSet.delete(c);
+      },
+      contains: (c) => classSet.has(c),
+    },
+    setAttribute(k, v) {
+      if (k === 'class') {
+        classSet.clear();
+        String(v).split(/\s+/).filter(Boolean).forEach((c) => classSet.add(c));
+      }
+    },
+    appendChild(child) {
+      child.parentElement = el;
+      children.push(child);
+      return child;
+    },
+    contains(target) {
+      return target === el || children.some((c) => c.contains?.(target));
+    },
+    getBoundingClientRect: () => ({ ...stageRect }),
+    setPointerCapture() {},
+    releasePointerCapture() {},
+    addEventListener(type, fn, opts) {
+      const capture = typeof opts === 'boolean' ? opts : Boolean(opts?.capture);
+      if (!listeners.has(type)) listeners.set(type, []);
+      listeners.get(type).push({ fn, capture });
+    },
+    removeEventListener(type, fn, opts) {
+      const capture = typeof opts === 'boolean' ? opts : Boolean(opts?.capture);
+      const list = listeners.get(type);
+      if (!list) return;
+      listeners.set(type, list.filter((h) => h.fn !== fn || h.capture !== capture));
+    },
+    dispatchMock(type, eventObj, { captureOnly = false } = {}) {
+      const list = listeners.get(type) || [];
+      for (const h of list) {
+        if (captureOnly && !h.capture) continue;
+        h.fn(eventObj);
+      }
+    },
+  };
+  return el;
+}
+
+test('ShaderNodeCanvas converts clientToLocalPoint to finite {x,y}, zooms via wheel & pinch up to 3.5x without NaN', () => {
+  const prevDoc = globalThis.document;
+  const stageRect = { left: 100, top: 50, width: 600, height: 400, right: 700, bottom: 450 };
+  globalThis.document = {
+    createElement: (tag) => createMockElement(tag, stageRect),
+    createElementNS: (_ns, tag) => createMockElement(tag, stageRect),
+  };
+
+  try {
+    const stageEl = createMockElement('div', stageRect);
+    const canvas = new ShaderNodeCanvas(stageEl);
+
+    // 1. _stagePoint must return {x, y}, never raw [x, y]
+    const pt = canvas._stagePoint({ clientX: 400, clientY: 250 });
+    assert.equal(pt.x, 300);
+    assert.equal(pt.y, 200);
+
+    // 2. Wheel zoom toward cursor must remain finite and reach > 2.2 up to 3.5
+    canvas.zoom = 1.0;
+    canvas.panX = 0;
+    canvas.panY = 0;
+    for (let i = 0; i < 15; i++) {
+      stageEl.dispatchMock('wheel', {
+        clientX: 400,
+        clientY: 250,
+        deltaY: -120,
+        deltaMode: 0,
+        ctrlKey: false,
+        preventDefault() {},
+        stopPropagation() {},
+      });
+    }
+    assert.ok(Number.isFinite(canvas.zoom) && canvas.zoom > 2.2 && canvas.zoom <= 3.5);
+    assert.ok(Number.isFinite(canvas.panX) && Number.isFinite(canvas.panY));
+    assert.ok(!canvas.worldEl.style.transform.includes('NaN'));
+
+    // 3. 2-finger pinch zoom anchored at midpoint must keep finite coords and allow zooming up to 3.5x
+    canvas.zoom = 1.0;
+    canvas.panX = 10;
+    canvas.panY = 20;
+    const baseEv = { preventDefault() {}, stopPropagation() {} };
+    stageEl.dispatchMock('pointerdown', { ...baseEv, pointerId: 1, clientX: 300, clientY: 250 }, { captureOnly: true });
+    stageEl.dispatchMock('pointerdown', { ...baseEv, pointerId: 2, clientX: 400, clientY: 250 }, { captureOnly: true });
+    stageEl.dispatchMock('pointermove', { ...baseEv, pointerId: 1, clientX: 200, clientY: 250 }, { captureOnly: true });
+    stageEl.dispatchMock('pointermove', { ...baseEv, pointerId: 2, clientX: 500, clientY: 250 }, { captureOnly: true });
+    assert.ok(Math.abs(canvas.zoom - 3.0) < 1e-6);
+    assert.ok(Number.isFinite(canvas.panX) && Number.isFinite(canvas.panY));
+
+    // 4. Tiny/collapsed container (< 20px) defers fitView without producing NaN
+    stageEl.clientWidth = 0;
+    stageEl.clientHeight = 0;
+    canvas.fitView();
+    assert.equal(canvas._autoFitPending, true);
+    assert.ok(Number.isFinite(canvas.zoom) && Number.isFinite(canvas.panX) && Number.isFinite(canvas.panY));
+
+    canvas.destroy();
+  } finally {
+    globalThis.document = prevDoc;
+  }
+});
+
+test('shader editor markup and CSS prevent mobile landscape button overflow and support moving/restoring panels', () => {
+  const html = fs.readFileSync(path.resolve('studio.html'), 'utf8');
+  const css = fs.readFileSync(path.resolve('styles/shader-editor.css'), 'utf8');
+
+  assert.ok(html.includes('id="btn-shader-swap-sides"'));
+  assert.ok(html.includes('id="btn-shader-toggle-panel"'));
+  assert.ok(html.includes('id="btn-shader-restore-preview"'));
+  assert.ok(html.includes('id="btn-shader-restore-panel"'));
+  assert.ok(html.includes('id="shader-split-resizer"'));
+  assert.ok(html.includes('class="sn-popover-head"'));
+
+  assert.ok(!/overflow-x:\s*auto/.test(css), 'shader toolbars must wrap instead of clipping horizontally off-screen');
+  assert.ok(/\.sn-node\s*\*[\s\S]*touch-action:\s*none/.test(css), '.sn-node children must allow 2-finger pinch via touch-action: none');
+  assert.ok(css.includes('.is-shader-swapped'));
+  assert.ok(css.includes('.is-shader-panel-collapsed'));
+  assert.ok(css.includes('.shader-restore-pill'));
 });
 

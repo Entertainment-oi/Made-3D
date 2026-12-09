@@ -7,8 +7,28 @@ import {
   cloneShaderGraph,
 } from '../../src/modules/stylized.js';
 
+const STAGE_MIN_ZOOM = 0.25;
+const STAGE_MAX_ZOOM = 3.5;
+
 function clamp(v, min, max) {
   return Math.max(min, Math.min(max, v));
+}
+
+function finiteOr(v, fallback) {
+  return Number.isFinite(v) ? v : fallback;
+}
+
+function normalizeStagePoint(raw, fallbackX = 0, fallbackY = 0) {
+  if (Array.isArray(raw)) {
+    return {
+      x: finiteOr(raw[0], fallbackX),
+      y: finiteOr(raw[1], fallbackY),
+    };
+  }
+  return {
+    x: finiteOr(raw?.x, fallbackX),
+    y: finiteOr(raw?.y, fallbackY),
+  };
 }
 
 function makeWirePath(x1, y1, x2, y2) {
@@ -27,17 +47,25 @@ export function computePinchTransform({
   minZoom = 0.25,
   maxZoom = 2.2,
 }) {
-  const prevDist = Math.hypot(p2Prev.x - p1Prev.x, p2Prev.y - p1Prev.y);
-  const currDist = Math.hypot(p2Curr.x - p1Curr.x, p2Curr.y - p1Curr.y);
-  const midPrevX = (p1Prev.x + p2Prev.x) * 0.5;
-  const midPrevY = (p1Prev.y + p2Prev.y) * 0.5;
-  const midCurrX = (p1Curr.x + p2Curr.x) * 0.5;
-  const midCurrY = (p1Curr.y + p2Curr.y) * 0.5;
+  const safeZoom = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
+  const safePanX = finiteOr(panX, 0);
+  const safePanY = finiteOr(panY, 0);
+  const aPrev = normalizeStagePoint(p1Prev);
+  const bPrev = normalizeStagePoint(p2Prev);
+  const aCurr = normalizeStagePoint(p1Curr);
+  const bCurr = normalizeStagePoint(p2Curr);
+
+  const prevDist = Math.hypot(bPrev.x - aPrev.x, bPrev.y - aPrev.y);
+  const currDist = Math.hypot(bCurr.x - aCurr.x, bCurr.y - aCurr.y);
+  const midPrevX = (aPrev.x + bPrev.x) * 0.5;
+  const midPrevY = (aPrev.y + bPrev.y) * 0.5;
+  const midCurrX = (aCurr.x + bCurr.x) * 0.5;
+  const midCurrY = (aCurr.y + bCurr.y) * 0.5;
 
   if (prevDist > 4 && currDist > 4) {
-    const nextZoom = clamp(zoom * (currDist / prevDist), minZoom, maxZoom);
-    const wx = (midPrevX - panX) / zoom;
-    const wy = (midPrevY - panY) / zoom;
+    const nextZoom = clamp(safeZoom * (currDist / prevDist), minZoom, maxZoom);
+    const wx = (midPrevX - safePanX) / safeZoom;
+    const wy = (midPrevY - safePanY) / safeZoom;
     return {
       zoom: nextZoom,
       panX: midCurrX - wx * nextZoom,
@@ -45,9 +73,9 @@ export function computePinchTransform({
     };
   }
   return {
-    zoom,
-    panX: panX + (midCurrX - midPrevX),
-    panY: panY + (midCurrY - midPrevY),
+    zoom: safeZoom,
+    panX: safePanX + (midCurrX - midPrevX),
+    panY: safePanY + (midCurrY - midPrevY),
   };
 }
 
@@ -79,12 +107,20 @@ export class ShaderNodeCanvas {
     this._dragState = null;
     this._pointers = new Map();
     this._pinchState = null;
+    this._autoFitPending = false;
+    this._resizeObserver = null;
     this._nodeEls = new Map();
     this._socketEls = new Map(); // key `${nodeId}:${dir}:${socketId}` -> HTMLElement
     this._wireHitPaths = new Map();
+    this._onWindowBlur = () => {
+      this._pointers.clear();
+      this._pinchState = null;
+      this._dragState = null;
+    };
 
     this._buildDOM();
     this._bindStageEvents();
+    this._observeStageResize();
   }
 
   _buildDOM() {
@@ -109,23 +145,59 @@ export class ShaderNodeCanvas {
     this._applyTransform();
   }
 
+  _observeStageResize() {
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('blur', this._onWindowBlur);
+    }
+    if (typeof ResizeObserver !== 'undefined' && this.stageEl) {
+      this._resizeObserver = new ResizeObserver(() => {
+        const w = this.stageEl?.clientWidth || 0;
+        const h = this.stageEl?.clientHeight || 0;
+        if (w < 20 || h < 20) return;
+        if (this._autoFitPending) {
+          this.fitView({ keepAutoFit: true });
+        } else {
+          this._renderWires();
+        }
+      });
+      this._resizeObserver.observe(this.stageEl);
+    }
+  }
+
+  destroy() {
+    if (this._resizeObserver) {
+      this._resizeObserver.disconnect();
+      this._resizeObserver = null;
+    }
+    if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+      window.removeEventListener('blur', this._onWindowBlur);
+    }
+  }
+
   _stagePoint(e) {
-    return clientToLocalPoint(
-      this.stageEl,
-      e,
-      this.stageEl.clientWidth || 1,
-      this.stageEl.clientHeight || 1
-    );
+    const w = this.stageEl?.clientWidth || 1;
+    const h = this.stageEl?.clientHeight || 1;
+    const raw = clientToLocalPoint(this.stageEl, e, w, h);
+    return normalizeStagePoint(raw, 0, 0);
   }
 
   _stageToWorld(pt) {
+    const p = normalizeStagePoint(pt, 0, 0);
+    const z = Number.isFinite(this.zoom) && this.zoom > 0 ? this.zoom : 0.9;
+    const px = finiteOr(this.panX, 32);
+    const py = finiteOr(this.panY, 48);
     return {
-      x: (pt.x - this.panX) / this.zoom,
-      y: (pt.y - this.panY) / this.zoom,
+      x: (p.x - px) / z,
+      y: (p.y - py) / z,
     };
   }
 
   _applyTransform() {
+    if (!Number.isFinite(this.zoom) || this.zoom <= 0) this.zoom = 0.9;
+    if (!Number.isFinite(this.panX)) this.panX = 32;
+    if (!Number.isFinite(this.panY)) this.panY = 48;
+    this.zoom = clamp(this.zoom, STAGE_MIN_ZOOM, STAGE_MAX_ZOOM);
+
     if (this.worldEl) {
       this.worldEl.style.transform = `translate(${this.panX.toFixed(1)}px, ${this.panY.toFixed(1)}px) scale(${this.zoom.toFixed(4)})`;
     }
@@ -149,7 +221,12 @@ export class ShaderNodeCanvas {
     this.clearPendingSocket();
     this.render();
     if (fit) {
-      requestAnimationFrame(() => this.fitView());
+      this._autoFitPending = true;
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(() => this.fitView({ keepAutoFit: true }));
+      } else {
+        this.fitView({ keepAutoFit: true });
+      }
     }
     this._notifySelection();
   }
@@ -159,32 +236,44 @@ export class ShaderNodeCanvas {
   }
 
   zoomBy(factor, pivotPt = null) {
-    const prevZoom = this.zoom;
-    const nextZoom = clamp(prevZoom * factor, 0.25, 2.2);
+    if (!Number.isFinite(factor) || factor <= 0) return;
+    this._autoFitPending = false;
+    const prevZoom = Number.isFinite(this.zoom) && this.zoom > 0 ? this.zoom : 0.9;
+    const nextZoom = clamp(prevZoom * factor, STAGE_MIN_ZOOM, STAGE_MAX_ZOOM);
     if (Math.abs(nextZoom - prevZoom) < 1e-4) return;
-    const cx = pivotPt ? pivotPt.x : (this.stageEl.clientWidth || 400) * 0.5;
-    const cy = pivotPt ? pivotPt.y : (this.stageEl.clientHeight || 300) * 0.5;
-    const wx = (cx - this.panX) / prevZoom;
-    const wy = (cy - this.panY) / prevZoom;
+    const fallbackX = (this.stageEl?.clientWidth || 400) * 0.5;
+    const fallbackY = (this.stageEl?.clientHeight || 300) * 0.5;
+    const pt = pivotPt ? normalizeStagePoint(pivotPt, fallbackX, fallbackY) : { x: fallbackX, y: fallbackY };
+    const prevPanX = finiteOr(this.panX, 32);
+    const prevPanY = finiteOr(this.panY, 48);
+    const wx = (pt.x - prevPanX) / prevZoom;
+    const wy = (pt.y - prevPanY) / prevZoom;
     this.zoom = nextZoom;
-    this.panX = cx - wx * nextZoom;
-    this.panY = cy - wy * nextZoom;
+    this.panX = pt.x - wx * nextZoom;
+    this.panY = pt.y - wy * nextZoom;
     this._applyTransform();
   }
 
-  fitView() {
+  fitView({ keepAutoFit = false } = {}) {
     const nodes = this.graph?.nodes || [];
-    const w = this.stageEl.clientWidth || 500;
-    const h = this.stageEl.clientHeight || 360;
+    const w = this.stageEl?.clientWidth || 0;
+    const h = this.stageEl?.clientHeight || 0;
+    if (w < 20 || h < 20) {
+      this._autoFitPending = true;
+      return;
+    }
     if (!nodes.length) {
       this.panX = 32;
       this.panY = 48;
       this.zoom = 0.9;
+      this._autoFitPending = Boolean(keepAutoFit);
       this._applyTransform();
       return;
     }
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     for (const n of nodes) {
+      if (!Number.isFinite(n.x)) n.x = 120;
+      if (!Number.isFinite(n.y)) n.y = 80;
       const el = this._nodeEls.get(n.id);
       const nw = el?.offsetWidth || 210;
       const nh = el?.offsetHeight || 160;
@@ -203,6 +292,7 @@ export class ShaderNodeCanvas {
     const centerY = (minY + maxY) * 0.5;
     this.panX = w * 0.5 - centerX * this.zoom;
     this.panY = h * 0.5 - centerY * this.zoom;
+    this._autoFitPending = Boolean(keepAutoFit);
     this._applyTransform();
     this._renderWires();
   }
@@ -388,6 +478,8 @@ export class ShaderNodeCanvas {
     for (const node of this.graph.nodes) {
       const def = SHADER_NODE_DEFS[node.type];
       if (!def) continue;
+      if (!Number.isFinite(node.x)) node.x = 120;
+      if (!Number.isFinite(node.y)) node.y = 80;
       const card = document.createElement('div');
       card.className = 'sn-node';
       if (this.selectedNodeId === node.id) card.classList.add('is-selected');
@@ -963,6 +1055,7 @@ export class ShaderNodeCanvas {
   _startNodeDrag(e, node, card) {
     if (e.button && e.button !== 0) return;
     if (this._pinchState || this._pointers.size >= 2) return;
+    this._autoFitPending = false;
     e.stopPropagation();
     this.selectedNodeId = node.id;
     this.selectedLinkId = null;
@@ -977,8 +1070,8 @@ export class ShaderNodeCanvas {
       card,
       startX: startPt.x,
       startY: startPt.y,
-      origX: node.x,
-      origY: node.y,
+      origX: finiteOr(node.x, 120),
+      origY: finiteOr(node.y, 80),
       beforeGraph: cloneShaderGraph(this.graph),
       moved: false,
     };
@@ -1061,11 +1154,15 @@ export class ShaderNodeCanvas {
   }
 
   _bindStageEvents() {
-    // Multi-touch pinch-to-zoom + two-finger pan in capture phase so it works even over node cards
+    // Multi-touch pinch-to-zoom + two-finger pan in capture phase so it works even over node cards and controls
     this.stageEl.addEventListener('pointerdown', (e) => {
       this._pointers.set(e.pointerId, this._stagePoint(e));
-      if (this._pointers.size === 2) {
+      if (this._pointers.size >= 2 && !this._pinchState) {
+        this._autoFitPending = false;
         this._cancelSingleDragForPinch();
+        if (typeof document !== 'undefined' && document.activeElement && this.stageEl.contains(document.activeElement)) {
+          document.activeElement.blur?.();
+        }
         const entries = Array.from(this._pointers.entries());
         this._pinchState = {
           id1: entries[0][0],
@@ -1085,6 +1182,7 @@ export class ShaderNodeCanvas {
       const p1Curr = this._pointers.get(this._pinchState.id1);
       const p2Curr = this._pointers.get(this._pinchState.id2);
       if (!p1Curr || !p2Curr) return;
+      this._autoFitPending = false;
       e.preventDefault();
       e.stopPropagation();
       const next = computePinchTransform({
@@ -1095,15 +1193,17 @@ export class ShaderNodeCanvas {
         p2Prev: this._pinchState.prev2,
         p1Curr,
         p2Curr,
-        minZoom: 0.25,
-        maxZoom: 2.2,
+        minZoom: STAGE_MIN_ZOOM,
+        maxZoom: STAGE_MAX_ZOOM,
       });
-      this.zoom = next.zoom;
-      this.panX = next.panX;
-      this.panY = next.panY;
+      if (Number.isFinite(next.zoom) && Number.isFinite(next.panX) && Number.isFinite(next.panY)) {
+        this.zoom = next.zoom;
+        this.panX = next.panX;
+        this.panY = next.panY;
+        this._applyTransform();
+      }
       this._pinchState.prev1 = { ...p1Curr };
       this._pinchState.prev2 = { ...p2Curr };
-      this._applyTransform();
     }, { capture: true });
 
     const endPinchPointer = (e) => {
@@ -1126,6 +1226,7 @@ export class ShaderNodeCanvas {
       if (e.target !== this.stageEl && e.target !== this.worldEl && e.target !== this.svgEl && e.target !== this.nodesLayerEl) {
         return;
       }
+      this._autoFitPending = false;
       this.clearPendingSocket();
       this.selectedNodeId = null;
       this.selectedLinkId = null;
@@ -1138,8 +1239,8 @@ export class ShaderNodeCanvas {
         pointerId: e.pointerId,
         startX: pt.x,
         startY: pt.y,
-        origPanX: this.panX,
-        origPanY: this.panY,
+        origPanX: finiteOr(this.panX, 32),
+        origPanY: finiteOr(this.panY, 48),
       };
       try { this.stageEl.setPointerCapture(e.pointerId); } catch (_) {}
     });
@@ -1150,12 +1251,18 @@ export class ShaderNodeCanvas {
       if (!st || st.pointerId !== e.pointerId) return;
       const pt = this._stagePoint(e);
       if (st.kind === 'pan') {
-        this.panX = st.origPanX + (pt.x - st.startX);
-        this.panY = st.origPanY + (pt.y - st.startY);
-        this._applyTransform();
+        const nextPanX = st.origPanX + (pt.x - st.startX);
+        const nextPanY = st.origPanY + (pt.y - st.startY);
+        if (Number.isFinite(nextPanX) && Number.isFinite(nextPanY)) {
+          this.panX = nextPanX;
+          this.panY = nextPanY;
+          this._applyTransform();
+        }
       } else if (st.kind === 'node') {
-        const dx = (pt.x - st.startX) / this.zoom;
-        const dy = (pt.y - st.startY) / this.zoom;
+        const z = Number.isFinite(this.zoom) && this.zoom > 0 ? this.zoom : 0.9;
+        const dx = (pt.x - st.startX) / z;
+        const dy = (pt.y - st.startY) / z;
+        if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
         if (Math.hypot(dx, dy) > 2) st.moved = true;
         st.node.x = Math.round(st.origX + dx);
         st.node.y = Math.round(st.origY + dy);
@@ -1216,8 +1323,14 @@ export class ShaderNodeCanvas {
 
     this.stageEl.addEventListener('wheel', (e) => {
       e.preventDefault();
+      e.stopPropagation();
       const pt = this._stagePoint(e);
-      const factor = e.deltaY < 0 ? 1.1 : 0.91;
+      const unit = e.deltaMode === 1 ? 28 : (e.deltaMode === 2 ? 240 : 1);
+      const rawDy = Number(e.deltaY || 0) * unit;
+      const dy = clamp(rawDy, -240, 240);
+      if (Math.abs(dy) < 0.01) return;
+      const sensitivity = e.ctrlKey ? 0.01 : 0.0022;
+      const factor = Math.exp(-dy * sensitivity);
       this.zoomBy(factor, pt);
     }, { passive: false });
   }

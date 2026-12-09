@@ -7,6 +7,7 @@ import {
   FresnelMaterial,
   DissolveMaterial,
 } from './StylizedMaterials.js';
+import { NodeShaderMaterial } from './NodeShaderMaterial.js';
 
 /**
  * Convierte o clona un material a otro tipo integrado de Made3D conservando
@@ -116,6 +117,18 @@ export function convertMaterial(mat, targetType = null, overrides = {}) {
       edgeColor: mat.edgeColor ? mat.edgeColor.getHex() : 0xff5a1f,
       edgeWidth: mat.edgeWidth ?? 0.09,
       noiseScale: mat.noiseScale ?? 3.8,
+      ...overrides,
+    });
+  } else if (type === 'node_shader' || type === 'nodeshader') {
+    created = new NodeShaderMaterial({
+      ...baseOpts,
+      shaderId: mat.shaderId || null,
+      shaderName: mat.shaderName || mat.name || '',
+      emissive: mat.emissive ? mat.emissive.getHex() : 0x000000,
+      roughness: mat.roughness ?? 0.45,
+      metalness: mat.metalness ?? 0,
+      graph: mat.graph || undefined,
+      transparent: overrides.transparent !== undefined ? Boolean(overrides.transparent) : (mat.transparent ? true : undefined),
       ...overrides,
     });
   } else {

@@ -1,7 +1,7 @@
 import { SCULPT_SYMMETRIES, SCULPT_FALLOFFS } from '../../src/modules/sculpt.js';
 import { snapshotMeshModelingState } from '../../src/modules/modeling.js';
 import { dom, setStatus, bindDoubleTap } from '../dom.js';
-import { viewport, sceneStore, cameraView, sculpt, edit, rig, paint } from '../store.js';
+import { viewport, sceneStore, cameraView, sculpt, edit, rig, paint, shaderEditor } from '../store.js';
 import { history } from '../history.js';
 import { focusOnObject, selectObject, setGizmoMode, setEditPivotMode, syncGizmoSpaceUI } from '../viewport.js';
 import { exitCameraView } from '../cameraView.js';
@@ -44,10 +44,16 @@ import {
 import { deleteSelected } from '../sceneActions.js';
 import { mergeSelectedObjects } from '../meshMerge.js';
 import { toggleTimelinePlayback } from '../animationController.js';
-import { closeAllPopovers } from './popovers.js';
+import { closeAllPopovers, syncAppModeUI } from './popovers.js';
 import { renderObjectList } from './outliner.js';
 import { syncSelectedUI } from './objectInspector.js';
 import { closePaintFlyouts } from '../paintController.js';
+import {
+  hasOpenShaderModal,
+  closeShaderCodeModal,
+  undoShaderGraph,
+  redoShaderGraph,
+} from '../shaderController.js';
 import { isVirtualKeyboardOpen } from './virtualKeyboard.js';
 import { cancelIkSetupMode, isIkSetupActive } from '../rig/ikSetup.js';
 
@@ -392,9 +398,19 @@ export function bindShortcutsAndModes() {
         dom.btnRenderPreviewClose?.click();
         return;
       }
+      if (hasOpenShaderModal()) {
+        e.preventDefault();
+        closeShaderCodeModal();
+        return;
+      }
       if (viewport.openPopover) {
         e.preventDefault();
         closeAllPopovers();
+        return;
+      }
+      if (!sculpt.active && !rig.active && !paint.active && shaderEditor.active) {
+        e.preventDefault();
+        syncAppModeUI('pose');
         return;
       }
       if (!sculpt.active && !rig.active && !paint.active && cameraView.activeSceneCam) {
@@ -423,7 +439,7 @@ export function bindShortcutsAndModes() {
       }
     }
 
-    if (isIkSetupActive() || (dom.rigModeChoiceModal && !dom.rigModeChoiceModal.hidden)) return;
+    if (isIkSetupActive() || (dom.rigModeChoiceModal && !dom.rigModeChoiceModal.hidden) || hasOpenShaderModal()) return;
 
     if (isVirtualKeyboardOpen()) return;
     const activeEl = document.activeElement;
@@ -437,13 +453,30 @@ export function bindShortcutsAndModes() {
 
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
       e.preventDefault();
-      if (e.shiftKey) history.redo();
-      else history.undo();
+      if (shaderEditor.active) {
+        if (e.shiftKey) redoShaderGraph();
+        else undoShaderGraph();
+      } else {
+        if (e.shiftKey) history.redo();
+        else history.undo();
+      }
       return;
     }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
       e.preventDefault();
-      history.redo();
+      if (shaderEditor.active) redoShaderGraph();
+      else history.redo();
+      return;
+    }
+
+    if (shaderEditor.active) {
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        const delBtn = dom.btnShaderDelNode;
+        if (delBtn && !delBtn.disabled) {
+          e.preventDefault();
+          delBtn.click();
+        }
+      }
       return;
     }
 

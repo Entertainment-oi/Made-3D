@@ -36,6 +36,13 @@ export const TUTORIAL_SECTIONS = Object.freeze([
     mode: 'pintar',
   },
   {
+    id: 'shaders',
+    title: 'Shaders (Nodos)',
+    subtitle: 'Nodos visuales, plantillas, GLSL y WebGPU',
+    page: 'studio',
+    mode: 'shaders',
+  },
+  {
     id: 'esqueleto',
     title: 'Esqueleto',
     subtitle: 'Huesos, fijado automático y pesos / IK',
@@ -63,6 +70,7 @@ const DEFAULT_COMPLETED = Object.freeze({
   edicion: false,
   modelar: false,
   pintar: false,
+  shaders: false,
   esqueleto: false,
   animacion: false,
 });
@@ -210,6 +218,29 @@ const TUTORIAL_STEPS_BY_SECTION = Object.freeze({
       title: 'Revisa el mapa UV en vivo',
       body: 'Toca esta tarjeta para abrir la textura en grande, ver las islas UV o descargarla.',
       preferredSide: 'right',
+    },
+  ],
+  shaders: [
+    {
+      id: 'shader-add',
+      selectors: ['#btn-shader-add-node', '#btn-shader-templates'],
+      title: 'Agrega nodos o elige una plantilla',
+      body: 'Inserta bloques de Ruido, Voronoi, Fresnel, Ondas o Rampa de Color, o carga Agua, Lava, Holograma o Cristal desde Plantillas.',
+      preferredSide: 'bottom',
+    },
+    {
+      id: 'shader-stage',
+      selectors: ['#shader-node-stage'],
+      title: 'Conecta nodos en vivo',
+      body: 'Arrastra de una bolita de salida a una de entrada (o toca salida y luego entrada) para ver el shader en tiempo real sobre el visor 3D.',
+      preferredSide: 'left',
+    },
+    {
+      id: 'shader-apply',
+      selectors: ['#btn-shader-apply-obj', '#btn-shader-exit'],
+      title: 'Aplica a objetos o a la escena',
+      body: 'Asigna el shader al objeto seleccionado o a toda la escena y usa Código para inspeccionar el GLSL y WGSL generado.',
+      preferredSide: 'bottom',
     },
   ],
   esqueleto: [

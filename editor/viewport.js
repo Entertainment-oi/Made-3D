@@ -117,6 +117,7 @@ export function selectObject(obj) {
   syncEditUI();
   history._hooks.syncPaintUI?.();
   history._hooks.syncRigUI?.();
+  history._hooks.syncShaderUI?.(obj);
   syncGizmoXyzPanel();
   syncViewCameraQuickBtn();
   syncAnimationUI();
@@ -377,6 +378,7 @@ export function buildGizmo(style) {
     syncEditUI();
     history._hooks.syncPaintUI?.();
     history._hooks.syncRigUI?.();
+    history._hooks.syncShaderUI?.(sceneStore.selected);
     syncGizmoXyzPanel();
     syncViewCameraQuickBtn();
     syncAnimationUI();

@@ -36,6 +36,7 @@ import {
   edit,
   rig,
   timeline,
+  shaderEditor,
   getCameraMeta,
   setCameraMeta,
   isInScene,
@@ -137,6 +138,12 @@ export function clearUserObjects({ dispose = false, keepSceneLights = false } = 
   sceneStore.animations = [];
   sceneStore.activeAction = null;
   sceneStore.activeClipIndex = 0;
+  if (!keepSceneLights) {
+    sceneStore.shaders = [];
+    sceneStore.shaderCounter = 0;
+    shaderEditor.activeShaderId = null;
+    shaderEditor.pendingSocket = null;
+  }
   clearAllCustomClips();
   if (dom.animGroup) dom.animGroup.hidden = true;
   if (dom.animSelect) dom.animSelect.innerHTML = '';

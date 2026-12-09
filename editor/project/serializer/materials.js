@@ -8,6 +8,8 @@ import {
   MatcapMaterial,
   FresnelMaterial,
   DissolveMaterial,
+  NodeShaderMaterial,
+  cloneShaderGraph,
 } from '../../../src/modules/stylized.js';
 import { serializeTexturePool } from './textures.js';
 
@@ -90,6 +92,14 @@ export function serializeMaterialPool(matPool, matMap, texPool, texMap, mat) {
     data.edgeColor = mat.edgeColor ? mat.edgeColor.getHex() : 0xff5a1f;
     data.edgeWidth = mat.edgeWidth ?? 0.09;
     data.noiseScale = mat.noiseScale ?? 3.8;
+  } else if (mat.type === 'node_shader' || mat.isNodeShaderMaterial) {
+    data.type = 'node_shader';
+    data.shaderId = mat.shaderId || null;
+    data.shaderName = mat.shaderName || mat.name || '';
+    data.emissive = mat.emissive ? mat.emissive.getHex() : 0x000000;
+    data.roughness = mat.roughness ?? 0.45;
+    data.metalness = mat.metalness ?? 0;
+    data.graph = mat.graph ? cloneShaderGraph(mat.graph) : null;
   }
 
   matPool.push(data);
@@ -171,6 +181,17 @@ export function deserializeMaterialEntry(d, textures) {
       edgeColor: d.edgeColor ?? 0xff5a1f,
       edgeWidth: d.edgeWidth ?? 0.09,
       noiseScale: d.noiseScale ?? 3.8,
+    });
+  } else if (d.type === 'node_shader') {
+    mat = new NodeShaderMaterial({
+      ...base,
+      shaderId: d.shaderId || null,
+      shaderName: d.shaderName || d.name || 'Shader Personalizado',
+      emissive: d.emissive ?? 0x000000,
+      roughness: d.roughness ?? 0.45,
+      metalness: d.metalness ?? 0,
+      graph: d.graph || undefined,
+      transparent: d.transparent ? true : undefined,
     });
   } else {
     const stdOpts = {

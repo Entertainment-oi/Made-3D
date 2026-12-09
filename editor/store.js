@@ -21,7 +21,7 @@ export const viewport = {
   orthoHalfH: 5.5,
   ktx2Loader: null,
   dracoLoader: null,
-  appMode: 'pose', // 'pose' (General) | 'modelar' (Esculpido) | 'edicion' | 'pintar' | 'esqueleto' | 'animacion'
+  appMode: 'pose', // 'pose' (General) | 'modelar' (Esculpido) | 'edicion' | 'pintar' | 'shaders' | 'esqueleto' | 'animacion'
   gizmoXyzOpen: false,
   openPopover: null,
   scheduler: null,
@@ -44,6 +44,8 @@ export const sceneStore = {
   folderCounter: 0,
   cameraCounter: 0,
   lightCounter: 0,
+  shaderCounter: 0,
+  shaders: [],
 };
 
 export const userNodeSet = new WeakSet();
@@ -113,6 +115,14 @@ export const rig = {
 export const paint = {
   active: false,
   painter: new Painter(),
+};
+
+export const shaderEditor = {
+  active: false,
+  activeShaderId: null,
+  previewCollapsed: false,
+  splitRatio: 0.38,
+  pendingSocket: null,
 };
 
 export const debug = {

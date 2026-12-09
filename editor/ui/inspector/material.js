@@ -7,6 +7,15 @@ import { recordAutoKeyframeIfNeeded, bindAutoKeyframeControl } from '../../anima
 import { syncRangeVisual } from '../rangeControls.js';
 import { openMediaEditorForNode } from '../../ioActions.js';
 import { markFilePickerOpen, setFileImportBusy } from '../pwa.js';
+import { closeAllPopovers } from '../popovers.js';
+import {
+  listShaders,
+  assignShaderToObject,
+  assignShaderToScene,
+  convertObjectToNodeShader,
+  getObjectShaderId,
+} from '../../shader/shaderLibrary.js';
+import { openShaderEditorForObject, syncShaderUI } from '../../shaderController.js';
 
 export const PRESET_TEX_NAMES = {
   checker: 'Tablero',
@@ -200,6 +209,11 @@ export function syncAnimatedMaterialControls(mat) {
     if (mat.edgeColor && dom.matDissolveEdge && document.activeElement !== dom.matDissolveEdge) {
       dom.matDissolveEdge.value = mat.edgeColor.getStyle();
     }
+  } else if (shaderType === 'node_shader') {
+    const sid = mat.shaderId || getObjectShaderId(sceneStore.selected) || '';
+    if (dom.matNodeShaderSelect && document.activeElement !== dom.matNodeShaderSelect && sid) {
+      dom.matNodeShaderSelect.value = sid;
+    }
   }
 }
 
@@ -286,6 +300,26 @@ export function syncMaterialInspectorControls(mat) {
     dom.matDissolveProgress.value = mat.progress ?? 0.35;
     dom.matDissolveProgressVal.textContent = (mat.progress ?? 0.35).toFixed(2);
     if (mat.edgeColor) dom.matDissolveEdge.value = mat.edgeColor.getStyle();
+  } else if (shaderType === 'node_shader' && dom.matNodeShaderSelect) {
+    const shaders = listShaders();
+    const activeSid = mat.shaderId || getObjectShaderId(sceneStore.selected) || '';
+    dom.matNodeShaderSelect.innerHTML = '';
+    if (!shaders.length) {
+      const opt = document.createElement('option');
+      opt.value = '';
+      opt.textContent = 'Nuevo shader al abrir editor';
+      dom.matNodeShaderSelect.appendChild(opt);
+      dom.matNodeShaderSelect.disabled = true;
+    } else {
+      dom.matNodeShaderSelect.disabled = false;
+      for (const s of shaders) {
+        const opt = document.createElement('option');
+        opt.value = s.id;
+        opt.textContent = s.name;
+        opt.selected = s.id === activeSid;
+        dom.matNodeShaderSelect.appendChild(opt);
+      }
+    }
   }
 }
 
@@ -294,8 +328,46 @@ export function bindMaterialInspectorControls({ onSyncSelectedUI } = {}) {
 
   dom.matShaderType?.addEventListener('change', (e) => {
     if (!sceneStore.selected) return;
+    if (e.target.value === 'node_shader') {
+      const asset = convertObjectToNodeShader(sceneStore.selected, 'principled');
+      syncShaderUI?.({ fit: false });
+      onSyncSelectedUI?.();
+      setStatus(`Material de nodos "${asset?.name || 'Personalizado'}" asignado.`);
+      return;
+    }
     applyMaterialType(sceneStore.selected, e.target.value);
+    syncShaderUI?.({ fit: false });
     onSyncSelectedUI?.();
+  });
+
+  dom.matNodeShaderSelect?.addEventListener('change', (e) => {
+    const target = sceneStore.selected;
+    const shaderId = e.target.value;
+    if (!target || !shaderId) return;
+    assignShaderToObject(target, shaderId);
+    onSyncSelectedUI?.();
+    syncShaderUI?.({ fit: false });
+    setStatus('Shader de nodos asignado al objeto.');
+  });
+
+  dom.btnMatOpenShaderEditor?.addEventListener('click', () => {
+    const target = sceneStore.selected;
+    if (!target) return;
+    closeAllPopovers();
+    openShaderEditorForObject(target);
+  });
+
+  dom.btnMatApplyShaderScene?.addEventListener('click', () => {
+    const target = sceneStore.selected;
+    const sid = dom.matNodeShaderSelect?.value || getObjectShaderId(target);
+    if (!sid) {
+      setStatus('Selecciona o crea primero un shader de nodos.', true);
+      return;
+    }
+    const count = assignShaderToScene(sid);
+    onSyncSelectedUI?.();
+    syncShaderUI?.({ fit: false });
+    setStatus(count > 0 ? `Shader aplicado a ${count} mallas de la escena.` : 'No hay mallas en la escena.', count === 0);
   });
   dom.matColor?.addEventListener('input', (e) => forEachMat((mat) => { if (mat.color) mat.color.set(e.target.value); }));
   bindAutoKeyframeControl(dom.matColor, getSelected, 'material.color');

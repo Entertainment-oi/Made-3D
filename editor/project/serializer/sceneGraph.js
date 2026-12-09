@@ -53,6 +53,11 @@ import { serializeMaterialPool, deserializeMaterialEntry } from './materials.js'
 import { restoreMediaNodeRuntime } from '../../media/videoRuntime.js';
 import { restoreAudioMediaRuntime } from '../../media/audioRuntime.js';
 import { normalizeVideoSegments } from '../../media/videoSegments.js';
+import {
+  exportShaderLibraryData,
+  restoreShaderLibraryData,
+  ensureShaderAssetForMaterial,
+} from '../../shader/shaderLibrary.js';
 
 export function serializeStudioScene({
   viewport,
@@ -410,6 +415,7 @@ export function serializeStudioScene({
     },
     textures,
     materials,
+    shaderLibrary: exportShaderLibraryData(),
     nodes,
     timeline: timeline
       ? {
@@ -450,12 +456,19 @@ export async function restoreProjectSceneData(sceneData, {
 
   clearUserObjects?.({ dispose: true });
   history?.clear?.();
+  restoreShaderLibraryData(sceneData.shaderLibrary || null);
 
   const textures = [];
   for (const tEntry of sceneData.textures || []) {
     textures.push(await deserializeTextureEntry(tEntry));
   }
-  const materials = (sceneData.materials || []).map((mEntry) => deserializeMaterialEntry(mEntry, textures));
+  const materials = (sceneData.materials || []).map((mEntry) => {
+    const mat = deserializeMaterialEntry(mEntry, textures);
+    if (mat?.isNodeShaderMaterial) {
+      ensureShaderAssetForMaterial(mat);
+    }
+    return mat;
+  });
 
   const resolveMaterial = (matRef) => {
     if (matRef == null) return new StandardMaterial({ color: 0x4f86f7 });

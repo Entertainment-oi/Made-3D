@@ -54,6 +54,7 @@ import {
   renderRigOverlay,
   ensureRigWeightPaintRestored,
 } from '../editor/rigController.js';
+import { syncShaderUIOnSelection } from '../editor/shaderController.js';
 import { isIkSetupActive } from '../editor/rig/ikSetup.js';
 import {
   initStudioProject,
@@ -138,6 +139,7 @@ history.setHooks({
   setEditMode,
   setRigMode,
   syncRigUI,
+  syncShaderUI: syncShaderUIOnSelection,
   ensureRigWeightPaintRestored,
   renderObjectList,
   invalidateRigHelpers: () =>
@@ -336,6 +338,14 @@ const activateTutorialSection = (sectionId) => {
   if (sectionId === 'pintar') {
     setPaintMode(true);
     return Boolean(paint.active);
+  }
+  if (sectionId === 'shaders') {
+    if (edit.active) setEditMode(false);
+    if (sculpt.active) setSculptMode(false);
+    if (paint.active) setPaintMode(false);
+    if (rig.active) setRigMode(false);
+    syncAppModeUI('shaders');
+    return true;
   }
   if (sectionId === 'esqueleto') {
     setRigMode(true);

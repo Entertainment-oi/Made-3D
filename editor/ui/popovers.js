@@ -1,11 +1,12 @@
 import { loadZipLoader } from '../../made3d.module.js';
 import { dom } from '../dom.js';
-import { viewport, sceneStore, cameraView, sculpt, edit, rig, paint } from '../store.js';
+import { viewport, sceneStore, cameraView, sculpt, edit, rig, paint, shaderEditor } from '../store.js';
 import { history } from '../history.js';
 import { enterCameraView, addSceneCamera } from '../cameraView.js';
 import { setSculptMode, addClaySphere } from '../sculptController.js';
 import { setEditMode } from '../editController.js';
 import { setPaintMode } from '../paintController.js';
+import { setShaderModeLayout } from '../shaderController.js';
 import {
   addPrimitive,
   addText3D,
@@ -40,6 +41,7 @@ export const APP_MODE_LABELS = {
   modelar: 'Esculpido',
   edicion: 'Edición',
   pintar: 'Pintar',
+  shaders: 'Shaders',
   esqueleto: 'Esqueleto',
   animacion: 'Animación',
 };
@@ -119,17 +121,39 @@ export function syncAppModeUI(mode = null) {
       ? 'pintar'
       : rig.active
       ? 'esqueleto'
+      : shaderEditor.active
+      ? 'shaders'
       : viewport.appMode === 'animacion'
       ? 'animacion'
+      : viewport.appMode === 'shaders'
+      ? 'shaders'
       : 'pose');
 
   const prevMode = viewport.appMode;
   viewport.appMode = activeMode;
   const isAnim = activeMode === 'animacion';
+  const isShaders = activeMode === 'shaders';
 
   if (prevMode === 'animacion' && !isAnim) {
     setTimelinePlaying(false);
   }
+
+  if (isShaders && prevMode !== 'shaders' && viewport.gizmo) {
+    viewport._preShaderGizmoMode = viewport.gizmo.mode && viewport.gizmo.mode !== 'select'
+      ? viewport.gizmo.mode
+      : 'translate';
+    if (viewport.gizmo.editPivot) viewport.gizmo.setEditPivot(false);
+    viewport.gizmo.setMode('select');
+  } else if (!isShaders && prevMode === 'shaders' && viewport.gizmo) {
+    const restoreMode = viewport._preShaderGizmoMode || 'translate';
+    viewport._preShaderGizmoMode = null;
+    viewport.gizmo.setMode(restoreMode);
+    document.querySelectorAll('.seg-btn[data-mode]').forEach((btn) => {
+      btn.classList.toggle('is-active', btn.dataset.mode === restoreMode);
+    });
+  }
+
+  setShaderModeLayout(isShaders);
 
   if (dom.modeBtnLabel) {
     dom.modeBtnLabel.textContent = APP_MODE_LABELS[activeMode] || 'General';
@@ -232,6 +256,12 @@ export function bindPopoverNav() {
         setEditMode(true);
       } else if (mode === 'pintar') {
         setPaintMode(true);
+      } else if (mode === 'shaders') {
+        if (edit.active) setEditMode(false);
+        if (sculpt.active) setSculptMode(false);
+        if (paint.active) setPaintMode(false);
+        if (rig.active) history._hooks.setRigMode?.(false);
+        syncAppModeUI('shaders');
       } else if (mode === 'esqueleto') {
         history._hooks.setRigMode?.(true);
       }

@@ -188,4 +188,10 @@ export function writeMaterialUniformSlot(material, slot) {
   writeMat3(o + 76, u.uMrUvMatrix, Boolean((material.metallicRoughnessMap || u.uMetallicRoughnessMap)?.isRenderTargetTexture));
   writeMat3(o + 88, u.uRoughnessUvMatrix, Boolean((material.roughnessMap || u.uRoughnessMap)?.isRenderTargetTexture));
   writeMat3(o + 100, u.uMetalnessUvMatrix, Boolean((material.metalnessMap || u.uMetalnessMap)?.isRenderTargetTexture));
+  if (material.nodeParams && material.nodeParams.length) {
+    const n = Math.min(64, material.nodeParams.length);
+    for (let i = 0; i < n; i++) buf[o + 112 + i] = material.nodeParams[i];
+  } else {
+    buf.fill(0, o + 112, o + 176);
+  }
 }

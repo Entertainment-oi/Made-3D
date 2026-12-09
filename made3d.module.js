@@ -60,6 +60,7 @@ export {
 // materiales integrados y texturas
 export { Material, ShaderMaterial } from './src/materials/Material.js';
 export { SurfaceMaterial, BasicMaterial, StandardMaterial } from './src/materials/BuiltinMaterials.js';
+export { NodeShaderMaterial } from './src/materials/NodeShaderMaterial.js';
 export { Texture } from './src/textures/Texture.js';
 
 // objetos base y luces

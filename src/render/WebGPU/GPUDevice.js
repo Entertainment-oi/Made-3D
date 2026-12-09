@@ -2,7 +2,7 @@ import { buildWgslSource } from '../../shaders/WGSL/prelude.js';
 
 export const GLOBAL_UNIFORM_BYTES = 960;
 export const OBJECT_UNIFORM_BYTES = 320;
-export const MATERIAL_UNIFORM_BYTES = 448;
+export const MATERIAL_UNIFORM_BYTES = 704;
 
 export function alignUp(val, align) {
   return Math.ceil(val / align) * align;

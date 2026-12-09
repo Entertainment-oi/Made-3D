@@ -1605,6 +1605,7 @@
                       <option value="matcap">MatCap (Escultura / Arcilla)</option>
                       <option value="fresnel">Fresnel (Iridiscente)</option>
                       <option value="dissolve">Dissolve (Desintegración)</option>
+                      <option value="node_shader">Personalizado (Nodos)</option>
                     </select>
                   </div>
                   <div class="field-row">
@@ -1723,6 +1724,17 @@
                       <label class="check-row"><input type="checkbox" id="mat-dissolve-auto" checked /> Animación automática</label>
                       <div id="row-dissolve-progress" class="field-row" hidden><label class="field-label" for="mat-dissolve-progress">Progreso <span id="mat-dissolve-progress-val" class="val-num">0.35</span></label><input type="range" id="mat-dissolve-progress" min="0" max="1" step="0.01" value="0.35" /></div>
                       <div class="field-row"><label class="field-label" for="mat-dissolve-edge">Color brasa</label><input type="color" id="mat-dissolve-edge" class="input-color" value="#ff5a1f" /></div>
+                    </div>
+                    <div class="shader-param-group node-shader-box" data-shader-group="node_shader" hidden>
+                      <div class="field-row">
+                        <label class="field-label" for="mat-node-shader-select">Shader asignado</label>
+                        <select id="mat-node-shader-select" class="input-select"></select>
+                      </div>
+                      <p class="node-shader-hint">Edita nodos visuales (Ruido, Voronoi, Fresnel, Ondas, Rampa de Color y Desplazamiento) en WebGL2 y WebGPU.</p>
+                      <div class="btn-row">
+                        <button type="button" id="btn-mat-open-shader-editor" class="action-btn is-accent">Abrir editor de nodos</button>
+                        <button type="button" id="btn-mat-apply-shader-scene" class="action-btn">Aplicar a escena</button>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -1931,6 +1943,10 @@
                 <span>Pintar</span>
                 <small>Textura y color 3D</small>
               </button>
+              <button type="button" class="menu-item-btn mode-option-btn" data-app-mode="shaders">
+                <span>Shaders</span>
+                <small>Nodos visuales</small>
+              </button>
               <button type="button" class="menu-item-btn mode-option-btn" data-app-mode="esqueleto">
                 <span>Esqueleto</span>
                 <small>Rigging y pesos</small>
@@ -2067,6 +2083,58 @@
             <ul id="object-list" class="object-list"></ul>
           </aside>
         </section>
+
+        <!-- Editor visual de Shaders por nodos (derecha en horizontal, abajo en vertical) -->
+        <section id="shader-editor-panel" class="shader-editor-panel" aria-label="Editor de Shaders por nodos" hidden>
+          <div class="shader-topbar">
+            <div class="shader-topbar-group">
+              <select id="shader-select" class="shader-select" aria-label="Shader activo"></select>
+              <input type="text" id="shader-name-input" class="shader-name-input" placeholder="Nombre" aria-label="Nombre del shader" />
+              <button type="button" id="btn-shader-new" class="shader-btn is-primary" title="Crear nuevo shader">+ Nuevo</button>
+              <button type="button" id="btn-shader-dup" class="shader-btn" title="Duplicar shader">Dup</button>
+              <button type="button" id="btn-shader-del" class="shader-btn is-danger" title="Eliminar shader">Borrar</button>
+            </div>
+            <div class="shader-topbar-group shader-topbar-actions">
+              <button type="button" id="btn-shader-apply-obj" class="shader-btn" title="Asignar shader al objeto seleccionado">Al objeto</button>
+              <button type="button" id="btn-shader-apply-scene" class="shader-btn" title="Aplicar shader a toda la escena">A escena</button>
+              <button type="button" id="btn-shader-toggle-preview" class="shader-btn is-active" title="Mostrar u ocultar vista previa 3D">3D</button>
+              <button type="button" id="btn-shader-exit" class="shader-btn" title="Volver al modo General">Salir</button>
+            </div>
+          </div>
+
+          <div class="shader-subbar">
+            <div class="shader-topbar-group">
+              <button type="button" id="btn-shader-add-node" class="shader-btn is-primary" title="Agregar nodo al lienzo">+ Nodo</button>
+              <button type="button" id="btn-shader-templates" class="shader-btn" title="Cargar una plantilla lista">Plantillas</button>
+              <button type="button" id="btn-shader-undo" class="shader-btn is-icon" title="Deshacer cambio de shader (Ctrl+Z)" aria-label="Deshacer" disabled>↶</button>
+              <button type="button" id="btn-shader-redo" class="shader-btn is-icon" title="Rehacer cambio de shader (Ctrl+Y)" aria-label="Rehacer" disabled>↷</button>
+              <button type="button" id="btn-shader-del-node" class="shader-btn is-danger" title="Eliminar nodo o cable seleccionado" disabled>Quitar</button>
+              <div class="shader-zoom-group" role="group" aria-label="Zoom de nodos">
+                <button type="button" id="btn-shader-zoom-out" class="shader-btn is-icon" title="Alejar nodos">−</button>
+                <button type="button" id="btn-shader-fit" class="shader-btn" title="Centrar y ajustar grafo">Centrar</button>
+                <button type="button" id="btn-shader-zoom-in" class="shader-btn is-icon" title="Acercar nodos">+</button>
+              </div>
+            </div>
+            <div class="shader-topbar-group shader-topbar-actions">
+              <span id="shader-status-badge" class="shader-status-pill">0n</span>
+              <button type="button" id="btn-shader-code" class="shader-btn" title="Ver GLSL y WGSL generado">Código</button>
+            </div>
+          </div>
+
+          <div class="sn-stage-wrap">
+            <div id="shader-node-stage" class="sn-stage" aria-label="Lienzo de nodos de shader"></div>
+
+            <div id="pop-shader-add-node" class="sn-popover" hidden>
+              <input type="search" id="shader-add-search" class="sn-picker-search" placeholder="Buscar nodo (Ruido, Fresnel, Ondas...)" />
+              <div id="shader-add-node-list" class="sn-picker-scroll"></div>
+            </div>
+
+            <div id="pop-shader-templates" class="sn-popover sn-popover-right" hidden>
+              <div class="sn-picker-title" style="--cat-col: var(--accent)">Plantillas listas</div>
+              <div id="shader-templates-list" class="sn-picker-scroll"></div>
+            </div>
+          </div>
+        </section>
       </main>
     </div>
 
@@ -2085,6 +2153,25 @@
               <div class="studio-modal-foot">
                 <button type="button" id="btn-render-preview-close" class="action-btn">Cerrar</button>
                 <button type="button" id="btn-render-preview-download" class="action-btn is-accent">Descargar</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Modal Código GLSL / WGSL generado -->
+          <div id="shader-code-modal" class="studio-modal" hidden>
+            <div class="studio-modal-card shader-code-card">
+              <div class="studio-modal-head">
+                <h2 class="group-title">Código generado del Shader</h2>
+                <button type="button" id="btn-shader-code-x" class="xyz-panel-close" aria-label="Cerrar">×</button>
+              </div>
+              <div class="shader-code-tabs">
+                <button type="button" id="btn-code-tab-glsl" class="shader-btn is-active">GLSL ES 3.00 (WebGL2)</button>
+                <button type="button" id="btn-code-tab-wgsl" class="shader-btn">WGSL (WebGPU)</button>
+              </div>
+              <pre id="shader-code-pre" class="shader-code-pre"></pre>
+              <div class="studio-modal-foot">
+                <button type="button" id="btn-shader-code-copy" class="action-btn">Copiar código</button>
+                <button type="button" id="btn-shader-code-close" class="action-btn is-accent">Cerrar</button>
               </div>
             </div>
           </div>

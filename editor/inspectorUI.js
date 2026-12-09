@@ -28,6 +28,7 @@ import { bindVirtualKeyboard } from './ui/virtualKeyboard.js';
 import { bindScrollbars } from './ui/scrollbars.js';
 import { bindRigControls } from './rigController.js';
 import { bindPaintControls } from './paintController.js';
+import { registerShaderCallbacks, bindShaderController } from './shaderController.js';
 
 export {
   closeAllPopovers,
@@ -74,5 +75,10 @@ export function bindUI() {
   bindScrollbars(['#topbar-left', '#topbar-right'], { axis: 'x', showRail: false, touchPanAlways: true });
   bindRigControls();
   bindPaintControls();
+  registerShaderCallbacks({
+    syncMaterialUI: syncSelectedUI,
+    syncPopoverMode: syncAppModeUI,
+  });
+  bindShaderController();
   bindRenderPreviewModal();
 }

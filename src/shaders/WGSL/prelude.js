@@ -147,6 +147,7 @@ struct MaterialUniforms {
   metalnessUvMat0: vec4<f32>,
   metalnessUvMat1: vec4<f32>,
   metalnessUvMat2: vec4<f32>,
+  nodeParams: array<vec4<f32>, 16>,
 };
 
 @group(0) @binding(0) var<uniform> uGlobals: GlobalUniforms;

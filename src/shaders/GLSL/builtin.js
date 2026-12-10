@@ -396,6 +396,7 @@ void main() {
   metal = clamp(metal, 0.0, 1.0);
 
   vec3 F0 = mix(vec3(0.04), base.rgb, metal);
+  float specScale = max(uSpecular, 0.0);
   float ndv = max(dot(n, viewDir), 1e-4);
   float a = rough * rough;
   float a2 = a * a;
@@ -422,8 +423,9 @@ void main() {
     float g1L = ndl / (ndl * (1.0 - kDirect) + kDirect);
     float G = g1V * g1L;
     vec3 F = F0 + (1.0 - F0) * pow(clamp(1.0 - vdh, 0.0, 1.0), 5.0);
-    vec3 spec = (D * G * F) / max(4.0 * ndv * ndl, 1e-4);
-    vec3 kD = (vec3(1.0) - F) * (1.0 - metal);
+    vec3 F_eff = min(F * specScale, vec3(1.0));
+    vec3 spec = (D * G * F * specScale) / max(4.0 * ndv * ndl, 1e-4);
+    vec3 kD = (vec3(1.0) - F_eff) * (1.0 - metal);
     vec3 radiance = uDirColor[i] * M3D_PI * att;
     directLo += (kD * base.rgb / M3D_PI + spec) * radiance * ndl;
   }
@@ -454,8 +456,9 @@ void main() {
     float g1L = ndl / (ndl * (1.0 - kDirect) + kDirect);
     float G = g1V * g1L;
     vec3 F = F0 + (1.0 - F0) * pow(clamp(1.0 - vdh, 0.0, 1.0), 5.0);
-    vec3 spec = (D * G * F) / max(4.0 * ndv * ndl, 1e-4);
-    vec3 kD = (vec3(1.0) - F) * (1.0 - metal);
+    vec3 F_eff = min(F * specScale, vec3(1.0));
+    vec3 spec = (D * G * F * specScale) / max(4.0 * ndv * ndl, 1e-4);
+    vec3 kD = (vec3(1.0) - F_eff) * (1.0 - metal);
     vec3 radiance = uPointColor[i] * M3D_PI * att;
     directLo += (kD * base.rgb / M3D_PI + spec) * radiance * ndl;
   }
@@ -490,8 +493,9 @@ void main() {
     float g1L = ndl / (ndl * (1.0 - kDirect) + kDirect);
     float G = g1V * g1L;
     vec3 F = F0 + (1.0 - F0) * pow(clamp(1.0 - vdh, 0.0, 1.0), 5.0);
-    vec3 spec = (D * G * F) / max(4.0 * ndv * ndl, 1e-4);
-    vec3 kD = (vec3(1.0) - F) * (1.0 - metal);
+    vec3 F_eff = min(F * specScale, vec3(1.0));
+    vec3 spec = (D * G * F * specScale) / max(4.0 * ndv * ndl, 1e-4);
+    vec3 kD = (vec3(1.0) - F_eff) * (1.0 - metal);
     vec3 radiance = uSpotColor[i] * M3D_PI * att;
     directLo += (kD * base.rgb / M3D_PI + spec) * radiance * ndl;
   }
@@ -500,14 +504,15 @@ void main() {
   vec3 iblTerm = vec3(0.0);
   if (uEnvHasMap > 0.5 && uEnvIntensity > 0.0 && uEnvMapIntensity > 0.0) {
     vec3 F_ibl = F0 + (max(vec3(1.0 - rough), F0) - F0) * pow(clamp(1.0 - ndv, 0.0, 1.0), 5.0);
-    vec3 kD_ibl = (vec3(1.0) - F_ibl) * (1.0 - metal);
+    vec3 F_ibl_eff = min(F_ibl * specScale, vec3(1.0));
+    vec3 kD_ibl = (vec3(1.0) - F_ibl_eff) * (1.0 - metal);
     vec3 irr = m3dEvalSH(n);
     vec3 refl = reflect(-viewDir, n);
     vec3 pref = m3dSampleEnv(refl, rough * max(uEnvMaxMip, 0.0));
     vec2 brdf = m3dEnvBRDFApprox(rough, ndv);
     float specOcc = clamp(ao + (1.0 - rough) * 0.25, 0.0, 1.0);
     vec3 diffIBL = kD_ibl * base.rgb * irr * ao;
-    vec3 specIBL = pref * max(F_ibl * brdf.x + brdf.y, vec3(0.0)) * specOcc;
+    vec3 specIBL = pref * max(F_ibl * brdf.x + brdf.y, vec3(0.0)) * specOcc * specScale;
     iblTerm = (diffIBL + specIBL) * uEnvIntensity * uEnvMapIntensity;
   }
   outc = directLo + ambientTerm + iblTerm + emissiveTerm;

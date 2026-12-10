@@ -33,6 +33,34 @@ export const PRESET_TEX_NAMES = {
 
 const forEachMat = (fn) => sceneStore.selected?.collectMaterials?.().forEach(fn);
 
+function getMaterialAlphaMode(mat) {
+  if (!mat) return 'opaque';
+  if (mat.transparent) return 'blend';
+  if ((mat.alphaTest ?? 0) > 0) return 'mask';
+  return 'opaque';
+}
+
+function syncAlphaSurfaceControls(mat, { respectFocus = false } = {}) {
+  const mode = getMaterialAlphaMode(mat);
+  const cutoff = Number.isFinite(+mat?.alphaTest) ? +mat.alphaTest : 0;
+  const hasCutoff = cutoff > 0 || mode === 'mask';
+  if (dom.rowMatAlphaMode) dom.rowMatAlphaMode.hidden = false;
+  if (dom.matAlphaMode && (!respectFocus || document.activeElement !== dom.matAlphaMode)) {
+    dom.matAlphaMode.value = mode;
+  }
+  if (dom.rowMatAlphaTest) dom.rowMatAlphaTest.hidden = !hasCutoff;
+  const displayCutoff = Math.max(0.01, Math.min(0.99, cutoff > 0 ? cutoff : 0.5));
+  if (dom.matAlphaTest && (!respectFocus || document.activeElement !== dom.matAlphaTest)) {
+    dom.matAlphaTest.value = String(displayCutoff);
+    syncRangeVisual(dom.matAlphaTest);
+  }
+  if (dom.matAlphaTestVal) dom.matAlphaTestVal.textContent = displayCutoff.toFixed(2);
+  const sideVal = mat?.side === 'back' || mat?.side === 'double' ? mat.side : 'front';
+  if (dom.matSide && (!respectFocus || document.activeElement !== dom.matSide)) {
+    dom.matSide.value = sideVal;
+  }
+}
+
 export function syncMaterialTextureUI(mat) {
   const tex = mat?.map || null;
   const presetId = tex?.userData?.presetId;
@@ -112,6 +140,13 @@ export function syncAnimatedMaterialControls(mat) {
   }
   if (dom.matShininessVal) dom.matShininessVal.textContent = String(Math.round(displayShininess));
 
+  const specVal = Number.isFinite(+mat.specular) ? +mat.specular : 1;
+  if (dom.matSpecular && document.activeElement !== dom.matSpecular) {
+    dom.matSpecular.value = String(specVal);
+    syncRangeVisual(dom.matSpecular);
+  }
+  if (dom.matSpecularVal) dom.matSpecularVal.textContent = specVal.toFixed(2);
+
   if (shaderType === 'standard') {
     const rVal = mat.roughness ?? 1;
     const mVal = mat.metalness ?? 0;
@@ -146,6 +181,7 @@ export function syncAnimatedMaterialControls(mat) {
     syncMaterialPbrMapsUI(mat);
   }
 
+  syncAlphaSurfaceControls(mat, { respectFocus: true });
   const op = mat.opacity ?? 1;
   if (dom.matOpacity && document.activeElement !== dom.matOpacity) {
     dom.matOpacity.value = String(op);
@@ -254,10 +290,16 @@ export function syncMaterialInspectorControls(mat) {
   const isStandard = shaderType === 'standard';
   const hasPbr = isStandard && Boolean(mat.hasPbr);
   const showShininess = (isStandard && !hasPbr) || shaderType === 'toon' || shaderType === 'dissolve';
+  const showSpecular = isStandard || shaderType === 'toon' || shaderType === 'dissolve';
   dom.rowMatShininess.hidden = !showShininess;
   const displayShininess = typeof mat.getShininess === 'function' ? mat.getShininess() : (mat.shininess ?? 0);
   dom.matShininess.value = displayShininess;
   dom.matShininessVal.textContent = String(Math.round(displayShininess));
+
+  if (dom.rowMatSpecular) dom.rowMatSpecular.hidden = !showSpecular;
+  const specVal = Number.isFinite(+mat.specular) ? +mat.specular : 1;
+  if (dom.matSpecular) dom.matSpecular.value = String(specVal);
+  if (dom.matSpecularVal) dom.matSpecularVal.textContent = specVal.toFixed(2);
 
   if (dom.matPbrBlock) dom.matPbrBlock.hidden = !isStandard;
   if (isStandard) {
@@ -282,6 +324,7 @@ export function syncMaterialInspectorControls(mat) {
     syncMaterialPbrMapsUI(mat);
   }
 
+  syncAlphaSurfaceControls(mat);
   dom.matOpacity.value = mat.opacity ?? 1;
   dom.matOpacityVal.textContent = (mat.opacity ?? 1).toFixed(2);
   syncMaterialTextureUI(mat);
@@ -430,6 +473,13 @@ export function bindMaterialInspectorControls({ onSyncSelectedUI } = {}) {
     });
   });
   bindAutoKeyframeControl(dom.matShininess, getSelected, 'material.shininess');
+
+  dom.matSpecular?.addEventListener('input', (e) => {
+    const val = Number(e.target.value);
+    if (dom.matSpecularVal) dom.matSpecularVal.textContent = val.toFixed(2);
+    forEachMat((mat) => { mat.specular = val; });
+  });
+  bindAutoKeyframeControl(dom.matSpecular, getSelected, 'material.specular');
 
   dom.matPbr?.addEventListener('change', (e) => {
     const enabled = e.target.checked;
@@ -629,6 +679,51 @@ export function bindMaterialInspectorControls({ onSyncSelectedUI } = {}) {
     });
   }
 
+  dom.matAlphaMode?.addEventListener('change', (e) => {
+    const target = sceneStore.selected;
+    if (!target) return;
+    const mode = e.target.value;
+    forEachMat((mat) => {
+      if (mode === 'opaque') {
+        mat.transparent = false;
+        if (mat.depthWrite === false) mat.depthWrite = undefined;
+        if ('alphaTest' in mat) mat.alphaTest = 0;
+        if ((mat.opacity ?? 1) < 0.999) {
+          if (typeof mat.setOpacity === 'function') mat.setOpacity(1);
+          else mat.opacity = 1;
+        }
+      } else if (mode === 'mask') {
+        mat.transparent = false;
+        if (mat.depthWrite === false) mat.depthWrite = undefined;
+        if ('alphaTest' in mat) {
+          mat.alphaTest = (mat.alphaTest ?? 0) > 0 ? mat.alphaTest : 0.5;
+        }
+      } else if (mode === 'blend') {
+        mat.transparent = true;
+        if ('alphaTest' in mat) mat.alphaTest = 0;
+      }
+    });
+    const primary = target.getPrimaryMaterial?.();
+    if (primary) {
+      syncAlphaSurfaceControls(primary);
+      if (dom.matOpacity) {
+        dom.matOpacity.value = String(primary.opacity ?? 1);
+        syncRangeVisual(dom.matOpacity);
+      }
+      if (dom.matOpacityVal) dom.matOpacityVal.textContent = (primary.opacity ?? 1).toFixed(2);
+    }
+    recordAutoKeyframeIfNeeded([target], { properties: ['material.alphaTest', 'material.opacity'] });
+  });
+
+  dom.matAlphaTest?.addEventListener('input', (e) => {
+    const val = Math.max(0.01, Math.min(0.99, Number(e.target.value) || 0.5));
+    if (dom.matAlphaTestVal) dom.matAlphaTestVal.textContent = val.toFixed(2);
+    forEachMat((mat) => {
+      if ('alphaTest' in mat) mat.alphaTest = val;
+    });
+  });
+  bindAutoKeyframeControl(dom.matAlphaTest, getSelected, 'material.alphaTest');
+
   dom.matOpacity?.addEventListener('input', (e) => {
     const val = Number(e.target.value);
     dom.matOpacityVal.textContent = val.toFixed(2);
@@ -642,8 +737,16 @@ export function bindMaterialInspectorControls({ onSyncSelectedUI } = {}) {
     const sel = sceneStore.selected;
     if (sel?.userData?.imageMedia) sel.userData.imageMedia.opacity = val;
     if (sel?.userData?.videoMedia) sel.userData.videoMedia.opacity = val;
+    const primary = sel?.getPrimaryMaterial?.();
+    if (primary) syncAlphaSurfaceControls(primary, { respectFocus: true });
   });
   bindAutoKeyframeControl(dom.matOpacity, getSelected, 'material.opacity');
+
+  dom.matSide?.addEventListener('change', (e) => {
+    const side = e.target.value;
+    if (side !== 'front' && side !== 'back' && side !== 'double') return;
+    forEachMat((mat) => { mat.side = side; });
+  });
 
   dom.matWireframe?.addEventListener('change', (e) => {
     const target = sceneStore.selected;
@@ -656,6 +759,18 @@ export function bindMaterialInspectorControls({ onSyncSelectedUI } = {}) {
     if (!target) return;
     target.setCastShadowRecursive(e.target.checked);
     recordAutoKeyframeIfNeeded([target], { properties: ['castShadow'] });
+  });
+  dom.objReceiveShadow?.addEventListener('change', (e) => {
+    const target = sceneStore.selected;
+    if (!target) return;
+    const checked = e.target.checked;
+    target.setReceiveShadowRecursive?.(checked);
+    if (checked) {
+      forEachMat((mat) => {
+        if (mat.receiveShadow === false) mat.receiveShadow = true;
+      });
+    }
+    recordAutoKeyframeIfNeeded([target], { properties: ['receiveShadow'] });
   });
   dom.objAutoSpin?.addEventListener('change', (e) => {
     if (!sceneStore.selected) return;

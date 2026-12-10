@@ -456,6 +456,25 @@ export class Object3D extends EventEmitter {
     });
     return this;
   }
+  hasShadowReceiver() {
+    let anyMesh = false;
+    let anyReceiving = false;
+    this.traverse((node) => {
+      if (node.isMesh) {
+        anyMesh = true;
+        if (node.receiveShadow !== false) anyReceiving = true;
+      }
+    });
+    return anyMesh ? anyReceiving : this.receiveShadow !== false;
+  }
+  setReceiveShadowRecursive(enabled) {
+    const val = Boolean(enabled);
+    this.receiveShadow = val;
+    this.traverse((node) => {
+      if (node.isMesh) node.receiveShadow = val;
+    });
+    return this;
+  }
   copy(source, recursive = true) {
     const startedHere = recursive && !_activeCloneMap;
     const cloneMap = _activeCloneMap || (recursive ? new Map() : null);

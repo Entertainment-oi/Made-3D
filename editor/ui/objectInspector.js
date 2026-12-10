@@ -61,6 +61,11 @@ export function syncAnimatedInspectorValues() {
   if (dom.objCastShadow && document.activeElement !== dom.objCastShadow) {
     dom.objCastShadow.checked = o.hasShadowCaster();
   }
+  const animPrimaryMat = o.getPrimaryMaterial?.();
+  if (dom.objReceiveShadow && document.activeElement !== dom.objReceiveShadow) {
+    const recvMesh = typeof o.hasShadowReceiver === 'function' ? o.hasShadowReceiver() : o.receiveShadow !== false;
+    dom.objReceiveShadow.checked = Boolean(recvMesh && (!animPrimaryMat || animPrimaryMat.receiveShadow !== false));
+  }
 
   if (o.isLight) {
     syncLightInspectorControls(o, { respectFocus: true });
@@ -263,6 +268,10 @@ export function syncSelectedUI() {
   }
 
   if (dom.objCastShadow) dom.objCastShadow.checked = o.hasShadowCaster();
+  if (dom.objReceiveShadow) {
+    const recvMesh = typeof o.hasShadowReceiver === 'function' ? o.hasShadowReceiver() : o.receiveShadow !== false;
+    dom.objReceiveShadow.checked = Boolean(recvMesh && (!mat || mat.receiveShadow !== false));
+  }
   if (dom.objAutoSpin) dom.objAutoSpin.checked = sceneStore.spinObjects.has(o);
   syncAllRanges(dom.objectEditor || document);
 }

@@ -6,6 +6,7 @@ export const BOOLEAN_PROPS = new Set([
   'visible',
   'enabled',
   'castShadow',
+  'receiveShadow',
   'material.wireframe',
   'material.autoAnimate',
 ]);
@@ -43,7 +44,9 @@ export const NUMBER_PROPS = new Set([
   'penumbra',
   'shadow.radius',
   'material.opacity',
+  'material.alphaTest',
   'material.shininess',
+  'material.specular',
   'material.roughness',
   'material.metalness',
   'material.normalScale',
@@ -166,6 +169,10 @@ export function readObjectPropertyValues(obj, property) {
     const casting = typeof obj.hasShadowCaster === 'function' ? obj.hasShadowCaster() : Boolean(obj.castShadow);
     return [casting ? 1 : 0];
   }
+  if (property === 'receiveShadow') {
+    const receiving = typeof obj.hasShadowReceiver === 'function' ? obj.hasShadowReceiver() : obj.receiveShadow !== false;
+    return [receiving ? 1 : 0];
+  }
   if (property === 'shadow.radius') {
     const r = obj.shadow?.radius;
     return typeof r === 'number' && Number.isFinite(r) ? [r] : null;
@@ -247,6 +254,12 @@ export function applyAnimatedProperty(obj, property, evaluatedValue) {
     const next = Boolean(evaluatedValue);
     if (typeof obj.setCastShadowRecursive === 'function') obj.setCastShadowRecursive(next);
     else obj.castShadow = next;
+    return true;
+  }
+  if (property === 'receiveShadow') {
+    const next = Boolean(evaluatedValue);
+    if (typeof obj.setReceiveShadowRecursive === 'function') obj.setReceiveShadowRecursive(next);
+    else obj.receiveShadow = next;
     return true;
   }
   if (property === 'fov') {

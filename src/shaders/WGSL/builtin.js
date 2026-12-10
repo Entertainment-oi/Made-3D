@@ -254,6 +254,7 @@ fn fs_main(in: VsOut, @builtin(front_facing) frontFacing: bool) -> @location(0) 
   metal = clamp(metal, 0.0, 1.0);
 
   let F0 = mix(vec3<f32>(0.04), base.rgb, metal);
+  let specScale = max(uMat.extraColor1.w, 0.0);
   let ndv = max(dot(n, viewDir), 1e-4);
   let a = rough * rough;
   let a2 = a * a;
@@ -282,8 +283,9 @@ fn fs_main(in: VsOut, @builtin(front_facing) frontFacing: bool) -> @location(0) 
     let g1L = ndl / (ndl * (1.0 - kDirect) + kDirect);
     let G = g1V * g1L;
     let F = F0 + (1.0 - F0) * pow(clamp(1.0 - vdh, 0.0, 1.0), 5.0);
-    let spec = (D * G * F) / max(4.0 * ndv * ndl, 1e-4);
-    let kD = (vec3<f32>(1.0) - F) * (1.0 - metal);
+    let F_eff = min(F * specScale, vec3<f32>(1.0));
+    let spec = (D * G * F * specScale) / max(4.0 * ndv * ndl, 1e-4);
+    let kD = (vec3<f32>(1.0) - F_eff) * (1.0 - metal);
     let radiance = uGlobals.dirColor[i].xyz * PI * att;
     directLo = directLo + (kD * base.rgb / PI + spec) * radiance * ndl;
   }
@@ -317,8 +319,9 @@ fn fs_main(in: VsOut, @builtin(front_facing) frontFacing: bool) -> @location(0) 
     let g1L = ndl / (ndl * (1.0 - kDirect) + kDirect);
     let G = g1V * g1L;
     let F = F0 + (1.0 - F0) * pow(clamp(1.0 - vdh, 0.0, 1.0), 5.0);
-    let spec = (D * G * F) / max(4.0 * ndv * ndl, 1e-4);
-    let kD = (vec3<f32>(1.0) - F) * (1.0 - metal);
+    let F_eff = min(F * specScale, vec3<f32>(1.0));
+    let spec = (D * G * F * specScale) / max(4.0 * ndv * ndl, 1e-4);
+    let kD = (vec3<f32>(1.0) - F_eff) * (1.0 - metal);
     let radiance = uGlobals.pointColor[i].xyz * PI * att;
     directLo = directLo + (kD * base.rgb / PI + spec) * radiance * ndl;
   }
@@ -356,8 +359,9 @@ fn fs_main(in: VsOut, @builtin(front_facing) frontFacing: bool) -> @location(0) 
     let g1L = ndl / (ndl * (1.0 - kDirect) + kDirect);
     let G = g1V * g1L;
     let F = F0 + (1.0 - F0) * pow(clamp(1.0 - vdh, 0.0, 1.0), 5.0);
-    let spec = (D * G * F) / max(4.0 * ndv * ndl, 1e-4);
-    let kD = (vec3<f32>(1.0) - F) * (1.0 - metal);
+    let F_eff = min(F * specScale, vec3<f32>(1.0));
+    let spec = (D * G * F * specScale) / max(4.0 * ndv * ndl, 1e-4);
+    let kD = (vec3<f32>(1.0) - F_eff) * (1.0 - metal);
     let radiance = uGlobals.spotColor[i].xyz * PI * att;
     directLo = directLo + (kD * base.rgb / PI + spec) * radiance * ndl;
   }
@@ -369,11 +373,12 @@ fn fs_main(in: VsOut, @builtin(front_facing) frontFacing: bool) -> @location(0) 
   var iblTerm = vec3<f32>(0.0);
   if (envHas > 0.5 && envInt > 0.0 && matEnvInt > 0.0) {
     let F_ibl = F0 + (max(vec3<f32>(1.0 - rough), F0) - F0) * pow(clamp(1.0 - ndv, 0.0, 1.0), 5.0);
-    let kD_ibl = (vec3<f32>(1.0) - F_ibl) * (1.0 - metal);
+    let F_ibl_eff = min(F_ibl * specScale, vec3<f32>(1.0));
+    let kD_ibl = (vec3<f32>(1.0) - F_ibl_eff) * (1.0 - metal);
     let brdf = m3dEnvBRDFApprox(rough, ndv);
     let specOcc = clamp(ao + (1.0 - rough) * 0.25, 0.0, 1.0);
     let diffIBL = kD_ibl * base.rgb * irrEnv * ao;
-    let specIBL = prefEnv * max(F_ibl * brdf.x + brdf.y, vec3<f32>(0.0)) * specOcc;
+    let specIBL = prefEnv * max(F_ibl * brdf.x + brdf.y, vec3<f32>(0.0)) * specOcc * specScale;
     iblTerm = (diffIBL + specIBL) * envInt * matEnvInt;
   }
   outc = directLo + ambientTerm + iblTerm + emissiveTerm;

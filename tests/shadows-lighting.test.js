@@ -1063,3 +1063,226 @@ test('Shaders y backends corrigen mallas espejadas (vModelSign + inversión de c
   assert.deepEqual(gpuCullModes, ['back', 'front'], 'GPUBackend debe cambiar cullMode de back a front en escala negativa');
 });
 
+test('Shaders PBR (GLSL y WGSL) escalan reflejo especular y Fresnel kD con uSpecular / extraColor1.w', async () => {
+  const { buildSource } = await import('../src/shaders/GLSL/prelude.js');
+  const glslPbr = buildSource('fragment', STANDARD_FRAG, { USE_PBR: 1, USE_SHADOW: 1 }, false, false);
+  assert.match(glslPbr, /float specScale = max\(uSpecular, 0\.0\);/);
+  assert.match(glslPbr, /vec3 F_eff = min\(F \* specScale, vec3\(1\.0\)\);/);
+  assert.match(glslPbr, /vec3 kD = \(vec3\(1\.0\) - F_eff\) \* \(1\.0 - metal\);/);
+  assert.match(glslPbr, /vec3 F_ibl_eff = min\(F_ibl \* specScale, vec3\(1\.0\)\);/);
+  assert.match(glslPbr, /specOcc \* specScale;/);
+
+  const wgslPbr = preprocessWgsl(`${WGSL_PRELUDE}\n${STANDARD_WGSL}`, { USE_PBR: 1, USE_SHADOW: 1 });
+  assert.match(wgslPbr, /let specScale = max\(uMat\.extraColor1\.w, 0\.0\);/);
+  assert.match(wgslPbr, /let F_eff = min\(F \* specScale, vec3<f32>\(1\.0\)\);/);
+  assert.match(wgslPbr, /let kD = \(vec3<f32>\(1\.0\) - F_eff\) \* \(1\.0 - metal\);/);
+  assert.match(wgslPbr, /let F_ibl_eff = min\(F_ibl \* specScale, vec3<f32>\(1\.0\)\);/);
+  assert.match(wgslPbr, /specOcc \* specScale;/);
+  assert.ok(!wgslPbr.includes('#ifdef') && !wgslPbr.includes('#endif'));
+});
+
+test('GLTFLoader mantiene specular=1 en PBR por defecto y Object3D + GL2Backend + KeyframeTracks soportan receiveShadow, specular y alphaTest', async () => {
+  const { Object3D, Mesh, BoxGeometry, StandardMaterial } = await import('../made3d.module.js');
+  const { GLTFLoader } = await import('../src/loaders/GLTFLoader.js');
+  const { GL2Backend } = await import('../src/render/WebGL2/GL2Backend.js');
+  const { readObjectPropertyValues, applyAnimatedProperty } = await import('../src/animation/KeyframeTracks.js');
+
+  const posBytes = new Uint8Array(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]).buffer);
+  const uri = `data:application/octet-stream;base64,${Buffer.from(posBytes).toString('base64')}`;
+  const gltf = await new GLTFLoader().parse({
+    asset: { version: '2.0' },
+    buffers: [{ uri, byteLength: posBytes.byteLength }],
+    bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: posBytes.byteLength }],
+    accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: 'VEC3' }],
+    materials: [
+      {
+        name: 'FurCardPBR',
+        pbrMetallicRoughness: { baseColorFactor: [1, 0.5, 0.7, 1], metallicFactor: 0, roughnessFactor: 0.45 },
+        alphaMode: 'MASK',
+        alphaCutoff: 0.4,
+        doubleSided: true,
+      },
+    ],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 }, material: 0 }] }],
+    nodes: [{ mesh: 0 }],
+    scenes: [{ nodes: [0] }],
+    scene: 0,
+  });
+  let gltfMat = null;
+  gltf.scene.traverse((n) => {
+    if (n.isMesh && n.material && !gltfMat) gltfMat = n.material;
+  });
+  assert.ok(gltfMat);
+  assert.equal(gltfMat.hasPbr, true);
+  assert.equal(gltfMat.specular, 1);
+  assert.equal(gltfMat.alphaTest, 0.4);
+  assert.equal(gltfMat.side, 'double');
+
+  const group = new Object3D();
+  const childA = new Mesh(new BoxGeometry(1, 1, 1), new StandardMaterial({ color: 0xffffff, hasPbr: true }));
+  const childB = new Mesh(new BoxGeometry(1, 1, 1), new StandardMaterial({ color: 0xffffff, hasPbr: true }));
+  group.add(childA, childB);
+
+  assert.equal(group.hasShadowReceiver(), true);
+  group.setReceiveShadowRecursive(false);
+  assert.equal(group.receiveShadow, false);
+  assert.equal(childA.receiveShadow, false);
+  assert.equal(childB.receiveShadow, false);
+  assert.equal(group.hasShadowReceiver(), false);
+
+  assert.deepEqual(readObjectPropertyValues(group, 'receiveShadow'), [0]);
+  assert.equal(applyAnimatedProperty(group, 'receiveShadow', 1), true);
+  assert.equal(group.hasShadowReceiver(), true);
+
+  assert.equal(applyAnimatedProperty(childA, 'material.specular', 0.2), true);
+  assert.equal(childA.material.specular, 0.2);
+  assert.equal(applyAnimatedProperty(childA, 'material.alphaTest', 0.55), true);
+  assert.equal(childA.material.alphaTest, 0.55);
+
+  const shadowFlags = [];
+  const fakeGl2 = Object.create(GL2Backend.prototype);
+  fakeGl2.gl = { useProgram() {}, uniformMatrix4fv() {}, uniformMatrix3fv() {} };
+  fakeGl2._nm = new Float32Array(9);
+  fakeGl2._st = {};
+  fakeGl2._cur = null;
+  fakeGl2._lastMat = null;
+  fakeGl2._lastMatProg = null;
+  fakeGl2.renderer = { _isGpuSkin: () => false, _hasMorph: () => false, _frame: 1, _globals: {} };
+  fakeGl2.res = { getGeometry: () => ({ vao: {}, count: 3 }) };
+  fakeGl2._getProgram = (m, inst, noShadow) => {
+    shadowFlags.push(Boolean(noShadow));
+    return { uniforms: [], samplers: [], program: {}, frame: 1 };
+  };
+  fakeGl2._upload = () => {};
+  fakeGl2._uploadSamplers = () => {};
+  fakeGl2._setState = () => {};
+  fakeGl2._issue = () => {};
+
+  childA.receiveShadow = false;
+  childB.receiveShadow = true;
+  fakeGl2.drawItem({ mesh: childA, material: childA.material });
+  fakeGl2.drawItem({ mesh: childB, material: childB.material });
+  assert.deepEqual(shadowFlags, [true, false]);
+});
+
+test('Controles de Material en studio.html y material.js exponen reflejo especular, modo alfa, recorte alfa, caras y recibir sombra', async () => {
+  const { default: fs } = await import('node:fs');
+  const { default: path } = await import('node:path');
+  const { Mesh, BoxGeometry, StandardMaterial, Object3D } = await import('../made3d.module.js');
+
+  const html = fs.readFileSync(path.resolve('studio.html'), 'utf8');
+  for (const id of ['mat-specular', 'mat-alpha-mode', 'mat-alpha-test', 'mat-side', 'obj-receive-shadow']) {
+    assert.ok(html.includes(`id="${id}"`), `studio.html debe incluir #${id}`);
+  }
+
+  const makeEl = (id) => {
+    const listeners = new Map();
+    const elObj = {
+      id,
+      value: '',
+      textContent: '',
+      checked: false,
+      hidden: false,
+      disabled: false,
+      style: { setProperty() {} },
+      classList: { toggle() {}, add() {}, remove() {} },
+      dataset: {},
+      options: [],
+      querySelectorAll: () => [],
+      addEventListener(type, fn) {
+        if (!listeners.has(type)) listeners.set(type, []);
+        listeners.get(type).push(fn);
+      },
+      dispatch(type) {
+        const evt = { target: elObj };
+        for (const fn of listeners.get(type) || []) fn(evt);
+      },
+    };
+    if (id === 'mat-shader-type') {
+      elObj.options = [{ value: 'standard' }, { value: 'basic' }, { value: 'toon' }];
+    }
+    return elObj;
+  };
+
+  const prevDoc = globalThis.document;
+  globalThis.document = {
+    activeElement: null,
+    getElementById: () => null,
+    querySelector: () => null,
+    querySelectorAll: () => [],
+  };
+
+  const { dom } = await import('../editor/dom.js');
+  const { sceneStore } = await import('../editor/store.js');
+  const { syncMaterialInspectorControls, bindMaterialInspectorControls } = await import('../editor/ui/inspector/material.js');
+  const { syncSelectedUI } = await import('../editor/ui/objectInspector.js');
+
+  const domKeys = [
+    'matShaderType', 'matColor', 'rowMatShininess', 'matShininess', 'matShininessVal',
+    'rowMatSpecular', 'matSpecular', 'matSpecularVal', 'matPbrBlock', 'matPbr', 'matPbrControls',
+    'matRoughness', 'matRoughnessVal', 'matMetalness', 'matMetalnessVal', 'matNormalScale', 'matNormalScaleVal',
+    'matAoIntensity', 'matAoIntensityVal', 'matEnvIntensity', 'matEnvIntensityVal',
+    'rowMatAlphaMode', 'matAlphaMode', 'rowMatAlphaTest', 'matAlphaTest', 'matAlphaTestVal',
+    'matOpacity', 'matOpacityVal', 'rowMatSide', 'matSide', 'matWireframe',
+    'objCastShadow', 'objReceiveShadow', 'shaderParams',
+  ];
+  const prevDomValues = new Map();
+  for (const k of domKeys) {
+    prevDomValues.set(k, dom[k]);
+    const id = k === 'matShaderType' ? 'mat-shader-type' : k;
+    dom[k] = makeEl(id);
+  }
+
+  const prevSelected = sceneStore.selected;
+  const prevSelectedList = sceneStore.selectedList;
+  try {
+    const mat = new StandardMaterial({ color: 0xffffff, hasPbr: true, transparent: true, specular: 1 });
+    const group = new Object3D();
+    const mesh = new Mesh(new BoxGeometry(1, 1, 1), mat);
+    group.add(mesh);
+    sceneStore.selected = group;
+    sceneStore.selectedList = [group];
+
+    bindMaterialInspectorControls({});
+    syncMaterialInspectorControls(mat);
+    syncSelectedUI();
+
+    assert.equal(dom.matAlphaMode.value, 'blend');
+    assert.equal(dom.rowMatAlphaTest.hidden, true);
+    assert.equal(dom.matSpecular.value, '1');
+    assert.equal(dom.objReceiveShadow.checked, true);
+
+    // Cambiar a Recorte alfa (Cutout) para pelaje
+    dom.matAlphaMode.value = 'mask';
+    dom.matAlphaMode.dispatch('change');
+    assert.equal(mat.transparent, false);
+    assert.equal(mat.depthWrite, true);
+    assert.equal(mat.alphaTest, 0.5);
+    assert.equal(dom.rowMatAlphaTest.hidden, false);
+
+    // Ajustar recorte alfa, reflejo especular, doble cara y desactivar recepción de sombra
+    dom.matAlphaTest.value = '0.35';
+    dom.matAlphaTest.dispatch('input');
+    assert.equal(mat.alphaTest, 0.35);
+
+    dom.matSpecular.value = '0.15';
+    dom.matSpecular.dispatch('input');
+    assert.ok(Math.abs(mat.specular - 0.15) < 1e-6);
+
+    dom.matSide.value = 'double';
+    dom.matSide.dispatch('change');
+    assert.equal(mat.side, 'double');
+
+    dom.objReceiveShadow.checked = false;
+    dom.objReceiveShadow.dispatch('change');
+    assert.equal(mesh.receiveShadow, false);
+    assert.equal(group.hasShadowReceiver(), false);
+  } finally {
+    sceneStore.selected = prevSelected;
+    sceneStore.selectedList = prevSelectedList;
+    for (const [k, v] of prevDomValues) dom[k] = v;
+    globalThis.document = prevDoc;
+  }
+});
+
+

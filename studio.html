@@ -1651,6 +1651,10 @@
                     <label class="field-label" for="mat-shininess">Brillo especular <span id="mat-shininess-val" class="val-num">48</span></label>
                     <input type="range" id="mat-shininess" min="4" max="124" step="1" value="48" />
                   </div>
+                  <div id="row-mat-specular" class="field-row">
+                    <label class="field-label" for="mat-specular">Reflejo especular <span id="mat-specular-val" class="val-num">1.00</span></label>
+                    <input type="range" id="mat-specular" min="0" max="2" step="0.02" value="1" />
+                  </div>
                   <div id="mat-pbr-block" class="mat-pbr-block">
                     <label class="check-row"><input type="checkbox" id="mat-pbr" /> PBR Completo (Físico / GGX)</label>
                     <div id="mat-pbr-controls" hidden>
@@ -1705,12 +1709,33 @@
                       </div>
                     </div>
                   </div>
+                  <div id="row-mat-alpha-mode" class="field-row">
+                    <label class="field-label" for="mat-alpha-mode">Modo alfa</label>
+                    <select id="mat-alpha-mode" class="input-select">
+                      <option value="opaque">Opaco (Sólido)</option>
+                      <option value="mask">Recorte alfa (Cutout)</option>
+                      <option value="blend">Transparente (Blend)</option>
+                    </select>
+                  </div>
+                  <div id="row-mat-alpha-test" class="field-row" hidden>
+                    <label class="field-label" for="mat-alpha-test">Recorte alfa <span id="mat-alpha-test-val" class="val-num">0.50</span></label>
+                    <input type="range" id="mat-alpha-test" min="0.01" max="0.99" step="0.01" value="0.50" />
+                  </div>
                   <div class="field-row">
                     <label class="field-label" for="mat-opacity">Opacidad <span id="mat-opacity-val" class="val-num">1.00</span></label>
                     <input type="range" id="mat-opacity" min="0.05" max="1" step="0.01" value="1" />
                   </div>
+                  <div id="row-mat-side" class="field-row">
+                    <label class="field-label" for="mat-side">Caras visibles</label>
+                    <select id="mat-side" class="input-select">
+                      <option value="front">Frontal</option>
+                      <option value="back">Trasera</option>
+                      <option value="double">Doble cara</option>
+                    </select>
+                  </div>
                   <label class="check-row"><input type="checkbox" id="mat-wireframe" /> Mostrar alambre (Wireframe)</label>
                   <label class="check-row"><input type="checkbox" id="obj-cast-shadow" checked /> Proyectar sombra</label>
+                  <label class="check-row"><input type="checkbox" id="obj-receive-shadow" checked /> Recibir sombra</label>
                   <label class="check-row"><input type="checkbox" id="obj-auto-spin" /> Rotación automática</label>
 
                   <div id="shader-params" hidden>

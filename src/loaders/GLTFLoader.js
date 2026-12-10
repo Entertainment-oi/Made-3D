@@ -414,8 +414,8 @@ class GLTFParser {
 
       if (!unlit) {
         const rough = p.roughnessFactor ?? 1;
-        if (rough < 0.95) {
-          if (!m.hasPbr) m.shininess = Math.round((1 - rough) * (1 - rough) * 90) + 4;
+        if (rough < 0.95 && !m.hasPbr) {
+          m.shininess = Math.round((1 - rough) * (1 - rough) * 90) + 4;
           m.specular = 0.6;
         }
         const e = d.emissiveFactor || [0, 0, 0], k = ext.KHR_materials_emissive_strength ? ext.KHR_materials_emissive_strength.emissiveStrength ?? 1 : 1;

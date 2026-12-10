@@ -373,6 +373,9 @@ export class GizmoBase extends Object3D {
     const h = this.undoStack.pop();
     if (h) {
       this._restore(h.os, h.before);
+      if (h.ikPolePatch?.chain && h.ikPolePatch.before) {
+        h.ikPolePatch.chain.poleLocal = { ...h.ikPolePatch.before };
+      }
       this.redoStack.push(h);
       this._changed();
       this._fire('history', { action: 'undo', entry: h });
@@ -392,6 +395,9 @@ export class GizmoBase extends Object3D {
     const h = this.redoStack.pop();
     if (h) {
       this._restore(h.os, h.after);
+      if (h.ikPolePatch?.chain && h.ikPolePatch.after) {
+        h.ikPolePatch.chain.poleLocal = { ...h.ikPolePatch.after };
+      }
       this.undoStack.push(h);
       this._changed();
       this._fire('history', { action: 'redo', entry: h });
@@ -403,6 +409,9 @@ export class GizmoBase extends Object3D {
     const d = this.drag;
     if (!d) return;
     this._restore(d.st.map((s) => s.o), d.before);
+    if (d.ikMatch?.chain && d.ikPoleBefore) {
+      d.ikMatch.chain.poleLocal = { ...d.ikPoleBefore };
+    }
     if (d.key === 'boneTail' && !d.wasSelected && d.prevObjects) {
       this.attach(d.prevObjects);
     }
@@ -904,11 +913,23 @@ export class GizmoBase extends Object3D {
     this._end(d);
     try { this.domElement.releasePointerCapture(pid); } catch (_) { /* nada */ }
     if (d.moved) {
-      const h = { os: d.st.map((s) => s.o), before: d.before, after: d.st.map((s) => this._local(s.o)) };
+      const ikPolePatch =
+        d.ikMatch?.chain && d.ikPoleBefore && d.ikMatch.chain.poleLocal
+          ? {
+              chain: d.ikMatch.chain,
+              before: { ...d.ikPoleBefore },
+              after: {
+                x: d.ikMatch.chain.poleLocal.x,
+                y: d.ikMatch.chain.poleLocal.y,
+                z: d.ikMatch.chain.poleLocal.z,
+              },
+            }
+          : null;
+      const h = { os: d.st.map((s) => s.o), before: d.before, after: d.st.map((s) => this._local(s.o)), ikPolePatch };
       this._fire('dragend', h);
       if (this.trackHistory) {
         if (this.history && typeof this.history.push === 'function') {
-          this.history.push({ type: 'transform', os: h.os, before: h.before, after: h.after });
+          this.history.push({ type: 'transform', os: h.os, before: h.before, after: h.after, ikPolePatch });
         } else {
           this.undoStack.push(h);
           this.redoStack.length = 0;

@@ -8,7 +8,7 @@ import {
 } from '../src/modules/paint.js';
 import { isCssLandscape90 } from '../made3d.module.js';
 import { rectToLogicalRect } from './ui/webControls.js';
-import { dom, setStatus, syncMeshTargetSelect } from './dom.js';
+import { dom, setStatus, syncMeshTargetSelect, escapeHtml } from './dom.js';
 import {
   viewport,
   sceneStore,
@@ -375,7 +375,7 @@ export function syncPaintUI() {
           : '';
       const multiSuffix = paintTargets.length > 1 ? `<br>${paintTargets.length} mallas pintables` : '';
       dom.paintMeshInfo.innerHTML =
-        `<strong>${targetMesh.name || `Malla #${targetMesh.id}`}</strong><br>${detail}${lowPolyTip}${multiSuffix}`;
+        `<strong>${escapeHtml(targetMesh.name || `Malla #${targetMesh.id}`)}</strong><br>${detail}${lowPolyTip}${multiSuffix}`;
     } else {
       dom.paintMeshInfo.textContent = 'Selecciona o crea una malla para pintar.';
     }

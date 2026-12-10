@@ -4,7 +4,7 @@ import {
   getLogicalViewportSize,
   getLogicalSafeAreaInsets,
 } from '../../made3d.module.js';
-import { dom, setStatus } from '../dom.js';
+import { dom, setStatus, escapeHtml } from '../dom.js';
 import { viewport, sceneStore, sculpt, edit, rig, paint } from '../store.js';
 import { setSculptMode } from '../sculptController.js';
 import { setEditMode } from '../editController.js';
@@ -237,7 +237,7 @@ export function initLayoutEditor() {
   fabPanel.innerHTML = `
     <div class="le-fab-head" id="le-fab-head">
       <div class="le-fab-title-wrap">
-        <strong id="le-fab-profile-title">${activeProfile.name}</strong>
+        <strong id="le-fab-profile-title">${escapeHtml(activeProfile.name)}</strong>
         <small id="le-fab-subtitle">Editor · ${modeLabel} · General</small>
       </div>
       <div class="le-fab-head-actions">

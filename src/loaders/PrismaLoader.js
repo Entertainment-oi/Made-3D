@@ -1405,7 +1405,13 @@ export class PrismaLoader {
         const lr = tr.localRotation;
         const le = tr.localEulerAnglesHint || tr.localEulerAngles;
         if (lr && typeof lr === 'object' && lr.w !== undefined) {
-          node.quaternion.set(Number(lr.x) || 0, Number(lr.y) || 0, Number(lr.z) || 0, Number(lr.w) ?? 1).normalize();
+          const rw = Number(lr.w);
+          node.quaternion.set(
+            Number(lr.x) || 0,
+            Number(lr.y) || 0,
+            Number(lr.z) || 0,
+            Number.isFinite(rw) ? rw : 1
+          ).normalize();
         } else if (le && typeof le === 'object') {
           unityEulerDegToQuat(le.x, le.y, le.z, node.quaternion);
         }

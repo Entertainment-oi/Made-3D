@@ -699,7 +699,7 @@ async function handleModelFilesInternal(files) {
       if (choice.extractAudio && extractedAudio) {
         audioNode = createAudioMediaNode({
           audioBuffer: extractedAudio.audioBuffer,
-          dataUrl,
+          dataUrl: '',
           mimeType: videoFile.type || 'video/mp4',
           name: `${plane.name} (Audio)`,
           duration: Math.max(dur, extractedAudio.duration),
@@ -869,27 +869,25 @@ async function handleModelFilesInternal(files) {
 
     if (clips.length) {
       const { AnimationMixer } = await loadAnimation();
-      sceneStore.mixer = new AnimationMixer(root);
-      sceneStore.animations = clips;
-      viewport.picker.setMixer(sceneStore.mixer);
+      if (!sceneStore.mixer || sceneStore.mixer.root !== viewport.scene) {
+        sceneStore.mixer = new AnimationMixer(viewport.scene || root);
+      } else {
+        sceneStore.mixer.invalidateCache?.();
+      }
+      viewport.picker?.setMixer(sceneStore.mixer);
       registerImportedClips(root, clips);
-      if (dom.animSelect) dom.animSelect.innerHTML = '';
-      clips.forEach((clip, idx) => {
-        const opt = document.createElement('option');
-        opt.value = String(idx);
-        opt.textContent = clip.name || `Clip ${idx + 1}`;
-        dom.animSelect?.appendChild(opt);
-      });
-      playAnimationClip(0);
+      const firstNewIdx = sceneStore.animations.indexOf(clips[0]);
+      const playIdx = firstNewIdx >= 0 ? firstNewIdx : 0;
+      if (dom.animSelect && playIdx >= 0 && playIdx < sceneStore.animations.length) {
+        dom.animSelect.value = String(playIdx);
+      }
+      playAnimationClip(playIdx);
       if (dom.animGroup) dom.animGroup.hidden = false;
     } else {
-      sceneStore.mixer = null;
-      sceneStore.animations = [];
-      sceneStore.activeAction = null;
-      sceneStore.activeClipIndex = 0;
-      if (viewport.picker) viewport.picker.setMixer(null);
-      if (dom.animSelect) dom.animSelect.innerHTML = '';
-      if (dom.animGroup) dom.animGroup.hidden = true;
+      sceneStore.mixer?.invalidateCache?.();
+      if (viewport.picker && sceneStore.mixer) viewport.picker.setMixer(sceneStore.mixer);
+      const hasExistingClips = Boolean(sceneStore.animations?.length && sceneStore.mixer);
+      if (dom.animGroup) dom.animGroup.hidden = !hasExistingClips;
     }
 
     if (cmd) {

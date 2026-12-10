@@ -48,6 +48,7 @@ import {
   getActiveProjectId,
   setActiveProjectId,
   generateProjectId,
+  warmProjectDatabase,
 } from './projectStorage.js';
 import {
   captureViewportThumbnailAsync,
@@ -64,6 +65,7 @@ export const projectState = {
   dirty: false,
   cameraDirty: false,
   saving: false,
+  savePromise: null,
   saveTimer: 0,
   idleHandle: 0,
 };
@@ -123,86 +125,107 @@ export function markProjectDirty() {
   scheduleBackgroundAutoSave(4500);
 }
 
-export async function saveCurrentProject({ silent = false, asNew = false, customName = '' } = {}) {
+export async function saveCurrentProject({
+  silent = false,
+  asNew = false,
+  customName = '',
+  fast = false,
+  awaitDeviceSync = false,
+} = {}) {
   if (viewport.isLayoutEditor || getLayoutEditorMode()) return null;
   if (!viewport.scene || !viewport.renderer) return null;
-  if (projectState.saving) return projectState.currentProject;
+  if (projectState.saving && projectState.savePromise) {
+    await projectState.savePromise;
+    if (!asNew && !customName && !projectState.dirty && !projectState.cameraDirty) {
+      return projectState.currentProject;
+    }
+  }
   projectState.saving = true;
   const restoreWeightPaintAfterSave = suspendRigWeightPaintForSave();
 
-  try {
-    if (projectState.saveTimer) {
-      clearTimeout(projectState.saveTimer);
-      projectState.saveTimer = 0;
-    }
-    if (projectState.idleHandle && typeof cancelIdleCallback === 'function') {
-      cancelIdleCallback(projectState.idleHandle);
-      projectState.idleHandle = 0;
-    }
+  const runPromise = (async () => {
+    try {
+      if (projectState.saveTimer) {
+        clearTimeout(projectState.saveTimer);
+        projectState.saveTimer = 0;
+      }
+      if (projectState.idleHandle && typeof cancelIdleCallback === 'function') {
+        cancelIdleCallback(projectState.idleHandle);
+        projectState.idleHandle = 0;
+      }
 
-    await prewarmSceneTextureCache({ sceneStore, timeline, viewport });
-    const thumbnail =
-      (await captureViewportThumbnailAsync(viewport, sceneStore, cameraView)) ||
-      projectState.currentProject?.thumbnail ||
-      null;
+      if (!fast) {
+        await prewarmSceneTextureCache({ sceneStore, timeline, viewport });
+      }
+      const thumbnail = fast
+        ? (projectState.currentProject?.thumbnail || null)
+        : ((await captureViewportThumbnailAsync(viewport, sceneStore, cameraView)) ||
+          projectState.currentProject?.thumbnail ||
+          null);
 
-    const sceneData = serializeStudioScene({
-      viewport,
-      sceneStore,
-      lighting,
-      cameraView,
-      timeline,
-      getCameraMeta,
-      binaryTypedArrays: true,
-    });
-    const objectCount = (sceneStore.userObjects || []).length;
-    const clipCount = (timeline ? timeline.getAllClips(sceneStore.animations) : sceneStore.animations || []).length;
-
-    let saved;
-    if (asNew || !projectState.currentProject) {
-      const baseName = customName || (asNew && projectState.currentProject ? `${projectState.currentProject.name} (copia)` : '');
-      saved = await createProject({
-        id: generateProjectId(),
-        name: baseName,
-        thumbnail,
-        sceneData,
-        objectCount,
-        clipCount,
-        requestFolderPermission: !silent,
+      const sceneData = serializeStudioScene({
+        viewport,
+        sceneStore,
+        lighting,
+        cameraView,
+        timeline,
+        getCameraMeta,
+        binaryTypedArrays: true,
       });
-    } else {
-      saved = await saveProject(
-        {
-          ...projectState.currentProject,
-          name: customName || projectState.currentProject.name,
-          updatedAt: Date.now(),
+      const objectCount = (sceneStore.userObjects || []).length;
+      const clipCount = (timeline ? timeline.getAllClips(sceneStore.animations) : sceneStore.animations || []).length;
+
+      let saved;
+      if (asNew || !projectState.currentProject) {
+        const baseName = customName || (asNew && projectState.currentProject ? `${projectState.currentProject.name} (copia)` : '');
+        saved = await createProject({
+          id: generateProjectId(),
+          name: baseName,
           thumbnail,
+          sceneData,
           objectCount,
           clipCount,
-          sceneData,
-        },
-        { requestFolderPermission: !silent }
-      );
-    }
+          requestFolderPermission: !silent,
+          awaitDeviceSync,
+        });
+      } else {
+        saved = await saveProject(
+          {
+            ...projectState.currentProject,
+            name: customName || projectState.currentProject.name,
+            updatedAt: Date.now(),
+            thumbnail,
+            objectCount,
+            clipCount,
+            sceneData,
+          },
+          { requestFolderPermission: !silent, awaitDeviceSync }
+        );
+      }
 
-    projectState.currentProject = saved;
-    projectState.dirty = false;
-    projectState.cameraDirty = false;
-    setActiveProjectId(saved.id);
-    syncProjectHeaderUI();
-    if (!silent) {
-      setStatus(`Proyecto guardado: "${saved.name}"`);
+      projectState.currentProject = saved;
+      projectState.dirty = false;
+      projectState.cameraDirty = false;
+      setActiveProjectId(saved.id);
+      syncProjectHeaderUI();
+      if (!silent) {
+        setStatus(`Proyecto guardado: "${saved.name}"`);
+      }
+      return saved;
+    } catch (err) {
+      if (!silent) {
+        setStatus(`No se pudo guardar el proyecto: ${err?.message || err}`, true);
+      }
+      return null;
+    } finally {
+      resumeRigWeightPaintAfterSave(restoreWeightPaintAfterSave);
+      projectState.saving = false;
+      projectState.savePromise = null;
     }
-    return saved;
-  } catch (err) {
-    if (!silent) {
-      setStatus(`No se pudo guardar el proyecto: ${err?.message || err}`, true);
-    }
-    return null;
-  } finally {
-    resumeRigWeightPaintAfterSave(restoreWeightPaintAfterSave);
-    projectState.saving = false;
-  }
+  })();
+
+  projectState.savePromise = runPromise;
+  return runPromise;
 }
 
 export async function initStudioProject({ preload = false } = {}) {
@@ -212,6 +235,7 @@ export async function initStudioProject({ preload = false } = {}) {
     syncViewportContextMenu();
     return;
   }
+  void warmProjectDatabase();
 
   let targetId = '';
   let isNewFlag = false;
@@ -320,12 +344,23 @@ function bindProjectUI() {
       !isFileImportOrPickerActive() &&
       (projectState.dirty || projectState.cameraDirty)
     ) {
-      void saveCurrentProject({ silent: true });
+      void saveCurrentProject({ silent: true, fast: true });
     }
   });
   window.addEventListener('pagehide', () => {
     if (projectState.dirty || projectState.cameraDirty) {
-      void saveCurrentProject({ silent: true });
+      void saveCurrentProject({ silent: true, fast: true });
+    }
+  });
+  window.addEventListener('beforeunload', (e) => {
+    if (isFileImportOrPickerActive()) return;
+    const hasUnsavedScene = projectState.dirty || projectState.saving;
+    if (projectState.dirty || projectState.cameraDirty) {
+      void saveCurrentProject({ silent: true, fast: true });
+    }
+    if (hasUnsavedScene) {
+      e.preventDefault();
+      e.returnValue = '';
     }
   });
 
@@ -349,7 +384,7 @@ function bindProjectUI() {
       message: needsSave ? 'Guardando vista del proyecto...' : 'Volviendo a proyectos...',
       preloadMessage: 'Verificando orientación y cargando proyectos...',
       nextBootMessage: 'Abriendo gestor de proyectos...',
-      beforePreload: needsSave ? () => saveCurrentProject({ silent: true }) : null,
+      beforePreload: needsSave ? () => saveCurrentProject({ silent: true, awaitDeviceSync: true }) : null,
     });
   };
 

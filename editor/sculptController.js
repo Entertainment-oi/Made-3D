@@ -1,7 +1,7 @@
 import { SphereGeometry, Mesh, HistoryManager } from '../made3d.module.js';
 import { MatcapMaterial } from '../src/modules/stylized.js';
 import { Sculptor, subdivideGeometry } from '../src/modules/sculpt.js';
-import { dom, setStatus, syncMeshTargetSelect } from './dom.js';
+import { dom, setStatus, syncMeshTargetSelect, escapeHtml } from './dom.js';
 import {
   viewport,
   sceneStore,
@@ -110,7 +110,7 @@ export function syncSculptUI() {
       const { vertices: verts, triangles: tris } = targetMesh.geometry.getStats();
       const multiSuffix = sculptTargets.length > 1 ? `<br>${sculptTargets.length} mallas esculpibles` : '';
       dom.sculptMeshInfo.innerHTML =
-        `<strong>${targetMesh.name || `Malla #${targetMesh.id}`}</strong><br>` +
+        `<strong>${escapeHtml(targetMesh.name || `Malla #${targetMesh.id}`)}</strong><br>` +
         `${verts.toLocaleString('es-ES')} vértices · ${tris.toLocaleString('es-ES')} triángulos${multiSuffix}`;
     } else {
       dom.sculptMeshInfo.textContent = 'Pulsa "+ Esfera" para esculpir.';

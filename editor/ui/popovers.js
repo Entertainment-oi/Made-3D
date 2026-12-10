@@ -226,7 +226,7 @@ export function bindPopoverNav() {
     btnDemoScene.addEventListener('click', async () => {
       closeAllPopovers();
       try {
-        setStatus('Cargando escena demo (Showcase)...', false, 0);
+        setStatus('Cargando escena demo (Showcase)...', false);
         const { loadShowcaseScene } = await import('../sceneActions.js');
         await loadShowcaseScene();
       } catch (err) {

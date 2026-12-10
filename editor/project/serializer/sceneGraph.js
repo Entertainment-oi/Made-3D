@@ -951,7 +951,7 @@ export async function restoreProjectSceneData(sceneData, {
       await Promise.all(
         mediaRestores.map((n) =>
           n.userData?.audioMedia
-            ? restoreAudioMediaRuntime(n)
+            ? restoreAudioMediaRuntime(n, viewport.scene)
             : restoreMediaNodeRuntime(n, timeline.currentTime || 0)
         )
       );
@@ -962,7 +962,7 @@ export async function restoreProjectSceneData(sceneData, {
   } else if (mediaRestores.length) {
     await Promise.all(
       mediaRestores.map((n) =>
-        n.userData?.audioMedia ? restoreAudioMediaRuntime(n) : restoreMediaNodeRuntime(n, 0)
+        n.userData?.audioMedia ? restoreAudioMediaRuntime(n, viewport.scene) : restoreMediaNodeRuntime(n, 0)
       )
     );
   }

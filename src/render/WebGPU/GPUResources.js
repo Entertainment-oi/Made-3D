@@ -256,7 +256,6 @@ export class GPUResources {
         b.buf.destroy();
         this._boneBufs.delete(sk);
         this._group1Cache.clear();
-        r.info.memory.textures--;
       };
       b = {
         buf: this.device.createBuffer({ size: needBytes, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST }),
@@ -265,7 +264,6 @@ export class GPUResources {
         onDispose,
       };
       this._boneBufs.set(sk, b);
-      r.info.memory.textures++;
       sk.on('dispose', onDispose);
     } else if (b.byteSize < needBytes) {
       b.buf.destroy();
@@ -301,7 +299,6 @@ export class GPUResources {
       mt.buf.destroy();
       this._morphBufs.delete(g);
       this._group1Cache.clear();
-      r.info.memory.textures--;
     }
 
     const stride = hasNormals ? 2 : 1;
@@ -338,11 +335,9 @@ export class GPUResources {
       mt.buf.destroy();
       this._morphBufs.delete(g);
       this._group1Cache.clear();
-      r.info.memory.textures--;
     };
     mt = { buf, count, vCount, hasNormals, verSig, onDispose };
     this._morphBufs.set(g, mt);
-    r.info.memory.textures++;
     g.on('dispose', onDispose);
     return mt;
   }

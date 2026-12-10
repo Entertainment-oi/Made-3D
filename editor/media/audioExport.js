@@ -49,7 +49,7 @@ export async function renderSceneAudioMixBuffer(
   const audioNodes = collectSceneAudioNodes(rootOrRoots);
   if (!audioNodes.length) return null;
 
-  await Promise.all(audioNodes.map((node) => restoreAudioMediaRuntime(node)));
+  await Promise.all(audioNodes.map((node) => restoreAudioMediaRuntime(node, rootOrRoots)));
 
   const playableNodes = audioNodes.filter((node) => {
     const rt = getAudioRuntime(node);
@@ -304,7 +304,9 @@ export function createRealtimeAudioStreamBundle(
       const am = node.userData?.audioMedia;
       const rt = getAudioRuntime(node);
       if (!rt?.audioBuffer || !am) {
-        if (am?.dataUrl && rt && !rt.pendingLoad) void restoreAudioMediaRuntime(node);
+        if ((am?.dataUrl || am?.linkedVideoName) && rt && !rt.pendingLoad) {
+          void restoreAudioMediaRuntime(node, rootOrRoots);
+        }
         continue;
       }
 

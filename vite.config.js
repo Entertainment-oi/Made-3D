@@ -147,7 +147,11 @@ export default defineConfig(() => {
           globIgnores: ['sw.js', 'workbox-*.js', 'public/pwa-*.png'],
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
           navigateFallback: 'index.html',
-          navigateFallbackDenylist: [/\.(?:js|css|wasm|png|svg|ico|json|map|txt)$/i],
+          navigateFallbackDenylist: [
+            /\.(?:js|css|wasm|png|svg|ico|json|map|txt)$/i,
+            /(?:^|\/)(?:studio|settings)\.html$/i,
+            /\/__/,
+          ],
           skipWaiting: true,
           clientsClaim: true,
           ignoreURLParametersMatching: [
@@ -165,7 +169,6 @@ export default defineConfig(() => {
             /^gclid$/,
             /^source$/,
             /^ref$/,
-            /.*/,
           ],
           cleanupOutdatedCaches: true,
           runtimeCaching: [

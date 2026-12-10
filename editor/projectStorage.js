@@ -32,6 +32,10 @@ function openDatabase() {
   return _dbPromise;
 }
 
+export function warmProjectDatabase() {
+  return openDatabase().catch(() => null);
+}
+
 export function generateProjectId() {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return `proj_${crypto.randomUUID()}`;
@@ -144,7 +148,10 @@ export async function getProject(id) {
   });
 }
 
-export async function saveProject(record, { requestFolderPermission = false, skipDeviceSync = false } = {}) {
+export async function saveProject(
+  record,
+  { requestFolderPermission = false, skipDeviceSync = false, awaitDeviceSync = false } = {}
+) {
   if (!record || !record.id) {
     throw new Error('El proyecto necesita un identificador válido.');
   }
@@ -173,7 +180,12 @@ export async function saveProject(record, { requestFolderPermission = false, ski
   });
 
   if (!skipDeviceSync) {
-    void syncProjectToDeviceFolder(saved, { requestPermission: requestFolderPermission });
+    const syncPromise = syncProjectToDeviceFolder(saved, { requestPermission: requestFolderPermission });
+    if (awaitDeviceSync) {
+      await syncPromise;
+    } else {
+      void syncPromise;
+    }
   }
   return saved;
 }
@@ -187,6 +199,7 @@ export async function createProject({
   clipCount = 0,
   template = null,
   requestFolderPermission = false,
+  awaitDeviceSync = false,
 } = {}) {
   const resolvedId = id || generateProjectId();
   let finalName = String(name || '').trim();
@@ -207,7 +220,7 @@ export async function createProject({
       template,
       sceneData,
     },
-    { requestFolderPermission }
+    { requestFolderPermission, awaitDeviceSync }
   );
 }
 

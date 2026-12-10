@@ -33,6 +33,7 @@ import {
   viewport,
   sceneStore,
   lighting,
+  cameraView,
   sculpt,
   edit,
   rig,
@@ -57,6 +58,7 @@ import {
 } from '../viewport.js';
 import { syncAllRanges } from '../ui/rangeControls.js';
 import {
+  enterCameraView,
   exitCameraView,
   stopCameraVideo,
 } from '../cameraView.js';
@@ -92,6 +94,8 @@ import {
   getMediaRuntime,
 } from '../media/videoRuntime.js';
 import {
+  collectSceneAudioNodes,
+  findLinkedAudioNode,
   restoreAudioMediaRuntime,
   stopAllAudioMediaPlayback,
 } from '../media/audioRuntime.js';
@@ -327,6 +331,16 @@ export function deleteSelected(explicitTarget = null) {
       const mrt = getMediaRuntime(n);
       if (mrt?.videoEl && typeof mrt.videoEl.pause === 'function') {
         try { mrt.videoEl.pause(); } catch {}
+      }
+      if (n?.userData?.videoMedia?.dataUrl) {
+        const deletedVideoUrl = n.userData.videoMedia.dataUrl;
+        const survivingAudio = collectSceneAudioNodes(sceneStore.userObjects).filter(
+          (an) => !isDescendantOrSelf(an, o) && !an.userData?.audioMedia?.dataUrl
+        );
+        const linked = findLinkedAudioNode(n, survivingAudio);
+        if (linked?.userData?.audioMedia) {
+          linked.userData.audioMedia.dataUrl = deletedVideoUrl;
+        }
       }
     });
     const isBone = Boolean(o.isBone);
@@ -955,7 +969,7 @@ export function playAnimationClip(index) {
   if (dom.btnAnimPlay) dom.btnAnimPlay.textContent = 'Pausar';
 }
 
-export async function loadShowcaseScene({ recordHistory = true } = {}) {
+export async function loadShowcaseScene() {
   const { createBlankProjectSceneData } = await import('../projectSerializer.js');
   const { restoreProjectSceneData } = await import('../project/serializer/sceneGraph.js');
   const sceneData = createBlankProjectSceneData('showcase');
@@ -963,10 +977,21 @@ export async function loadShowcaseScene({ recordHistory = true } = {}) {
     viewport,
     sceneStore,
     lighting,
-    cameraView: {},
+    cameraView,
     timeline,
+    dom,
+    clearUserObjects,
+    setCameraMeta,
+    markUserNode,
     applyEnvironmentPreset,
     setNeutralLightingMode,
+    syncSelectedUI,
+    syncShadowResolutionUI,
+    syncAnimationUI,
+    renderObjectList,
+    selectObject,
+    enterCameraView,
+    history,
   });
   setStatus('¡Escena demo (Showcase) cargada con éxito!');
   return sceneData;

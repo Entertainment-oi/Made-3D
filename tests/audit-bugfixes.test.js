@@ -974,6 +974,128 @@ test('MeshEditor._pickSwitchTarget y tap en viewport cambian de malla editable e
   }
 });
 
+test('Regresiones corregidas: poleLocal undo/redo/cancel, OBJExporter MTL sin texturas, ramp_stop_pos, GPUResources, escapeHtml y sw.js', async () => {
+  const { escapeHtml } = await import('../editor/dom.js');
+  const { OBJExporter } = await import('../src/modules/exporters.js');
+  const { packGraphUniformParams } = await import('../src/shaders/ShaderNodeCompiler.js');
+  const { beginDrag } = await import('../src/gizmo/GizmoTransform.js');
+  const { GizmoBase } = await import('../src/gizmo/GizmoBase.js');
+  const { Rigger } = await import('../src/modules/rigging.js');
+  const { Bone } = await import('../src/objects/Bone.js');
+  const { Skeleton } = await import('../src/objects/Skeleton.js');
+
+  // 1) escapeHtml neutraliza etiquetas HTML maliciosas
+  assert.equal(escapeHtml('<img src=x onerror=alert(1)>'), '&lt;img src=x onerror=alert(1)&gt;');
+
+  // 2) OBJExporter.parseWithMaterials con includeTextures:false sigue generando MTL
+  const box = new Mesh(new BoxGeometry(1, 1, 1), new StandardMaterial({ color: 0xff3366, shininess: 30 }));
+  box.name = 'CuboMat';
+  const objOut = new OBJExporter().parseWithMaterials(box, {
+    mtlFilename: 'custom.mtl',
+    includeTextures: false,
+  });
+  assert.match(objOut.obj, /^mtllib custom\.mtl/m);
+  assert.match(objOut.mtl, /^newmtl /m);
+  assert.doesNotMatch(objOut.obj, /^vt /m);
+
+  // 3) ShaderNodeCompiler packGraphUniformParams soporta ramp_stop_pos
+  const fakeGraph = {
+    nodes: [
+      {
+        id: 'ramp1',
+        type: 'color_ramp',
+        params: {
+          stops: [
+            { pos: 0.25, color: '#ffffff' },
+            { pos: 0.85, color: '#000000' },
+          ],
+        },
+      },
+    ],
+    links: [],
+  };
+  const packed = packGraphUniformParams(fakeGraph, [
+    { nodeId: 'ramp1', kind: 'ramp_stop_pos', stopIndex: 1, startSlot: 62, length: 1 },
+  ]);
+  assert.ok(Math.abs(packed[62] - 0.85) < 1e-6);
+
+  // 4) GPUResources.getBoneBuffer / getMorphData no incrementan info.memory.textures
+  const prevGpuBufUsage = globalThis.GPUBufferUsage;
+  globalThis.GPUBufferUsage = { STORAGE: 0x80, COPY_DST: 0x08 };
+  try {
+    const res = Object.create(GPUResources.prototype);
+    res.b = { renderer: { info: { memory: { textures: 0 } } } };
+    res.device = {
+      createBuffer: () => ({ destroy() {} }),
+      queue: { writeBuffer() {} },
+    };
+    res._boneBufs = new WeakMap();
+    res._morphBufs = new WeakMap();
+    res._group1Cache = new Map();
+
+    const sk = new Skeleton([new Bone('Root')]);
+    res.getBoneBuffer(sk);
+    assert.equal(res.b.renderer.info.memory.textures, 0);
+
+    const g = new BoxGeometry(1, 1, 1);
+    g.morphAttributes.position = [{ array: new Float32Array(g.vertexCount * 3), version: 1 }];
+    res.getMorphData(g);
+    assert.equal(res.b.renderer.info.memory.textures, 0);
+  } finally {
+    if (prevGpuBufUsage === undefined) delete globalThis.GPUBufferUsage;
+    else globalThis.GPUBufferUsage = prevGpuBufUsage;
+  }
+
+  // 5) HistoryManager undo/redo y GizmoBase.cancel restauran chain.poleLocal
+  assert.equal(typeof beginDrag, 'function');
+  const rigRoot = Rigger.createSampleIkModel();
+  const chain = rigRoot.userData.ikRig.chains[0];
+  const origPole = { ...chain.poleLocal };
+  const movedPole = { x: 0.1, y: 0.2, z: -0.9 };
+  const hm = new HistoryManager();
+  chain.poleLocal = { ...movedPole };
+  hm.push({
+    type: 'transform',
+    os: [chain.upper, chain.mid, chain.end],
+    before: [chain.upper, chain.mid, chain.end].map((b) => HistoryManager.snapshotTransform(b)),
+    after: [chain.upper, chain.mid, chain.end].map((b) => HistoryManager.snapshotTransform(b)),
+    ikPolePatch: { chain, before: origPole, after: movedPole },
+  });
+  hm.undo();
+  assert.deepEqual(chain.poleLocal, origPole);
+  hm.redo();
+  assert.deepEqual(chain.poleLocal, movedPole);
+
+  const fakeGizmo = Object.create(GizmoBase.prototype);
+  fakeGizmo.drag = {
+    st: [{ o: chain.upper }, { o: chain.mid }, { o: chain.end }],
+    before: [chain.upper, chain.mid, chain.end].map((b) => GizmoBase.prototype._local(b)),
+    ikMatch: { chain, role: 'pole' },
+    ikPoleBefore: { ...origPole },
+    ctrl: true,
+    id: 1,
+  };
+  fakeGizmo.domElement = { hasPointerCapture: () => false };
+  fakeGizmo._fire = () => {};
+  chain.poleLocal = { x: 0.5, y: 0.5, z: 0.5 };
+  fakeGizmo.cancel();
+  assert.deepEqual(chain.poleLocal, origPole);
+
+  // 6) sw.js precachea módulos de shaders por nodos y partículas
+  const swText = fs.readFileSync(path.resolve(process.cwd(), 'sw.js'), 'utf8');
+  for (const modPath of [
+    './styles/shader-editor.css',
+    './editor/shaderController.js',
+    './src/materials/NodeShaderMaterial.js',
+    './src/objects/ParticleEmitter.js',
+    './src/shaders/ShaderNodeCompiler.js',
+    './src/shaders/ShaderNodeRegistry.js',
+  ]) {
+    assert.ok(swText.includes(`'${modPath}'`), `sw.js debe precachear ${modPath}`);
+  }
+});
+
+
 
 
 

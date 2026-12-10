@@ -64,7 +64,7 @@ export class OBJExporter {
     const onlyVisible = opts.onlyVisible !== undefined ? !!opts.onlyVisible : true;
     const includeRigging = opts.includeRigging !== undefined ? !!opts.includeRigging : true;
     const includeTextures = opts.includeTextures !== undefined ? !!opts.includeTextures : true;
-    const includeMtl = !!opts.includeMtl && includeTextures;
+    const includeMtl = !!opts.includeMtl;
     const mtlFilename = opts.mtlFilename || 'materials.mtl';
     const roots = Array.isArray(input) ? input : [input];
 

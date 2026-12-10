@@ -4,7 +4,7 @@ import {
   canIncrementSubsurf,
 } from '../src/modules/modeling.js';
 import { drawLightsOverlay, drawCamerasOverlay, drawParticlesOverlay } from '../src/modules/gizmo.js';
-import { dom, setStatus, syncMeshTargetSelect } from './dom.js';
+import { dom, setStatus, syncMeshTargetSelect, escapeHtml } from './dom.js';
 import {
   viewport,
   sceneStore,
@@ -159,7 +159,7 @@ export function syncEditUI() {
           : 'cara(s)';
       const multiSuffix = editableTargets.length > 1 ? `<br>${editableTargets.length} mallas disponibles` : '';
       dom.editMeshInfo.innerHTML =
-        `<strong>${targetMesh.name || `Malla #${targetMesh.id}`}</strong><br>` +
+        `<strong>${escapeHtml(targetMesh.name || `Malla #${targetMesh.id}`)}</strong><br>` +
         `${stats.verts} V · ${stats.edges} A · ${stats.faces} C · Sel: ${stats.selectedCount} ${unitLabel}${multiSuffix}`;
     } else {
       dom.editMeshInfo.textContent = '';

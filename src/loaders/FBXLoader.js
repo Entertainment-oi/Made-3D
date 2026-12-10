@@ -625,6 +625,7 @@ class FBXSceneBuilder {
       const only = sceneRoot.children[0];
       if (only && only.isObject3D && !only.isBone && sceneRoot.position.x === 0) {
         // Mantiene estructura predecible bajo un solo root si ya es único
+        only.removeFromParent?.();
         sceneRoot = only;
       }
     }

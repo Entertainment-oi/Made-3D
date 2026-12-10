@@ -59,6 +59,7 @@ export async function handleCreateNewProject(e) {
     const template = state.selectedTemplate || 'cube';
     const sceneData = createBlankProjectSceneData(template);
     const objectCount = (sceneData.nodes || []).length;
+    const clipCount = (sceneData.clips || []).length;
     const thumbnail = await renderThumbnailFromSceneData(sceneData);
     const created = await createProject({
       name: customName,
@@ -66,7 +67,7 @@ export async function handleCreateNewProject(e) {
       thumbnail,
       sceneData,
       objectCount,
-      clipCount: 0,
+      clipCount,
     });
 
     closeAllModals();

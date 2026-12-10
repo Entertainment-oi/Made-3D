@@ -2,6 +2,15 @@ import { saveOrDownloadBlob } from './deviceStorage.js';
 
 export const el = (id) => (typeof document !== 'undefined' ? document.getElementById(id) : null);
 
+export function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 export const DEFAULT_HUD_HINT = '';
 export const PIVOT_HUD_HINT = '';
 export const SCULPT_HUD_HINT = '';

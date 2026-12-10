@@ -263,6 +263,14 @@ export function beginDrag(gizmo, key, F, ray, x, y, e) {
     L: F.L,
     st: dragStates,
     ikMatch,
+    ikPoleBefore:
+      ikMatch?.chain?.poleLocal
+        ? {
+            x: ikMatch.chain.poleLocal.x,
+            y: ikMatch.chain.poleLocal.y,
+            z: ikMatch.chain.poleLocal.z,
+          }
+        : null,
     x0: x,
     y0: y,
     clientX0: e.clientX,

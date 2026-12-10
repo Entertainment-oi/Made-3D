@@ -278,7 +278,49 @@ export function isAudioMediaNode(node) {
   return Boolean(node?.userData?.audioMedia);
 }
 
-export async function restoreAudioMediaRuntime(node) {
+export function findLinkedVideoNode(audioNode, rootOrRoots = null) {
+  const am = audioNode?.userData?.audioMedia;
+  if (!am || !rootOrRoots) return null;
+  const targetName = am.linkedVideoName || '';
+  const aBase = stripExtLower(am.name || audioNode.name);
+  let fallbackByName = null;
+  const seen = new Set();
+  const visit = (node) => {
+    if (!node || seen.has(node)) return null;
+    seen.add(node);
+    if (node.userData?.videoMedia) {
+      const vm = node.userData.videoMedia;
+      if (targetName && (vm.name === targetName || node.name === targetName)) {
+        return node;
+      }
+      if (!fallbackByName && aBase) {
+        const vBase = stripExtLower(vm.name || node.name);
+        if (vBase && (aBase === vBase || aBase === `${vBase} (audio)`)) {
+          fallbackByName = node;
+        }
+      }
+    }
+    if (Array.isArray(node.children)) {
+      for (const ch of node.children) {
+        const hit = visit(ch);
+        if (hit) return hit;
+      }
+    }
+    return null;
+  };
+  if (Array.isArray(rootOrRoots)) {
+    for (const r of rootOrRoots) {
+      const hit = visit(r);
+      if (hit) return hit;
+    }
+  } else {
+    const hit = visit(rootOrRoots);
+    if (hit) return hit;
+  }
+  return fallbackByName;
+}
+
+export async function restoreAudioMediaRuntime(node, rootOrRoots = null) {
   if (!node?.userData?.audioMedia) return false;
   const am = node.userData.audioMedia;
   node.isAudio = true;
@@ -304,11 +346,13 @@ export async function restoreAudioMediaRuntime(node) {
 
   if (rt.audioBuffer) return true;
   if (rt.pendingLoad) return rt.pendingLoad;
-  if (!am.dataUrl) return false;
+  const linkedVideo = !am.dataUrl ? findLinkedVideoNode(node, rootOrRoots) : null;
+  const sourceDataUrl = am.dataUrl || linkedVideo?.userData?.videoMedia?.dataUrl || '';
+  if (!sourceDataUrl) return false;
 
   rt.pendingLoad = (async () => {
     try {
-      const ab = await dataUrlToArrayBuffer(am.dataUrl);
+      const ab = await dataUrlToArrayBuffer(sourceDataUrl);
       if (!ab) return false;
       const decoded = await decodeAudioDataSafe(ab);
       if (!decoded) return false;
@@ -484,11 +528,13 @@ export function syncAllAudioMediaPlayback(rootOrRoots, timelineTime = 0, isPlayi
     const am = node.userData.audioMedia;
     let rt = _audioRuntimeMap.get(node);
     if (!rt) {
-      void restoreAudioMediaRuntime(node);
+      void restoreAudioMediaRuntime(node, rootOrRoots);
       continue;
     }
     if (!rt.audioBuffer) {
-      if (!rt.pendingLoad && am.dataUrl) void restoreAudioMediaRuntime(node);
+      if (!rt.pendingLoad && (am.dataUrl || am.linkedVideoName)) {
+        void restoreAudioMediaRuntime(node, rootOrRoots);
+      }
       continue;
     }
 

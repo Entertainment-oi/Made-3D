@@ -505,6 +505,9 @@ export class HistoryManager extends EventEmitter {
         HistoryManager.restoreTransform(o, cmd.before?.[i]);
         if (!scene || HistoryManager.isInScene(o, scene)) valid.push(o);
       });
+      if (cmd.ikPolePatch?.chain && cmd.ikPolePatch.before) {
+        cmd.ikPolePatch.chain.poleLocal = { ...cmd.ikPolePatch.before };
+      }
       this._hooks.onTransformRestored?.(cmd, valid, 'undo');
       return;
     }
@@ -667,6 +670,9 @@ export class HistoryManager extends EventEmitter {
         HistoryManager.restoreTransform(o, cmd.after?.[i]);
         if (!scene || HistoryManager.isInScene(o, scene)) valid.push(o);
       });
+      if (cmd.ikPolePatch?.chain && cmd.ikPolePatch.after) {
+        cmd.ikPolePatch.chain.poleLocal = { ...cmd.ikPolePatch.after };
+      }
       this._hooks.onTransformRestored?.(cmd, valid, 'redo');
       return;
     }

@@ -933,14 +933,24 @@ export function packGraphUniformParams(rawGraph, bindings = []) {
         out[b.startSlot] = Number.isFinite(+val) ? +val : 0;
       }
     } else if (b.kind === 'ramp_stop') {
-      const stops = Array.isArray(node.params?.stops) ? [...node.params.stops].sort((a, b2) => a.pos - b2.pos) : [];
+      const stops = Array.isArray(node.params?.stops)
+        ? [...node.params.stops].sort((a, b2) => (a.pos ?? 0) - (b2.pos ?? 0))
+        : [];
       const stop = stops[b.stopIndex];
-      if (stop) {
+      if (stop && b.startSlot >= 0 && b.startSlot + 3 < out.length) {
         out[b.startSlot] = Math.max(0, Math.min(1, Number(stop.pos) || 0));
         const rgb = hexToSrgbArray(stop.color);
         out[b.startSlot + 1] = rgb[0];
         out[b.startSlot + 2] = rgb[1];
         out[b.startSlot + 3] = rgb[2];
+      }
+    } else if (b.kind === 'ramp_stop_pos') {
+      const stops = Array.isArray(node.params?.stops)
+        ? [...node.params.stops].sort((a, b2) => (a.pos ?? 0) - (b2.pos ?? 0))
+        : [];
+      const stop = stops[b.stopIndex];
+      if (stop && b.startSlot >= 0 && b.startSlot < out.length) {
+        out[b.startSlot] = Math.max(0, Math.min(1, Number(stop.pos) || 0));
       }
     }
   }

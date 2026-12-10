@@ -18,6 +18,7 @@ struct VsOut {
   @location(1) vNormal: vec3<f32>,
   @location(2) vColor: vec4<f32>,
   @location(3) vWorldPos: vec3<f32>,
+  @location(4) vModelSign: f32,
 };
 
 @vertex
@@ -32,6 +33,7 @@ fn vs_main(vin: VertexInput) -> VsOut {
   out.vUv = m3dUvTransform(uMat.uvMat0, uMat.uvMat1, uMat.uvMat2, rawUv);
   out.vNormal = v.normalMatrix * v.normal;
   out.vColor = v.color;
+  out.vModelSign = m3dModelDetSign(mat3x3<f32>(v.modelMatrix[0].xyz, v.modelMatrix[1].xyz, v.modelMatrix[2].xyz));
   let wp = v.modelMatrix * vec4<f32>(v.pos, 1.0);
   out.vWorldPos = wp.xyz;
   out.position = uGlobals.projection * uGlobals.view * wp;
@@ -63,7 +65,8 @@ fn fs_main(in: VsOut, @builtin(front_facing) frontFacing: bool) -> @location(0) 
 
   let nl = dot(in.vNormal, in.vNormal);
   var n = select(vec3<f32>(0.0, 1.0, 0.0), in.vNormal * inverseSqrt(nl), nl > 1e-10);
-  if (!frontFacing) { n = -n; }
+  let m3dFront = select(!frontFacing, frontFacing, in.vModelSign >= 0.0);
+  if (!m3dFront) { n = -n; }
 
   let vd = uGlobals.cameraPos_time.xyz - in.vWorldPos;
   let vl = dot(vd, vd);
@@ -217,6 +220,7 @@ struct VsOut {
   @location(2) vColor: vec4<f32>,
   @location(3) vWorldPos: vec3<f32>,
   @location(4) vGlitch: f32,
+  @location(5) vModelSign: f32,
 };
 
 fn m3dHash1(p: f32) -> f32 {
@@ -235,6 +239,7 @@ fn vs_main(vin: VertexInput) -> VsOut {
   out.vUv = m3dUvTransform(uMat.uvMat0, uMat.uvMat1, uMat.uvMat2, rawUv);
   out.vNormal = v.normalMatrix * v.normal;
   out.vColor = v.color;
+  out.vModelSign = m3dModelDetSign(mat3x3<f32>(v.modelMatrix[0].xyz, v.modelMatrix[1].xyz, v.modelMatrix[2].xyz));
 
   var wp = v.modelMatrix * vec4<f32>(v.pos, 1.0);
   let t = uGlobals.cameraPos_time.w;
@@ -266,7 +271,8 @@ fn fs_main(in: VsOut, @builtin(front_facing) frontFacing: bool) -> @location(0) 
 
   let nl = dot(in.vNormal, in.vNormal);
   var n = select(vec3<f32>(0.0, 1.0, 0.0), in.vNormal * inverseSqrt(nl), nl > 1e-10);
-  if (!frontFacing) { n = -n; }
+  let m3dFront = select(!frontFacing, frontFacing, in.vModelSign >= 0.0);
+  if (!m3dFront) { n = -n; }
 
   let vd = uGlobals.cameraPos_time.xyz - in.vWorldPos;
   let vl = dot(vd, vd);
@@ -311,6 +317,7 @@ struct VsOut {
   @location(1) vViewNormal: vec3<f32>,
   @location(2) vColor: vec4<f32>,
   @location(3) vWorldPos: vec3<f32>,
+  @location(4) vModelSign: f32,
 };
 
 @vertex
@@ -327,6 +334,7 @@ fn vs_main(vin: VertexInput) -> VsOut {
   let vm = uGlobals.view;
   out.vViewNormal = mat3x3<f32>(vm[0].xyz, vm[1].xyz, vm[2].xyz) * worldNormal;
   out.vColor = v.color;
+  out.vModelSign = m3dModelDetSign(mat3x3<f32>(v.modelMatrix[0].xyz, v.modelMatrix[1].xyz, v.modelMatrix[2].xyz));
   let wp = v.modelMatrix * vec4<f32>(v.pos, 1.0);
   out.vWorldPos = wp.xyz;
   out.position = uGlobals.projection * uGlobals.view * wp;
@@ -348,7 +356,8 @@ fn fs_main(in: VsOut, @builtin(front_facing) frontFacing: bool) -> @location(0) 
 
   let vl = dot(in.vViewNormal, in.vViewNormal);
   var vn = select(vec3<f32>(0.0, 0.0, 1.0), in.vViewNormal * inverseSqrt(vl), vl > 1e-10);
-  if (!frontFacing) { vn = -vn; }
+  let m3dFront = select(!frontFacing, frontFacing, in.vModelSign >= 0.0);
+  if (!m3dFront) { vn = -vn; }
 
 #ifdef USE_MATCAP
   let muv = clamp(vn.xy * 0.49 + 0.5, vec2<f32>(0.01), vec2<f32>(0.99));
@@ -397,6 +406,7 @@ struct VsOut {
   @location(1) vNormal: vec3<f32>,
   @location(2) vColor: vec4<f32>,
   @location(3) vWorldPos: vec3<f32>,
+  @location(4) vModelSign: f32,
 };
 
 @vertex
@@ -411,6 +421,7 @@ fn vs_main(vin: VertexInput) -> VsOut {
   out.vUv = m3dUvTransform(uMat.uvMat0, uMat.uvMat1, uMat.uvMat2, rawUv);
   out.vNormal = v.normalMatrix * v.normal;
   out.vColor = v.color;
+  out.vModelSign = m3dModelDetSign(mat3x3<f32>(v.modelMatrix[0].xyz, v.modelMatrix[1].xyz, v.modelMatrix[2].xyz));
   let wp = v.modelMatrix * vec4<f32>(v.pos, 1.0);
   out.vWorldPos = wp.xyz;
   out.position = uGlobals.projection * uGlobals.view * wp;
@@ -436,7 +447,8 @@ fn fs_main(in: VsOut, @builtin(front_facing) frontFacing: bool) -> @location(0) 
 
   let nl = dot(in.vNormal, in.vNormal);
   var n = select(vec3<f32>(0.0, 1.0, 0.0), in.vNormal * inverseSqrt(nl), nl > 1e-10);
-  if (!frontFacing) { n = -n; }
+  let m3dFront = select(!frontFacing, frontFacing, in.vModelSign >= 0.0);
+  if (!m3dFront) { n = -n; }
 
   let vd = uGlobals.cameraPos_time.xyz - in.vWorldPos;
   let vl = dot(vd, vd);
@@ -475,6 +487,7 @@ struct VsOut {
   @location(2) vColor: vec4<f32>,
   @location(3) vWorldPos: vec3<f32>,
   @location(4) vLocalPos: vec3<f32>,
+  @location(5) vModelSign: f32,
 };
 
 @vertex
@@ -490,6 +503,7 @@ fn vs_main(vin: VertexInput) -> VsOut {
   out.vNormal = v.normalMatrix * v.normal;
   out.vColor = v.color;
   out.vLocalPos = v.pos;
+  out.vModelSign = m3dModelDetSign(mat3x3<f32>(v.modelMatrix[0].xyz, v.modelMatrix[1].xyz, v.modelMatrix[2].xyz));
   let wp = v.modelMatrix * vec4<f32>(v.pos, 1.0);
   out.vWorldPos = wp.xyz;
   out.position = uGlobals.projection * uGlobals.view * wp;
@@ -546,7 +560,8 @@ fn fs_main(in: VsOut, @builtin(front_facing) frontFacing: bool) -> @location(0) 
 
   let nl = dot(in.vNormal, in.vNormal);
   var n = select(vec3<f32>(0.0, 1.0, 0.0), in.vNormal * inverseSqrt(nl), nl > 1e-10);
-  if (!frontFacing) { n = -n; }
+  let m3dFront = select(!frontFacing, frontFacing, in.vModelSign >= 0.0);
+  if (!m3dFront) { n = -n; }
 
   let vd = uGlobals.cameraPos_time.xyz - in.vWorldPos;
   let vl = dot(vd, vd);

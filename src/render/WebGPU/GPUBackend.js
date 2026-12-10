@@ -18,6 +18,16 @@ import {
   runComputeSculptBrushTask,
 } from './GPUBackendHelpers.js';
 
+function resolveEffectiveSide(side, mesh, instanced, skinned) {
+  if (instanced || skinned || (side !== 'front' && side !== 'back') || !mesh?.matrixWorld?.elements) return side;
+  const e = mesh.matrixWorld.elements;
+  const det = e[0] * (e[5] * e[10] - e[9] * e[6])
+    - e[4] * (e[1] * e[10] - e[9] * e[2])
+    + e[8] * (e[1] * e[6] - e[5] * e[2]);
+  if (det < 0) return side === 'front' ? 'back' : 'front';
+  return side;
+}
+
 export class GPUBackend {
   constructor(renderer, gpuCtx, opts = {}) {
     this.type = 'webgpu';
@@ -500,7 +510,21 @@ export class GPUBackend {
         instBuf = ig.buf;
         instCount = total;
       }
-      this._shadowDraws.push({ mesh, gg, inst, skin, morph, instBuf, instCount });
+      const m = mesh.material;
+      const alphaTest = Boolean(m && m.alphaTest > 0);
+      let shadowDefs = null;
+      let shadowTexMask = 0;
+      if (alphaTest) {
+        const baseDefs = typeof m.getDefines === 'function' ? m.getDefines() : {};
+        shadowDefs = { USE_ALPHATEST: 1 };
+        if (baseDefs.USE_MAP) {
+          shadowDefs.USE_MAP = 1;
+          shadowTexMask = 1;
+        }
+        if (baseDefs.USE_MAP_UV1) shadowDefs.USE_MAP_UV1 = 1;
+        if (baseDefs.USE_COLOR) shadowDefs.USE_COLOR = 1;
+      }
+      this._shadowDraws.push({ mesh, gg, inst, skin, morph, instBuf, instCount, alphaTest, shadowDefs, shadowTexMask });
     }
 
     this._activeShadow = sm;
@@ -625,7 +649,17 @@ export class GPUBackend {
         const boneBuf = sd.skin ? res.getBoneBuffer(sd.mesh.skeleton) : res.dummyBoneBuf;
         const morphBuf = sd.morph ? res.getMorphData(sd.mesh.geometry).buf : res.dummyMorphBuf;
         const bg1 = res.getGroup1BindGroup(objSlot.slabIdx, objSlot.buffer, boneBuf, morphBuf);
-        shadowPrepared.push({ ...sd, objOffset: objSlot.dynamicOffset, bg1 });
+        let bg2 = null;
+        let matOffset = 0;
+        if (sd.alphaTest && sd.mesh.material) {
+          const smat = sd.mesh.material;
+          if (typeof smat.updateUniforms === 'function') smat.updateUniforms();
+          const matSlot = res.matArena.alloc();
+          res.writeMaterialUniforms(smat, matSlot);
+          bg2 = res.getGroup2BindGroup(smat, sd.shadowTexMask, matSlot);
+          matOffset = matSlot.dynamicOffset;
+        }
+        shadowPrepared.push({ ...sd, objOffset: objSlot.dynamicOffset, bg1, matOffset, bg2 });
       }
     }
 
@@ -655,11 +689,15 @@ export class GPUBackend {
       sPass.setBindGroup(0, bg0);
       for (let i = 0; i < shadowPrepared.length; i++) {
         const sd = shadowPrepared[i];
-        const defs = {};
+        const defs = sd.shadowDefs ? Object.assign({}, sd.shadowDefs) : {};
         if (sd.skin) defs.USE_SKINNING = 1;
         if (sd.morph) defs.USE_MORPH = 1;
         const ai = sd.gg.attrInfo;
-        const cacheKey = `shadow|${sd.inst ? 1 : 0}|${sd.skin ? 1 : 0}|${sd.morph ? 1 : 0}|${ai.hasNormal ? 1 : 0}|${ai.hasUv ? 1 : 0}|${ai.colorSize}|${ai.hasUv1 ? 1 : 0}`;
+        const rawSide = sd.mesh.material ? sd.mesh.material.side : 'front';
+        const effSide = resolveEffectiveSide(rawSide, sd.mesh, sd.inst, sd.skin);
+        const cullMode = effSide === 'double' ? 'none' : (effSide === 'back' ? 'front' : 'back');
+        const hasAt = Boolean(sd.alphaTest);
+        const cacheKey = `shadow|${sd.inst ? 1 : 0}|${sd.skin ? 1 : 0}|${sd.morph ? 1 : 0}|${hasAt ? 1 : 0}|${sd.shadowTexMask || 0}|${defs.USE_MAP_UV1 ? 1 : 0}|${defs.USE_COLOR ? 1 : 0}|${cullMode}|${ai.hasNormal ? 1 : 0}|${ai.hasUv ? 1 : 0}|${ai.colorSize}|${ai.hasUv1 ? 1 : 0}`;
         const pipeEntry = this.pipes.getRenderPipeline({
           cacheKey,
           wgslTemplate: SHADOW_WGSL,
@@ -667,20 +705,21 @@ export class GPUBackend {
           instanced: sd.inst,
           srgb: false,
           custom: false,
-          texMask: 0,
+          texMask: hasAt ? (sd.shadowTexMask || 0) : 0,
           attrInfo: ai,
           topology: 'triangle-list',
-          cullMode: 'back',
+          cullMode,
           blendMode: 'none',
           depthTest: true,
           depthWrite: true,
           colorFormat: null,
           depthFormat: 'depth24plus',
-          hasFragment: false,
-          layoutOverride: this.pipes.shadowPipelineLayout,
+          hasFragment: hasAt,
+          layoutOverride: hasAt ? null : this.pipes.shadowPipelineLayout,
         });
         sPass.setPipeline(pipeEntry.pipeline);
         sPass.setBindGroup(1, sd.bg1, [sd.objOffset]);
+        if (hasAt && sd.bg2) sPass.setBindGroup(2, sd.bg2, [sd.matOffset]);
         this._bindVertexAndDraw(sPass, pipeEntry.slotNames, sd.gg, sd.mesh.geometry, 'triangles', sd.instBuf, sd.instCount, false);
       }
       sPass.end();
@@ -771,11 +810,11 @@ export class GPUBackend {
     }
 
     const isLargeMobile = Boolean(r.isMobile) && (w * h > 3_700_000);
+    const allowLiveMsaa = r._quality === 'high' || (r._quality === 'auto' && !r.isMobile);
     const wantMsaa =
       !rt &&
       this._antialias !== false &&
-      !(!off && r._quality === 'low') &&
-      !(ssaa && ssaa.ssaaCount >= 4 && isLargeMobile);
+      (off ? !(ssaa && ssaa.ssaaCount >= 4 && isLargeMobile) : allowLiveMsaa);
 
     let sampleCount = 1;
     let msaa = null;
@@ -843,7 +882,8 @@ export class GPUBackend {
     const issueDraw = (d, side, mode, topology, blendMode) => {
       const m = d.material;
       const ai = d.gg.attrInfo;
-      const cullMode = side === 'double' ? 'none' : (side === 'back' ? 'front' : 'back');
+      const effSide = resolveEffectiveSide(side, d.mesh, d.instanced, d.skin);
+      const cullMode = effSide === 'double' ? 'none' : (effSide === 'back' ? 'front' : 'back');
       const cacheKey = `${m.programKey}|${d.instanced ? 1 : 0}|${srgb ? 1 : 0}|${inputSrgb ? 1 : 0}|${d.defs.USE_FOG ? 1 : 0}|${d.defs.USE_SHADOW ? 1 : 0}|${d.defs.USE_NEUTRAL ? 1 : 0}|${d.noDetail ? 0 : 1}|${d.skin ? 1 : 0}|${d.morph ? 1 : 0}|${d.texMask}|${ai.hasNormal ? 1 : 0}|${ai.hasUv ? 1 : 0}|${ai.colorSize}|${ai.hasUv1 ? 1 : 0}|${topology}|${cullMode}|${blendMode}|${m.depthTest ? 1 : 0}|${m.depthWrite ? 1 : 0}|${colorFormat}|${depthFormat || 'none'}|ms${sampleCount}`;
       const { template, custom } = this._resolveWgslTemplate(m);
       const pipeDefs = inputSrgb && !srgb ? { ...d.defs, INPUT_SRGB: 1 } : d.defs;

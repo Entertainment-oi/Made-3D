@@ -43,11 +43,13 @@ export class GPUResources {
     this._shadows = new Map();
     this._group1Cache = new Map();
     this._group2Cache = new Map();
+    this._g2Epoch = 0;
     this._matBg2Fast = new WeakMap();
     this._samplers = new Map();
     this._whiteTex = null;
     this._whiteView = null;
     this._defaultSampler = null;
+    this._whiteRes = null;
     this._mipPipe = null;
     this._mipSamp = null;
     this._depthTex = null;
@@ -78,6 +80,11 @@ export class GPUResources {
   flushArenas() {
     this.objArena.flush();
     this.matArena.flush();
+  }
+
+  _invalidateGroup2Cache() {
+    this._group2Cache.clear();
+    this._g2Epoch++;
   }
 
   getMainDepthView(w, h) {
@@ -252,8 +259,9 @@ export class GPUResources {
       );
       this._whiteView = this._whiteTex.createView();
       this._defaultSampler = this.getSampler(null);
+      this._whiteRes = { view: this._whiteView, sampler: this._defaultSampler };
     }
-    return { view: this._whiteView, sampler: this._defaultSampler };
+    return this._whiteRes;
   }
 
   // ───────── render targets ─────────
@@ -275,7 +283,7 @@ export class GPUResources {
     const tw = size.width, th = size.height;
     const format = rt.colorSpace !== 'linear' ? 'rgba8unorm-srgb' : 'rgba8unorm';
     if (t.w !== tw || t.h !== th || t.format !== format) {
-      if (t.tex) t.tex.destroy();
+      if (t.tex) { t.tex.destroy(); this._invalidateGroup2Cache(); }
       if (t.depthTex) t.depthTex.destroy();
       t.tex = this.device.createTexture({
         size: [tw, th, 1],
@@ -308,7 +316,7 @@ export class GPUResources {
     if (t.depthTex) t.depthTex.destroy();
     this._targets.delete(rt);
     this._targetList.delete(rt);
-    this._group2Cache.clear();
+    this._invalidateGroup2Cache();
     this.b._group0Cache?.clear();
     this.b.renderer.info.memory.textures--;
     if (this.b.renderer._rt === rt) this.b.renderer._rt = null;
@@ -711,9 +719,6 @@ export class GPUResources {
 
   _generateMipmaps(gpuTex, format, w, h, mipCount) {
     if (mipCount <= 1) return;
-    if (!this._mipSamp) {
-      this._mipSamp = this.device.createSampler({ minFilter: 'linear', magFilter: 'linear' });
-    }
     if (!this._mipPipes) this._mipPipes = new Map();
     let pipe = this._mipPipes.get(format);
     if (!pipe) {
@@ -735,7 +740,6 @@ export class GPUResources {
         layout: pipe.getBindGroupLayout(0),
         entries: [
           { binding: 0, resource: srcView },
-          { binding: 1, resource: this._mipSamp },
         ],
       });
       const pass = enc.beginRenderPass({
@@ -769,11 +773,17 @@ export class GPUResources {
         if (this._tex.get(tex) !== t) return;
         if (t.gpuTex) t.gpuTex.destroy();
         this._tex.delete(tex);
-        this._group2Cache.clear();
+        this._invalidateGroup2Cache();
         this.b._group0Cache?.clear();
         r.info.memory.textures--;
       };
-      t = { gpuTex: null, view: null, version: -1, loaded: false, srgb: null, uploading: false, _fallbackMip0: null, _fallbackVersion: -1, _fallbackDirty: false, onDispose };
+      t = {
+        gpuTex: null, view: null, version: -1, loaded: false, srgb: null, uploading: false,
+        _fallbackMip0: null, _fallbackVersion: -1, _fallbackDirty: false,
+        _samp: null, _sampWrapS: null, _sampWrapT: null, _sampMin: null, _sampMag: null, _sampDefer: null, _sampIsMobile: null,
+        _res: { view: null, sampler: null },
+        onDispose,
+      };
       this._tex.set(tex, t);
       r.info.memory.textures++;
       tex.on('dispose', onDispose);
@@ -784,7 +794,28 @@ export class GPUResources {
       this._uploadTexture(tex, t, srgb);
     }
     if (!t.view) return this.getWhiteTexture();
-    return { view: t.view, sampler: this.getSampler(tex) };
+    const defer = Boolean(tex._deferMipmaps);
+    const isMob = Boolean(r.isMobile);
+    if (
+      !t._samp ||
+      t._sampWrapS !== tex.wrapS ||
+      t._sampWrapT !== tex.wrapT ||
+      t._sampMin !== tex.minFilter ||
+      t._sampMag !== tex.magFilter ||
+      t._sampDefer !== defer ||
+      t._sampIsMobile !== isMob
+    ) {
+      t._samp = this.getSampler(tex);
+      t._sampWrapS = tex.wrapS;
+      t._sampWrapT = tex.wrapT;
+      t._sampMin = tex.minFilter;
+      t._sampMag = tex.magFilter;
+      t._sampDefer = defer;
+      t._sampIsMobile = isMob;
+    }
+    t._res.view = t.view;
+    t._res.sampler = t._samp;
+    return t._res;
   }
 
   _uploadTexture(tex, t, srgb) {
@@ -811,7 +842,7 @@ export class GPUResources {
           t._fallbackMip0 = mip0;
           t._fallbackVersion = tex.version;
           t._fallbackDirty = true;
-          this._group2Cache.clear();
+          this._invalidateGroup2Cache();
         }).catch(() => {
           if (!this.b._lost && this._tex.get(tex) === t) t._fallbackRequested = false;
         });
@@ -897,7 +928,7 @@ export class GPUResources {
       t.w = w; t.h = h; t.fmt = fmt; t.wantMips = wantMips;
       t.version = tex.version; t.loaded = true; t.srgb = srgb; t._fallbackDirty = false;
       tex._dirtyRect = null;
-      this._group2Cache.clear();
+      this._invalidateGroup2Cache();
       return;
     }
 
@@ -917,7 +948,7 @@ export class GPUResources {
       });
       this.device.queue.copyExternalImageToTexture(
         { source: src, flipY: ownedBitmap ? false : Boolean(tex.flipY) },
-        { texture: t.gpuTex },
+        { texture: t.gpuTex, premultipliedAlpha: false },
         [w, h, 1]
       );
       if (ownedBitmap && ownedBitmap.close) ownedBitmap.close();
@@ -925,7 +956,7 @@ export class GPUResources {
       t.view = t.gpuTex.createView();
       t.version = tex.version; t.loaded = true; t.srgb = srgb;
       t.uploading = false;
-      this._group2Cache.clear();
+      this._invalidateGroup2Cache();
     };
 
     if (typeof HTMLCanvasElement !== 'undefined' && img instanceof HTMLCanvasElement
@@ -934,25 +965,32 @@ export class GPUResources {
     } else if (typeof createImageBitmap === 'function') {
       t.uploading = true;
       const targetVer = tex.version;
-      createImageBitmap(img, { imageOrientation: tex.flipY ? 'flipY' : 'from-image' })
-        .then((bmp) => {
-          if (this.b._lost || this._tex.get(tex) !== t || tex.version !== targetVer) {
-            if (bmp && typeof bmp.close === 'function') bmp.close();
-            t.uploading = false;
-            return;
-          }
-          uploadSource(bmp, bmp);
-        })
-        .catch(() => {
+      const orientation = tex.flipY ? 'flipY' : 'from-image';
+      const handleBmp = (bmp) => {
+        if (this.b._lost || this._tex.get(tex) !== t || tex.version !== targetVer) {
+          if (bmp && typeof bmp.close === 'function') bmp.close();
           t.uploading = false;
-          if (this.b._lost || this._tex.get(tex) !== t || tex.version !== targetVer) return;
-          if (typeof document !== 'undefined') {
-            const cv = document.createElement('canvas');
-            cv.width = w; cv.height = h;
-            const cx = cv.getContext('2d');
-            if (cx) { cx.drawImage(img, 0, 0, w, h); uploadSource(cv, null); }
-          }
-        });
+          return;
+        }
+        uploadSource(bmp, bmp);
+      };
+      const handleFallbackCanvas = () => {
+        t.uploading = false;
+        if (this.b._lost || this._tex.get(tex) !== t || tex.version !== targetVer) return;
+        if (typeof document !== 'undefined') {
+          const cv = document.createElement('canvas');
+          cv.width = w; cv.height = h;
+          const cx = cv.getContext('2d');
+          if (cx) { cx.drawImage(img, 0, 0, w, h); uploadSource(cv, null); }
+        }
+      };
+      createImageBitmap(img, {
+        imageOrientation: orientation,
+        premultiplyAlpha: 'none',
+        colorSpaceConversion: 'none',
+      })
+        .then(handleBmp)
+        .catch(() => createImageBitmap(img, { imageOrientation: orientation }).then(handleBmp).catch(handleFallbackCanvas));
     } else if (typeof document !== 'undefined') {
       const cv = document.createElement('canvas');
       cv.width = w; cv.height = h;
@@ -962,55 +1000,92 @@ export class GPUResources {
   }
 
   getGroup2BindGroup(material, texMask, matSlot) {
-    if (texMask === 0) {
-      let fast = this._matBg2Fast.get(material);
-      if (!fast) {
-        fast = [];
-        this._matBg2Fast.set(material, fast);
+    let byMask = this._matBg2Fast.get(material);
+    if (!byMask) {
+      byMask = [];
+      this._matBg2Fast.set(material, byMask);
+    }
+    let bySlab = null;
+    for (let i = 0; i < byMask.length; i += 2) {
+      if (byMask[i] === texMask) { bySlab = byMask[i + 1]; break; }
+    }
+    if (!bySlab) {
+      bySlab = [];
+      byMask.push(texMask, bySlab);
+    }
+    const cached = bySlab[matSlot.slabIdx];
+    if (cached && cached.epoch === this._g2Epoch) {
+      if (texMask === 0) return cached.bg;
+      let match = true;
+      const props = cached.props;
+      const uNames = cached.uNames;
+      const views = cached.views;
+      const samps = cached.samps;
+      const uniforms = material.uniforms;
+      for (let k = 0; k < props.length; k++) {
+        const texObj = material[props[k]] || (uniforms ? uniforms[uNames[k]] : null) || null;
+        const tr = this.getTextureResource(texObj);
+        if (tr.view !== views[k] || tr.sampler !== samps[k]) {
+          match = false;
+          break;
+        }
       }
-      if (fast[matSlot.slabIdx]) return fast[matSlot.slabIdx];
+      if (match) return cached.bg;
     }
 
     const ids = [matSlot.slabIdx];
     const entries = [
       { binding: 0, resource: { buffer: matSlot.buffer, offset: 0, size: MATERIAL_UNIFORM_BYTES } },
     ];
+    const props = [];
+    const uNames = [];
+    const views = [];
+    const samps = [];
     const slots = [
-      [1, 'map', 1, 2],
-      [2, 'normalMap', 3, 4],
-      [4, 'emissiveMap', 5, 6],
-      [8, 'aoMap', 7, 8],
-      [16, 'metallicRoughnessMap', 9, 10],
-      [32, 'matcap', 11, 12],
-      [64, 'roughnessMap', 13, 14],
-      [128, 'metalnessMap', 15, 16],
+      [1, 'map', 'uMap', 1, 2],
+      [2, 'normalMap', 'uNormalMap', 3, 4],
+      [4, 'emissiveMap', 'uEmissiveMap', 5, 6],
+      [8, 'aoMap', 'uAoMap', 7, 8],
+      [16, 'metallicRoughnessMap', 'uMetallicRoughnessMap', 9, 10],
+      [32, 'matcap', 'uMatcap', 11, 12],
+      [64, 'roughnessMap', 'uRoughnessMap', 13, 14],
+      [128, 'metalnessMap', 'uMetalnessMap', 15, 16],
     ];
+    const uniforms = material.uniforms;
     for (let i = 0; i < slots.length; i++) {
-      const [bit, prop, tb, sb] = slots[i];
+      const [bit, prop, uName, tb, sb] = slots[i];
       if (texMask & bit) {
-        const texObj = material[prop] || material.uniforms['u' + prop[0].toUpperCase() + prop.slice(1)] || null;
+        const texObj = material[prop] || (uniforms ? uniforms[uName] : null) || null;
         const tr = this.getTextureResource(texObj);
         if (!tr.view._m3dId) tr.view._m3dId = ++GPUResources._nextId;
         if (!tr.sampler._m3dId) tr.sampler._m3dId = ++GPUResources._nextId;
         ids.push(tr.view._m3dId, tr.sampler._m3dId);
         entries.push({ binding: tb, resource: tr.view });
         entries.push({ binding: sb, resource: tr.sampler });
+        props.push(prop);
+        uNames.push(uName);
+        views.push(tr.view);
+        samps.push(tr.sampler);
       }
     }
 
     const key = `${texMask}|${ids.join(',')}`;
     let bg = this._group2Cache.get(key);
-    if (bg) {
-      if (texMask === 0) this._matBg2Fast.get(material)[matSlot.slabIdx] = bg;
-      return bg;
+    if (!bg) {
+      bg = this.device.createBindGroup({
+        layout: this.b.pipes.getGroup2Layout(texMask),
+        entries,
+      });
+      this._group2Cache.set(key, bg);
     }
-
-    bg = this.device.createBindGroup({
-      layout: this.b.pipes.getGroup2Layout(texMask),
-      entries,
-    });
-    this._group2Cache.set(key, bg);
-    if (texMask === 0) this._matBg2Fast.get(material)[matSlot.slabIdx] = bg;
+    bySlab[matSlot.slabIdx] = {
+      epoch: this._g2Epoch,
+      bg,
+      props,
+      uNames,
+      views,
+      samps,
+    };
     return bg;
   }
 

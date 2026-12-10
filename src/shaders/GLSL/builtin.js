@@ -63,6 +63,7 @@ out vec2 vUv1;
 out vec3 vNormal;
 out vec4 vColor;
 out vec3 vWorldPos;
+out float vModelSign;
 uniform mat3 uUvMatrix;
 void main() {
   vUv0 = aUv;
@@ -75,7 +76,9 @@ void main() {
   vUv = (uUvMatrix * vec3(rawUv, 1.0)).xy;
   vNormal = NORMAL_MATRIX * m3dNormal;
   vColor = aColor;
-  vec4 wp = MODEL_MATRIX * vec4(m3dPos, 1.0);
+  mat4 mm = MODEL_MATRIX;
+  vModelSign = m3dModelDetSign(mat3(mm));
+  vec4 wp = mm * vec4(m3dPos, 1.0);
   vWorldPos = wp.xyz;
   gl_Position = uProjection * uView * wp;
 }`;
@@ -87,6 +90,7 @@ in vec2 vUv1;
 in vec3 vNormal;
 in vec4 vColor;
 in vec3 vWorldPos;
+in float vModelSign;
 uniform vec3 uColor;
 uniform float uOpacity;
 uniform vec3 uAmbient;
@@ -303,7 +307,8 @@ void main() {
 
   float nl = dot(vNormal, vNormal);
   vec3 n = nl > 1e-10 ? vNormal * inversesqrt(nl) : vec3(0.0, 1.0, 0.0);
-  if (!gl_FrontFacing) n = -n;
+  bool m3dFront = (vModelSign >= 0.0) ? gl_FrontFacing : !gl_FrontFacing;
+  if (!m3dFront) n = -n;
 
   #ifdef USE_NORMALMAP
   #ifdef USE_NORMALMAP_UV1
@@ -614,12 +619,46 @@ void main() {
 // Programa de profundidad del paso de sombras: solo escribe la profundidad.
 export const SHADOW_VERT = `
 uniform mat4 uLightMatrix;
+#ifdef USE_ALPHATEST
+out vec2 vUv;
+out vec4 vColor;
+uniform mat3 uUvMatrix;
+#endif
 void main() {
+  #ifdef USE_ALPHATEST
+  #ifdef USE_MAP_UV1
+  vec2 rawUv = aUv1;
+  #else
+  vec2 rawUv = aUv;
+  #endif
+  vUv = (uUvMatrix * vec3(rawUv, 1.0)).xy;
+  vColor = aColor;
+  #endif
   gl_Position = uLightMatrix * MODEL_MATRIX * vec4(m3dPos, 1.0);
 }`;
 
 export const SHADOW_FRAG = `
-void main() { }`;
+#ifdef USE_ALPHATEST
+in vec2 vUv;
+in vec4 vColor;
+uniform float uOpacity;
+uniform float uAlphaCutoff;
+#ifdef USE_MAP
+uniform sampler2D uMap;
+#endif
+#endif
+void main() {
+  #ifdef USE_ALPHATEST
+  float a = uOpacity;
+  #ifdef USE_MAP
+  a *= texture(uMap, vUv).a;
+  #endif
+  #ifdef USE_COLOR
+  a *= vColor.a;
+  #endif
+  if (a < uAlphaCutoff) discard;
+  #endif
+}`;
 
 export const SKY_VERT = `
 out vec2 vNdc;

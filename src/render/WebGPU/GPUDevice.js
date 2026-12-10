@@ -303,7 +303,7 @@ export class GPUPipelineCache {
       pipeDesc.fragment = {
         module: mod,
         entryPoint: 'fs_main',
-        targets: [{ format: colorFormat, blend }],
+        targets: colorFormat ? [{ format: colorFormat, blend }] : [],
       };
     }
 

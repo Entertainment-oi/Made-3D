@@ -119,6 +119,7 @@ out vec2 vUv;
 out vec3 vNormal;
 out vec4 vColor;
 out vec3 vWorldPos;
+out float vModelSign;
 uniform mat3 uUvMatrix;
 void main() {
   #ifdef USE_MAP_UV1
@@ -129,7 +130,9 @@ void main() {
   vUv = (uUvMatrix * vec3(rawUv, 1.0)).xy;
   vNormal = NORMAL_MATRIX * m3dNormal;
   vColor = aColor;
-  vec4 wp = MODEL_MATRIX * vec4(m3dPos, 1.0);
+  mat4 mm = MODEL_MATRIX;
+  vModelSign = m3dModelDetSign(mat3(mm));
+  vec4 wp = mm * vec4(m3dPos, 1.0);
   vWorldPos = wp.xyz;
   gl_Position = uProjection * uView * wp;
 }`;
@@ -139,6 +142,7 @@ in vec2 vUv;
 in vec3 vNormal;
 in vec4 vColor;
 in vec3 vWorldPos;
+in float vModelSign;
 uniform vec3 uColor;
 uniform float uOpacity;
 uniform vec3 uAmbient;
@@ -203,7 +207,8 @@ void main() {
 
   float nl = dot(vNormal, vNormal);
   vec3 n = nl > 1e-10 ? vNormal * inversesqrt(nl) : vec3(0.0, 1.0, 0.0);
-  if (!gl_FrontFacing) n = -n;
+  bool m3dFront = (vModelSign >= 0.0) ? gl_FrontFacing : !gl_FrontFacing;
+  if (!m3dFront) n = -n;
 
   vec3 vd = uCameraPos - vWorldPos;
   float vl = dot(vd, vd);
@@ -331,6 +336,7 @@ out vec3 vNormal;
 out vec4 vColor;
 out vec3 vWorldPos;
 out float vGlitch;
+out float vModelSign;
 uniform mat3 uUvMatrix;
 uniform float uGlitchStrength;
 
@@ -348,7 +354,9 @@ void main() {
   vNormal = NORMAL_MATRIX * m3dNormal;
   vColor = aColor;
 
-  vec4 wp = MODEL_MATRIX * vec4(m3dPos, 1.0);
+  mat4 mm = MODEL_MATRIX;
+  vModelSign = m3dModelDetSign(mat3(mm));
+  vec4 wp = mm * vec4(m3dPos, 1.0);
   float tBucket = floor(uTime * 14.0);
   float pulse = step(0.82, m3dHash1(tBucket));
   float band = step(0.68, sin(wp.y * 11.0 + uTime * 22.0));
@@ -367,6 +375,7 @@ in vec3 vNormal;
 in vec4 vColor;
 in vec3 vWorldPos;
 in float vGlitch;
+in float vModelSign;
 uniform vec3 uColor;
 uniform vec3 uStripeColor;
 uniform float uOpacity;
@@ -397,7 +406,8 @@ void main() {
 
   float nl = dot(vNormal, vNormal);
   vec3 n = nl > 1e-10 ? vNormal * inversesqrt(nl) : vec3(0.0, 1.0, 0.0);
-  if (!gl_FrontFacing) n = -n;
+  bool m3dFront = (vModelSign >= 0.0) ? gl_FrontFacing : !gl_FrontFacing;
+  if (!m3dFront) n = -n;
 
   vec3 vd = uCameraPos - vWorldPos;
   float vl = dot(vd, vd);
@@ -430,6 +440,7 @@ out vec2 vUv;
 out vec3 vViewNormal;
 out vec4 vColor;
 out vec3 vWorldPos;
+out float vModelSign;
 uniform mat3 uUvMatrix;
 void main() {
   #ifdef USE_MAP_UV1
@@ -441,7 +452,9 @@ void main() {
   vec3 worldNormal = NORMAL_MATRIX * m3dNormal;
   vViewNormal = mat3(uView) * worldNormal;
   vColor = aColor;
-  vec4 wp = MODEL_MATRIX * vec4(m3dPos, 1.0);
+  mat4 mm = MODEL_MATRIX;
+  vModelSign = m3dModelDetSign(mat3(mm));
+  vec4 wp = mm * vec4(m3dPos, 1.0);
   vWorldPos = wp.xyz;
   gl_Position = uProjection * uView * wp;
 }`;
@@ -451,6 +464,7 @@ in vec2 vUv;
 in vec3 vViewNormal;
 in vec4 vColor;
 in vec3 vWorldPos;
+in float vModelSign;
 uniform vec3 uColor;
 uniform float uOpacity;
 uniform vec3 uRimColor;
@@ -482,7 +496,8 @@ void main() {
 
   float vl = dot(vViewNormal, vViewNormal);
   vec3 vn = vl > 1e-10 ? vViewNormal * inversesqrt(vl) : vec3(0.0, 0.0, 1.0);
-  if (!gl_FrontFacing) vn = -vn;
+  bool m3dFront = (vModelSign >= 0.0) ? gl_FrontFacing : !gl_FrontFacing;
+  if (!m3dFront) vn = -vn;
 
   vec3 mc;
   #ifdef USE_MATCAP
@@ -529,6 +544,7 @@ out vec2 vUv;
 out vec3 vNormal;
 out vec4 vColor;
 out vec3 vWorldPos;
+out float vModelSign;
 uniform mat3 uUvMatrix;
 void main() {
   #ifdef USE_MAP_UV1
@@ -539,7 +555,9 @@ void main() {
   vUv = (uUvMatrix * vec3(rawUv, 1.0)).xy;
   vNormal = NORMAL_MATRIX * m3dNormal;
   vColor = aColor;
-  vec4 wp = MODEL_MATRIX * vec4(m3dPos, 1.0);
+  mat4 mm = MODEL_MATRIX;
+  vModelSign = m3dModelDetSign(mat3(mm));
+  vec4 wp = mm * vec4(m3dPos, 1.0);
   vWorldPos = wp.xyz;
   gl_Position = uProjection * uView * wp;
 }`;
@@ -549,6 +567,7 @@ in vec2 vUv;
 in vec3 vNormal;
 in vec4 vColor;
 in vec3 vWorldPos;
+in float vModelSign;
 uniform vec3 uColor;
 uniform vec3 uRimColor;
 uniform float uOpacity;
@@ -583,7 +602,8 @@ void main() {
 
   float nl = dot(vNormal, vNormal);
   vec3 n = nl > 1e-10 ? vNormal * inversesqrt(nl) : vec3(0.0, 1.0, 0.0);
-  if (!gl_FrontFacing) n = -n;
+  bool m3dFront = (vModelSign >= 0.0) ? gl_FrontFacing : !gl_FrontFacing;
+  if (!m3dFront) n = -n;
 
   vec3 vd = uCameraPos - vWorldPos;
   float vl = dot(vd, vd);
@@ -619,6 +639,7 @@ out vec3 vNormal;
 out vec4 vColor;
 out vec3 vWorldPos;
 out vec3 vLocalPos;
+out float vModelSign;
 uniform mat3 uUvMatrix;
 void main() {
   #ifdef USE_MAP_UV1
@@ -630,7 +651,9 @@ void main() {
   vNormal = NORMAL_MATRIX * m3dNormal;
   vColor = aColor;
   vLocalPos = m3dPos;
-  vec4 wp = MODEL_MATRIX * vec4(m3dPos, 1.0);
+  mat4 mm = MODEL_MATRIX;
+  vModelSign = m3dModelDetSign(mat3(mm));
+  vec4 wp = mm * vec4(m3dPos, 1.0);
   vWorldPos = wp.xyz;
   gl_Position = uProjection * uView * wp;
 }`;
@@ -641,6 +664,7 @@ in vec3 vNormal;
 in vec4 vColor;
 in vec3 vWorldPos;
 in vec3 vLocalPos;
+in float vModelSign;
 uniform vec3 uColor;
 uniform float uOpacity;
 uniform vec3 uAmbient;
@@ -724,7 +748,8 @@ void main() {
 
   float nl = dot(vNormal, vNormal);
   vec3 n = nl > 1e-10 ? vNormal * inversesqrt(nl) : vec3(0.0, 1.0, 0.0);
-  if (!gl_FrontFacing) n = -n;
+  bool m3dFront = (vModelSign >= 0.0) ? gl_FrontFacing : !gl_FrontFacing;
+  if (!m3dFront) n = -n;
 
   vec3 vd = uCameraPos - vWorldPos;
   float vl = dot(vd, vd);

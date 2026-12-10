@@ -699,7 +699,7 @@ export class Renderer {
         obj.castShadow &&
         obj.geometry &&
         obj.geometry.attributes.position &&
-        (!obj.material || obj.material.visible !== false) &&
+        (!obj.material || (obj.material.visible !== false && !(obj.material.transparent && !(obj.material.alphaTest > 0)))) &&
         (!obj.drawMode || obj.drawMode === 'triangles')
       ) {
         this._casters.push(obj);

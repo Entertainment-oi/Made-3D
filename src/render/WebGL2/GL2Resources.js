@@ -754,6 +754,7 @@ export class GL2Resources {
       const rh = ry1 - ry + 1;
 
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
       gl.pixelStorei(gl.UNPACK_ROW_LENGTH, mip.width);
       gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, rx);
       gl.pixelStorei(gl.UNPACK_SKIP_ROWS, ry);
@@ -800,6 +801,7 @@ export class GL2Resources {
     let min = gl.LINEAR;
     if (tex.mipmaps && tex.mipmaps.length > 0) {
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, tex.compressed ? false : tex.flipY);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
       if (tex.compressed) {
         const fmt = (srgb && tex.srgbFormat) ? tex.srgbFormat : tex.format;
         for (let level = 0; level < tex.mipmaps.length; level++) {
@@ -831,6 +833,7 @@ export class GL2Resources {
       t.mipLen = tex.mipmaps.length;
     } else {
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, tex.flipY);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
       gl.texImage2D(T, 0, srgb ? gl.SRGB8_ALPHA8 : gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, tex.image);
       gl.texParameteri(T, gl.TEXTURE_BASE_LEVEL, 0);
       gl.texParameteri(T, gl.TEXTURE_MAX_LEVEL, 1000);

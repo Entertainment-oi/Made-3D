@@ -14,6 +14,9 @@ mat3 m3dNormalMatrix(mat3 m) {
   mat3 adj = mat3(bc, cross(c, a), cross(a, b));
   return abs(det) > 1e-20 ? adj / det : adj;
 }
+float m3dModelDetSign(mat3 m) {
+  return dot(m[0], cross(m[1], m[2])) < 0.0 ? -1.0 : 1.0;
+}
 #ifdef USE_MORPH
 uniform highp sampler2D uMorphTexture;
 uniform int uMorphCount;

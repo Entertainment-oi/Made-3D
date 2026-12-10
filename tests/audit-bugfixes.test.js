@@ -1422,3 +1422,149 @@ test('Shaders de cielo nocturno SKY_FRAG y SKY_WGSL usan estrellas circulares ce
     assert.match(src, /smoothstep\s*\(\s*0\.22\s*,\s*0\.02\s*,\s*dist\s*\)/);
   }
 });
+
+test('GPUBackend omite MSAA en vivo en móvil con quality="auto" y mantiene MSAA en escritorio o quality="high"', () => {
+  const runCase = ({ isMobile, quality }) => {
+    let sampleCountCaptured = null;
+    let msaaCalls = 0;
+    const makePass = () => ({
+      setViewport() {},
+      setBindGroup() {},
+      setPipeline() {},
+      draw() {},
+      end() {},
+    });
+    const fakeGpu = Object.create(GPUBackend.prototype);
+    fakeGpu.renderer = {
+      neutralLighting: false,
+      _colorSpace: 'srgb',
+      _fogOn: false,
+      _shadowOn: false,
+      _skyOn: false,
+      _quality: quality,
+      isMobile,
+      _globals: { uEnvHasMap: 0, uEnvMap: null },
+      _frame: 1,
+      _isGpuSkin: () => false,
+      _hasMorph: () => false,
+      info: { calls: 0, triangles: 0, lines: 0, points: 0 },
+      domElement: { width: 1280, height: 720 },
+    };
+    fakeGpu.device = {
+      createCommandEncoder: () => ({ beginRenderPass: () => makePass(), finish: () => ({}) }),
+      queue: { submit() {} },
+    };
+    fakeGpu.presentationFormat = 'bgra8unorm';
+    fakeGpu.context = { getCurrentTexture: () => ({ width: 1280, height: 720, createView: () => ({}) }) };
+    fakeGpu._antialias = true;
+    fakeGpu.pipes = {
+      getRenderPipeline(opts) {
+        sampleCountCaptured = opts.sampleCount;
+        return { pipeline: {}, slotNames: ['position'] };
+      },
+    };
+    fakeGpu.res = {
+      getMainDepthView: () => ({}),
+      getMsaaViews: () => {
+        msaaCalls++;
+        return { colorView: {}, depthView: {} };
+      },
+      getGeometry: () => ({ attrInfo: { hasNormal: true, hasUv: false, colorSize: 0, hasUv1: false } }),
+      objArena: { alloc: () => ({ slabIdx: 0, buffer: {}, dynamicOffset: 0 }) },
+      matArena: { alloc: () => ({ dynamicOffset: 0 }) },
+      beginFrame() {},
+      flushArenas() {},
+      writeMaterialUniforms() {},
+      getGroup1BindGroup: () => ({}),
+      getGroup2BindGroup: () => ({}),
+    };
+    fakeGpu._writeObjectUniforms = () => {};
+    fakeGpu._getTexMask = () => 0;
+    fakeGpu._uploadGlobals = () => {};
+    fakeGpu._createGroup0 = () => ({});
+    fakeGpu._resolveWgslTemplate = () => ({ template: '', custom: false });
+    fakeGpu._bindVertexAndDraw = () => {};
+    fakeGpu._pendingDraws = [];
+    fakeGpu._shadowDraws = [];
+    fakeGpu._clearRGB = [0, 0, 0];
+
+    const mat = new StandardMaterial({ color: 0xffffff });
+    const mesh = new Mesh(new BoxGeometry(1, 1, 1), mat);
+    fakeGpu.beginMainPass([0, 0, 0], null);
+    fakeGpu.drawItem({ mesh, material: mat });
+    fakeGpu.endMainPass();
+    return { sampleCountCaptured, msaaCalls };
+  };
+
+  assert.deepEqual(runCase({ isMobile: true, quality: 'auto' }), { sampleCountCaptured: 1, msaaCalls: 0 });
+  assert.deepEqual(runCase({ isMobile: false, quality: 'auto' }), { sampleCountCaptured: 4, msaaCalls: 1 });
+  assert.deepEqual(runCase({ isMobile: true, quality: 'high' }), { sampleCountCaptured: 4, msaaCalls: 1 });
+});
+
+test('GPUResources.getGroup2BindGroup cachea materiales texturizados e invalida al cambiar textura o epoch', () => {
+  let bgCreated = 0;
+  const fakeRes = Object.create(GPUResources.prototype);
+  fakeRes._g2Epoch = 1;
+  fakeRes._matBg2Fast = new WeakMap();
+  fakeRes._group2Cache = new Map();
+  fakeRes._tex = new Map();
+  fakeRes.b = {
+    pipes: {
+      getGroup2Layout: () => ({}),
+    },
+  };
+  fakeRes.device = {
+    createBindGroup: () => ({ id: ++bgCreated }),
+  };
+
+  const viewA = {};
+  const viewB = {};
+  const samp = {};
+  const texA = { id: 'A' };
+  const texB = { id: 'B' };
+  fakeRes.getTextureResource = (tex) => {
+    if (tex === texA) return { view: viewA, sampler: samp };
+    return { view: viewB, sampler: samp };
+  };
+
+  const mat = new StandardMaterial({ color: 0xffffff });
+  mat.map = texA;
+  const matSlot = { slabIdx: 0, buffer: {} };
+
+  const bg1 = fakeRes.getGroup2BindGroup(mat, 1, matSlot);
+  const bg2 = fakeRes.getGroup2BindGroup(mat, 1, matSlot);
+  assert.equal(bg1, bg2);
+  assert.equal(bgCreated, 1, 'Segundo frame con misma textura debe reutilizar bindGroup en caché');
+
+  // Al cambiar de textura, debe generar un nuevo bindGroup y volver a cachearlo
+  mat.map = texB;
+  const bg3 = fakeRes.getGroup2BindGroup(mat, 1, matSlot);
+  const bg4 = fakeRes.getGroup2BindGroup(mat, 1, matSlot);
+  assert.notEqual(bg3, bg1);
+  assert.equal(bg3, bg4);
+  assert.equal(bgCreated, 2);
+
+  // _invalidateGroup2Cache fuerza revalidación contra getTextureResource tras recargar vista
+  const viewB2 = {};
+  fakeRes.getTextureResource = () => ({ view: viewB2, sampler: samp });
+  fakeRes._invalidateGroup2Cache();
+  const bg5 = fakeRes.getGroup2BindGroup(mat, 1, matSlot);
+  assert.notEqual(bg5, bg3);
+  assert.equal(bgCreated, 3);
+});
+
+test('MIPMAP_BLIT_WGSL usa promedio ponderado por alpha y subidas WebGL2/WebGPU desactivan premultipliedAlpha', async () => {
+  const { MIPMAP_BLIT_WGSL } = await import('../src/shaders/WGSL/compute.js');
+  assert.ok(!MIPMAP_BLIT_WGSL.includes('uSamp'), 'MIPMAP_BLIT_WGSL no debe depender de sampler bilinear');
+  assert.match(MIPMAP_BLIT_WGSL, /textureLoad\s*\(\s*uTex/);
+  assert.match(MIPMAP_BLIT_WGSL, /\/\s*aSum/);
+
+  const gl2ResSrc = fs.readFileSync(path.resolve('src/render/WebGL2/GL2Resources.js'), 'utf8');
+  const premultFalseMatches = gl2ResSrc.match(/UNPACK_PREMULTIPLY_ALPHA_WEBGL\s*,\s*false/g) || [];
+  assert.ok(premultFalseMatches.length >= 3, 'GL2Resources debe desactivar UNPACK_PREMULTIPLY_ALPHA_WEBGL en todas las rutas de subida');
+
+  const gpuResSrc = fs.readFileSync(path.resolve('src/render/WebGPU/GPUResources.js'), 'utf8');
+  assert.match(gpuResSrc, /premultipliedAlpha\s*:\s*false/);
+  assert.match(gpuResSrc, /premultiplyAlpha\s*:\s*'none'/);
+});
+

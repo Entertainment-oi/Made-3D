@@ -211,6 +211,10 @@ fn m3dNormalMatrix(m: mat3x3<f32>) -> mat3x3<f32> {
   return adj;
 }
 
+fn m3dModelDetSign(m: mat3x3<f32>) -> f32 {
+  return select(1.0, -1.0, dot(m[0], cross(m[1], m[2])) < 0.0);
+}
+
 fn m3dUvTransform(c0: vec4<f32>, c1: vec4<f32>, c2: vec4<f32>, uv: vec2<f32>) -> vec2<f32> {
   let m = mat3x3<f32>(c0.xyz, c1.xyz, c2.xyz);
   return (m * vec3<f32>(uv, 1.0)).xy;

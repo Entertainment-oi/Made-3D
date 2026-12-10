@@ -1521,6 +1521,7 @@ out vec3 vNormal;
 out vec4 vColor;
 out vec3 vWorldPos;
 out vec3 vObjectPos;
+out float vModelSign;
 uniform mat3 uUvMatrix;
 ${hasDisplacement ? 'uniform vec4 uNodeParams[16];\n' + GLSL_SHARED_HELPERS : ''}
 void main() {
@@ -1531,7 +1532,9 @@ void main() {
   vec3 displacedPos = m3dPos;
 ${hasDisplacement ? glslVertStage.lines.join('\n') + `\n  displacedPos = m3dPos + (${glslDispExpr});` : ''}
   vObjectPos = displacedPos;
-  vec4 wp = MODEL_MATRIX * vec4(displacedPos, 1.0);
+  mat4 mm = MODEL_MATRIX;
+  vModelSign = m3dModelDetSign(mat3(mm));
+  vec4 wp = mm * vec4(displacedPos, 1.0);
   vWorldPos = wp.xyz;
   gl_Position = uProjection * uView * wp;
 }`.trim();
@@ -1543,6 +1546,7 @@ in vec3 vNormal;
 in vec4 vColor;
 in vec3 vWorldPos;
 in vec3 vObjectPos;
+in float vModelSign;
 uniform vec4 uNodeParams[16];
 uniform float uOpacity;
 uniform mat3 uUvMatrix;
@@ -1596,7 +1600,8 @@ ${GLSL_FRAGMENT_LIGHTING}
 void main() {
   float nlBase = dot(vNormal, vNormal);
   vec3 nBase = nlBase > 1e-10 ? vNormal * inversesqrt(nlBase) : vec3(0.0, 1.0, 0.0);
-  if (!gl_FrontFacing) nBase = -nBase;
+  bool m3dFront = (vModelSign >= 0.0) ? gl_FrontFacing : !gl_FrontFacing;
+  if (!m3dFront) nBase = -nBase;
   vec3 vd = uCameraPos - vWorldPos;
   float vl = dot(vd, vd);
   vec3 viewDir = vl > 1e-10 ? vd * inversesqrt(vl) : vec3(0.0, 0.0, 1.0);
@@ -1635,6 +1640,7 @@ struct VsOut {
   @location(3) vColor: vec4<f32>,
   @location(4) vWorldPos: vec3<f32>,
   @location(5) vObjectPos: vec3<f32>,
+  @location(6) vModelSign: f32,
 };
 
 @vertex
@@ -1648,6 +1654,7 @@ fn vs_main(vin: VertexInput) -> VsOut {
   var displacedPos = v.pos;
 ${hasDisplacement ? wgslVertLines.join('\n') + `\n  displacedPos = v.pos + (${wgslDispExpr});` : ''}
   out.vObjectPos = displacedPos;
+  out.vModelSign = m3dModelDetSign(mat3x3<f32>(v.modelMatrix[0].xyz, v.modelMatrix[1].xyz, v.modelMatrix[2].xyz));
   let wp = v.modelMatrix * vec4<f32>(displacedPos, 1.0);
   out.vWorldPos = wp.xyz;
   out.position = uGlobals.projection * uGlobals.view * wp;
@@ -1658,7 +1665,8 @@ ${hasDisplacement ? wgslVertLines.join('\n') + `\n  displacedPos = v.pos + (${wg
 fn fs_main(in: VsOut, @builtin(front_facing) frontFacing: bool) -> @location(0) vec4<f32> {
   let nlBase = dot(in.vNormal, in.vNormal);
   let nBaseRaw = select(vec3<f32>(0.0, 1.0, 0.0), in.vNormal * inverseSqrt(nlBase), nlBase > 1e-10);
-  let nBase = select(-nBaseRaw, nBaseRaw, frontFacing);
+  let m3dFront = select(!frontFacing, frontFacing, in.vModelSign >= 0.0);
+  let nBase = select(-nBaseRaw, nBaseRaw, m3dFront);
   let vd = uGlobals.cameraPos_time.xyz - in.vWorldPos;
   let vl = dot(vd, vd);
   let viewDir = select(vec3<f32>(0.0, 0.0, 1.0), vd * inverseSqrt(vl), vl > 1e-10);

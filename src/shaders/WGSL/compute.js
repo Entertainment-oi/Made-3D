@@ -5,7 +5,6 @@
 
 export const MIPMAP_BLIT_WGSL = `
 @group(0) @binding(0) var uTex: texture_2d<f32>;
-@group(0) @binding(1) var uSamp: sampler;
 
 struct VsOut {
   @builtin(position) pos: vec4<f32>,
@@ -23,7 +22,20 @@ fn vs_main(@builtin(vertex_index) vid: u32) -> VsOut {
 
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
-  return textureSample(uTex, uSamp, in.uv);
+  let dims = max(vec2<i32>(textureDimensions(uTex, 0)), vec2<i32>(1));
+  let base = vec2<i32>(in.pos.xy) * 2;
+  let maxCoord = dims - vec2<i32>(1);
+  let c00 = textureLoad(uTex, clamp(base + vec2<i32>(0, 0), vec2<i32>(0), maxCoord), 0);
+  let c10 = textureLoad(uTex, clamp(base + vec2<i32>(1, 0), vec2<i32>(0), maxCoord), 0);
+  let c01 = textureLoad(uTex, clamp(base + vec2<i32>(0, 1), vec2<i32>(0), maxCoord), 0);
+  let c11 = textureLoad(uTex, clamp(base + vec2<i32>(1, 1), vec2<i32>(0), maxCoord), 0);
+  let aSum = c00.a + c10.a + c01.a + c11.a;
+  let rgb = select(
+    (c00.rgb + c10.rgb + c01.rgb + c11.rgb) * 0.25,
+    (c00.rgb * c00.a + c10.rgb * c10.a + c01.rgb * c01.a + c11.rgb * c11.a) / aSum,
+    aSum > 1e-4
+  );
+  return vec4<f32>(rgb, aSum * 0.25);
 }
 `;
 

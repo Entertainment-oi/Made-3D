@@ -5,6 +5,16 @@ import { buildSource } from '../../shaders/GLSL/prelude.js';
 import { SHADOW_VERT, SHADOW_FRAG, SKY_VERT, SKY_FRAG } from '../../shaders/GLSL/builtin.js';
 
 const PROG_SLOT_COUNT = 256;
+
+function resolveEffectiveSide(side, mesh, instanced, skinned) {
+  if (instanced || skinned || (side !== 'front' && side !== 'back') || !mesh?.matrixWorld?.elements) return side;
+  const e = mesh.matrixWorld.elements;
+  const det = e[0] * (e[5] * e[10] - e[9] * e[6])
+    - e[4] * (e[1] * e[10] - e[9] * e[2])
+    + e[8] * (e[1] * e[6] - e[5] * e[2]);
+  if (det < 0) return side === 'front' ? 'back' : 'front';
+  return side;
+}
 const s2l = (v) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
 const l2s = (v) => {
   const c = Math.max(0, Math.min(1, v));
@@ -184,13 +194,22 @@ export class GL2Backend {
     this.res.getTarget(rt);
   }
 
-  _getShadowProgram(instanced, skinned = false, morphed = false) {
-    const key = (instanced ? 'shadow|I' : 'shadow|N') + (skinned ? '|G' : '') + (morphed ? '|M' : '');
+  _getShadowProgram(instanced, skinned = false, morphed = false, alphaTest = false, hasMap = false, mapUv1 = false, hasColor = false) {
+    const key = (instanced ? 'shadow|I' : 'shadow|N')
+      + (skinned ? '|G' : '')
+      + (morphed ? '|M' : '')
+      + (alphaTest ? `|A${hasMap ? 1 : 0}${mapUv1 ? 1 : 0}${hasColor ? 1 : 0}` : '');
     let p = this._shadowProgs.get(key);
     if (p) return p;
     const defs = {};
     if (skinned) defs.USE_SKINNING = 1;
     if (morphed) defs.USE_MORPH = 1;
+    if (alphaTest) {
+      defs.USE_ALPHATEST = 1;
+      if (hasMap) defs.USE_MAP = 1;
+      if (mapUv1) defs.USE_MAP_UV1 = 1;
+      if (hasColor) defs.USE_COLOR = 1;
+    }
     p = new Program(
       this.gl,
       buildSource('vertex', SHADOW_VERT, defs, instanced, false),
@@ -229,8 +248,11 @@ export class GL2Backend {
       }
 
       let p = null;
+      let lastMat = null;
+      let lastMatProg = null;
       for (let ci = 0; ci < casters.length; ci++) {
         const mesh = casters[ci];
+        const m = mesh.material;
         const inst = !!mesh.isInstancedMesh;
         const skin = r._isGpuSkin(mesh);
         const morph = r._hasMorph(mesh);
@@ -241,11 +263,37 @@ export class GL2Backend {
             mesh.updateSkinnedVertices();
           }
         }
-        const want = this._getShadowProgram(inst, skin, morph);
-        if (want !== p) {
+        const alphaTest = Boolean(m && m.alphaTest > 0);
+        let want;
+        if (alphaTest) {
+          const defs = typeof m.getDefines === 'function' ? m.getDefines() : {};
+          want = this._getShadowProgram(inst, skin, morph, true, Boolean(defs.USE_MAP), Boolean(defs.USE_MAP_UV1), Boolean(defs.USE_COLOR));
+        } else {
+          want = this._getShadowProgram(inst, skin, morph);
+        }
+        const progChanged = want !== p;
+        if (progChanged) {
           p = want;
           gl.useProgram(p.program);
           gl.uniformMatrix4fv(p.uLightMatrix, false, vp.elements);
+          lastMat = null;
+          lastMatProg = null;
+        }
+        if (alphaTest && m) {
+          if (lastMat !== m || lastMatProg !== p) {
+            if (typeof m.updateUniforms === 'function') m.updateUniforms();
+            if (m.uniforms) this._upload(p, m.uniforms);
+            lastMat = m;
+            lastMatProg = p;
+          } else if (progChanged && m.uniforms) {
+            this._uploadSamplers(p, m.uniforms);
+          }
+        }
+        const effSide = resolveEffectiveSide(m ? m.side : 'front', mesh, inst, skin);
+        if (this._st.side !== effSide) {
+          if (effSide === 'double') gl.disable(gl.CULL_FACE);
+          else { gl.enable(gl.CULL_FACE); gl.cullFace(effSide === 'back' ? gl.FRONT : gl.BACK); }
+          this._st.side = effSide;
         }
         const gg = res.getGeometry(mesh.geometry);
         if (morph) res.setMorphUniforms(p, mesh);
@@ -752,10 +800,10 @@ export class GL2Backend {
       return;
     }
     if (m.transparent && m.side === 'double' && m.twoPass !== false) {
-      this._setState(m, 'back'); this._issue(mesh, gg, instanced, mode);
-      this._setState(m, 'front'); this._issue(mesh, gg, instanced, mode);
+      this._setState(m, resolveEffectiveSide('back', mesh, instanced, skin)); this._issue(mesh, gg, instanced, mode);
+      this._setState(m, resolveEffectiveSide('front', mesh, instanced, skin)); this._issue(mesh, gg, instanced, mode);
     } else {
-      this._setState(m, m.side); this._issue(mesh, gg, instanced, mode);
+      this._setState(m, resolveEffectiveSide(m.side, mesh, instanced, skin)); this._issue(mesh, gg, instanced, mode);
     }
   }
 

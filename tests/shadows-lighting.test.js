@@ -812,3 +812,254 @@ test('Renderer detailMapsEnabled controla mapas de profundidad/sombras y defines
   assert.match(gpuSrc, /noDetail\s*=\s*r\._detailMapsOn\s*===\s*false/);
   assert.match(gpuSrc, /delete defs\.USE_NORMALMAP[\s\S]*delete defs\.USE_ROUGHNESSMAP/);
 });
+
+test('Renderer._collect excluye mallas transparentes sin alphaTest de _casters y conserva mallas alphaTest', async () => {
+  const { Mesh, BoxGeometry, StandardMaterial, Mat4 } = await import('../made3d.module.js');
+  const r = createHeadlessRenderer();
+  let capturedCasters = [];
+  r.backend.renderShadowMap = (light, casters) => {
+    capturedCasters = [...casters];
+    return { texture: { isShadowTexture: true }, matrix: new Mat4(), size: light?.shadow?.mapSize || 1024 };
+  };
+  r.backend.beginMainPass = () => {};
+  r.backend.drawItem = () => {};
+  r.backend.endMainPass = () => {};
+
+  const scene = new Scene();
+  const sun = new DirectionalLight(0xffffff, 1.5);
+  sun.position.set(4, 8, 4);
+  sun.castShadow = true;
+  scene.add(sun);
+
+  const cam = new PerspectiveCamera(50, 1, 0.1, 100);
+  cam.position.set(0, 0, 10);
+  cam.lookAt(0, 0, 0);
+
+  const opaqueMesh = new Mesh(new BoxGeometry(1, 1, 1), new StandardMaterial({ color: 0xffffff }));
+  opaqueMesh.castShadow = true;
+
+  const cutoutMesh = new Mesh(new BoxGeometry(1, 1, 1), new StandardMaterial({ color: 0xff66aa, alphaTest: 0.5, transparent: false }));
+  cutoutMesh.castShadow = true;
+
+  const blendedCutoutMesh = new Mesh(new BoxGeometry(1, 1, 1), new StandardMaterial({ color: 0x66aaff, alphaTest: 0.25, transparent: true }));
+  blendedCutoutMesh.castShadow = true;
+
+  const blendedQuadMesh = new Mesh(new BoxGeometry(1, 1, 1), new StandardMaterial({ color: 0xffffff, transparent: true, alphaTest: 0 }));
+  blendedQuadMesh.castShadow = true;
+
+  scene.add(opaqueMesh, cutoutMesh, blendedCutoutMesh, blendedQuadMesh);
+  r.render(scene, cam, { skipAdapt: true });
+
+  assert.ok(capturedCasters.includes(opaqueMesh));
+  assert.ok(capturedCasters.includes(cutoutMesh));
+  assert.ok(capturedCasters.includes(blendedCutoutMesh));
+  assert.ok(!capturedCasters.includes(blendedQuadMesh), 'Malla transparent=true con alphaTest=0 no debe proyectar cuadro sólido en shadow map');
+});
+
+test('Shaders SHADOW_VERT/FRAG y SHADOW_WGSL soportan USE_ALPHATEST y omiten fragmento cuando es opaco', async () => {
+  const { buildSource } = await import('../src/shaders/GLSL/prelude.js');
+  const { SHADOW_VERT, SHADOW_FRAG } = await import('../src/shaders/GLSL/builtin.js');
+  const { SHADOW_WGSL } = await import('../src/shaders/WGSL/builtin.js');
+
+  const glslOpaque = buildSource('fragment', SHADOW_FRAG, {}, false, false);
+  assert.ok(!glslOpaque.includes('#define USE_ALPHATEST'));
+
+  const glslCutoutVert = buildSource('vertex', SHADOW_VERT, { USE_ALPHATEST: 1, USE_MAP: 1 }, false, false);
+  const glslCutoutFrag = buildSource('fragment', SHADOW_FRAG, { USE_ALPHATEST: 1, USE_MAP: 1 }, false, false);
+  assert.match(glslCutoutVert, /#define USE_ALPHATEST 1/);
+  assert.match(glslCutoutVert, /out vec2 vUv/);
+  assert.match(glslCutoutFrag, /uAlphaCutoff/);
+  assert.match(glslCutoutFrag, /discard/);
+
+  const wgslOpaque = preprocessWgsl(WGSL_PRELUDE + '\n' + SHADOW_WGSL, { HAS_NORMAL: 1 });
+  assert.ok(!wgslOpaque.includes('@fragment'));
+  assert.ok(!wgslOpaque.includes('discard'));
+
+  const wgslCutout = preprocessWgsl(WGSL_PRELUDE + '\n' + SHADOW_WGSL, { USE_ALPHATEST: 1, USE_MAP: 1, HAS_UV: 1 });
+  assert.match(wgslCutout, /@fragment/);
+  assert.match(wgslCutout, /fn fs_main/);
+  assert.match(wgslCutout, /discard/);
+});
+
+test('GPUPipelineCache configura fragment.targets = [] para pipelines depth-only con fragment shader (alphaTest shadow)', async () => {
+  const { GPUPipelineCache } = await import('../src/render/WebGPU/GPUDevice.js');
+  const { SHADOW_WGSL } = await import('../src/shaders/WGSL/builtin.js');
+
+  let capturedPipeDesc = null;
+  const cache = Object.create(GPUPipelineCache.prototype);
+  cache.device = {
+    createShaderModule: () => ({}),
+    createRenderPipeline: (desc) => {
+      capturedPipeDesc = desc;
+      return {};
+    },
+  };
+  cache._shaderModules = new Map();
+  cache._pipelines = new Map();
+  cache.getPipelineLayout = () => ({});
+
+  cache.getRenderPipeline({
+    cacheKey: 'shadow|alphatest',
+    wgslTemplate: SHADOW_WGSL,
+    defines: { USE_ALPHATEST: 1, USE_MAP: 1 },
+    instanced: false,
+    srgb: false,
+    custom: false,
+    texMask: 1,
+    attrInfo: { hasNormal: false, hasUv: true, colorSize: 0, hasUv1: false },
+    topology: 'triangle-list',
+    cullMode: 'back',
+    blendMode: 'none',
+    depthTest: true,
+    depthWrite: true,
+    colorFormat: null,
+    depthFormat: 'depth24plus',
+    hasFragment: true,
+    layoutOverride: null,
+  });
+
+  assert.ok(capturedPipeDesc?.fragment, 'Debe incluir etapa fragment cuando hasFragment=true');
+  assert.deepEqual(capturedPipeDesc.fragment.targets, [], 'targets debe ser [] cuando colorFormat es null');
+  assert.equal(capturedPipeDesc.depthStencil?.format, 'depth24plus');
+});
+
+test('Shaders y backends corrigen mallas espejadas (vModelSign + inversión de cullMode)', async () => {
+  const { Mesh, BoxGeometry, StandardMaterial } = await import('../made3d.module.js');
+  const { HOLOGRAM_FRAG, MATCAP_FRAG, FRESNEL_FRAG } = await import('../src/shaders/GLSL/stylized.js');
+  const { HOLOGRAM_WGSL, MATCAP_WGSL, FRESNEL_WGSL } = await import('../src/shaders/WGSL/stylized.js');
+  const { compileShaderGraph } = await import('../src/shaders/ShaderNodeCompiler.js');
+  const { createDefaultShaderGraph } = await import('../src/shaders/ShaderNodeRegistry.js');
+  const { GL2Backend } = await import('../src/render/WebGL2/GL2Backend.js');
+  const { GPUBackend } = await import('../src/render/WebGPU/GPUBackend.js');
+
+  for (const src of [STANDARD_FRAG, STANDARD_WGSL, TOON_FRAG, TOON_WGSL, HOLOGRAM_FRAG, HOLOGRAM_WGSL, MATCAP_FRAG, MATCAP_WGSL, FRESNEL_FRAG, FRESNEL_WGSL, DISSOLVE_FRAG, DISSOLVE_WGSL]) {
+    assert.match(src, /vModelSign/, 'Shader debe transportar signo del determinante de modelo');
+    assert.match(src, /m3dFront/, 'Shader debe compensar front_facing según signo de modelo');
+  }
+
+  const compiledNode = compileShaderGraph(createDefaultShaderGraph('principled'));
+  assert.match(compiledNode.vertexShader, /m3dModelDetSign/);
+  assert.match(compiledNode.fragmentShader, /m3dFront/);
+  assert.match(compiledNode.wgslShader, /m3dModelDetSign/);
+  assert.match(compiledNode.wgslShader, /m3dFront/);
+
+  // Verificar GL2Backend.drawItem invierte gl.cullFace en malla espejada (scale.x = -1)
+  const cullCalls = [];
+  const fakeGl2 = Object.create(GL2Backend.prototype);
+  fakeGl2.gl = {
+    BACK: 1029,
+    FRONT: 1028,
+    CULL_FACE: 2884,
+    DEPTH_TEST: 2929,
+    BLEND: 3042,
+    FUNC_ADD: 32774,
+    SRC_ALPHA: 770,
+    ONE_MINUS_SRC_ALPHA: 771,
+    ONE: 1,
+    enable() {},
+    disable() {},
+    useProgram() {},
+    uniformMatrix4fv() {},
+    uniformMatrix3fv() {},
+    cullFace(mode) { cullCalls.push(mode); },
+    depthMask() {},
+    blendEquation() {},
+    blendFuncSeparate() {},
+  };
+  fakeGl2._nm = new Float32Array(9);
+  fakeGl2._st = { blend: null, depthTest: null, depthWrite: null, side: null };
+  fakeGl2._cur = null;
+  fakeGl2._lastMat = null;
+  fakeGl2._lastMatProg = null;
+  fakeGl2.renderer = {
+    _isGpuSkin: () => false,
+    _hasMorph: () => false,
+    _fogOn: false,
+    neutralLighting: false,
+    _shadowOn: false,
+    _detailMapsOn: true,
+    _globals: {},
+    _lightU: {},
+    _frame: 1,
+  };
+  fakeGl2.res = {
+    getGeometry: () => ({ vao: {}, count: 3 }),
+    useProgram() {},
+  };
+  fakeGl2._getProgram = () => ({ uniforms: [], samplers: [] });
+  fakeGl2._upload = () => {};
+  fakeGl2._uploadSamplers = () => {};
+  fakeGl2._setObjectUniforms = () => {};
+  fakeGl2._issue = () => {};
+
+  const mat = new StandardMaterial({ color: 0xffffff, side: 'front' });
+  const normalMesh = new Mesh(new BoxGeometry(1, 1, 1), mat);
+  normalMesh.updateMatrixWorld();
+  const mirroredMesh = new Mesh(new BoxGeometry(1, 1, 1), mat);
+  mirroredMesh.scale.set(-1, 1, 1);
+  mirroredMesh.updateMatrixWorld();
+
+  fakeGl2.drawItem({ mesh: normalMesh, material: mat });
+  fakeGl2.drawItem({ mesh: mirroredMesh, material: mat });
+  assert.deepEqual(cullCalls, [1029, 1028], 'GL2Backend debe cambiar gl.BACK a gl.FRONT en escala negativa');
+
+  // Verificar GPUBackend.endMainPass invierte cullMode en malla espejada
+  const gpuCullModes = [];
+  const fakePass = { setViewport() {}, setBindGroup() {}, setPipeline() {}, end() {} };
+  const fakeGpu = Object.create(GPUBackend.prototype);
+  fakeGpu.renderer = {
+    neutralLighting: false,
+    _colorSpace: 'srgb',
+    _fogOn: false,
+    _shadowOn: false,
+    _detailMapsOn: true,
+    _skyOn: false,
+    _quality: 'low',
+    isMobile: true,
+    _globals: { uEnvHasMap: 0, uEnvMap: null },
+    _frame: 1,
+    _isGpuSkin: () => false,
+    _hasMorph: () => false,
+    info: { calls: 0, triangles: 0, lines: 0, points: 0 },
+    domElement: { width: 64, height: 64 },
+  };
+  fakeGpu.device = {
+    createCommandEncoder: () => ({ beginRenderPass: () => fakePass, finish: () => ({}) }),
+    queue: { submit() {} },
+  };
+  fakeGpu.presentationFormat = 'bgra8unorm';
+  fakeGpu.context = { getCurrentTexture: () => ({ width: 64, height: 64, createView: () => ({}) }) };
+  fakeGpu.pipes = {
+    getRenderPipeline(opts) {
+      gpuCullModes.push(opts.cullMode);
+      return { pipeline: {}, slotNames: ['position'] };
+    },
+  };
+  fakeGpu.res = {
+    getMainDepthView: () => ({}),
+    getGeometry: () => ({ attrInfo: { hasNormal: true, hasUv: false, colorSize: 0, hasUv1: false } }),
+    objArena: { alloc: () => ({ slabIdx: 0, buffer: {}, dynamicOffset: 0 }) },
+    matArena: { alloc: () => ({ dynamicOffset: 0 }) },
+    beginFrame() {},
+    flushArenas() {},
+    writeMaterialUniforms() {},
+    getGroup1BindGroup: () => ({}),
+    getGroup2BindGroup: () => ({}),
+  };
+  fakeGpu._writeObjectUniforms = () => {};
+  fakeGpu._getTexMask = () => 0;
+  fakeGpu._uploadGlobals = () => {};
+  fakeGpu._createGroup0 = () => ({});
+  fakeGpu._resolveWgslTemplate = () => ({ template: '', custom: false });
+  fakeGpu._bindVertexAndDraw = () => {};
+  fakeGpu._pendingDraws = [];
+  fakeGpu._shadowDraws = [];
+  fakeGpu._clearRGB = [0, 0, 0];
+
+  fakeGpu.beginMainPass([0, 0, 0], null);
+  fakeGpu.drawItem({ mesh: normalMesh, material: mat });
+  fakeGpu.drawItem({ mesh: mirroredMesh, material: mat });
+  fakeGpu.endMainPass();
+  assert.deepEqual(gpuCullModes, ['back', 'front'], 'GPUBackend debe cambiar cullMode de back a front en escala negativa');
+});
+

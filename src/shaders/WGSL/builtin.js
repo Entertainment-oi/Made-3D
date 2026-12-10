@@ -91,6 +91,7 @@ struct VsOut {
   @location(3) vNormal: vec3<f32>,
   @location(4) vColor: vec4<f32>,
   @location(5) vWorldPos: vec3<f32>,
+  @location(6) vModelSign: f32,
 };
 
 @vertex
@@ -107,6 +108,7 @@ fn vs_main(vin: VertexInput) -> VsOut {
   out.vUv = m3dUvTransform(uMat.uvMat0, uMat.uvMat1, uMat.uvMat2, rawUv);
   out.vNormal = v.normalMatrix * v.normal;
   out.vColor = v.color;
+  out.vModelSign = m3dModelDetSign(mat3x3<f32>(v.modelMatrix[0].xyz, v.modelMatrix[1].xyz, v.modelMatrix[2].xyz));
   let wp = v.modelMatrix * vec4<f32>(v.pos, 1.0);
   out.vWorldPos = wp.xyz;
   out.position = uGlobals.projection * uGlobals.view * wp;
@@ -187,7 +189,8 @@ fn fs_main(in: VsOut, @builtin(front_facing) frontFacing: bool) -> @location(0) 
 
   let nl = dot(in.vNormal, in.vNormal);
   var n = select(vec3<f32>(0.0, 1.0, 0.0), in.vNormal * inverseSqrt(nl), nl > 1e-10);
-  if (!frontFacing) { n = -n; }
+  let m3dFront = select(!frontFacing, frontFacing, in.vModelSign >= 0.0);
+  if (!m3dFront) { n = -n; }
 
 #ifdef USE_NORMALMAP
   mapN = vec3<f32>(mapN.xy * uMat.pbr.zw, mapN.z);
@@ -493,11 +496,47 @@ fn fs_main(in: VsOut, @builtin(front_facing) frontFacing: bool) -> @location(0) 
 `;
 
 export const SHADOW_WGSL = `
+#ifdef USE_ALPHATEST
+${GROUP2_SURFACE_BINDINGS}
+struct ShadowVsOut {
+  @builtin(position) position: vec4<f32>,
+  @location(0) vUv: vec2<f32>,
+  @location(1) vColor: vec4<f32>,
+};
+
+@vertex
+fn vs_main(vin: VertexInput) -> ShadowVsOut {
+  let v = m3dResolveVertex(vin);
+  var out: ShadowVsOut;
+#ifdef USE_MAP_UV1
+  let rawUv = v.uv1;
+#else
+  let rawUv = v.uv;
+#endif
+  out.vUv = m3dUvTransform(uMat.uvMat0, uMat.uvMat1, uMat.uvMat2, rawUv);
+  out.vColor = v.color;
+  out.position = uGlobals.shadowMatrix * v.modelMatrix * vec4<f32>(v.pos, 1.0);
+  return out;
+}
+
+@fragment
+fn fs_main(in: ShadowVsOut) {
+  var a: f32 = uMat.color.a;
+#ifdef USE_MAP
+  a = a * textureSample(uMap, uMapSampler, in.vUv).a;
+#endif
+#ifdef USE_COLOR
+  a = a * in.vColor.a;
+#endif
+  if (a < uMat.emissive.w) { discard; }
+}
+#else
 @vertex
 fn vs_main(vin: VertexInput) -> @builtin(position) vec4<f32> {
   let v = m3dResolveVertex(vin);
   return uGlobals.shadowMatrix * v.modelMatrix * vec4<f32>(v.pos, 1.0);
 }
+#endif
 `;
 
 export const SKY_WGSL = `

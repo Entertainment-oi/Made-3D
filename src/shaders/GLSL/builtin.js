@@ -58,9 +58,9 @@ void main() {
   outc = mix(outc, m3dInput(uFogColor), f);
   #endif
   #ifdef USE_ALPHA_CORE
-  float outAlpha = 1.0;
+  float outAlpha = c.a;
   #elif defined(USE_ALPHA_FRINGE)
-  float outAlpha = clamp(c.a / max(uAlphaCutoff, 0.01), 0.0, 1.0);
+  float outAlpha = c.a;
   #else
   float outAlpha = c.a;
   #endif
@@ -634,9 +634,9 @@ void main() {
   outc = mix(outc, m3dInput(uFogColor), f);
   #endif
   #ifdef USE_ALPHA_CORE
-  float outAlpha = 1.0;
+  float outAlpha = base.a;
   #elif defined(USE_ALPHA_FRINGE)
-  float outAlpha = clamp(base.a / max(uAlphaCutoff, 0.01), 0.0, 1.0);
+  float outAlpha = base.a;
   #else
   float outAlpha = base.a;
   #endif

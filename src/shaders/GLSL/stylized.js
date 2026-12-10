@@ -331,9 +331,9 @@ void main() {
   outc = m3dApplyFog(outc, vWorldPos);
   #endif
   #ifdef USE_ALPHA_CORE
-  float outAlpha = 1.0;
+  float outAlpha = base.a;
   #elif defined(USE_ALPHA_FRINGE)
-  float outAlpha = clamp(base.a / max(uAlphaCutoff, 0.01), 0.0, 1.0);
+  float outAlpha = base.a;
   #else
   float outAlpha = base.a;
   #endif
@@ -447,9 +447,9 @@ void main() {
   outc = m3dApplyFog(outc, vWorldPos);
   #endif
   #ifdef USE_ALPHA_CORE
-  float outAlpha = 1.0;
+  float outAlpha = alpha;
   #elif defined(USE_ALPHA_FRINGE)
-  float outAlpha = clamp(alpha / max(uAlphaCutoff, 0.01), 0.0, 1.0);
+  float outAlpha = alpha;
   #else
   float outAlpha = alpha;
   #endif
@@ -667,9 +667,9 @@ void main() {
   outc = m3dApplyFog(outc, vWorldPos);
   #endif
   #ifdef USE_ALPHA_CORE
-  float outAlpha = 1.0;
+  float outAlpha = alpha;
   #elif defined(USE_ALPHA_FRINGE)
-  float outAlpha = clamp(alpha / max(uAlphaCutoff, 0.01), 0.0, 1.0);
+  float outAlpha = alpha;
   #else
   float outAlpha = alpha;
   #endif

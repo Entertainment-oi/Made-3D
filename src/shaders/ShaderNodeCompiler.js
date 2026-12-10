@@ -1623,9 +1623,9 @@ ${glslFragStage.lines.join('\n')}
   outc = mix(outc, m3dInput(uFogColor), fogF);
   #endif
   #ifdef USE_ALPHA_CORE
-  float outAlpha = 1.0;
+  float outAlpha = finalAlpha;
   #elif defined(USE_ALPHA_FRINGE)
-  float outAlpha = clamp(finalAlpha / max(uAlphaCutoff, 0.01), 0.0, 1.0);
+  float outAlpha = finalAlpha;
   #else
   float outAlpha = finalAlpha;
   #endif

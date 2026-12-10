@@ -53,9 +53,9 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
 #endif
   let outc = m3dApplyFog(c.rgb, in.vWorldPos);
 #ifdef USE_ALPHA_CORE
-  let outAlpha: f32 = 1.0;
+  let outAlpha: f32 = c.a;
 #elif defined(USE_ALPHA_FRINGE)
-  let outAlpha = clamp(c.a / max(uMat.emissive.w, 0.01), 0.0, 1.0);
+  let outAlpha = c.a;
 #else
   let outAlpha = c.a;
 #endif
@@ -512,9 +512,9 @@ fn fs_main(in: VsOut, @builtin(front_facing) frontFacing: bool) -> @location(0) 
 
   outc = m3dApplyFog(outc, in.vWorldPos);
 #ifdef USE_ALPHA_CORE
-  let outAlpha: f32 = 1.0;
+  let outAlpha: f32 = base.a;
 #elif defined(USE_ALPHA_FRINGE)
-  let outAlpha = clamp(base.a / max(uMat.emissive.w, 0.01), 0.0, 1.0);
+  let outAlpha = base.a;
 #else
   let outAlpha = base.a;
 #endif

@@ -142,10 +142,34 @@ export class NodeShaderMaterial extends SurfaceMaterial {
   }
 
   _syncTransparentState() {
+    if (this._softCutout) {
+      this._transparent = false;
+      return;
+    }
     if (this._explicitTransparent !== null) {
       this._transparent = this._explicitTransparent || this.opacity < 0.999;
     } else {
       this._transparent = this._autoAlpha || this._baseTransparent || this.opacity < 0.999;
+    }
+  }
+
+  get softCutout() {
+    return this._softCutout;
+  }
+
+  set softCutout(v) {
+    const b = Boolean(v);
+    if (b !== this._softCutout) {
+      this._softCutout = b;
+      if (b) {
+        this._explicitTransparent = false;
+        this._baseTransparent = false;
+        this._transparent = false;
+      } else {
+        this._explicitTransparent = null;
+        this._syncTransparentState();
+      }
+      this.invalidate();
     }
   }
 
@@ -155,6 +179,10 @@ export class NodeShaderMaterial extends SurfaceMaterial {
 
   set transparent(v) {
     const b = Boolean(v);
+    if (b && this._softCutout) {
+      this._softCutout = false;
+      this.invalidate();
+    }
     this._explicitTransparent = b;
     this._baseTransparent = b;
     this._transparent = b;

@@ -252,8 +252,13 @@ export class GLTFExporter {
 
       if (mat.name) out.name = mat.name;
       if (mat.side === 'double') out.doubleSided = true;
-      if (mat.transparent) out.alphaMode = 'BLEND';
-      else if (mat.alphaTest > 0) {
+      if (mat.softCutout) {
+        out.alphaMode = 'MASK';
+        out.alphaCutoff = (mat.alphaTest ?? 0) > 0 ? mat.alphaTest : 0.5;
+        out.extras = { ...(out.extras || {}), made3dSoftCutout: true };
+      } else if (mat.transparent) {
+        out.alphaMode = 'BLEND';
+      } else if (mat.alphaTest > 0) {
         out.alphaMode = 'MASK';
         out.alphaCutoff = mat.alphaTest;
       }

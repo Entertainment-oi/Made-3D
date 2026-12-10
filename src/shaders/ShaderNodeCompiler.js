@@ -1609,7 +1609,11 @@ ${glslFragStage.lines.join('\n')}
   M3dShaderOut m3dOut = ${glslSurfExpr};
   float finalAlpha = clamp(m3dOut.alpha * uOpacity, 0.0, 1.0);
   #ifdef USE_ALPHATEST
+  #ifdef USE_ALPHA_FRINGE
+  if (finalAlpha >= uAlphaCutoff || finalAlpha <= 0.002) discard;
+  #else
   if (finalAlpha < uAlphaCutoff) discard;
+  #endif
   #endif
   vec3 outc = m3dOut.rgb;
   #ifdef USE_FOG
@@ -1618,7 +1622,14 @@ ${glslFragStage.lines.join('\n')}
   float fogF = uFogDensity > 0.0 ? 1.0 - exp(-(fogFd * fogFd)) : smoothstep(uFogNear, max(uFogNear + 1e-4, uFogFar), fogD);
   outc = mix(outc, m3dInput(uFogColor), fogF);
   #endif
-  fragColor = vec4(m3dOutput(outc), finalAlpha);
+  #ifdef USE_ALPHA_CORE
+  float outAlpha = 1.0;
+  #elif defined(USE_ALPHA_FRINGE)
+  float outAlpha = clamp(finalAlpha / max(uAlphaCutoff, 0.01), 0.0, 1.0);
+  #else
+  float outAlpha = finalAlpha;
+  #endif
+  fragColor = vec4(m3dOutput(outc), outAlpha);
 }`.trim();
 
   // Build WGSL unified vertex + fragment shader
@@ -1674,10 +1685,21 @@ ${wgslFragStage.lines.join('\n')}
   let m3dOut = ${wgslSurfExpr};
   let finalAlpha = clamp(m3dOut.alpha * uMat.color.a, 0.0, 1.0);
 #ifdef USE_ALPHATEST
+#ifdef USE_ALPHA_FRINGE
+  if (finalAlpha >= uMat.emissive.w || finalAlpha <= 0.002) { discard; }
+#else
   if (finalAlpha < uMat.emissive.w) { discard; }
 #endif
+#endif
   let outc = m3dApplyFog(m3dOut.rgb, in.vWorldPos);
-  return vec4<f32>(m3dOutput(outc), finalAlpha);
+#ifdef USE_ALPHA_CORE
+  let outAlpha: f32 = 1.0;
+#elif defined(USE_ALPHA_FRINGE)
+  let outAlpha = clamp(finalAlpha / max(uMat.emissive.w, 0.01), 0.0, 1.0);
+#else
+  let outAlpha = finalAlpha;
+#endif
+  return vec4<f32>(m3dOutput(outc), outAlpha);
 }`.trim();
 
   // Extract representative material summary (for GLTF/OBJ fallback & inspector preview)

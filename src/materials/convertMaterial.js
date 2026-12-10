@@ -25,11 +25,16 @@ export function convertMaterial(mat, targetType = null, overrides = {}) {
 
   const baseShininess = typeof mat.getShininess === 'function' ? mat.getShininess() : mat.shininess;
   const opacity = overrides.opacity ?? mat.opacity ?? 1;
+  const softCutout = overrides.softCutout !== undefined
+    ? Boolean(overrides.softCutout)
+    : (type === 'hologram' ? false : Boolean(mat.softCutout));
   const transparent = overrides.transparent !== undefined
     ? Boolean(overrides.transparent)
     : type === 'hologram'
       ? true
-      : Boolean(mat.transparent || opacity < 0.999);
+      : softCutout
+        ? false
+        : Boolean(mat.transparent || opacity < 0.999);
 
   const baseOpts = {
     name: mat.name ?? '',
@@ -45,6 +50,7 @@ export function convertMaterial(mat, targetType = null, overrides = {}) {
         : 36,
     specular: mat.specular ?? 1,
     opacity,
+    softCutout,
     transparent,
     depthWrite: mat._depthWrite,
     blending: mat.blending ?? 'normal',
@@ -128,7 +134,7 @@ export function convertMaterial(mat, targetType = null, overrides = {}) {
       roughness: mat.roughness ?? 0.45,
       metalness: mat.metalness ?? 0,
       graph: mat.graph || undefined,
-      transparent: overrides.transparent !== undefined ? Boolean(overrides.transparent) : (mat.transparent ? true : undefined),
+      transparent: overrides.transparent !== undefined ? Boolean(overrides.transparent) : (softCutout ? false : (mat.transparent ? true : undefined)),
       ...overrides,
     });
   } else {

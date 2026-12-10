@@ -202,7 +202,11 @@ void main() {
   base.a *= vColor.a;
   #endif
   #ifdef USE_ALPHATEST
+  #ifdef USE_ALPHA_FRINGE
+  if (base.a >= uAlphaCutoff || base.a <= 0.002) discard;
+  #else
   if (base.a < uAlphaCutoff) discard;
+  #endif
   #endif
 
   float nl = dot(vNormal, vNormal);
@@ -326,7 +330,14 @@ void main() {
   #ifdef USE_FOG
   outc = m3dApplyFog(outc, vWorldPos);
   #endif
-  fragColor = vec4(m3dOutput(outc), base.a);
+  #ifdef USE_ALPHA_CORE
+  float outAlpha = 1.0;
+  #elif defined(USE_ALPHA_FRINGE)
+  float outAlpha = clamp(base.a / max(uAlphaCutoff, 0.01), 0.0, 1.0);
+  #else
+  float outAlpha = base.a;
+  #endif
+  fragColor = vec4(m3dOutput(outc), outAlpha);
 }`;
 
 // 2) HOLOGRAM (Holograma Sci-Fi con scanlines animadas, Fresnel y glitch)
@@ -401,7 +412,11 @@ void main() {
   base.a *= vColor.a;
   #endif
   #ifdef USE_ALPHATEST
+  #ifdef USE_ALPHA_FRINGE
+  if (base.a >= uAlphaCutoff || base.a <= 0.002) discard;
+  #else
   if (base.a < uAlphaCutoff) discard;
+  #endif
   #endif
 
   float nl = dot(vNormal, vNormal);
@@ -431,7 +446,14 @@ void main() {
   #ifdef USE_FOG
   outc = m3dApplyFog(outc, vWorldPos);
   #endif
-  fragColor = vec4(m3dOutput(outc), alpha);
+  #ifdef USE_ALPHA_CORE
+  float outAlpha = 1.0;
+  #elif defined(USE_ALPHA_FRINGE)
+  float outAlpha = clamp(alpha / max(uAlphaCutoff, 0.01), 0.0, 1.0);
+  #else
+  float outAlpha = alpha;
+  #endif
+  fragColor = vec4(m3dOutput(outc), outAlpha);
 }`;
 
 // 3) MATCAP (Material Capture: soporta textura o estudio procedural en GLSL)
@@ -491,7 +513,11 @@ void main() {
   base.a *= vColor.a;
   #endif
   #ifdef USE_ALPHATEST
+  #ifdef USE_ALPHA_FRINGE
+  if (base.a >= uAlphaCutoff || base.a <= 0.002) discard;
+  #else
   if (base.a < uAlphaCutoff) discard;
+  #endif
   #endif
 
   float vl = dot(vViewNormal, vViewNormal);
@@ -535,7 +561,14 @@ void main() {
   #ifdef USE_FOG
   outc = m3dApplyFog(outc, vWorldPos);
   #endif
-  fragColor = vec4(m3dOutput(outc), base.a);
+  #ifdef USE_ALPHA_CORE
+  float outAlpha = 1.0;
+  #elif defined(USE_ALPHA_FRINGE)
+  float outAlpha = clamp(base.a / max(uAlphaCutoff, 0.01), 0.0, 1.0);
+  #else
+  float outAlpha = base.a;
+  #endif
+  fragColor = vec4(m3dOutput(outc), outAlpha);
 }`;
 
 // 4) FRESNEL / IRIDESCENCE (Campo de energía / cristal iridiscente animado)
@@ -597,7 +630,11 @@ void main() {
   base.a *= vColor.a;
   #endif
   #ifdef USE_ALPHATEST
+  #ifdef USE_ALPHA_FRINGE
+  if (base.a >= uAlphaCutoff || base.a <= 0.002) discard;
+  #else
   if (base.a < uAlphaCutoff) discard;
+  #endif
   #endif
 
   float nl = dot(vNormal, vNormal);
@@ -629,7 +666,14 @@ void main() {
   #ifdef USE_FOG
   outc = m3dApplyFog(outc, vWorldPos);
   #endif
-  fragColor = vec4(m3dOutput(outc), alpha);
+  #ifdef USE_ALPHA_CORE
+  float outAlpha = 1.0;
+  #elif defined(USE_ALPHA_FRINGE)
+  float outAlpha = clamp(alpha / max(uAlphaCutoff, 0.01), 0.0, 1.0);
+  #else
+  float outAlpha = alpha;
+  #endif
+  fragColor = vec4(m3dOutput(outc), outAlpha);
 }`;
 
 // 5) DISSOLVE (Desintegración procedural 3D con borde incandescente + iluminación/sombras)
@@ -743,7 +787,11 @@ void main() {
   base.a *= vColor.a;
   #endif
   #ifdef USE_ALPHATEST
+  #ifdef USE_ALPHA_FRINGE
+  if (base.a >= uAlphaCutoff || base.a <= 0.002) discard;
+  #else
   if (base.a < uAlphaCutoff) discard;
+  #endif
   #endif
 
   float nl = dot(vNormal, vNormal);
@@ -839,5 +887,12 @@ void main() {
   #ifdef USE_FOG
   outc = m3dApplyFog(outc, vWorldPos);
   #endif
-  fragColor = vec4(m3dOutput(outc), base.a);
+  #ifdef USE_ALPHA_CORE
+  float outAlpha = 1.0;
+  #elif defined(USE_ALPHA_FRINGE)
+  float outAlpha = clamp(base.a / max(uAlphaCutoff, 0.01), 0.0, 1.0);
+  #else
+  float outAlpha = base.a;
+  #endif
+  fragColor = vec4(m3dOutput(outc), outAlpha);
 }`;

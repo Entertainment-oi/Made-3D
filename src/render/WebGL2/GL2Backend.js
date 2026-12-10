@@ -4,7 +4,7 @@ import { GL2Outline } from './GL2Outline.js';
 import { buildSource } from '../../shaders/GLSL/prelude.js';
 import { SHADOW_VERT, SHADOW_FRAG, SKY_VERT, SKY_FRAG } from '../../shaders/GLSL/builtin.js';
 
-const PROG_SLOT_COUNT = 256;
+const PROG_SLOT_COUNT = 1024;
 
 function resolveEffectiveSide(side, mesh, instanced, skinned) {
   if (instanced || skinned || (side !== 'front' && side !== 'back') || !mesh?.matrixWorld?.elements) return side;
@@ -263,7 +263,7 @@ export class GL2Backend {
             mesh.updateSkinnedVertices();
           }
         }
-        const alphaTest = Boolean(m && m.alphaTest > 0);
+        const alphaTest = Boolean(m && (m.alphaTest > 0 || m.softCutout));
         let want;
         if (alphaTest) {
           const defs = typeof m.getDefines === 'function' ? m.getDefines() : {};
@@ -576,7 +576,7 @@ export class GL2Backend {
     }
   }
 
-  _getProgram(material, instanced, noShadow, skinned = false, morphed = false) {
+  _getProgram(material, instanced, noShadow, skinned = false, morphed = false, alphaPass = 'all') {
     const r = this.renderer;
     const srgb = r._colorSpace === 'srgb' && !r._rt;
     const fog = r._fogOn && material.fog !== false;
@@ -589,11 +589,13 @@ export class GL2Backend {
       material._progsOwner = r;
       material._progsEpoch = r._epoch;
     }
-    const slot = (instanced ? 1 : 0) | (srgb ? 2 : 0) | (fog ? 4 : 0) | (shadow ? 8 : 0) | (skinned ? 16 : 0) | (morphed ? 32 : 0) | (neutral ? 64 : 0) | (noDetail ? 128 : 0);
+    const passCode = alphaPass === 'core' ? 1 : alphaPass === 'fringe' ? 2 : 0;
+    const slot = (instanced ? 1 : 0) | (srgb ? 2 : 0) | (fog ? 4 : 0) | (shadow ? 8 : 0) | (skinned ? 16 : 0) | (morphed ? 32 : 0) | (neutral ? 64 : 0) | (noDetail ? 128 : 0) | (passCode << 8);
     let p = progs[slot];
     if (p) return p;
     const key = material.programKey + (instanced ? '|I' : '|N') + (srgb ? '|S' : '|L')
-      + (fog ? '|F' : '|f') + (shadow ? '|K' : '|k') + (skinned ? '|G' : '') + (morphed ? '|M' : '') + (neutral ? '|U' : '') + (noDetail ? '|d' : '');
+      + (fog ? '|F' : '|f') + (shadow ? '|K' : '|k') + (skinned ? '|G' : '') + (morphed ? '|M' : '') + (neutral ? '|U' : '') + (noDetail ? '|d' : '')
+      + (alphaPass === 'core' ? '|AC' : alphaPass === 'fringe' ? '|AF' : '');
     p = this._programs.get(key);
     if (!p) {
       const defs = Object.assign({}, material.getDefines());
@@ -614,6 +616,15 @@ export class GL2Backend {
       if (skinned) defs.USE_SKINNING = 1;
       if (morphed) defs.USE_MORPH = 1;
       if (neutral) defs.USE_NEUTRAL = 1;
+      if (alphaPass === 'core') {
+        defs.USE_ALPHATEST = 1;
+        defs.USE_ALPHA_CORE = 1;
+        delete defs.USE_ALPHA_FRINGE;
+      } else if (alphaPass === 'fringe') {
+        defs.USE_ALPHATEST = 1;
+        defs.USE_ALPHA_FRINGE = 1;
+        delete defs.USE_ALPHA_CORE;
+      }
       p = new Program(
         this.gl,
         buildSource('vertex', material.vertexShader, defs, instanced, srgb),
@@ -627,9 +638,13 @@ export class GL2Backend {
     return p;
   }
 
-  _setState(m, side) {
+  _setState(m, side, alphaPass = 'all') {
     const gl = this.gl, s = this._st;
-    const blend = m.transparent ? m.blending : 'none';
+    const blend = alphaPass === 'core'
+      ? 'none'
+      : alphaPass === 'fringe'
+        ? (m.blending || 'normal')
+        : (m.transparent ? m.blending : 'none');
     if (s.blend !== blend) {
       if (blend === 'none') gl.disable(gl.BLEND);
       else {
@@ -640,7 +655,7 @@ export class GL2Backend {
       s.blend = blend;
     }
     if (s.depthTest !== m.depthTest) { m.depthTest ? gl.enable(gl.DEPTH_TEST) : gl.disable(gl.DEPTH_TEST); s.depthTest = m.depthTest; }
-    const dw = m.depthWrite;
+    const dw = alphaPass === 'core' ? true : alphaPass === 'fringe' ? false : m.depthWrite;
     if (s.depthWrite !== dw) { gl.depthMask(dw); s.depthWrite = dw; }
     if (s.side !== side) {
       if (side === 'double') gl.disable(gl.CULL_FACE);
@@ -769,7 +784,8 @@ export class GL2Backend {
       mesh._cpuSkinFrame = r._frame;
     }
     const gg = res.getGeometry(mesh.geometry);
-    const p = this._getProgram(m, instanced, mesh.receiveShadow === false, skin, morph);
+    const alphaPass = item.alphaPass || 'all';
+    const p = this._getProgram(m, instanced, mesh.receiveShadow === false, skin, morph, alphaPass);
     const progChanged = this._cur !== p;
     if (progChanged) { gl.useProgram(p.program); this._cur = p; }
     if (p.frame !== r._frame) {
@@ -795,15 +811,16 @@ export class GL2Backend {
 
     const mode = mesh.drawMode || (m.wireframe ? 'wireframe' : 'triangles');
     if (mode !== 'triangles') {
-      this._setState(m, 'front');
+      this._setState(m, 'front', alphaPass);
       this._issue(mesh, gg, instanced, mode);
       return;
     }
-    if (m.transparent && m.side === 'double' && m.twoPass !== false) {
-      this._setState(m, resolveEffectiveSide('back', mesh, instanced, skin)); this._issue(mesh, gg, instanced, mode);
-      this._setState(m, resolveEffectiveSide('front', mesh, instanced, skin)); this._issue(mesh, gg, instanced, mode);
+    const isTransparentPass = alphaPass === 'fringe' || (alphaPass !== 'core' && m.transparent);
+    if (isTransparentPass && m.side === 'double' && m.twoPass !== false) {
+      this._setState(m, resolveEffectiveSide('back', mesh, instanced, skin), alphaPass); this._issue(mesh, gg, instanced, mode);
+      this._setState(m, resolveEffectiveSide('front', mesh, instanced, skin), alphaPass); this._issue(mesh, gg, instanced, mode);
     } else {
-      this._setState(m, resolveEffectiveSide(m.side, mesh, instanced, skin)); this._issue(mesh, gg, instanced, mode);
+      this._setState(m, resolveEffectiveSide(m.side, mesh, instanced, skin), alphaPass); this._issue(mesh, gg, instanced, mode);
     }
   }
 

@@ -44,7 +44,11 @@ void main() {
   c.a *= vColor.a;
   #endif
   #ifdef USE_ALPHATEST
+  #ifdef USE_ALPHA_FRINGE
+  if (c.a >= uAlphaCutoff || c.a <= 0.002) discard;
+  #else
   if (c.a < uAlphaCutoff) discard;
+  #endif
   #endif
   vec3 outc = c.rgb;
   #ifdef USE_FOG
@@ -53,7 +57,14 @@ void main() {
   float f = uFogDensity > 0.0 ? 1.0 - exp(-(fd * fd)) : smoothstep(uFogNear, max(uFogNear + 1e-4, uFogFar), d);
   outc = mix(outc, m3dInput(uFogColor), f);
   #endif
-  fragColor = vec4(m3dOutput(outc), c.a);
+  #ifdef USE_ALPHA_CORE
+  float outAlpha = 1.0;
+  #elif defined(USE_ALPHA_FRINGE)
+  float outAlpha = clamp(c.a / max(uAlphaCutoff, 0.01), 0.0, 1.0);
+  #else
+  float outAlpha = c.a;
+  #endif
+  fragColor = vec4(m3dOutput(outc), outAlpha);
 }`;
 
 export const STANDARD_VERT = `
@@ -302,7 +313,11 @@ void main() {
   base.a *= vColor.a;
   #endif
   #ifdef USE_ALPHATEST
+  #ifdef USE_ALPHA_FRINGE
+  if (base.a >= uAlphaCutoff || base.a <= 0.002) discard;
+  #else
   if (base.a < uAlphaCutoff) discard;
+  #endif
   #endif
 
   float nl = dot(vNormal, vNormal);
@@ -618,7 +633,14 @@ void main() {
   float f = uFogDensity > 0.0 ? 1.0 - exp(-(fd * fd)) : smoothstep(uFogNear, max(uFogNear + 1e-4, uFogFar), d);
   outc = mix(outc, m3dInput(uFogColor), f);
   #endif
-  fragColor = vec4(m3dOutput(outc), base.a);
+  #ifdef USE_ALPHA_CORE
+  float outAlpha = 1.0;
+  #elif defined(USE_ALPHA_FRINGE)
+  float outAlpha = clamp(base.a / max(uAlphaCutoff, 0.01), 0.0, 1.0);
+  #else
+  float outAlpha = base.a;
+  #endif
+  fragColor = vec4(m3dOutput(outc), outAlpha);
 }`;
 
 // Programa de profundidad del paso de sombras: solo escribe la profundidad.

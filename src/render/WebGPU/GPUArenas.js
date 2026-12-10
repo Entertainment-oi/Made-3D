@@ -114,7 +114,8 @@ export function writeMaterialUniformSlot(material, slot) {
   buf[o + 4] = em ? (em.r ?? 0) : 0;
   buf[o + 5] = em ? (em.g ?? 0) : 0;
   buf[o + 6] = em ? (em.b ?? 0) : 0;
-  buf[o + 7] = material.alphaTest ?? u.uAlphaCutoff ?? 0;
+  const rawCutoff = material.alphaTest ?? u.uAlphaCutoff ?? 0;
+  buf[o + 7] = rawCutoff > 0 ? rawCutoff : (material.softCutout ? 0.5 : 0);
 
   const ex0 = material.shadowColor || material.stripeColor || material.edgeColor || u.uShadowColor || u.uStripeColor || u.uEdgeColor;
   buf[o + 8] = ex0 ? (ex0.r ?? 0) : 0;

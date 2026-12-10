@@ -408,7 +408,11 @@ class GLTFParser {
       const mode = d.alphaMode || 'OPAQUE';
       m.opacity = mode === 'OPAQUE' ? 1 : bc[3];
       m.map = await this.texture(p.baseColorTexture, 'srgb');
-      if (mode === 'BLEND') m.transparent = true;                   // (no escribe profundidad)
+      if (d.extras?.made3dSoftCutout) {
+        m.softCutout = true;
+        m.transparent = false;
+        m.alphaTest = d.alphaCutoff ?? 0.5;
+      } else if (mode === 'BLEND') m.transparent = true;                   // (no escribe profundidad)
       else if (mode === 'MASK') m.alphaTest = d.alphaCutoff ?? 0.5;
       m.side = d.doubleSided ? 'double' : 'front';
 

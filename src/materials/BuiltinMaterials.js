@@ -15,7 +15,7 @@ export class SurfaceMaterial extends Material {
     this._map = null;
     this._uvMat = new Float32Array(IDENTITY_UV_MAT);
     this._alphaTest = 0;
-    this.alphaTest = o.alphaTest ?? 0;             // > 0: descarta los píxeles con alfa menor que este valor (hojas, pelo...)
+    this.alphaTest = o.alphaTest ?? (this._softCutout ? 0.5 : 0);             // > 0: descarta los píxeles con alfa menor que este valor (hojas, pelo...)
     this.uniforms = {
       uColor: this.color,
       uOpacity: 1,
@@ -54,7 +54,7 @@ export class SurfaceMaterial extends Material {
       if (this._map.texCoord === 1) d.USE_MAP_UV1 = 1;
     }
     if (this.vertexColors) d.USE_COLOR = 1;
-    if (this._alphaTest > 0) d.USE_ALPHATEST = 1;
+    if (this._alphaTest > 0 || this._softCutout) d.USE_ALPHATEST = 1;
     return d;
   }
   _computeKey() {
@@ -62,7 +62,7 @@ export class SurfaceMaterial extends Material {
       this.type +
       (this._map ? (this._map.texCoord === 1 ? ':map1' : ':map') : '') +
       (this.vertexColors ? ':color' : '') +
-      (this._alphaTest > 0 ? ':at' : '')
+      ((this._alphaTest > 0 || this._softCutout) ? ':at' : '')
     );
   }
   _cloneSurfaceOptions(overrides = {}) {
@@ -76,7 +76,9 @@ export class SurfaceMaterial extends Material {
   }
   clone(overrides = {}) {
     const cloned = new SurfaceMaterial(this._cloneSurfaceOptions(overrides));
-    cloned._transparent = overrides.transparent !== undefined ? Boolean(overrides.transparent) : this._transparent;
+    cloned._transparent = cloned._softCutout
+      ? false
+      : (overrides.transparent !== undefined ? Boolean(overrides.transparent) : this._transparent);
     return cloned;
   }
   updateUniforms() {
@@ -85,7 +87,7 @@ export class SurfaceMaterial extends Material {
     u.uMap = t;
     u.uShininess = this.shininess;
     u.uSpecular = this.specular;
-    u.uAlphaCutoff = this._alphaTest;
+    u.uAlphaCutoff = this._alphaTest > 0 ? this._alphaTest : (this._softCutout ? 0.5 : 0);
     if (t && t.getUvMatrix) t.getUvMatrix(this._uvMat);
     else this._uvMat.set(IDENTITY_UV_MAT);
   }
@@ -102,7 +104,9 @@ export class BasicMaterial extends SurfaceMaterial {
   }
   clone(overrides = {}) {
     const cloned = new BasicMaterial(this._cloneSurfaceOptions(overrides));
-    cloned._transparent = overrides.transparent !== undefined ? Boolean(overrides.transparent) : this._transparent;
+    cloned._transparent = cloned._softCutout
+      ? false
+      : (overrides.transparent !== undefined ? Boolean(overrides.transparent) : this._transparent);
     return cloned;
   }
 }
@@ -293,7 +297,9 @@ export class StandardMaterial extends SurfaceMaterial {
       delete merged.roughness;
     }
     const cloned = new StandardMaterial(merged);
-    cloned._transparent = overrides.transparent !== undefined ? Boolean(overrides.transparent) : this._transparent;
+    cloned._transparent = cloned._softCutout
+      ? false
+      : (overrides.transparent !== undefined ? Boolean(overrides.transparent) : this._transparent);
     return cloned;
   }
 

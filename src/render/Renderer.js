@@ -677,6 +677,7 @@ export class Renderer {
       const it = this._pool[i];
       it.mesh = null;
       it.material = null;
+      it.alphaPass = 'all';
     }
     this._opaque.length = 0;
     this._transparent.length = 0;
@@ -745,17 +746,29 @@ export class Renderer {
       }
     }
     const v = this._ve;
-    let it = this._pool[this._poolN];
-    if (!it) {
-      it = { mesh: null, material: null, depth: 0, order: 0 };
-      this._pool.push(it);
+    const depth = -(v[2] * x + v[6] * y + v[10] * z + v[14]);
+    const drawMode = mesh.drawMode || (mat.wireframe ? 'wireframe' : 'triangles');
+    const pushItem = (alphaPass, queue) => {
+      let it = this._pool[this._poolN];
+      if (!it) {
+        it = { mesh: null, material: null, depth: 0, order: 0, alphaPass: 'all' };
+        this._pool.push(it);
+      }
+      this._poolN++;
+      it.mesh = mesh;
+      it.material = mat;
+      it.order = mesh.renderOrder;
+      it.depth = depth;
+      it.alphaPass = alphaPass;
+      queue.push(it);
+    };
+
+    if (mat.softCutout && drawMode === 'triangles') {
+      pushItem('core', this._opaque);
+      pushItem('fringe', this._transparent);
+    } else {
+      pushItem('all', mat.transparent ? this._transparent : this._opaque);
     }
-    this._poolN++;
-    it.mesh = mesh;
-    it.material = mat;
-    it.order = mesh.renderOrder;
-    it.depth = -(v[2] * x + v[6] * y + v[10] * z + v[14]);
-    (mat.transparent ? this._transparent : this._opaque).push(it);
   }
 
   _addLight(l) {

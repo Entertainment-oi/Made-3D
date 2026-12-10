@@ -35,6 +35,7 @@ const forEachMat = (fn) => sceneStore.selected?.collectMaterials?.().forEach(fn)
 
 function getMaterialAlphaMode(mat) {
   if (!mat) return 'opaque';
+  if (mat.softCutout) return 'soft-cutout';
   if (mat.transparent) return 'blend';
   if ((mat.alphaTest ?? 0) > 0) return 'mask';
   return 'opaque';
@@ -43,7 +44,7 @@ function getMaterialAlphaMode(mat) {
 function syncAlphaSurfaceControls(mat, { respectFocus = false } = {}) {
   const mode = getMaterialAlphaMode(mat);
   const cutoff = Number.isFinite(+mat?.alphaTest) ? +mat.alphaTest : 0;
-  const hasCutoff = cutoff > 0 || mode === 'mask';
+  const hasCutoff = cutoff > 0 || mode === 'mask' || mode === 'soft-cutout';
   if (dom.rowMatAlphaMode) dom.rowMatAlphaMode.hidden = false;
   if (dom.matAlphaMode && (!respectFocus || document.activeElement !== dom.matAlphaMode)) {
     dom.matAlphaMode.value = mode;
@@ -685,6 +686,7 @@ export function bindMaterialInspectorControls({ onSyncSelectedUI } = {}) {
     const mode = e.target.value;
     forEachMat((mat) => {
       if (mode === 'opaque') {
+        mat.softCutout = false;
         mat.transparent = false;
         if (mat.depthWrite === false) mat.depthWrite = undefined;
         if ('alphaTest' in mat) mat.alphaTest = 0;
@@ -693,12 +695,21 @@ export function bindMaterialInspectorControls({ onSyncSelectedUI } = {}) {
           else mat.opacity = 1;
         }
       } else if (mode === 'mask') {
+        mat.softCutout = false;
+        mat.transparent = false;
+        if (mat.depthWrite === false) mat.depthWrite = undefined;
+        if ('alphaTest' in mat) {
+          mat.alphaTest = (mat.alphaTest ?? 0) > 0 ? mat.alphaTest : 0.5;
+        }
+      } else if (mode === 'soft-cutout') {
+        mat.softCutout = true;
         mat.transparent = false;
         if (mat.depthWrite === false) mat.depthWrite = undefined;
         if ('alphaTest' in mat) {
           mat.alphaTest = (mat.alphaTest ?? 0) > 0 ? mat.alphaTest : 0.5;
         }
       } else if (mode === 'blend') {
+        mat.softCutout = false;
         mat.transparent = true;
         if ('alphaTest' in mat) mat.alphaTest = 0;
       }
@@ -731,7 +742,7 @@ export function bindMaterialInspectorControls({ onSyncSelectedUI } = {}) {
       if (typeof mat.setOpacity === 'function') mat.setOpacity(val);
       else {
         mat.opacity = val;
-        mat.transparent = val < 0.999;
+        if (!mat.softCutout) mat.transparent = val < 0.999;
       }
     });
     const sel = sceneStore.selected;

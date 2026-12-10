@@ -7,7 +7,8 @@ export class Material {
     this.name = o.name ?? '';
     this.type = 'material';
     this.visible = o.visible !== false;
-    this._transparent = o.transparent ?? false;
+    this._softCutout = Boolean(o.softCutout);
+    this._transparent = this._softCutout ? false : (o.transparent ?? false);
     this._baseTransparent = Boolean(this._transparent);
     this._depthWrite = o.depthWrite;          // undefined = automático (no escribe profundidad si es transparente)
     this.opacity = o.opacity ?? 1;
@@ -37,16 +38,32 @@ export class Material {
   }
   getShininess() { return this.shininess; }
   setShininess(v) { this.shininess = v; return this; }
+  get softCutout() { return this._softCutout; }
+  set softCutout(v) {
+    const b = Boolean(v);
+    if (b !== this._softCutout) {
+      this._softCutout = b;
+      if (b) {
+        this._transparent = false;
+        this._baseTransparent = false;
+      }
+      this.invalidate();
+    }
+  }
   get transparent() { return this._transparent; }
   set transparent(v) {
     const b = Boolean(v);
+    if (b && this._softCutout) {
+      this._softCutout = false;
+      this.invalidate();
+    }
     this._transparent = b;
     this._baseTransparent = b;
   }
   setOpacity(v) {
     const n = Math.max(0, Math.min(1, Number.isFinite(+v) ? +v : 1));
     this.opacity = n;
-    this._transparent = n < 0.999 ? true : this._baseTransparent;
+    this._transparent = this._softCutout ? false : (n < 0.999 ? true : this._baseTransparent);
     return this;
   }
   get depthWrite() { return this._depthWrite ?? !this._transparent; }
@@ -61,6 +78,7 @@ export class Material {
     return {
       name: this.name,
       visible: this.visible,
+      softCutout: this._softCutout,
       transparent: this._baseTransparent,
       depthWrite: this._depthWrite,
       opacity: this.opacity,
@@ -79,7 +97,9 @@ export class Material {
   }
   clone(overrides = {}) {
     const cloned = new Material(this._cloneBaseOptions(overrides));
-    cloned._transparent = overrides.transparent !== undefined ? Boolean(overrides.transparent) : this._transparent;
+    cloned._transparent = cloned._softCutout
+      ? false
+      : (overrides.transparent !== undefined ? Boolean(overrides.transparent) : this._transparent);
     return cloned;
   }
   // Suelta la caché de programas de este material (los programas se comparten y se reconstruyen si hace falta).

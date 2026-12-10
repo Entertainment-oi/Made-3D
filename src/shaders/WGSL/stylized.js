@@ -60,7 +60,11 @@ fn fs_main(in: VsOut, @builtin(front_facing) frontFacing: bool) -> @location(0) 
   base = vec4<f32>(base.rgb * m3dInput(in.vColor.rgb), base.a * in.vColor.a);
 #endif
 #ifdef USE_ALPHATEST
+#ifdef USE_ALPHA_FRINGE
+  if (base.a >= uMat.emissive.w || base.a <= 0.002) { discard; }
+#else
   if (base.a < uMat.emissive.w) { discard; }
+#endif
 #endif
 
   let nl = dot(in.vNormal, in.vNormal);
@@ -205,7 +209,14 @@ fn fs_main(in: VsOut, @builtin(front_facing) frontFacing: bool) -> @location(0) 
   outc = base.rgb;
 #endif
   outc = m3dApplyFog(outc, in.vWorldPos);
-  return vec4<f32>(m3dOutput(outc), base.a);
+#ifdef USE_ALPHA_CORE
+  let outAlpha: f32 = 1.0;
+#elif defined(USE_ALPHA_FRINGE)
+  let outAlpha = clamp(base.a / max(uMat.emissive.w, 0.01), 0.0, 1.0);
+#else
+  let outAlpha = base.a;
+#endif
+  return vec4<f32>(m3dOutput(outc), outAlpha);
 }
 `;
 
@@ -266,7 +277,11 @@ fn fs_main(in: VsOut, @builtin(front_facing) frontFacing: bool) -> @location(0) 
   base = vec4<f32>(base.rgb * m3dInput(in.vColor.rgb), base.a * in.vColor.a);
 #endif
 #ifdef USE_ALPHATEST
+#ifdef USE_ALPHA_FRINGE
+  if (base.a >= uMat.emissive.w || base.a <= 0.002) { discard; }
+#else
   if (base.a < uMat.emissive.w) { discard; }
+#endif
 #endif
 
   let nl = dot(in.vNormal, in.vNormal);
@@ -295,7 +310,14 @@ fn fs_main(in: VsOut, @builtin(front_facing) frontFacing: bool) -> @location(0) 
   let alpha = clamp(base.a * holoAlpha, 0.0, 1.0);
 
   outc = m3dApplyFog(outc, in.vWorldPos);
-  return vec4<f32>(m3dOutput(outc), alpha);
+#ifdef USE_ALPHA_CORE
+  let outAlpha: f32 = 1.0;
+#elif defined(USE_ALPHA_FRINGE)
+  let outAlpha = clamp(alpha / max(uMat.emissive.w, 0.01), 0.0, 1.0);
+#else
+  let outAlpha = alpha;
+#endif
+  return vec4<f32>(m3dOutput(outc), outAlpha);
 }
 `;
 
@@ -351,7 +373,11 @@ fn fs_main(in: VsOut, @builtin(front_facing) frontFacing: bool) -> @location(0) 
   base = vec4<f32>(base.rgb * m3dInput(in.vColor.rgb), base.a * in.vColor.a);
 #endif
 #ifdef USE_ALPHATEST
+#ifdef USE_ALPHA_FRINGE
+  if (base.a >= uMat.emissive.w || base.a <= 0.002) { discard; }
+#else
   if (base.a < uMat.emissive.w) { discard; }
+#endif
 #endif
 
   let vl = dot(in.vViewNormal, in.vViewNormal);
@@ -392,7 +418,14 @@ fn fs_main(in: VsOut, @builtin(front_facing) frontFacing: bool) -> @location(0) 
   outc = base.rgb;
 #endif
   outc = m3dApplyFog(outc, in.vWorldPos);
-  return vec4<f32>(m3dOutput(outc), base.a);
+#ifdef USE_ALPHA_CORE
+  let outAlpha: f32 = 1.0;
+#elif defined(USE_ALPHA_FRINGE)
+  let outAlpha = clamp(base.a / max(uMat.emissive.w, 0.01), 0.0, 1.0);
+#else
+  let outAlpha = base.a;
+#endif
+  return vec4<f32>(m3dOutput(outc), outAlpha);
 }
 `;
 
@@ -442,7 +475,11 @@ fn fs_main(in: VsOut, @builtin(front_facing) frontFacing: bool) -> @location(0) 
   base = vec4<f32>(base.rgb * m3dInput(in.vColor.rgb), base.a * in.vColor.a);
 #endif
 #ifdef USE_ALPHATEST
+#ifdef USE_ALPHA_FRINGE
+  if (base.a >= uMat.emissive.w || base.a <= 0.002) { discard; }
+#else
   if (base.a < uMat.emissive.w) { discard; }
+#endif
 #endif
 
   let nl = dot(in.vNormal, in.vNormal);
@@ -472,7 +509,14 @@ fn fs_main(in: VsOut, @builtin(front_facing) frontFacing: bool) -> @location(0) 
 #endif
 
   outc = m3dApplyFog(outc, in.vWorldPos);
-  return vec4<f32>(m3dOutput(outc), alpha);
+#ifdef USE_ALPHA_CORE
+  let outAlpha: f32 = 1.0;
+#elif defined(USE_ALPHA_FRINGE)
+  let outAlpha = clamp(alpha / max(uMat.emissive.w, 0.01), 0.0, 1.0);
+#else
+  let outAlpha = alpha;
+#endif
+  return vec4<f32>(m3dOutput(outc), outAlpha);
 }
 `;
 
@@ -555,7 +599,11 @@ fn fs_main(in: VsOut, @builtin(front_facing) frontFacing: bool) -> @location(0) 
   );
   if (nVal < thresh) { discard; }
 #ifdef USE_ALPHATEST
+#ifdef USE_ALPHA_FRINGE
+  if (base.a >= uMat.emissive.w || base.a <= 0.002) { discard; }
+#else
   if (base.a < uMat.emissive.w) { discard; }
+#endif
 #endif
 
   let nl = dot(in.vNormal, in.vNormal);
@@ -665,6 +713,13 @@ fn fs_main(in: VsOut, @builtin(front_facing) frontFacing: bool) -> @location(0) 
   outc = base.rgb;
 #endif
   outc = m3dApplyFog(outc, in.vWorldPos);
-  return vec4<f32>(m3dOutput(outc), base.a);
+#ifdef USE_ALPHA_CORE
+  let outAlpha: f32 = 1.0;
+#elif defined(USE_ALPHA_FRINGE)
+  let outAlpha = clamp(base.a / max(uMat.emissive.w, 0.01), 0.0, 1.0);
+#else
+  let outAlpha = base.a;
+#endif
+  return vec4<f32>(m3dOutput(outc), outAlpha);
 }
 `;

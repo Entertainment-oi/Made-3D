@@ -66,7 +66,7 @@ export class ToonMaterial extends SurfaceMaterial {
       inkWidth: this.inkWidth,
       ...overrides,
     }));
-    cloned._transparent = overrides.transparent !== undefined ? Boolean(overrides.transparent) : this._transparent;
+    cloned._transparent = cloned._softCutout ? false : (overrides.transparent !== undefined ? Boolean(overrides.transparent) : this._transparent);
     return cloned;
   }
 
@@ -127,7 +127,7 @@ export class HologramMaterial extends SurfaceMaterial {
       glitchStrength: this.glitchStrength,
       ...overrides,
     }));
-    cloned._transparent = overrides.transparent !== undefined ? Boolean(overrides.transparent) : this._transparent;
+    cloned._transparent = cloned._softCutout ? false : (overrides.transparent !== undefined ? Boolean(overrides.transparent) : this._transparent);
     return cloned;
   }
 
@@ -191,7 +191,7 @@ export class MatcapMaterial extends SurfaceMaterial {
       metalness: this.metalness,
       ...overrides,
     }));
-    cloned._transparent = overrides.transparent !== undefined ? Boolean(overrides.transparent) : this._transparent;
+    cloned._transparent = cloned._softCutout ? false : (overrides.transparent !== undefined ? Boolean(overrides.transparent) : this._transparent);
     return cloned;
   }
 
@@ -239,7 +239,7 @@ export class FresnelMaterial extends SurfaceMaterial {
       pulseSpeed: this.pulseSpeed,
       ...overrides,
     }));
-    cloned._transparent = overrides.transparent !== undefined ? Boolean(overrides.transparent) : this._transparent;
+    cloned._transparent = cloned._softCutout ? false : (overrides.transparent !== undefined ? Boolean(overrides.transparent) : this._transparent);
     return cloned;
   }
 
@@ -291,7 +291,7 @@ export class DissolveMaterial extends SurfaceMaterial {
       noiseScale: this.noiseScale,
       ...overrides,
     }));
-    cloned._transparent = overrides.transparent !== undefined ? Boolean(overrides.transparent) : this._transparent;
+    cloned._transparent = cloned._softCutout ? false : (overrides.transparent !== undefined ? Boolean(overrides.transparent) : this._transparent);
     return cloned;
   }
 

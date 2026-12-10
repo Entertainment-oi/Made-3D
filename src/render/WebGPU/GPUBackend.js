@@ -511,7 +511,7 @@ export class GPUBackend {
         instCount = total;
       }
       const m = mesh.material;
-      const alphaTest = Boolean(m && m.alphaTest > 0);
+      const alphaTest = Boolean(m && (m.alphaTest > 0 || m.softCutout));
       let shadowDefs = null;
       let shadowTexMask = 0;
       if (alphaTest) {
@@ -620,12 +620,23 @@ export class GPUBackend {
     if (skin) defs.USE_SKINNING = 1;
     if (morph) defs.USE_MORPH = 1;
     if (neutral) defs.USE_NEUTRAL = 1;
+    const alphaPass = item.alphaPass || 'all';
+    if (alphaPass === 'core') {
+      defs.USE_ALPHATEST = 1;
+      defs.USE_ALPHA_CORE = 1;
+      delete defs.USE_ALPHA_FRINGE;
+    } else if (alphaPass === 'fringe') {
+      defs.USE_ALPHATEST = 1;
+      defs.USE_ALPHA_FRINGE = 1;
+      delete defs.USE_ALPHA_CORE;
+    }
 
     const texMask = this._getTexMask(m, defs);
     const bg2 = res.getGroup2BindGroup(m, texMask, matSlot);
 
     this._pendingDraws.push({
       mesh, material: m, gg, instanced, skin, morph, noDetail, defs, texMask,
+      alphaPass,
       objOffset: objSlot.dynamicOffset, bg1,
       matOffset: matSlot.dynamicOffset, bg2,
       instBuf, instCount,
@@ -879,12 +890,13 @@ export class GPUBackend {
     }
     let lastPipe = null;
 
-    const issueDraw = (d, side, mode, topology, blendMode) => {
+    const issueDraw = (d, side, mode, topology, blendMode, effDepthWrite) => {
       const m = d.material;
       const ai = d.gg.attrInfo;
       const effSide = resolveEffectiveSide(side, d.mesh, d.instanced, d.skin);
       const cullMode = effSide === 'double' ? 'none' : (effSide === 'back' ? 'front' : 'back');
-      const cacheKey = `${m.programKey}|${d.instanced ? 1 : 0}|${srgb ? 1 : 0}|${inputSrgb ? 1 : 0}|${d.defs.USE_FOG ? 1 : 0}|${d.defs.USE_SHADOW ? 1 : 0}|${d.defs.USE_NEUTRAL ? 1 : 0}|${d.noDetail ? 0 : 1}|${d.skin ? 1 : 0}|${d.morph ? 1 : 0}|${d.texMask}|${ai.hasNormal ? 1 : 0}|${ai.hasUv ? 1 : 0}|${ai.colorSize}|${ai.hasUv1 ? 1 : 0}|${topology}|${cullMode}|${blendMode}|${m.depthTest ? 1 : 0}|${m.depthWrite ? 1 : 0}|${colorFormat}|${depthFormat || 'none'}|ms${sampleCount}`;
+      const passTag = d.defs.USE_ALPHA_CORE ? 'AC' : (d.defs.USE_ALPHA_FRINGE ? 'AF' : 'A0');
+      const cacheKey = `${m.programKey}|${d.instanced ? 1 : 0}|${srgb ? 1 : 0}|${inputSrgb ? 1 : 0}|${d.defs.USE_FOG ? 1 : 0}|${d.defs.USE_SHADOW ? 1 : 0}|${d.defs.USE_NEUTRAL ? 1 : 0}|${d.noDetail ? 0 : 1}|${d.skin ? 1 : 0}|${d.morph ? 1 : 0}|${passTag}|${d.texMask}|${ai.hasNormal ? 1 : 0}|${ai.hasUv ? 1 : 0}|${ai.colorSize}|${ai.hasUv1 ? 1 : 0}|${topology}|${cullMode}|${blendMode}|${m.depthTest ? 1 : 0}|${effDepthWrite ? 1 : 0}|${colorFormat}|${depthFormat || 'none'}|ms${sampleCount}`;
       const { template, custom } = this._resolveWgslTemplate(m);
       const pipeDefs = inputSrgb && !srgb ? { ...d.defs, INPUT_SRGB: 1 } : d.defs;
 
@@ -901,7 +913,7 @@ export class GPUBackend {
         cullMode,
         blendMode,
         depthTest: m.depthTest,
-        depthWrite: m.depthWrite,
+        depthWrite: effDepthWrite,
         colorFormat,
         depthFormat,
         sampleCount,
@@ -921,15 +933,22 @@ export class GPUBackend {
       const m = d.material, mesh = d.mesh;
       const mode = mesh.drawMode || (m.wireframe ? 'wireframe' : 'triangles');
       const topology = this._mapTopology(mode);
-      const blendMode = m.transparent ? m.blending : 'none';
+      const alphaPass = d.alphaPass || 'all';
+      const blendMode = alphaPass === 'core'
+        ? 'none'
+        : alphaPass === 'fringe'
+          ? (m.blending || 'normal')
+          : (m.transparent ? m.blending : 'none');
+      const effDepthWrite = alphaPass === 'core' ? true : alphaPass === 'fringe' ? false : m.depthWrite;
+      const isTransparentPass = alphaPass === 'fringe' || (alphaPass !== 'core' && m.transparent);
 
       if (mode !== 'triangles') {
-        issueDraw(d, 'front', mode, topology, blendMode);
-      } else if (m.transparent && m.side === 'double' && m.twoPass !== false) {
-        issueDraw(d, 'back', mode, topology, blendMode);
-        issueDraw(d, 'front', mode, topology, blendMode);
+        issueDraw(d, 'front', mode, topology, blendMode, effDepthWrite);
+      } else if (isTransparentPass && m.side === 'double' && m.twoPass !== false) {
+        issueDraw(d, 'back', mode, topology, blendMode, effDepthWrite);
+        issueDraw(d, 'front', mode, topology, blendMode, effDepthWrite);
       } else {
-        issueDraw(d, m.side, mode, topology, blendMode);
+        issueDraw(d, m.side, mode, topology, blendMode, effDepthWrite);
       }
     }
 

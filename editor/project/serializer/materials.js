@@ -28,6 +28,7 @@ export function serializeMaterialPool(matPool, matMap, texPool, texMap, mat) {
     visible: mat.visible !== false,
     color: mat.color ? mat.color.getHex() : 0xffffff,
     opacity: mat.opacity ?? 1,
+    softCutout: Boolean(mat.softCutout),
     transparent: Boolean(mat.transparent),
     depthWrite: mat._depthWrite,
     side: mat.side || 'front',
@@ -114,7 +115,8 @@ export function deserializeMaterialEntry(d, textures) {
     visible: d.visible !== false,
     color: d.color ?? 0xffffff,
     opacity: d.opacity ?? 1,
-    transparent: Boolean(d.transparent),
+    softCutout: Boolean(d.softCutout),
+    transparent: d.softCutout ? false : Boolean(d.transparent),
     depthWrite: d.depthWrite,
     side: d.side || 'front',
     blending: d.blending || 'normal',
@@ -191,7 +193,7 @@ export function deserializeMaterialEntry(d, textures) {
       roughness: d.roughness ?? 0.45,
       metalness: d.metalness ?? 0,
       graph: d.graph || undefined,
-      transparent: d.transparent ? true : undefined,
+      transparent: d.softCutout ? false : (d.transparent ? true : undefined),
     });
   } else {
     const stdOpts = {

@@ -55,7 +55,7 @@ export class MeshEditor {
     this.transformMode = EDIT_TRANSFORM_MODES.includes(opts.transformMode) ? opts.transformMode : 'translate';
     this.cutMode = EDIT_CUT_MODES.includes(opts.cutMode) ? opts.cutMode : 'knife';
     this.cutTool = null; // null | 'knife' | 'loop'
-    this.space = opts.space === 'local' ? 'local' : 'world';
+    this.space = opts.space === 'world' ? 'world' : 'local';
     this.snap = Boolean(opts.snap);
     this.size = opts.size ?? GizmoMade3d.SIZE;
     this.look = GizmoMade3d.LOOK;

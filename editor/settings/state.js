@@ -20,8 +20,10 @@ export const settingsRuntime = {
   activeSection: 'preferencias',
   activePrefTab: 'orientacion',
   renderThemeWheel: () => {},
+  syncThemeUI: () => {},
   syncScrollbars: () => {},
   syncEditorLayout: () => {},
+  syncScreenCorners: () => {},
   refreshStorageStatus: () => {},
 };
 

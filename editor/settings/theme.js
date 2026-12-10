@@ -266,6 +266,11 @@ export function initThemeSection() {
     showToast('Tema restablecido al valor predeterminado.');
   });
 
+  settingsRuntime.syncThemeUI = () => {
+    const applied = applyThemeToDocument();
+    syncThemeUI(applied, { syncHsv: true });
+  };
+
   syncThemeAcrossTabs((applied) => {
     syncThemeUI(applied, { syncHsv: true });
   });

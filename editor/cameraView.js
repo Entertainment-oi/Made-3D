@@ -40,6 +40,7 @@ import {
   encodeAudioBufferToWebCodecs,
   createRealtimeAudioStreamBundle,
 } from './media/audioExport.js';
+import { readStudioPreferences } from './ui/studioPreferences.js';
 
 const _camCtrlSession = {
   controls: null,
@@ -225,14 +226,16 @@ export function openRenderPreview({ kind = 'image', blob, filename, title = 'Res
 }
 
 export function getCameraResolution(cam) {
+  const reqW = Math.max(64, Math.min(7680, Math.round(Number(cam?.renderWidth) || 1920)));
+  const reqH = Math.max(64, Math.min(7680, Math.round(Number(cam?.renderHeight) || 1080)));
   const safe =
     cam && typeof cam.getSafeRenderSize === 'function'
       ? cam.getSafeRenderSize(viewport.renderer)
-      : viewport.renderer?.clampRenderSize(cam?.renderWidth || 1920, cam?.renderHeight || 1080, {
+      : viewport.renderer?.clampRenderSize(reqW, reqH, {
           minSize: 64,
           maxSize: 7680,
           preserveAspect: true,
-        }) || { width: 1920, height: 1080, clamped: false, maxWidth: 7680, maxHeight: 7680 };
+        }) || { width: reqW, height: reqH, clamped: false, maxWidth: 7680, maxHeight: 7680 };
   return {
     w: safe.width,
     h: safe.height,
@@ -267,7 +270,11 @@ export function addSceneCamera(opts = {}) {
   } else if (spawnPose) {
     cam.quaternion.copy(spawnPose.quaternion);
   }
-  const initRes = getCameraResolution({ renderWidth: opts.width || 1920, renderHeight: opts.height || 1080 });
+  const prefs = readStudioPreferences();
+  const initRes = getCameraResolution({
+    renderWidth: opts.width ?? prefs.cameraWidth,
+    renderHeight: opts.height ?? prefs.cameraHeight,
+  });
   cam.renderWidth = initRes.w;
   cam.renderHeight = initRes.h;
   cam.aspect = cam.renderWidth / cam.renderHeight;
@@ -275,7 +282,11 @@ export function addSceneCamera(opts = {}) {
 
   const helper = new CameraHelper(cam);
   cam.add(helper);
-  setCameraMeta(cam, { showThirds: true, includeGrid: false, helper });
+  setCameraMeta(cam, {
+    showThirds: opts.showThirds !== undefined ? Boolean(opts.showThirds) : prefs.cameraShowThirds,
+    includeGrid: opts.includeGrid !== undefined ? Boolean(opts.includeGrid) : prefs.cameraIncludeGrid,
+    helper,
+  });
 
   const camName = opts.name || `Cámara ${sceneStore.cameraCounter}`;
   registerUserObject(cam, camName, opts.recordHistory !== false);
@@ -451,8 +462,9 @@ export function exitCameraView({ restoreSnapshot = true } = {}) {
 
 export async function renderCameraSnapshot(cam) {
   if (!cam || !cam.isCamera || !viewport.renderer) return;
+  const prefs = readStudioPreferences();
   const { w, h } = getCameraResolution(cam);
-  const mime = dom.sceneCamFormat ? dom.sceneCamFormat.value : 'image/png';
+  const mime = dom.sceneCamFormat ? dom.sceneCamFormat.value : prefs.cameraImageFormat;
   const ext = mime === 'image/jpeg' ? 'jpg' : mime === 'image/webp' ? 'webp' : 'png';
   const includeGrid = Boolean(getCameraMeta(cam).includeGrid);
   const prevLabel = dom.btnCamRender ? dom.btnCamRender.textContent : '';
@@ -693,11 +705,13 @@ export async function startCameraVideo(cam) {
   }
   if (recorder.starting) return;
 
+  const prefs = readStudioPreferences();
   const { w, h } = getCameraResolution(cam);
-  const fps = Math.max(12, Math.min(60, Number(dom.sceneCamFps?.value || 30)));
-  const duration = Math.max(0, Number(dom.sceneCamDuration?.value || 0));
-  const format = dom.sceneCamVideoFormat?.value || 'auto';
-  const requestedMode = dom.sceneCamVideoMode?.value === 'realtime' ? 'realtime' : 'fixed';
+  const fps = Math.max(12, Math.min(60, Number(dom.sceneCamFps?.value ?? prefs.cameraVideoFps ?? 30)));
+  const duration = Math.max(0, Number(dom.sceneCamDuration?.value ?? prefs.cameraVideoDuration ?? 0));
+  const format = dom.sceneCamVideoFormat?.value || prefs.cameraVideoFormat || 'auto';
+  const rawMode = dom.sceneCamVideoMode?.value || prefs.cameraVideoMode;
+  const requestedMode = rawMode === 'realtime' ? 'realtime' : 'fixed';
   const includeGrid = Boolean(getCameraMeta(cam).includeGrid);
   const maxAnimDur = getMaxSceneAnimationDuration();
   const sceneHasAudio = hasAudibleSceneAudio(sceneStore.userObjects, timeline);

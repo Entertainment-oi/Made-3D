@@ -55,7 +55,9 @@ import {
   resetCamera,
   setGizmoMode,
   syncShadowResolutionUI,
+  applyStudioPreferencesToUI,
 } from '../viewport.js';
+import { readStudioPreferences } from '../ui/studioPreferences.js';
 import { syncAllRanges } from '../ui/rangeControls.js';
 import {
   enterCameraView,
@@ -956,6 +958,22 @@ export function initDefaultScene() {
 
   selectObject(null);
   resetCamera();
+
+  const prefs = readStudioPreferences();
+  if (viewport.perspCam) {
+    viewport.perspCam.fov = prefs.viewportCameraFov;
+    viewport.perspCam.updateProjection();
+  }
+  if (viewport.perspCam && viewport.orthoCam) {
+    const nextCam = prefs.viewportCameraType === 'orthographic' ? viewport.orthoCam : viewport.perspCam;
+    viewport.camera = nextCam;
+    if (viewport.controls) {
+      viewport.controls.camera = nextCam;
+      viewport.controls.syncFromCamera?.();
+    }
+    if (viewport.gizmo) viewport.gizmo.camera = nextCam;
+  }
+  applyStudioPreferencesToUI(prefs);
 }
 
 export function playAnimationClip(index) {

@@ -324,6 +324,7 @@ function bindProjectUI() {
   _bound = true;
 
   registerShaderCallbacks({ onProjectDirty: markProjectDirty });
+  history.setHooks({ onProjectDirty: markProjectDirty });
 
   // Auto-guardado solo tras cambios reales en el historial, en momentos inactivos
   history.on('change', (ev) => {

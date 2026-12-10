@@ -56,6 +56,7 @@ import {
 } from '../shaderController.js';
 import { isVirtualKeyboardOpen } from './virtualKeyboard.js';
 import { cancelIkSetupMode, isIkSetupActive } from '../rig/ikSetup.js';
+import { updateStudioPreferences } from './studioPreferences.js';
 
 export function bindShortcutsAndModes() {
   const SCULPT_FALLOFF_LABELS = { smooth: 'Suave', sphere: 'Esférica', tip: 'Punta fina' };
@@ -544,6 +545,7 @@ export function bindShortcutsAndModes() {
     onSpaceChange: (nextSpace) => {
       if (viewport.gizmo) viewport.gizmo.setSpace(nextSpace);
       syncGizmoSpaceUI(nextSpace);
+      updateStudioPreferences({ gizmoSpace: nextSpace });
       setStatus(nextSpace === 'local' ? 'Espacio del gizmo: Local' : 'Espacio del gizmo: Mundo');
     },
     onReadoutChange: () => {

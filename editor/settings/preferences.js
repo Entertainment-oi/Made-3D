@@ -114,6 +114,7 @@ export function initScreenCornersSection() {
     window.matchMedia?.('(pointer: coarse)')?.addEventListener?.('change', syncUI);
   }
 
+  settingsRuntime.syncScreenCorners = syncUI;
   syncUI();
   return { syncUI };
 }

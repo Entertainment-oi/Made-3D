@@ -15,11 +15,13 @@ import {
   setGizmoMode,
   setEditPivotMode,
   syncGizmoSpaceUI,
+  syncSnapUI,
 } from '../viewport.js';
 import { runEditDelete } from '../editController.js';
 import { duplicateSelected, deleteSelected } from '../sceneActions.js';
 import { recordAutoKeyframeIfNeeded } from '../animationController.js';
 import { closeAllPopovers, syncViewCameraQuickBtn } from './popovers.js';
+import { updateStudioPreferences } from './studioPreferences.js';
 
 const _ikWorldPos = new Vec3();
 
@@ -301,14 +303,15 @@ export function bindGizmoControls() {
     if (viewport.gizmo) viewport.gizmo.setSpace(next);
     edit.editor.setSpace(next);
     syncGizmoSpaceUI(next);
+    updateStudioPreferences({ gizmoSpace: next });
   });
 
   dom.btnSnap?.addEventListener('click', () => {
     viewport.snapOn = !viewport.snapOn;
     if (viewport.gizmo) viewport.gizmo.setSnap(viewport.snapOn);
     edit.editor.setSnap(viewport.snapOn);
-    dom.btnSnap.textContent = viewport.snapOn ? 'Snap: On' : 'Snap: Off';
-    dom.btnSnap.classList.toggle('is-active', viewport.snapOn);
+    syncSnapUI(viewport.snapOn);
+    updateStudioPreferences({ snapOn: viewport.snapOn });
   });
 
   const toggleEditPivot = () => setEditPivotMode(!viewport.gizmo?.editPivot);

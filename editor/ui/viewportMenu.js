@@ -11,6 +11,7 @@ import {
 } from '../sceneActions.js';
 import { closeAllPopovers } from './popovers.js';
 import { isIkSetupActive } from '../rig/ikSetup.js';
+import { history } from '../history.js';
 
 const LONG_PRESS_MS = 450;
 
@@ -238,12 +239,14 @@ export function bindViewportContextMenu() {
     setNeutralLightingMode(!lighting.neutralMode);
     if (dom.dirEnabled) dom.dirEnabled.checked = !lighting.neutralMode && isStageSunActive();
     syncViewportContextMenu();
+    history._hooks.onProjectDirty?.();
   });
 
   dom.btnCtxSun?.addEventListener('click', () => {
     const nextSun = !(!lighting.neutralMode && isStageSunActive());
     const active = setStageSunEnabled(nextSun);
     syncViewportContextMenu();
+    history._hooks.onProjectDirty?.();
     setStatus(active ? 'Sol activado.' : 'Sol desactivado (modo noche listo para tus luces).');
   });
 
@@ -260,6 +263,7 @@ export function bindViewportContextMenu() {
     }
     syncShadowResolutionUI();
     syncViewportContextMenu();
+    history._hooks.onProjectDirty?.();
     setStatus(nextShadows ? 'Sombras activadas.' : 'Sombras desactivadas.');
   });
 
@@ -279,6 +283,7 @@ export function bindViewportContextMenu() {
       setStatus('Reflejos HDRI/IBL activados.');
     }
     syncViewportContextMenu();
+    history._hooks.onProjectDirty?.();
   });
 
   dom.btnCtxFloor?.addEventListener('click', () => {
@@ -286,6 +291,7 @@ export function bindViewportContextMenu() {
     sceneStore.floor.visible = !sceneStore.floor.visible;
     if (dom.floorVisible) dom.floorVisible.checked = Boolean(sceneStore.floor.visible);
     syncViewportContextMenu();
+    history._hooks.onProjectDirty?.();
   });
 
   dom.btnCtxGrid?.addEventListener('click', () => {
@@ -293,6 +299,7 @@ export function bindViewportContextMenu() {
     sceneStore.grid.visible = !sceneStore.grid.visible;
     if (dom.gridVisible) dom.gridVisible.checked = Boolean(sceneStore.grid.visible);
     syncViewportContextMenu();
+    history._hooks.onProjectDirty?.();
   });
 
   dom.btnCtxResetCam?.addEventListener('click', () => {

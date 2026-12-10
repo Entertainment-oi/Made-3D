@@ -1045,7 +1045,7 @@ export function acceptIkSetupMode() {
   });
 
   syncAppModeUI('pose');
-  syncGizmoSpaceUI(viewport.gizmo?.space || 'world');
+  syncGizmoSpaceUI(viewport.gizmo?.space || 'local');
   syncSelectedUI();
   syncGizmoXyzPanel();
   renderObjectList();

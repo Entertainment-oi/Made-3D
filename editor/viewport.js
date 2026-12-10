@@ -42,6 +42,8 @@ import { setEditMode, syncEditUI } from './editController.js';
 import { syncSelectedUI, syncGizmoXyzPanel, syncViewCameraQuickBtn, renderObjectList } from './inspectorUI.js';
 import { recordAutoKeyframeIfNeeded, syncAnimationUI, syncAnimationHeader } from './animationController.js';
 import { isIkSetupActive } from './rig/ikSetup.js';
+import { syncRangeVisual } from './ui/rangeControls.js';
+import { readStudioPreferences, updateStudioPreferences } from './ui/studioPreferences.js';
 
 function getWrapSize() {
   const el = dom.viewportWrap;
@@ -312,8 +314,19 @@ export function syncEditPivotUI() {
   }
 }
 
-export function syncGizmoSpaceUI(space = viewport.gizmo?.space || edit.editor?.space || 'world') {
-  const normalized = space === 'local' ? 'local' : 'world';
+export function syncSnapUI(snapOn = viewport.snapOn) {
+  const enabled = Boolean(snapOn);
+  if (dom.btnSnap) {
+    dom.btnSnap.textContent = enabled ? 'Snap: On' : 'Snap: Off';
+    dom.btnSnap.classList.toggle('is-active', enabled);
+  }
+  return enabled;
+}
+
+export function syncGizmoSpaceUI(
+  space = viewport.gizmo?.space || edit.editor?.space || readStudioPreferences().gizmoSpace
+) {
+  const normalized = space === 'world' ? 'world' : 'local';
   if (dom.btnSpace) {
     dom.btnSpace.textContent = normalized === 'world' ? 'Espacio: Mundo' : 'Espacio: Local';
     dom.btnSpace.classList.toggle('is-active', normalized === 'local');
@@ -321,16 +334,52 @@ export function syncGizmoSpaceUI(space = viewport.gizmo?.space || edit.editor?.s
   return normalized;
 }
 
+export function applyStudioPreferencesToUI(prefs = readStudioPreferences()) {
+  syncGizmoSpaceUI(viewport.gizmo ? viewport.gizmo.space : prefs.gizmoSpace);
+  syncSnapUI(viewport.snapOn);
+  if (dom.gizmoStyleSelect) {
+    dom.gizmoStyleSelect.value = prefs.gizmoStyle;
+  }
+  if (dom.renderQuality) {
+    dom.renderQuality.value = prefs.renderQuality;
+  }
+  if (dom.renderBackend) {
+    const resolvedBackend =
+      prefs.renderBackend === 'webgpu' && viewport.renderer && !viewport.renderer.isWebGPU
+        ? viewport.renderer.backendType
+        : prefs.renderBackend;
+    dom.renderBackend.value = resolvedBackend;
+  }
+  const useOrtho =
+    (viewport.camera && viewport.orthoCam && viewport.camera === viewport.orthoCam) ||
+    (!viewport.camera && prefs.viewportCameraType === 'orthographic');
+  if (dom.cameraType) {
+    dom.cameraType.value = useOrtho ? 'orthographic' : 'perspective';
+  }
+  if (dom.fovRow) {
+    dom.fovRow.hidden = Boolean(useOrtho);
+  }
+  const fovVal = Math.round(viewport.perspCam?.fov ?? prefs.viewportCameraFov);
+  if (dom.cameraFov) {
+    dom.cameraFov.value = String(fovVal);
+    syncRangeVisual(dom.cameraFov);
+  }
+  if (dom.cameraFovVal) {
+    dom.cameraFovVal.textContent = `${fovVal}°`;
+  }
+}
+
 export function buildGizmo(style) {
+  const normalizedStyle = style === 'classic' ? 'classic' : 'made3d';
   const prevMode = viewport.gizmo ? viewport.gizmo.mode : 'translate';
-  const prevSpace = viewport.gizmo ? viewport.gizmo.space : 'world';
+  const prevSpace = viewport.gizmo ? viewport.gizmo.space : readStudioPreferences().gizmoSpace;
   const prevEditPivot = viewport.gizmo ? viewport.gizmo.editPivot : false;
   const prevAttached = viewport.gizmo ? viewport.gizmo.objects.slice() : [];
   if (viewport.gizmo) {
     viewport.gizmo.dispose();
   }
 
-  const GizmoCtor = style === 'classic' ? GizmoClassic : GizmoMade3d;
+  const GizmoCtor = normalizedStyle === 'classic' ? GizmoClassic : GizmoMade3d;
   const gizmo = new GizmoCtor(viewport.camera, viewport.renderer.domElement, {
     controls: viewport.controls,
     picker: viewport.picker,
@@ -342,7 +391,9 @@ export function buildGizmo(style) {
     outlinerMode: typeof viewport.renderer?.renderOutline === 'function' ? 'gpu' : 'canvas',
     outlineWhenHidden: !edit.active,
   });
-  gizmo.setSnap(viewport.snapOn);
+  gizmo.setSnap(Boolean(viewport.snapOn));
+  edit.editor?.setSpace?.(gizmo.space);
+  edit.editor?.setSnap?.(Boolean(viewport.snapOn));
 
   gizmo.addEventListener('editPivotChange', () => {
     syncEditPivotUI();
@@ -351,6 +402,7 @@ export function buildGizmo(style) {
   gizmo.addEventListener('spaceChange', ({ value }) => {
     edit.editor.setSpace(value);
     syncGizmoSpaceUI(value);
+    updateStudioPreferences({ gizmoSpace: value });
   });
 
   gizmo.addEventListener('multiSelectChange', (e) => {
@@ -435,7 +487,7 @@ export function buildGizmo(style) {
   });
 
   viewport.gizmo = gizmo;
-  viewport.gizmoStyle = style;
+  viewport.gizmoStyle = normalizedStyle;
   viewport.scene.add(gizmo);
   if (cameraView.activeSceneCam && cameraView.viewCam) {
     gizmo.camera = cameraView.viewCam;
@@ -465,9 +517,11 @@ export function buildGizmo(style) {
 }
 
 export function setGizmoStyle(style) {
+  const normalized = style === 'classic' ? 'classic' : 'made3d';
   if (dom.gizmoReadout) dom.gizmoReadout.hidden = true;
-  buildGizmo(style);
-  if (dom.gizmoStyleSelect) dom.gizmoStyleSelect.value = style;
+  buildGizmo(normalized);
+  if (dom.gizmoStyleSelect) dom.gizmoStyleSelect.value = normalized;
+  updateStudioPreferences({ gizmoStyle: normalized });
 }
 
 export function setGizmoMode(mode) {
@@ -511,17 +565,36 @@ export function setEditPivotMode(on) {
   syncEditPivotUI();
 }
 
-export async function initEngine(backendPref = 'auto') {
+export async function initEngine(backendPref = null) {
+  const prefs = readStudioPreferences();
+  const requestedBackend = backendPref || prefs.renderBackend || 'auto';
+  viewport.snapOn = Boolean(prefs.snapOn);
+  viewport.gizmoStyle = prefs.gizmoStyle;
+
   try {
-    const renderer = await Renderer.create({
-      canvas: dom.canvas,
-      backend: backendPref,
-      quality: 'auto',
-      antialias: true,
-      neutralLighting: Boolean(lighting.neutralMode),
-      shadowsEnabled: Boolean(lighting.shadowsEnabled),
-      detailMapsEnabled: false,
-    });
+    let renderer;
+    try {
+      renderer = await Renderer.create({
+        canvas: dom.canvas,
+        backend: requestedBackend,
+        quality: prefs.renderQuality,
+        antialias: true,
+        neutralLighting: Boolean(lighting.neutralMode),
+        shadowsEnabled: Boolean(lighting.shadowsEnabled),
+        detailMapsEnabled: false,
+      });
+    } catch (primaryErr) {
+      if (requestedBackend === 'auto') throw primaryErr;
+      renderer = await Renderer.create({
+        canvas: dom.canvas,
+        backend: 'auto',
+        quality: prefs.renderQuality,
+        antialias: true,
+        neutralLighting: Boolean(lighting.neutralMode),
+        shadowsEnabled: Boolean(lighting.shadowsEnabled),
+        detailMapsEnabled: false,
+      });
+    }
     renderer.onContextLost = () => {
       showFallback('Se perdió el contexto gráfico. Puedes reintentar o recargar la página.');
     };
@@ -545,7 +618,7 @@ export async function initEngine(backendPref = 'auto') {
 
   const { w: initW, h: initH } = getWrapSize();
   const aspect = Math.max(1, initW) / Math.max(1, initH);
-  viewport.perspCam = new PerspectiveCamera(50, aspect, 0.05, 800);
+  viewport.perspCam = new PerspectiveCamera(prefs.viewportCameraFov, aspect, 0.05, 800);
   viewport.perspCam.position.set(6.5, 4.8, 8.2);
 
   viewport.orthoCam = new OrthographicCamera(
@@ -558,7 +631,7 @@ export async function initEngine(backendPref = 'auto') {
   );
   viewport.orthoCam.position.copy(viewport.perspCam.position);
 
-  viewport.camera = viewport.perspCam;
+  viewport.camera = prefs.viewportCameraType === 'orthographic' ? viewport.orthoCam : viewport.perspCam;
 
   const controls = new OrbitControls(viewport.camera, viewport.renderer.domElement);
   controls.target.set(0, 0, 0);
@@ -630,9 +703,10 @@ export async function initEngine(backendPref = 'auto') {
   scene.add(point);
   lighting.pointLight = point;
 
-  buildGizmo('made3d');
+  buildGizmo(prefs.gizmoStyle);
   resizeRenderer();
   syncShadowResolutionUI();
+  applyStudioPreferencesToUI(prefs);
 
   let resizeRaf = 0;
   const scheduleResize = () => {

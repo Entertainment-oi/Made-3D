@@ -20,8 +20,11 @@ import { SystemScheduler } from '../editor/loop.js';
 import { history } from '../editor/history.js';
 import {
   initEngine,
+  buildGizmo,
   selectObject,
   syncCameraHelperSelection,
+  syncShadowResolutionUI,
+  applyStudioPreferencesToUI,
   resizeRenderer,
   syncDetailMapsCameraState,
 } from '../editor/viewport.js';
@@ -83,6 +86,11 @@ import {
   applyThemeToDocument,
   syncThemeAcrossTabs,
 } from '../editor/ui/themePreferences.js';
+import {
+  STUDIO_PREFERENCES_STORAGE_KEY,
+  readStudioPreferences,
+} from '../editor/ui/studioPreferences.js';
+import { syncCameraRenderPreferencesUI } from '../editor/ui/inspector/lightCamera.js';
 import { initPWA, isFileImportOrPickerActive } from '../editor/ui/pwa.js';
 import { ensureInitialStoragePrompt } from '../editor/ui/storagePrompt.js';
 import { initStudioTutorials } from '../editor/ui/tutorial.js';
@@ -402,6 +410,31 @@ const syncStudioInitialPrompts = () => {
   studioTutorials?.maybeShowWelcome();
 };
 
+const syncStudioPreferencesFromStorage = () => {
+  const prefs = readStudioPreferences();
+  if (viewport.gizmo) {
+    if ((viewport.gizmoStyle || 'made3d') !== prefs.gizmoStyle) {
+      buildGizmo(prefs.gizmoStyle);
+    }
+    if (viewport.gizmo.space !== prefs.gizmoSpace) {
+      viewport.gizmo.setSpace(prefs.gizmoSpace);
+    }
+    viewport.snapOn = Boolean(prefs.snapOn);
+    viewport.gizmo.setSnap(viewport.snapOn);
+  } else {
+    viewport.snapOn = Boolean(prefs.snapOn);
+    viewport.gizmoStyle = prefs.gizmoStyle;
+  }
+  edit.editor?.setSpace?.(prefs.gizmoSpace);
+  edit.editor?.setSnap?.(Boolean(prefs.snapOn));
+  if (viewport.renderer && viewport.renderer.quality !== prefs.renderQuality) {
+    viewport.renderer.setQuality(prefs.renderQuality);
+    syncShadowResolutionUI();
+  }
+  applyStudioPreferencesToUI(prefs);
+  syncCameraRenderPreferencesUI(prefs);
+};
+
 let lastStudioReturnSyncAt = 0;
 const resyncStudioOnReturn = (ev) => {
   const now = Date.now();
@@ -418,6 +451,9 @@ const resyncStudioOnReturn = (ev) => {
   verifyOrientationBeforeSwitch();
   const hasRotate = document.documentElement.classList.contains('is-mobile-landscape-90');
   applyThemeToDocument();
+  if (ev?.type === 'storage' && (!ev.key || ev.key === STUDIO_PREFERENCES_STORAGE_KEY)) {
+    syncStudioPreferencesFromStorage();
+  }
   if (!isFileImportOrPickerActive()) {
     syncStudioInitialPrompts();
   }
@@ -458,7 +494,8 @@ if (!_preload) {
       e.key.startsWith(LAYOUT_PROFILES_STORAGE_PREFIX) ||
       e.key === 'made3d_mobile_landscape_90' ||
       e.key === SAFE_AREA_STORAGE_KEY ||
-      e.key === SCREEN_CORNERS_STORAGE_KEY
+      e.key === SCREEN_CORNERS_STORAGE_KEY ||
+      e.key === STUDIO_PREFERENCES_STORAGE_KEY
     ) {
       resyncStudioOnReturn(e);
     }
@@ -474,9 +511,7 @@ if (!_preload) {
 }
 
 if (await initEngine()) {
-  if (dom.renderBackend && viewport.renderer) {
-    dom.renderBackend.value = viewport.renderer.backendType;
-  }
+  applyStudioPreferencesToUI(readStudioPreferences());
   bindUI();
   bindAnimationUI();
   await initStudioProject({ preload: _preload });

@@ -808,6 +808,20 @@
 
               <div id="editor-profiles-grid" class="editor-profiles-grid" role="list"></div>
             </article>
+
+            <article id="editor-factory-reset-card" class="settings-card editor-reset-card">
+              <div class="settings-card-head editor-reset-head">
+                <div>
+                  <h2 class="settings-card-title">Restablecer editor</h2>
+                  <p class="settings-card-subtitle">
+                    Elige qué datos reiniciar a valores de fábrica: preferencias del estudio, controles personalizados, tema, tutoriales, pantalla o borrar proyectos guardados.
+                  </p>
+                </div>
+                <button type="button" id="btn-editor-open-reset-modal" class="hub-btn is-danger">
+                  Restablecer editor...
+                </button>
+              </div>
+            </article>
           </section>
 
           <!-- Sección 4: Información -->
@@ -1003,6 +1017,84 @@
         <div class="hub-modal-foot">
           <button type="button" id="btn-editor-confirm-cancel" class="hub-btn">Cancelar</button>
           <button type="button" id="btn-editor-confirm-ok" class="hub-btn is-danger">Confirmar</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal: Restablecer editor (selección granular) -->
+    <div id="editor-factory-reset-modal" class="hub-modal" role="dialog" aria-modal="true" aria-labelledby="editor-reset-modal-title" hidden>
+      <div class="hub-modal-card editor-modal-wide">
+        <div class="editor-reset-modal-head">
+          <div>
+            <h2 id="editor-reset-modal-title" class="editor-modal-title">Restablecer editor</h2>
+            <p class="editor-modal-desc">Selecciona exactamente qué elementos quieres reiniciar o eliminar.</p>
+          </div>
+          <div class="editor-reset-quick-actions">
+            <button type="button" id="btn-editor-reset-select-all" class="hub-btn is-sm">Todo</button>
+            <button type="button" id="btn-editor-reset-select-none" class="hub-btn is-sm">Ninguno</button>
+          </div>
+        </div>
+
+        <div class="editor-reset-options" role="group" aria-label="Opciones para restablecer">
+          <label class="editor-reset-option">
+            <input type="checkbox" data-reset-category="studioPrefs" checked />
+            <div class="editor-reset-option-copy">
+              <strong>Ajustes del estudio y cámara</strong>
+              <small>Gizmo (vuelve a Local), ajuste/snap, cámara del visor, calidad gráfica y resolución/formatos por defecto.</small>
+            </div>
+          </label>
+
+          <label class="editor-reset-option">
+            <input type="checkbox" data-reset-category="controls" checked />
+            <div class="editor-reset-option-copy">
+              <strong>Controles y distribución</strong>
+              <small>Borra perfiles personalizados (horizontal y vertical) y restaura los botones predeterminados.</small>
+            </div>
+          </label>
+
+          <label class="editor-reset-option">
+            <input type="checkbox" data-reset-category="theme" checked />
+            <div class="editor-reset-option-copy">
+              <strong>Tema y colores</strong>
+              <small>Vuelve al tema Ámbar Studio y limpia el color personalizado.</small>
+            </div>
+          </label>
+
+          <label class="editor-reset-option">
+            <input type="checkbox" data-reset-category="tutorials" checked />
+            <div class="editor-reset-option-copy">
+              <strong>Tutoriales y guías</strong>
+              <small>Reinicia el progreso de los tutoriales para volver a ver las guías iniciales.</small>
+            </div>
+          </label>
+
+          <label class="editor-reset-option">
+            <input type="checkbox" data-reset-category="displayStorage" />
+            <div class="editor-reset-option-copy">
+              <strong>Pantalla y carpeta de almacenamiento</strong>
+              <small>Restablece orientación móvil (90°), esquinas de pantalla y desvincula la carpeta elegida.</small>
+            </div>
+          </label>
+
+          <label class="editor-reset-option is-danger">
+            <input type="checkbox" data-reset-category="projects" />
+            <div class="editor-reset-option-copy">
+              <div class="editor-reset-option-title-row">
+                <strong>Proyectos guardados</strong>
+                <span class="editor-reset-danger-badge">Los borra</span>
+              </div>
+              <small id="editor-reset-projects-meta">Elimina permanentemente todos los proyectos y escenas guardadas.</small>
+            </div>
+          </label>
+        </div>
+
+        <p id="editor-reset-projects-warning" class="editor-modal-error" hidden>
+          Atención: al marcar "Proyectos guardados" se eliminarán de forma permanente todos tus proyectos del navegador y de la carpeta vinculada (si aplica).
+        </p>
+
+        <div class="hub-modal-foot">
+          <button type="button" id="btn-editor-reset-cancel" class="hub-btn">Cancelar</button>
+          <button type="button" id="btn-editor-reset-confirm" class="hub-btn is-danger">Restablecer selección</button>
         </div>
       </div>
     </div>

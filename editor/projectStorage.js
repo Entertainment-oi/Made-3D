@@ -276,6 +276,36 @@ export async function deleteProject(id) {
   return deleted;
 }
 
+export async function clearAllProjects({ clearDeviceFolder = true } = {}) {
+  const existing = await listProjects().catch(() => []);
+  const db = await openDatabase();
+  await new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, 'readwrite');
+    const store = tx.objectStore(STORE_NAME);
+    const req = store.clear();
+    req.onsuccess = () => resolve(true);
+    req.onerror = () => reject(req.error || new Error('No se pudieron borrar los proyectos.'));
+  });
+  setActiveProjectId('');
+
+  let deviceFilesRemoved = 0;
+  if (clearDeviceFolder && existing.length > 0) {
+    for (const proj of existing) {
+      if (!proj?.id) continue;
+      try {
+        const res = await removeProjectFromDeviceFolder(proj.id);
+        if (res?.ok && Number.isFinite(res.removed)) {
+          deviceFilesRemoved += res.removed;
+        }
+      } catch (_) {
+        /* ignore individual device removal errors */
+      }
+    }
+  }
+
+  return { clearedCount: existing.length, deviceFilesRemoved };
+}
+
 export async function getStorageSummary() {
   const projects = await listProjects();
   let totalBytes = 0;

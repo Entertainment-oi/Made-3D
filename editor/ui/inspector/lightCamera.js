@@ -44,8 +44,35 @@ import { renderObjectList } from '../outliner.js';
 import { syncGizmoXyzPanel } from '../gizmoPanel.js';
 import { syncRangeVisual } from '../rangeControls.js';
 import { syncViewportContextMenu } from '../viewportMenu.js';
+import { readStudioPreferences, updateStudioPreferences } from '../studioPreferences.js';
 
 let _videoFormatsPopulated = false;
+
+export function syncCameraRenderPreferencesUI(prefs = readStudioPreferences()) {
+  if (dom.sceneCamFormat) {
+    dom.sceneCamFormat.value = prefs.cameraImageFormat;
+  }
+  if (dom.sceneCamFps) {
+    dom.sceneCamFps.value = String(prefs.cameraVideoFps);
+  }
+  if (dom.sceneCamDuration) {
+    dom.sceneCamDuration.value = String(prefs.cameraVideoDuration);
+  }
+  if (dom.sceneCamVideoMode) {
+    dom.sceneCamVideoMode.value = prefs.cameraVideoMode;
+  }
+  if (dom.sceneCamVideoFormat) {
+    if (dom.sceneCamVideoFormat.dataset) {
+      dom.sceneCamVideoFormat.dataset.preferredValue = prefs.cameraVideoFormat;
+    }
+    const hasOpt = [...(dom.sceneCamVideoFormat.options || [])].some(
+      (opt) => opt.value === prefs.cameraVideoFormat && !opt.disabled
+    );
+    if (hasOpt) {
+      dom.sceneCamVideoFormat.value = prefs.cameraVideoFormat;
+    }
+  }
+}
 
 export function ensureVideoFormatsPopulated() {
   if (_videoFormatsPopulated || !dom.sceneCamVideoFormat) return;
@@ -53,7 +80,14 @@ export function ensureVideoFormatsPopulated() {
   loadVideoRecorder()
     .then(({ getSupportedVideoFormats }) => {
       if (!dom.sceneCamVideoFormat) return;
-      const prev = dom.sceneCamVideoFormat.value || 'auto';
+      const savedPref = readStudioPreferences().cameraVideoFormat;
+      const datasetPref = dom.sceneCamVideoFormat.dataset?.preferredValue;
+      const prev =
+        datasetPref ||
+        (dom.sceneCamVideoFormat.value && dom.sceneCamVideoFormat.value !== 'auto'
+          ? dom.sceneCamVideoFormat.value
+          : savedPref) ||
+        'auto';
       const vfSupport = getSupportedVideoFormats();
       const hasMp4 = vfSupport.webcodecs || vfSupport.formats.some((m) => m.includes('mp4'));
       const hasWebm = vfSupport.webcodecs || vfSupport.formats.some((m) => m.includes('webm'));
@@ -154,28 +188,36 @@ export function syncLightInspectorControls(light, { respectFocus = false } = {})
 export function syncCameraInspectorControls(o) {
   ensureVideoFormatsPopulated();
   const isActiveCam = cameraView.activeSceneCam === o;
-  dom.btnCamEnter.textContent = isActiveCam ? 'Salir vista cámara' : 'Entrar a cámara';
-  dom.btnCamEnter.classList.toggle('is-active', isActiveCam);
+  if (dom.btnCamEnter) {
+    dom.btnCamEnter.textContent = isActiveCam ? 'Salir vista cámara' : 'Entrar a cámara';
+    dom.btnCamEnter.classList.toggle('is-active', isActiveCam);
+  }
   if (dom.btnCamAlign) dom.btnCamAlign.disabled = isActiveCam;
   const fov = Math.round(o.fov || 50);
-  dom.sceneCamFov.value = fov;
-  syncRangeVisual(dom.sceneCamFov);
-  dom.sceneCamFovVal.textContent = `${fov}°`;
+  if (dom.sceneCamFov) {
+    dom.sceneCamFov.value = fov;
+    syncRangeVisual(dom.sceneCamFov);
+  }
+  if (dom.sceneCamFovVal) dom.sceneCamFovVal.textContent = `${fov}°`;
 
   const { w, h } = getCameraResolution(o);
-  dom.sceneCamWidth.value = w;
-  dom.sceneCamHeight.value = h;
-  const presetKey = `${w}x${h}`;
-  const hasPreset = [...dom.sceneCamPreset.options].some((opt) => opt.value === presetKey);
-  dom.sceneCamPreset.value = hasPreset ? presetKey : 'custom';
+  if (dom.sceneCamWidth) dom.sceneCamWidth.value = w;
+  if (dom.sceneCamHeight) dom.sceneCamHeight.value = h;
+  if (dom.sceneCamPreset) {
+    const presetKey = `${w}x${h}`;
+    const hasPreset = [...(dom.sceneCamPreset.options || [])].some((opt) => opt.value === presetKey);
+    dom.sceneCamPreset.value = hasPreset ? presetKey : 'custom';
+  }
 
   const meta = getCameraMeta(o);
-  dom.sceneCamThirds.checked = meta.showThirds !== false;
-  dom.sceneCamIncludeGrid.checked = Boolean(meta.includeGrid);
-  dom.sceneCamLock.checked = cameraView.camViewLocked;
+  if (dom.sceneCamThirds) dom.sceneCamThirds.checked = meta.showThirds !== false;
+  if (dom.sceneCamIncludeGrid) dom.sceneCamIncludeGrid.checked = Boolean(meta.includeGrid);
+  if (dom.sceneCamLock) dom.sceneCamLock.checked = cameraView.camViewLocked;
+  syncCameraRenderPreferencesUI();
 }
 
 export function bindLightAndCameraControls() {
+  syncCameraRenderPreferencesUI();
   if (dom.sceneCamVideoFormat) {
     dom.sceneCamVideoFormat.addEventListener('pointerdown', ensureVideoFormatsPopulated);
     dom.sceneCamVideoFormat.addEventListener('focus', ensureVideoFormatsPopulated);
@@ -202,6 +244,7 @@ export function bindLightAndCameraControls() {
     syncViewportContextMenu();
     renderObjectList();
     recordAutoKeyframeIfNeeded([l], { properties: ['visible'] });
+    history._hooks.onProjectDirty?.();
   });
 
   dom.selLightColor?.addEventListener('input', (e) => {
@@ -210,6 +253,7 @@ export function bindLightAndCameraControls() {
     l.color.set(e.target.value);
     if (l === lighting.dirLight && dom.dirColor) dom.dirColor.value = e.target.value;
     if (l === lighting.pointLight && dom.pointColor) dom.pointColor.value = e.target.value;
+    history._hooks.onProjectDirty?.();
   });
   bindAutoKeyframeControl(dom.selLightColor, getSelected, 'color');
 
@@ -250,6 +294,7 @@ export function bindLightAndCameraControls() {
       syncRangeVisual(dom.pointIntensity);
       if (dom.pointIntensityVal) dom.pointIntensityVal.textContent = v.toFixed(1);
     }
+    history._hooks.onProjectDirty?.();
   });
   bindAutoKeyframeControl(dom.selLightIntensity, getSelected, 'intensity');
 
@@ -259,6 +304,7 @@ export function bindLightAndCameraControls() {
     const v = Number(e.target.value);
     l.distance = v;
     if (dom.selLightDistanceVal) dom.selLightDistanceVal.textContent = v > 0 ? v.toFixed(1) : '∞ (3.5)';
+    history._hooks.onProjectDirty?.();
   });
   bindAutoKeyframeControl(dom.selLightDistance, getSelected, 'distance');
 
@@ -268,6 +314,7 @@ export function bindLightAndCameraControls() {
     const v = Number(e.target.value);
     l.decay = v;
     if (dom.selLightDecayVal) dom.selLightDecayVal.textContent = v.toFixed(1);
+    history._hooks.onProjectDirty?.();
   });
   bindAutoKeyframeControl(dom.selLightDecay, getSelected, 'decay');
 
@@ -277,6 +324,7 @@ export function bindLightAndCameraControls() {
     const deg = Number(e.target.value);
     l.angle = deg * DEG2RAD;
     if (dom.selLightAngleVal) dom.selLightAngleVal.textContent = `${Math.round(deg)}°`;
+    history._hooks.onProjectDirty?.();
   });
   bindAutoKeyframeControl(dom.selLightAngle, getSelected, 'angle');
 
@@ -286,6 +334,7 @@ export function bindLightAndCameraControls() {
     const v = Number(e.target.value);
     l.penumbra = v;
     if (dom.selLightPenumbraVal) dom.selLightPenumbraVal.textContent = v.toFixed(2);
+    history._hooks.onProjectDirty?.();
   });
   bindAutoKeyframeControl(dom.selLightPenumbra, getSelected, 'penumbra');
 
@@ -311,6 +360,7 @@ export function bindLightAndCameraControls() {
     }
     syncViewportContextMenu();
     recordAutoKeyframeIfNeeded([l], { properties: ['castShadow'] });
+    history._hooks.onProjectDirty?.();
   });
   dom.selLightShadowSoft?.addEventListener('input', (e) => {
     const l = sceneStore.selected;
@@ -323,6 +373,7 @@ export function bindLightAndCameraControls() {
       syncRangeVisual(dom.dirShadowSoft);
       if (dom.dirShadowSoftVal) dom.dirShadowSoftVal.textContent = v.toFixed(2);
     }
+    history._hooks.onProjectDirty?.();
   });
   bindAutoKeyframeControl(dom.selLightShadowSoft, getSelected, 'shadow.radius');
 
@@ -375,47 +426,116 @@ export function bindLightAndCameraControls() {
     cam.fov = fov;
     dom.sceneCamFovVal.textContent = `${fov}°`;
     updateSceneCameraProps(cam);
+    history._hooks.onProjectDirty?.();
   });
   bindAutoKeyframeControl(dom.sceneCamFov, getSelected, 'fov');
 
   dom.sceneCamPreset?.addEventListener('change', (e) => {
-    const cam = sceneStore.selected;
-    if (!cam || !cam.isCamera || e.target.value === 'custom') return;
+    if (e.target.value === 'custom') return;
     const [rw, rh] = e.target.value.split('x').map((n) => parseInt(n, 10));
     if (!rw || !rh) return;
     const clamped = getCameraResolution({ renderWidth: rw, renderHeight: rh });
-    cam.renderWidth = clamped.w;
-    cam.renderHeight = clamped.h;
-    cam.aspect = clamped.w / clamped.h;
     dom.sceneCamWidth.value = clamped.w;
     dom.sceneCamHeight.value = clamped.h;
-    updateSceneCameraProps(cam);
+    updateStudioPreferences({ cameraWidth: clamped.w, cameraHeight: clamped.h });
+    const cam = sceneStore.selected;
+    if (cam && cam.isCamera) {
+      cam.renderWidth = clamped.w;
+      cam.renderHeight = clamped.h;
+      cam.aspect = clamped.w / clamped.h;
+      updateSceneCameraProps(cam);
+      history._hooks.onProjectDirty?.();
+    }
   });
 
-  const applyCustomCameraRes = () => {
+  const applyCustomCameraRes = ({ commit = false } = {}) => {
+    const parsedW = parseFloat(dom.sceneCamWidth?.value);
+    const parsedH = parseFloat(dom.sceneCamHeight?.value);
+    const fallback = readStudioPreferences();
+    const rawW = Number.isFinite(parsedW) && parsedW > 0
+      ? Math.max(64, Math.min(7680, Math.round(parsedW)))
+      : fallback.cameraWidth;
+    const rawH = Number.isFinite(parsedH) && parsedH > 0
+      ? Math.max(64, Math.min(7680, Math.round(parsedH)))
+      : fallback.cameraHeight;
+    const clamped = getCameraResolution({ renderWidth: rawW, renderHeight: rawH });
+
+    if (commit) {
+      if (dom.sceneCamWidth) dom.sceneCamWidth.value = clamped.w;
+      if (dom.sceneCamHeight) dom.sceneCamHeight.value = clamped.h;
+    }
+
+    const canPersistW = Number.isFinite(parsedW) && parsedW >= 64 && parsedW <= 7680;
+    const canPersistH = Number.isFinite(parsedH) && parsedH >= 64 && parsedH <= 7680;
+    if (commit || (canPersistW && canPersistH)) {
+      updateStudioPreferences({ cameraWidth: clamped.w, cameraHeight: clamped.h });
+    }
+
     const cam = sceneStore.selected;
     if (!cam || !cam.isCamera) return;
-    const rawW = Math.max(64, Math.min(7680, Math.round(parseFloat(dom.sceneCamWidth.value) || 1920)));
-    const rawH = Math.max(64, Math.min(7680, Math.round(parseFloat(dom.sceneCamHeight.value) || 1080)));
-    const clamped = getCameraResolution({ renderWidth: rawW, renderHeight: rawH });
     cam.renderWidth = clamped.w;
     cam.renderHeight = clamped.h;
     cam.aspect = clamped.w / clamped.h;
     const key = `${clamped.w}x${clamped.h}`;
-    dom.sceneCamPreset.value = [...dom.sceneCamPreset.options].some((opt) => opt.value === key) ? key : 'custom';
+    if (dom.sceneCamPreset) {
+      dom.sceneCamPreset.value = [...dom.sceneCamPreset.options].some((opt) => opt.value === key) ? key : 'custom';
+    }
     updateSceneCameraProps(cam);
+    history._hooks.onProjectDirty?.();
   };
-  dom.sceneCamWidth?.addEventListener('input', applyCustomCameraRes);
-  dom.sceneCamHeight?.addEventListener('input', applyCustomCameraRes);
+  dom.sceneCamWidth?.addEventListener('input', () => applyCustomCameraRes({ commit: false }));
+  dom.sceneCamHeight?.addEventListener('input', () => applyCustomCameraRes({ commit: false }));
+  dom.sceneCamWidth?.addEventListener('change', () => applyCustomCameraRes({ commit: true }));
+  dom.sceneCamHeight?.addEventListener('change', () => applyCustomCameraRes({ commit: true }));
   dom.sceneCamThirds?.addEventListener('change', (e) => {
+    const checked = Boolean(e.target.checked);
+    updateStudioPreferences({ cameraShowThirds: checked });
     const cam = sceneStore.selected;
     if (!cam || !cam.isCamera) return;
-    setCameraMeta(cam, { showThirds: e.target.checked });
+    setCameraMeta(cam, { showThirds: checked });
     if (cameraView.activeSceneCam === cam) updateViewfinderOverlay();
+    history._hooks.onProjectDirty?.();
   });
   dom.sceneCamIncludeGrid?.addEventListener('change', (e) => {
+    const checked = Boolean(e.target.checked);
+    updateStudioPreferences({ cameraIncludeGrid: checked });
     const cam = sceneStore.selected;
-    if (cam && cam.isCamera) setCameraMeta(cam, { includeGrid: e.target.checked });
+    if (cam && cam.isCamera) {
+      setCameraMeta(cam, { includeGrid: checked });
+      history._hooks.onProjectDirty?.();
+    }
+  });
+  dom.sceneCamFormat?.addEventListener('change', (e) => {
+    updateStudioPreferences({ cameraImageFormat: e.target.value });
+  });
+  const applyFpsPref = ({ commit = false } = {}) => {
+    const raw = parseFloat(dom.sceneCamFps?.value);
+    if (!commit && (!Number.isFinite(raw) || raw < 12 || raw > 60)) return;
+    const saved = updateStudioPreferences({
+      cameraVideoFps: Number.isFinite(raw) ? raw : readStudioPreferences().cameraVideoFps,
+    });
+    if (commit && dom.sceneCamFps) dom.sceneCamFps.value = String(saved.cameraVideoFps);
+  };
+  dom.sceneCamFps?.addEventListener('input', () => applyFpsPref({ commit: false }));
+  dom.sceneCamFps?.addEventListener('change', () => applyFpsPref({ commit: true }));
+  const applyDurationPref = ({ commit = false } = {}) => {
+    const raw = parseFloat(dom.sceneCamDuration?.value);
+    if (!commit && (!Number.isFinite(raw) || raw < 0)) return;
+    const saved = updateStudioPreferences({
+      cameraVideoDuration: Number.isFinite(raw) ? raw : readStudioPreferences().cameraVideoDuration,
+    });
+    if (commit && dom.sceneCamDuration) dom.sceneCamDuration.value = String(saved.cameraVideoDuration);
+  };
+  dom.sceneCamDuration?.addEventListener('input', () => applyDurationPref({ commit: false }));
+  dom.sceneCamDuration?.addEventListener('change', () => applyDurationPref({ commit: true }));
+  dom.sceneCamVideoFormat?.addEventListener('change', (e) => {
+    if (dom.sceneCamVideoFormat.dataset) {
+      dom.sceneCamVideoFormat.dataset.preferredValue = e.target.value;
+    }
+    updateStudioPreferences({ cameraVideoFormat: e.target.value });
+  });
+  dom.sceneCamVideoMode?.addEventListener('change', (e) => {
+    updateStudioPreferences({ cameraVideoMode: e.target.value });
   });
   dom.sceneCamLock?.addEventListener('change', (e) => setCamViewLocked(e.target.checked));
   dom.btnVfLock?.addEventListener('click', () => setCamViewLocked(!cameraView.camViewLocked));

@@ -86,7 +86,7 @@ export class GizmoBase extends Object3D {
     this.H = 1;
     this.dpr = 1;
     this._mode = MODES.includes(o.mode) ? o.mode : 'translate';
-    this._space = o.space || 'world';
+    this._space = o.space === 'world' ? 'world' : 'local';
     this._editPivot = Boolean(o.editPivot);
     this._tap = null;
     this._rightTap = null;

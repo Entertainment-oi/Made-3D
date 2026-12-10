@@ -29,6 +29,7 @@ import {
 } from '../editor/settings/preferences.js';
 import { initThemeSection } from '../editor/settings/theme.js';
 import { initEditorSection } from '../editor/settings/editorControls.js';
+import { initEditorResetSection } from '../editor/settings/resetEditor.js';
 import { initInfoSection } from '../editor/settings/info.js';
 
 const { setActiveSection, setActivePrefTab } = createSettingsNavigation();
@@ -68,6 +69,15 @@ verifyOrientationBeforeSwitch();
 initStorageSection();
 initThemeSection();
 initEditorSection();
+initEditorResetSection({
+  onAfterReset: (res) => {
+    if (res?.resetCategories?.includes('displayStorage')) {
+      verifyOrientationBeforeSwitch();
+      mobileOrientCtrl.syncFromStorage?.();
+      screenCornersCtrl.syncUI();
+    }
+  },
+});
 initInfoSection();
 bindRangeControls();
 bindWebControls();

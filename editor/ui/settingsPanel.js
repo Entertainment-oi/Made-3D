@@ -7,6 +7,7 @@ import {
 } from './layoutConfig.js';
 import { dom, setStatus } from '../dom.js';
 import { viewport, sceneStore, lighting, cameraView } from '../store.js';
+import { history } from '../history.js';
 import { resizeRenderer, syncShadowResolutionUI, switchRenderBackend } from '../viewport.js';
 import { exitCameraView } from '../cameraView.js';
 import {
@@ -32,6 +33,7 @@ import { syncAnimatedInspectorValues } from './objectInspector.js';
 import { syncRangeVisual } from './rangeControls.js';
 import { syncViewportContextMenu } from './viewportMenu.js';
 import { markFilePickerOpen, setFileImportBusy } from './pwa.js';
+import { updateStudioPreferences } from './studioPreferences.js';
 
 function exitNeutralModeIfNeeded() {
   if (lighting.neutralMode) {
@@ -123,6 +125,7 @@ export function bindSettingsPanel() {
     if (val === 'custom') return;
     applyEnvironmentPreset(val);
     syncViewportContextMenu();
+    history._hooks.onProjectDirty?.();
     setStatus(val === 'none' ? 'HDRI/IBL desactivado.' : `Entorno IBL: ${e.target.selectedOptions?.[0]?.textContent || val}`);
   });
   dom.envIntensity?.addEventListener('input', (e) => {
@@ -133,6 +136,7 @@ export function bindSettingsPanel() {
       exitNeutralModeIfNeeded();
       syncViewportContextMenu();
     }
+    history._hooks.onProjectDirty?.();
   });
   dom.btnEnvUpload?.addEventListener('click', () => {
     markFilePickerOpen();
@@ -149,6 +153,7 @@ export function bindSettingsPanel() {
     try {
       await loadEnvironmentFile(file);
       syncViewportContextMenu();
+      history._hooks.onProjectDirty?.();
     } catch (err) {
       setStatus(`Error cargando HDRI: ${err.message}`, true);
     } finally {
@@ -159,6 +164,7 @@ export function bindSettingsPanel() {
   dom.btnEnvClear?.addEventListener('click', () => {
     applyEnvironmentPreset('none');
     syncViewportContextMenu();
+    history._hooks.onProjectDirty?.();
     setStatus('HDRI/IBL quitado.');
   });
 
@@ -169,6 +175,7 @@ export function bindSettingsPanel() {
   dom.dirEnabled?.addEventListener('change', (e) => {
     const active = setStageSunEnabled(e.target.checked);
     syncViewportContextMenu();
+    history._hooks.onProjectDirty?.();
     setStatus(active ? 'Sol activado.' : 'Sol desactivado (modo noche listo para tus luces).');
   });
 
@@ -194,6 +201,7 @@ export function bindSettingsPanel() {
       syncShadowResolutionUI();
       if (sceneStore.selected === lighting.dirLight) syncAnimatedInspectorValues();
       syncViewportContextMenu();
+      history._hooks.onProjectDirty?.();
     }
   });
   bindAutoKeyframeControl(dom.dirIntensity, getDirLight, 'intensity');
@@ -202,6 +210,7 @@ export function bindSettingsPanel() {
     if (lighting.dirLight) {
       lighting.dirLight.color.set(e.target.value);
       if (sceneStore.selected === lighting.dirLight) syncAnimatedInspectorValues();
+      history._hooks.onProjectDirty?.();
     }
   });
   bindAutoKeyframeControl(dom.dirColor, getDirLight, 'color');
@@ -221,6 +230,7 @@ export function bindSettingsPanel() {
     syncViewportContextMenu();
     if (sceneStore.selected?.isLight) syncAnimatedInspectorValues();
     recordAutoKeyframeIfNeeded([lighting.dirLight], { properties: ['castShadow'] });
+    history._hooks.onProjectDirty?.();
   });
   dom.dirShadowRes?.addEventListener('change', (e) => {
     if (!lighting.dirLight) return;
@@ -234,6 +244,7 @@ export function bindSettingsPanel() {
       lighting.dirLight.shadow.autoQuality = false;
     }
     syncShadowResolutionUI();
+    history._hooks.onProjectDirty?.();
   });
   dom.dirShadowSoft?.addEventListener('input', (e) => {
     const v = Number(e.target.value);
@@ -241,6 +252,7 @@ export function bindSettingsPanel() {
     if (lighting.dirLight?.shadow) {
       lighting.dirLight.shadow.radius = v;
       if (sceneStore.selected === lighting.dirLight) syncAnimatedInspectorValues();
+      history._hooks.onProjectDirty?.();
     }
   });
   bindAutoKeyframeControl(dom.dirShadowSoft, getDirLight, 'shadow.radius');
@@ -252,6 +264,7 @@ export function bindSettingsPanel() {
       setStageSunEnabled(true);
       syncViewportContextMenu();
     }
+    history._hooks.onProjectDirty?.();
   });
 
   dom.pointIntensity?.addEventListener('input', (e) => {
@@ -274,6 +287,7 @@ export function bindSettingsPanel() {
       if (dom.pointShadows) dom.pointShadows.checked = Boolean(lighting.shadowsEnabled && lighting.pointLight.castShadow);
       if (sceneStore.selected === lighting.pointLight) syncAnimatedInspectorValues();
       syncViewportContextMenu();
+      history._hooks.onProjectDirty?.();
     }
   });
   bindAutoKeyframeControl(dom.pointIntensity, getPointLight, 'intensity');
@@ -282,6 +296,7 @@ export function bindSettingsPanel() {
     if (lighting.pointLight) {
       lighting.pointLight.color.set(e.target.value);
       if (sceneStore.selected === lighting.pointLight) syncAnimatedInspectorValues();
+      history._hooks.onProjectDirty?.();
     }
   });
   bindAutoKeyframeControl(dom.pointColor, getPointLight, 'color');
@@ -300,6 +315,7 @@ export function bindSettingsPanel() {
     syncViewportContextMenu();
     if (sceneStore.selected?.isLight) syncAnimatedInspectorValues();
     recordAutoKeyframeIfNeeded([lighting.pointLight], { properties: ['castShadow'] });
+    history._hooks.onProjectDirty?.();
   });
 
   dom.ambIntensity?.addEventListener('input', (e) => {
@@ -312,23 +328,30 @@ export function bindSettingsPanel() {
         setLightVisibility(lighting.ambientLight, true);
       }
       syncViewportContextMenu();
+      history._hooks.onProjectDirty?.();
     }
   });
   dom.neutralLighting?.addEventListener('change', (e) => {
     setNeutralLightingMode(e.target.checked);
     if (dom.dirEnabled) dom.dirEnabled.checked = !lighting.neutralMode && isStageSunActive();
     syncViewportContextMenu();
+    history._hooks.onProjectDirty?.();
   });
 
   // Escenario
   const applyFog = () => {
     viewport.scene.fog = lighting.fogEnabled ? new Fog(lighting.fogColorHex, 8, lighting.fogFar) : null;
   };
-  dom.fogEnabled?.addEventListener('change', (e) => { lighting.fogEnabled = e.target.checked; applyFog(); });
+  dom.fogEnabled?.addEventListener('change', (e) => {
+    lighting.fogEnabled = e.target.checked;
+    applyFog();
+    history._hooks.onProjectDirty?.();
+  });
   dom.fogFar?.addEventListener('input', (e) => {
     lighting.fogFar = Number(e.target.value);
     dom.fogFarVal.textContent = String(lighting.fogFar);
     applyFog();
+    history._hooks.onProjectDirty?.();
   });
   dom.bgMode?.addEventListener('change', (e) => {
     const mode = e.target.value === 'solid' ? 'solid' : 'sky';
@@ -336,14 +359,22 @@ export function bindSettingsPanel() {
     if (viewport.scene) viewport.scene.backgroundMode = mode;
     if (dom.bgColorRow) dom.bgColorRow.hidden = mode === 'sky';
     applyFog();
+    history._hooks.onProjectDirty?.();
   });
   dom.bgColor?.addEventListener('input', (e) => {
     lighting.fogColorHex = e.target.value;
     viewport.scene.background = new Color(lighting.fogColorHex);
     applyFog();
+    history._hooks.onProjectDirty?.();
   });
-  dom.gridVisible?.addEventListener('change', (e) => { sceneStore.grid.visible = e.target.checked; });
-  dom.floorVisible?.addEventListener('change', (e) => { sceneStore.floor.visible = e.target.checked; });
+  dom.gridVisible?.addEventListener('change', (e) => {
+    sceneStore.grid.visible = e.target.checked;
+    history._hooks.onProjectDirty?.();
+  });
+  dom.floorVisible?.addEventListener('change', (e) => {
+    sceneStore.floor.visible = e.target.checked;
+    history._hooks.onProjectDirty?.();
+  });
 
   // Visor & Motor
   dom.cameraType?.addEventListener('change', (e) => {
@@ -358,17 +389,22 @@ export function bindSettingsPanel() {
     if (viewport.gizmo) viewport.gizmo.camera = nextCam;
     dom.fovRow.hidden = useOrtho;
     resizeRenderer();
+    updateStudioPreferences({ viewportCameraType: useOrtho ? 'orthographic' : 'perspective' });
+    history._hooks.onProjectDirty?.();
   });
   dom.cameraFov?.addEventListener('input', (e) => {
     const fov = Number(e.target.value);
     dom.cameraFovVal.textContent = `${fov}°`;
     viewport.perspCam.fov = fov;
     viewport.perspCam.updateProjection();
+    updateStudioPreferences({ viewportCameraFov: fov });
+    history._hooks.onProjectDirty?.();
   });
   dom.renderQuality?.addEventListener('change', (e) => {
     viewport.renderer.setQuality(e.target.value);
     resizeRenderer();
     syncShadowResolutionUI();
+    updateStudioPreferences({ renderQuality: e.target.value });
   });
   dom.renderBackend?.addEventListener('change', async (e) => {
     const pref = e.target.value;
@@ -376,7 +412,10 @@ export function bindSettingsPanel() {
     try {
       setStatus(`Cambiando motor gráfico a ${pref.toUpperCase()}...`);
       const next = await switchRenderBackend(pref);
-      if (next) setStatus(`Motor activo: ${next.isWebGPU ? 'WebGPU' : 'WebGL2'}.`);
+      if (next) {
+        updateStudioPreferences({ renderBackend: pref });
+        setStatus(`Motor activo: ${next.isWebGPU ? 'WebGPU' : 'WebGL2'}.`);
+      }
     } catch (err) {
       if (dom.renderBackend) dom.renderBackend.value = prevBackend;
       setStatus(err && err.message ? err.message : 'No se pudo cambiar de motor gráfico.', true);

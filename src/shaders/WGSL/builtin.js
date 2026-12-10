@@ -541,10 +541,20 @@ fn fs_main(fin: SkyOut) -> @location(0) vec4<f32> {
     let raw = textureSampleLevel(uEnvMap, uEnvSampler, vec2<f32>(u, v), 0.0).rgb * gain;
     col = raw / (vec3<f32>(1.0) + raw * 0.32);
     if (skyMode > 2.5 && dir.y > 0.03) {
-      let cell = floor(dir * 260.0);
-      let h = fract(sin(dot(cell, vec3<f32>(127.1, 311.7, 74.7))) * 43758.5453);
-      let star = smoothstep(0.9965, 0.9997, h) * smoothstep(0.03, 0.25, dir.y);
-      col = col + vec3<f32>(0.24, 0.28, 0.38) * star;
+      let sp = dir * 220.0;
+      let cell = floor(sp);
+      let f = fract(sp);
+      let rnd = fract(sin(vec3<f32>(
+        dot(cell, vec3<f32>(127.1, 311.7, 74.7)),
+        dot(cell, vec3<f32>(269.5, 183.3, 246.1)),
+        dot(cell, vec3<f32>(113.5, 271.9, 124.6))
+      )) * 43758.5453);
+      let prob = smoothstep(0.991, 0.9994, rnd.x);
+      let center = vec3<f32>(0.25) + 0.5 * rnd;
+      let dist = length(f - center);
+      let point = smoothstep(0.22, 0.02, dist);
+      let star = prob * point * smoothstep(0.03, 0.25, dir.y);
+      col = col + vec3<f32>(0.28, 0.32, 0.42) * star;
     }
   } else {
     let dy = dir.y;

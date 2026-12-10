@@ -58,6 +58,16 @@ export class GPUResources {
     this._recDepthView = null;
     this._recDepthW = 0;
     this._recDepthH = 0;
+    this._msaaSlots = {
+      main: { colorTex: null, colorView: null, depthTex: null, depthView: null, w: 0, h: 0, fmt: null, depthFmt: null, count: 0 },
+      rec: { colorTex: null, colorView: null, depthTex: null, depthView: null, w: 0, h: 0, fmt: null, depthFmt: null, count: 0 },
+    };
+    this._ssaaSampleTex = null;
+    this._ssaaSampleView = null;
+    this._ssaaAccumTex = null;
+    this._ssaaAccumView = null;
+    this._ssaaW = 0;
+    this._ssaaH = 0;
   }
 
   beginFrame() {
@@ -98,6 +108,100 @@ export class GPUResources {
       this._recDepthH = h;
     }
     return this._recDepthView;
+  }
+
+  getMsaaViews(slotName, w, h, colorFormat, depthFormat, sampleCount = 4) {
+    if (sampleCount <= 1) return null;
+    const slot = this._msaaSlots[slotName] || this._msaaSlots.main;
+    if (
+      slot.colorView &&
+      slot.w === w &&
+      slot.h === h &&
+      slot.fmt === colorFormat &&
+      slot.depthFmt === depthFormat &&
+      slot.count === sampleCount &&
+      (!depthFormat || slot.depthView)
+    ) {
+      return { colorView: slot.colorView, depthView: slot.depthView };
+    }
+    if (slot.colorTex) { try { slot.colorTex.destroy(); } catch (_) {} slot.colorTex = null; slot.colorView = null; }
+    if (slot.depthTex) { try { slot.depthTex.destroy(); } catch (_) {} slot.depthTex = null; slot.depthView = null; }
+    try {
+      slot.colorTex = this.device.createTexture({
+        size: [w, h, 1],
+        format: colorFormat,
+        sampleCount,
+        usage: GPUTextureUsage.RENDER_ATTACHMENT,
+      });
+      slot.colorView = slot.colorTex.createView();
+      if (depthFormat) {
+        slot.depthTex = this.device.createTexture({
+          size: [w, h, 1],
+          format: depthFormat,
+          sampleCount,
+          usage: GPUTextureUsage.RENDER_ATTACHMENT,
+        });
+        slot.depthView = slot.depthTex.createView();
+      }
+      slot.w = w;
+      slot.h = h;
+      slot.fmt = colorFormat;
+      slot.depthFmt = depthFormat;
+      slot.count = sampleCount;
+      return { colorView: slot.colorView, depthView: slot.depthView };
+    } catch (_) {
+      if (slot.colorTex) { try { slot.colorTex.destroy(); } catch (_e) {} slot.colorTex = null; slot.colorView = null; }
+      if (slot.depthTex) { try { slot.depthTex.destroy(); } catch (_e) {} slot.depthTex = null; slot.depthView = null; }
+      slot.w = 0; slot.h = 0; slot.fmt = null; slot.depthFmt = null; slot.count = 0;
+      return null;
+    }
+  }
+
+  getSsaaTargets(w, h) {
+    if (!this._ssaaSampleTex || !this._ssaaAccumTex || this._ssaaW !== w || this._ssaaH !== h) {
+      this.disposeSsaaTargets();
+      this._ssaaSampleTex = this.device.createTexture({
+        label: 'M3D_SSAA_Sample',
+        size: [w, h, 1],
+        format: 'rgba8unorm',
+        usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+      });
+      this._ssaaSampleView = this._ssaaSampleTex.createView();
+      this._ssaaAccumTex = this.device.createTexture({
+        label: 'M3D_SSAA_Accum',
+        size: [w, h, 1],
+        format: 'rgba16float',
+        usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+      });
+      this._ssaaAccumView = this._ssaaAccumTex.createView();
+      this._ssaaW = w;
+      this._ssaaH = h;
+    }
+    return { sampleView: this._ssaaSampleView, accumView: this._ssaaAccumView };
+  }
+
+  disposeSsaaTargets() {
+    if (this._ssaaSampleTex) { try { this._ssaaSampleTex.destroy(); } catch (_) {} this._ssaaSampleTex = null; }
+    if (this._ssaaAccumTex) { try { this._ssaaAccumTex.destroy(); } catch (_) {} this._ssaaAccumTex = null; }
+    this._ssaaSampleView = null;
+    this._ssaaAccumView = null;
+    this._ssaaW = 0;
+    this._ssaaH = 0;
+  }
+
+  disposeRecCaptureExtras() {
+    this.disposeSsaaTargets();
+    const recSlot = this._msaaSlots?.rec;
+    if (recSlot) {
+      if (recSlot.colorTex) { try { recSlot.colorTex.destroy(); } catch (_) {} recSlot.colorTex = null; }
+      if (recSlot.depthTex) { try { recSlot.depthTex.destroy(); } catch (_) {} recSlot.depthTex = null; }
+      recSlot.colorView = null; recSlot.depthView = null;
+      recSlot.w = 0; recSlot.h = 0; recSlot.fmt = null; recSlot.depthFmt = null; recSlot.count = 0;
+    }
+    if (this._recDepthTex) { try { this._recDepthTex.destroy(); } catch (_) {} this._recDepthTex = null; }
+    this._recDepthView = null;
+    this._recDepthW = 0;
+    this._recDepthH = 0;
   }
 
   getSampler(tex) {
@@ -921,7 +1025,13 @@ export class GPUResources {
     this.dummyMorphBuf.destroy();
     if (this._whiteTex) { this._whiteTex.destroy(); this._whiteTex = null; }
     if (this._depthTex) { this._depthTex.destroy(); this._depthTex = null; }
-    if (this._recDepthTex) { this._recDepthTex.destroy(); this._recDepthTex = null; }
+    this.disposeRecCaptureExtras();
+    const mainSlot = this._msaaSlots?.main;
+    if (mainSlot) {
+      if (mainSlot.colorTex) { try { mainSlot.colorTex.destroy(); } catch (_) {} mainSlot.colorTex = null; }
+      if (mainSlot.depthTex) { try { mainSlot.depthTex.destroy(); } catch (_) {} mainSlot.depthTex = null; }
+      mainSlot.colorView = null; mainSlot.depthView = null;
+    }
     for (const rt of [...this._targetList]) this.disposeTarget(rt);
     for (const l of [...this._shadows.keys()]) this.disposeShadowMap(l);
   }

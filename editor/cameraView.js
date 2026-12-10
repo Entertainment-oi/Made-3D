@@ -463,11 +463,16 @@ export async function renderCameraSnapshot(cam) {
   setStatus(`Renderizando captura de "${cam.name || 'Cámara'}" a ${w}×${h}...`);
 
   try {
+    const isHiRes = w >= 2560 || h >= 1440;
     const blob = await viewport.renderer.captureBlob(viewport.scene, cam, w, h, {
       mimeType: mime,
       quality: 0.94,
       includeGrid,
       neutralLighting: false,
+      detailMapsEnabled: true,
+      shadowScale: Math.max(viewport.renderer.shadowScale || 1, isHiRes ? 2 : 1.5),
+      supersample: isHiRes ? 8 : 4,
+      offscreenMsaa: true,
       onBeforeCapture: captureSceneLightingOverrides,
       viewportCamera: cameraView.activeSceneCam ? cameraView.viewCam : viewport.camera,
     });
@@ -705,6 +710,7 @@ export async function startCameraVideo(cam) {
       mode: requestedMode,
       includeGrid,
       neutralLighting: false,
+      detailMapsEnabled: true,
       onBeforeCapture: captureSceneLightingOverrides,
       viewportCamera: cameraView.activeSceneCam ? cameraView.viewCam : viewport.camera,
       hasAudio: sceneHasAudio,

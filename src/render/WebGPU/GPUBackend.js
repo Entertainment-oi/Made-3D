@@ -6,6 +6,7 @@ import {
 import { GPUResources } from './GPUResources.js';
 import { GPUOutline } from './GPUOutline.js';
 import { SHADOW_WGSL, SKY_WGSL } from '../../shaders/WGSL/builtin.js';
+import { SSAA_ACCUM_WGSL, SSAA_RESOLVE_WGSL } from '../../shaders/WGSL/compute.js';
 import {
   s2l,
   remapProjZeroToOne,
@@ -18,7 +19,7 @@ import {
 } from './GPUBackendHelpers.js';
 
 export class GPUBackend {
-  constructor(renderer, gpuCtx) {
+  constructor(renderer, gpuCtx, opts = {}) {
     this.type = 'webgpu';
     this.renderer = renderer;
     this.adapter = gpuCtx.adapter;
@@ -26,6 +27,8 @@ export class GPUBackend {
     this.context = gpuCtx.context;
     this.presentationFormat = gpuCtx.presentationFormat;
     this.alphaMode = gpuCtx.alphaMode;
+    this._antialias = opts.antialias !== undefined ? Boolean(opts.antialias) : true;
+    this.supportsNativeSsaa = true;
     this._lost = false;
 
     this.pipes = new GPUPipelineCache(this.device, this.presentationFormat);
@@ -100,6 +103,11 @@ export class GPUBackend {
     this._recTexInfo = null;
     this._recRgbaBuf = null;
     this._offscreenCapture = null;
+    this._ssaaAccumPipe = null;
+    this._ssaaResolvePipes = new Map();
+    this._ssaaParamsBuf = null;
+    this._ssaaResolveBuf = null;
+    this._ssaaParamsF32 = new Float32Array(4);
 
     if (this.device.lost) {
       this.device.lost.then((info) => {
@@ -113,7 +121,7 @@ export class GPUBackend {
 
   static async create(renderer, opts = {}) {
     const gpuCtx = await createGPUContext(renderer.domElement, opts);
-    return new GPUBackend(renderer, gpuCtx);
+    return new GPUBackend(renderer, gpuCtx, opts);
   }
 
   _createGroup0(shadowView, shadowSamp, envView, envSamp) {
@@ -170,9 +178,10 @@ export class GPUBackend {
   beginOffscreenCapture(w, h, opts = {}) {
     if (this._lost) return false;
     try {
+      const ssaaCount = Math.max(1, Math.min(16, Math.round(opts?.supersample || 1)));
       if (opts && opts.pixelReadback) {
         this._ensureOffscreenReadbackResources(w, h);
-        this._offscreenCapture = { w, h, pixelReadback: true };
+        this._offscreenCapture = { w, h, pixelReadback: true, ssaaCount, passIdx: 0 };
         return true;
       }
       if (typeof document === 'undefined') return false;
@@ -192,7 +201,7 @@ export class GPUBackend {
       }
       if (this._recCanvas.width !== w) this._recCanvas.width = w;
       if (this._recCanvas.height !== h) this._recCanvas.height = h;
-      this._offscreenCapture = { w, h, pixelReadback: false };
+      this._offscreenCapture = { w, h, pixelReadback: false, ssaaCount, passIdx: 0 };
       return true;
     } catch (_) {
       this._offscreenCapture = null;
@@ -200,9 +209,22 @@ export class GPUBackend {
     }
   }
 
+  beginSsaaPass(passIdx, count) {
+    if (this._offscreenCapture) {
+      this._offscreenCapture.passIdx = passIdx;
+      this._offscreenCapture.ssaaCount = Math.max(1, Math.round(count || 1));
+    }
+  }
+
   endOffscreenCapture() {
+    const off = this._offscreenCapture;
     this._offscreenCapture = null;
     this.currentSwapView = null;
+    if (off && (off.ssaaCount > 1 || (off.w * off.h > 2048 * 2048 && !off.pixelReadback))) {
+      if (this.res && typeof this.res.disposeRecCaptureExtras === 'function') {
+        this.res.disposeRecCaptureExtras();
+      }
+    }
   }
 
   getCaptureCanvas() {
@@ -698,6 +720,9 @@ export class GPUBackend {
     const g0 = this._createGroup0(sView, sSamp, eView, eSamp);
 
     const rt = this._activeRt;
+    const off = this._offscreenCapture;
+    const ssaa = !rt && off && off.ssaaCount > 1 ? off : null;
+    let dstView = null, dstColorFormat = this.presentationFormat;
     let colorView, depthView, colorFormat, depthFormat, w, h;
     if (rt) {
       const t = res.getTarget(rt);
@@ -708,13 +733,18 @@ export class GPUBackend {
       w = t.w; h = t.h;
       this.currentSwapView = null;
     } else {
-      const off = this._offscreenCapture;
       if (off && off.pixelReadback && this._recTexView) {
-        colorView = this._recTexView;
+        dstView = this._recTexView;
         w = off.w;
         h = off.h;
-        depthView = res.getRecDepthView(w, h);
-        colorFormat = 'rgba8unorm';
+        dstColorFormat = 'rgba8unorm';
+        depthFormat = 'depth24plus';
+        this.currentSwapView = null;
+      } else if (ssaa && ssaa.passIdx < ssaa.ssaaCount - 1) {
+        dstView = null;
+        w = Math.max(1, off.w);
+        h = Math.max(1, off.h);
+        dstColorFormat = this.presentationFormat;
         depthFormat = 'depth24plus';
         this.currentSwapView = null;
       } else {
@@ -722,12 +752,38 @@ export class GPUBackend {
         const swapTex = targetCtx.getCurrentTexture();
         const swapView = swapTex.createView();
         this.currentSwapView = off ? null : swapView;
-        colorView = swapView;
+        dstView = swapView;
         w = Math.max(1, swapTex.width || (off ? off.w : r.domElement.width));
         h = Math.max(1, swapTex.height || (off ? off.h : r.domElement.height));
-        depthView = off ? res.getRecDepthView(w, h) : res.getMainDepthView(w, h);
-        colorFormat = this.presentationFormat;
+        dstColorFormat = this.presentationFormat;
         depthFormat = 'depth24plus';
+      }
+
+      if (ssaa && typeof res.getSsaaTargets === 'function') {
+        const ssaaTargets = res.getSsaaTargets(w, h);
+        colorView = ssaaTargets.sampleView;
+        colorFormat = 'rgba8unorm';
+      } else {
+        colorView = dstView;
+        colorFormat = dstColorFormat;
+      }
+      depthView = off ? res.getRecDepthView(w, h) : res.getMainDepthView(w, h);
+    }
+
+    const isLargeMobile = Boolean(r.isMobile) && (w * h > 3_700_000);
+    const wantMsaa =
+      !rt &&
+      this._antialias !== false &&
+      !(!off && r._quality === 'low') &&
+      !(ssaa && ssaa.ssaaCount >= 4 && isLargeMobile);
+
+    let sampleCount = 1;
+    let msaa = null;
+    if (wantMsaa && typeof res.getMsaaViews === 'function') {
+      msaa = res.getMsaaViews(off ? 'rec' : 'main', w, h, colorFormat, depthFormat, 4);
+      if (msaa) {
+        sampleCount = 4;
+        if (msaa.depthView) depthView = msaa.depthView;
       }
     }
 
@@ -740,19 +796,27 @@ export class GPUBackend {
       : { r: c[0], g: c[1], b: c[2], a: 1.0 };
 
     const passDesc = {
-      colorAttachments: [{
-        view: colorView,
-        loadOp: 'clear',
-        clearValue,
-        storeOp: 'store',
-      }],
+      colorAttachments: [sampleCount > 1
+        ? {
+            view: msaa.colorView,
+            resolveTarget: colorView,
+            loadOp: 'clear',
+            clearValue,
+            storeOp: 'discard',
+          }
+        : {
+            view: colorView,
+            loadOp: 'clear',
+            clearValue,
+            storeOp: 'store',
+          }],
     };
     if (depthFormat) {
       passDesc.depthStencilAttachment = {
         view: depthView,
         depthClearValue: 1.0,
         depthLoadOp: 'clear',
-        depthStoreOp: 'store',
+        depthStoreOp: sampleCount > 1 ? 'discard' : 'store',
       };
     }
 
@@ -768,6 +832,7 @@ export class GPUBackend {
         srgb,
         colorFormat,
         depthFormat,
+        sampleCount,
       });
       pass.setPipeline(skyEntry.pipeline);
       pass.draw(3, 1, 0, 0);
@@ -779,7 +844,7 @@ export class GPUBackend {
       const m = d.material;
       const ai = d.gg.attrInfo;
       const cullMode = side === 'double' ? 'none' : (side === 'back' ? 'front' : 'back');
-      const cacheKey = `${m.programKey}|${d.instanced ? 1 : 0}|${srgb ? 1 : 0}|${inputSrgb ? 1 : 0}|${d.defs.USE_FOG ? 1 : 0}|${d.defs.USE_SHADOW ? 1 : 0}|${d.defs.USE_NEUTRAL ? 1 : 0}|${d.noDetail ? 0 : 1}|${d.skin ? 1 : 0}|${d.morph ? 1 : 0}|${d.texMask}|${ai.hasNormal ? 1 : 0}|${ai.hasUv ? 1 : 0}|${ai.colorSize}|${ai.hasUv1 ? 1 : 0}|${topology}|${cullMode}|${blendMode}|${m.depthTest ? 1 : 0}|${m.depthWrite ? 1 : 0}|${colorFormat}|${depthFormat || 'none'}`;
+      const cacheKey = `${m.programKey}|${d.instanced ? 1 : 0}|${srgb ? 1 : 0}|${inputSrgb ? 1 : 0}|${d.defs.USE_FOG ? 1 : 0}|${d.defs.USE_SHADOW ? 1 : 0}|${d.defs.USE_NEUTRAL ? 1 : 0}|${d.noDetail ? 0 : 1}|${d.skin ? 1 : 0}|${d.morph ? 1 : 0}|${d.texMask}|${ai.hasNormal ? 1 : 0}|${ai.hasUv ? 1 : 0}|${ai.colorSize}|${ai.hasUv1 ? 1 : 0}|${topology}|${cullMode}|${blendMode}|${m.depthTest ? 1 : 0}|${m.depthWrite ? 1 : 0}|${colorFormat}|${depthFormat || 'none'}|ms${sampleCount}`;
       const { template, custom } = this._resolveWgslTemplate(m);
       const pipeDefs = inputSrgb && !srgb ? { ...d.defs, INPUT_SRGB: 1 } : d.defs;
 
@@ -799,6 +864,7 @@ export class GPUBackend {
         depthWrite: m.depthWrite,
         colorFormat,
         depthFormat,
+        sampleCount,
       });
 
       if (lastPipe !== pipeEntry.pipeline) {
@@ -828,7 +894,18 @@ export class GPUBackend {
     }
 
     pass.end();
-    if (this._offscreenCapture && this._offscreenCapture.pixelReadback && this._recTex && this._recTexInfo && !rt) {
+    if (ssaa && typeof res.getSsaaTargets === 'function') {
+      const ssaaTargets = res.getSsaaTargets(w, h);
+      this._encodeSsaaPasses(enc, ssaaTargets, ssaa, dstView, dstColorFormat, w, h, srgb);
+    }
+    if (
+      this._offscreenCapture &&
+      this._offscreenCapture.pixelReadback &&
+      this._recTex &&
+      this._recTexInfo &&
+      !rt &&
+      (!ssaa || ssaa.passIdx >= ssaa.ssaaCount - 1)
+    ) {
       const info = this._recTexInfo;
       if (info.readBuf && info.readBuf.mapState === 'unmapped') {
         enc.copyTextureToBuffer(
@@ -843,6 +920,113 @@ export class GPUBackend {
     this._skipShadowPass = false;
     this._shadowDraws.length = 0;
     this._pendingDraws.length = 0;
+  }
+
+  _encodeSsaaPasses(enc, targets, ssaa, dstView, dstColorFormat, w, h, sampleIsSrgb) {
+    const device = this.device;
+    if (!this._ssaaAccumPipe) {
+      const mod = this.pipes.getShaderModule(SSAA_ACCUM_WGSL);
+      this._ssaaAccumPipe = device.createRenderPipeline({
+        layout: 'auto',
+        vertex: { module: mod, entryPoint: 'vs_main' },
+        fragment: {
+          module: mod,
+          entryPoint: 'fs_main',
+          targets: [{
+            format: 'rgba16float',
+            blend: {
+              color: { srcFactor: 'one', dstFactor: 'one', operation: 'add' },
+              alpha: { srcFactor: 'one', dstFactor: 'one', operation: 'add' },
+            },
+          }],
+        },
+        primitive: { topology: 'triangle-list' },
+      });
+    }
+    if (!this._ssaaParamsBuf) {
+      this._ssaaParamsBuf = device.createBuffer({
+        size: 16,
+        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+      });
+    }
+    this._ssaaParamsF32[0] = 1 / Math.max(1, ssaa.ssaaCount);
+    this._ssaaParamsF32[1] = sampleIsSrgb ? 1.0 : 0.0;
+    this._ssaaParamsF32[2] = 0;
+    this._ssaaParamsF32[3] = 0;
+    device.queue.writeBuffer(this._ssaaParamsBuf, 0, this._ssaaParamsF32);
+
+    const accumBg = device.createBindGroup({
+      layout: this._ssaaAccumPipe.getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: targets.sampleView },
+        { binding: 1, resource: { buffer: this._ssaaParamsBuf } },
+      ],
+    });
+    const accumPass = enc.beginRenderPass({
+      colorAttachments: [{
+        view: targets.accumView,
+        loadOp: ssaa.passIdx === 0 ? 'clear' : 'load',
+        clearValue: { r: 0, g: 0, b: 0, a: 0 },
+        storeOp: 'store',
+      }],
+    });
+    accumPass.setViewport(0, 0, w, h, 0, 1);
+    accumPass.setPipeline(this._ssaaAccumPipe);
+    accumPass.setBindGroup(0, accumBg);
+    accumPass.draw(3, 1, 0, 0);
+    accumPass.end();
+
+    if (ssaa.passIdx >= ssaa.ssaaCount - 1 && dstView) {
+      let resolvePipe = this._ssaaResolvePipes.get(dstColorFormat);
+      if (!resolvePipe) {
+        const mod = this.pipes.getShaderModule(SSAA_RESOLVE_WGSL);
+        resolvePipe = device.createRenderPipeline({
+          layout: 'auto',
+          vertex: { module: mod, entryPoint: 'vs_main' },
+          fragment: {
+            module: mod,
+            entryPoint: 'fs_main',
+            targets: [{ format: dstColorFormat }],
+          },
+          primitive: { topology: 'triangle-list' },
+        });
+        this._ssaaResolvePipes.set(dstColorFormat, resolvePipe);
+      }
+      if (!this._ssaaResolveBuf) {
+        this._ssaaResolveBuf = device.createBuffer({
+          size: 16,
+          usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+        });
+      }
+      const dstIsSrgb = typeof dstColorFormat === 'string' && dstColorFormat.endsWith('-srgb');
+      const encodeSrgb = this.renderer._colorSpace === 'srgb' && !dstIsSrgb;
+      this._ssaaParamsF32[0] = encodeSrgb ? 1.0 : 0.0;
+      this._ssaaParamsF32[1] = 0;
+      this._ssaaParamsF32[2] = 0;
+      this._ssaaParamsF32[3] = 0;
+      device.queue.writeBuffer(this._ssaaResolveBuf, 0, this._ssaaParamsF32);
+
+      const resolveBg = device.createBindGroup({
+        layout: resolvePipe.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: targets.accumView },
+          { binding: 1, resource: { buffer: this._ssaaResolveBuf } },
+        ],
+      });
+      const resolvePass = enc.beginRenderPass({
+        colorAttachments: [{
+          view: dstView,
+          loadOp: 'clear',
+          clearValue: { r: 0, g: 0, b: 0, a: 1 },
+          storeOp: 'store',
+        }],
+      });
+      resolvePass.setViewport(0, 0, w, h, 0, 1);
+      resolvePass.setPipeline(resolvePipe);
+      resolvePass.setBindGroup(0, resolveBg);
+      resolvePass.draw(3, 1, 0, 0);
+      resolvePass.end();
+    }
   }
 
   renderOutline(params) {
@@ -877,6 +1061,10 @@ export class GPUBackend {
     this._recCanvas = null;
     if (this._recTex) { try { this._recTex.destroy(); } catch (_) {} this._recTex = null; }
     if (this._recReadBuf) { try { this._recReadBuf.destroy(); } catch (_) {} this._recReadBuf = null; }
+    if (this._ssaaParamsBuf) { try { this._ssaaParamsBuf.destroy(); } catch (_) {} this._ssaaParamsBuf = null; }
+    if (this._ssaaResolveBuf) { try { this._ssaaResolveBuf.destroy(); } catch (_) {} this._ssaaResolveBuf = null; }
+    this._ssaaAccumPipe = null;
+    if (this._ssaaResolvePipes) this._ssaaResolvePipes.clear();
     this._recTexView = null;
     this._recTexInfo = null;
     this._recRgbaBuf = null;

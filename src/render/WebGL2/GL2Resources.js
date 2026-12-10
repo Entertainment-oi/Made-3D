@@ -32,6 +32,7 @@ export class GL2Resources {
     this._morphWeightsBuf = new Float32Array(32);
     this._unitTex = [];
     this._vao = null;
+    this._cap = null;
   }
 
   bindVAO(v) {
@@ -123,6 +124,164 @@ export class GL2Resources {
     this._targetList.delete(rt);
     this.b.renderer.info.memory.textures--;
     if (this.b.renderer._rt === rt) this.b.renderer._rt = null;
+  }
+
+  // ───────── captura offscreen MSAA / SSAA ─────────
+  getCaptureBuffers(w, h, wantSamples = 4, wantFloatAccum = false) {
+    const gl = this.b.gl;
+    if (!gl || typeof gl.createFramebuffer !== 'function') return null;
+    const cap = this._cap;
+    if (
+      cap &&
+      cap.w === w &&
+      cap.h === h &&
+      (!wantFloatAccum || cap.accumFbo) &&
+      (wantSamples <= 1 || cap.samples >= Math.min(wantSamples, cap.maxSamples || 0))
+    ) {
+      return cap;
+    }
+
+    this.disposeCaptureBuffers();
+
+    const maxSamples = (typeof gl.renderbufferStorageMultisample === 'function' && typeof gl.blitFramebuffer === 'function' && gl.getParameter)
+      ? Math.min(4, Number(gl.getParameter(gl.MAX_SAMPLES)) || 0)
+      : 0;
+    const tryCounts = [];
+    if (wantSamples > 1 && maxSamples > 1) {
+      const top = Math.min(wantSamples, maxSamples);
+      tryCounts.push(top);
+      if (top > 2) tryCounts.push(2);
+    }
+    tryCounts.push(0);
+
+    const resolveFbo = gl.createFramebuffer();
+    const resolveTex = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, resolveTex);
+    this._unitTex[0] = resolveTex;
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, resolveFbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, resolveTex, 0);
+
+    let msaaFbo = null;
+    let msaaColorRb = null;
+    let msaaDepthRb = null;
+    let resolveDepthRb = null;
+    let samples = 0;
+
+    for (let i = 0; i < tryCounts.length; i++) {
+      const s = tryCounts[i];
+      if (s <= 1) break;
+      try {
+        msaaFbo = gl.createFramebuffer();
+        msaaColorRb = gl.createRenderbuffer();
+        msaaDepthRb = gl.createRenderbuffer();
+        gl.bindFramebuffer(gl.FRAMEBUFFER, msaaFbo);
+        gl.bindRenderbuffer(gl.RENDERBUFFER, msaaColorRb);
+        gl.renderbufferStorageMultisample(gl.RENDERBUFFER, s, gl.RGBA8, w, h);
+        gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, msaaColorRb);
+        gl.bindRenderbuffer(gl.RENDERBUFFER, msaaDepthRb);
+        gl.renderbufferStorageMultisample(gl.RENDERBUFFER, s, gl.DEPTH_COMPONENT24, w, h);
+        gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, msaaDepthRb);
+        if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE) {
+          samples = s;
+          break;
+        }
+      } catch (_) {
+        // intentar con menor cantidad de muestras o sin MSAA
+      }
+      if (msaaFbo) { gl.deleteFramebuffer(msaaFbo); msaaFbo = null; }
+      if (msaaColorRb) { gl.deleteRenderbuffer(msaaColorRb); msaaColorRb = null; }
+      if (msaaDepthRb) { gl.deleteRenderbuffer(msaaDepthRb); msaaDepthRb = null; }
+    }
+
+    if (samples === 0) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, resolveFbo);
+      resolveDepthRb = gl.createRenderbuffer();
+      gl.bindRenderbuffer(gl.RENDERBUFFER, resolveDepthRb);
+      gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, resolveDepthRb);
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+        gl.bindRenderbuffer(gl.RENDERBUFFER, null);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        this.forgetTex(resolveTex);
+        gl.deleteFramebuffer(resolveFbo);
+        gl.deleteTexture(resolveTex);
+        gl.deleteRenderbuffer(resolveDepthRb);
+        return null;
+      }
+    }
+
+    let accumFbo = null;
+    let accumTex = null;
+    if (wantFloatAccum) {
+      const floatExt = gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float');
+      if (floatExt) {
+        try {
+          accumFbo = gl.createFramebuffer();
+          accumTex = gl.createTexture();
+          gl.bindTexture(gl.TEXTURE_2D, accumTex);
+          this._unitTex[0] = accumTex;
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+          gl.bindFramebuffer(gl.FRAMEBUFFER, accumFbo);
+          gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, accumTex, 0);
+          if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+            gl.deleteFramebuffer(accumFbo); accumFbo = null;
+            this.forgetTex(accumTex);
+            gl.deleteTexture(accumTex); accumTex = null;
+          }
+        } catch (_) {
+          if (accumFbo) { gl.deleteFramebuffer(accumFbo); accumFbo = null; }
+          if (accumTex) { this.forgetTex(accumTex); gl.deleteTexture(accumTex); accumTex = null; }
+        }
+      }
+    }
+
+    gl.bindRenderbuffer(gl.RENDERBUFFER, null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+
+    this._cap = {
+      w,
+      h,
+      samples,
+      maxSamples,
+      renderFbo: msaaFbo || resolveFbo,
+      msaaFbo,
+      msaaColorRb,
+      msaaDepthRb,
+      resolveFbo,
+      resolveTex,
+      resolveDepthRb,
+      accumFbo,
+      accumTex,
+    };
+    return this._cap;
+  }
+
+  disposeCaptureBuffers() {
+    const cap = this._cap;
+    if (!cap) return;
+    this._cap = null;
+    const gl = this.b.gl;
+    if (!gl) return;
+    if (cap.resolveTex) this.forgetTex(cap.resolveTex);
+    if (cap.accumTex) this.forgetTex(cap.accumTex);
+    try { if (cap.msaaFbo) gl.deleteFramebuffer(cap.msaaFbo); } catch (_) {}
+    try { if (cap.msaaColorRb) gl.deleteRenderbuffer(cap.msaaColorRb); } catch (_) {}
+    try { if (cap.msaaDepthRb) gl.deleteRenderbuffer(cap.msaaDepthRb); } catch (_) {}
+    try { if (cap.resolveFbo) gl.deleteFramebuffer(cap.resolveFbo); } catch (_) {}
+    try { if (cap.resolveTex) gl.deleteTexture(cap.resolveTex); } catch (_) {}
+    try { if (cap.resolveDepthRb) gl.deleteRenderbuffer(cap.resolveDepthRb); } catch (_) {}
+    try { if (cap.accumFbo) gl.deleteFramebuffer(cap.accumFbo); } catch (_) {}
+    try { if (cap.accumTex) gl.deleteTexture(cap.accumTex); } catch (_) {}
   }
 
   // ───────── shadow map ─────────
@@ -694,6 +853,7 @@ export class GL2Resources {
 
   disposeAll() {
     const gl = this.b.gl;
+    this.disposeCaptureBuffers();
     if (this._white) { gl.deleteTexture(this._white); this._white = null; }
     for (const rt of [...this._targetList]) this.disposeTarget(rt);
     for (const l of [...this._shadows.keys()]) this.disposeShadowMap(l);

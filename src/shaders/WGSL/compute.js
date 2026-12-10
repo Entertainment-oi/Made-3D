@@ -227,3 +227,70 @@ fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {
   positions[o + 2u] = nextP.z;
 }
 `;
+
+// Pases de acumulación y resolución lineal para supersampling (SSAA) en WebGPU
+export const SSAA_ACCUM_WGSL = `
+struct SsaaParams {
+  weight: f32,
+  isSrgb: f32,
+  pad0: f32,
+  pad1: f32,
+};
+
+@group(0) @binding(0) var uTex: texture_2d<f32>;
+@group(0) @binding(1) var<uniform> uParams: SsaaParams;
+
+@vertex
+fn vs_main(@builtin(vertex_index) vid: u32) -> @builtin(position) vec4<f32> {
+  let p = vec2<f32>(f32((vid << 1u) & 2u), f32(vid & 2u));
+  return vec4<f32>(p * 2.0 - 1.0, 0.0, 1.0);
+}
+
+fn srgbToLin(c: vec3<f32>) -> vec3<f32> {
+  let lo = c / 12.92;
+  let hi = pow(max((c + 0.055) / 1.055, vec3<f32>(0.0)), vec3<f32>(2.4));
+  return select(lo, hi, c > vec3<f32>(0.04045));
+}
+
+@fragment
+fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+  let c = textureLoad(uTex, vec2<i32>(pos.xy), 0);
+  let clamped = clamp(c.rgb, vec3<f32>(0.0), vec3<f32>(1.0));
+  let rgb = select(clamped, srgbToLin(clamped), uParams.isSrgb > 0.5);
+  return vec4<f32>(rgb * uParams.weight, c.a * uParams.weight);
+}
+`;
+
+export const SSAA_RESOLVE_WGSL = `
+struct SsaaResolveParams {
+  isSrgb: f32,
+  pad0: f32,
+  pad1: f32,
+  pad2: f32,
+};
+
+@group(0) @binding(0) var uAccum: texture_2d<f32>;
+@group(0) @binding(1) var<uniform> uParams: SsaaResolveParams;
+
+@vertex
+fn vs_main(@builtin(vertex_index) vid: u32) -> @builtin(position) vec4<f32> {
+  let p = vec2<f32>(f32((vid << 1u) & 2u), f32(vid & 2u));
+  return vec4<f32>(p * 2.0 - 1.0, 0.0, 1.0);
+}
+
+fn linToSrgb(c: vec3<f32>) -> vec3<f32> {
+  let clamped = clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
+  let lo = clamped * 12.92;
+  let hi = 1.055 * pow(max(clamped, vec3<f32>(1e-5)), vec3<f32>(1.0 / 2.4)) - 0.055;
+  return select(lo, hi, clamped > vec3<f32>(0.0031308));
+}
+
+@fragment
+fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+  let c = textureLoad(uAccum, vec2<i32>(pos.xy), 0);
+  let clamped = clamp(c.rgb, vec3<f32>(0.0), vec3<f32>(1.0));
+  let rgb = select(clamped, linToSrgb(clamped), uParams.isSrgb > 0.5);
+  return vec4<f32>(rgb, clamp(c.a, 0.0, 1.0));
+}
+`;
+

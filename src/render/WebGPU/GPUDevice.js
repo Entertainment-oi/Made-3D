@@ -250,6 +250,7 @@ export class GPUPipelineCache {
       depthFormat,
       hasFragment = true,
       layoutOverride = null,
+      sampleCount = 1,
     } = desc;
 
     let entry = this._pipelines.get(cacheKey);
@@ -294,6 +295,10 @@ export class GPUPipelineCache {
       },
     };
 
+    if (sampleCount > 1) {
+      pipeDesc.multisample = { count: sampleCount };
+    }
+
     if (hasFragment) {
       pipeDesc.fragment = {
         module: mod,
@@ -316,8 +321,8 @@ export class GPUPipelineCache {
     return entry;
   }
 
-  getSkyPipeline({ wgslTemplate, srgb, colorFormat, depthFormat }) {
-    const cacheKey = `sky|${srgb ? 1 : 0}|${colorFormat}|${depthFormat || 'none'}`;
+  getSkyPipeline({ wgslTemplate, srgb, colorFormat, depthFormat, sampleCount = 1 }) {
+    const cacheKey = `sky|${srgb ? 1 : 0}|${colorFormat}|${depthFormat || 'none'}|ms${sampleCount}`;
     let entry = this._pipelines.get(cacheKey);
     if (entry) return entry;
 
@@ -341,6 +346,9 @@ export class GPUPipelineCache {
         targets: [{ format: colorFormat }],
       },
     };
+    if (sampleCount > 1) {
+      pipeDesc.multisample = { count: sampleCount };
+    }
     if (depthFormat) {
       pipeDesc.depthStencil = {
         format: depthFormat,

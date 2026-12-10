@@ -1095,7 +1095,330 @@ test('Regresiones corregidas: poleLocal undo/redo/cancel, OBJExporter MTL sin te
   }
 });
 
+test('getSsaaJitterSamples genera muestras centradas (RGSS 4x y Halton 8x)', async () => {
+  const { getSsaaJitterSamples } = await import('../src/render/Renderer.js');
 
+  assert.deepEqual(getSsaaJitterSamples(1), [[0, 0]]);
 
+  const s4 = getSsaaJitterSamples(4);
+  assert.equal(s4.length, 4);
+  let mx4 = 0, my4 = 0;
+  for (const [x, y] of s4) {
+    assert.ok(x > -0.5 && x < 0.5);
+    assert.ok(y > -0.5 && y < 0.5);
+    mx4 += x;
+    my4 += y;
+  }
+  assert.ok(Math.abs(mx4 / 4) < 1e-6);
+  assert.ok(Math.abs(my4 / 4) < 1e-6);
 
+  const s8 = getSsaaJitterSamples(8);
+  assert.equal(s8.length, 8);
+  let mx8 = 0, my8 = 0;
+  const seen = new Set();
+  for (const [x, y] of s8) {
+    mx8 += x;
+    my8 += y;
+    seen.add(`${x.toFixed(6)},${y.toFixed(6)}`);
+  }
+  assert.equal(seen.size, 8);
+  assert.ok(Math.abs(mx8 / 8) < 1e-6);
+  assert.ok(Math.abs(my8 / 8) < 1e-6);
+});
 
+test('Renderer.captureBlob activa detailMaps, 8x SSAA, shadowScale >= 2 en 4K, reutiliza shadowMap y restaura el visor', async () => {
+  const r = new Renderer({
+    _deferBackend: true,
+    canvas: { width: 640, height: 360, clientWidth: 640, clientHeight: 360, style: {} },
+  });
+  r.detailMapsEnabled = false;
+  r.shadowScale = 1;
+
+  const offCalls = [];
+  const ssaaCalls = [];
+  const times = [];
+  const proj8Values = [];
+  let endOffCount = 0;
+  let shadowRenders = 0;
+  let shadowReuses = 0;
+
+  r.backend = {
+    type: 'webgpu',
+    supportsNativeSsaa: true,
+    supportsOffscreenCapture: true,
+    isContextLost: () => false,
+    getCapabilities: () => ({ maxTextureSize: 8192, maxRenderbufferSize: 8192, maxViewportWidth: 8192, maxViewportHeight: 8192 }),
+    getShadowMapSize: (l) => (l?.shadow?.mapSize || 1024) * (r.shadowScale || 1),
+    beginOffscreenCapture(w, h, opts) { offCalls.push({ w, h, opts }); return true; },
+    beginSsaaPass(idx, count) { ssaaCalls.push([idx, count]); },
+    endOffscreenCapture() { endOffCount++; },
+    renderShadowMap: () => { shadowRenders++; return { texture: {}, matrix: r._globals.uShadowMatrix, size: 2048 }; },
+    reuseShadowMap: () => { shadowReuses++; return { texture: {}, matrix: r._globals.uShadowMatrix, size: 2048 }; },
+    beginMainPass() {
+      times.push(r._globals.uTime);
+      proj8Values.push(r._globals.uProjection[8]);
+    },
+    drawItem() {},
+    endMainPass() {},
+    copyCanvasTo2D() {},
+  };
+
+  const scene = new Scene();
+  const sun = new DirectionalLight(0xffffff, 1.5);
+  sun.castShadow = true;
+  scene.add(sun);
+
+  const cam = new PerspectiveCamera(50, 16 / 9, 0.1, 100);
+  cam.updateProjection();
+  const origProj8 = cam.projectionMatrix.elements[8];
+  const vpCam = new PerspectiveCamera(50, 16 / 9, 0.1, 100);
+  const outCanvas = {
+    width: 0,
+    height: 0,
+    toBlob(cb) { cb({ size: 123, type: 'image/png' }); },
+  };
+
+  const blob = await r.captureBlob(scene, cam, 3840, 2160, {
+    targetCanvas: outCanvas,
+    viewportCamera: vpCam,
+  });
+
+  assert.equal(blob.size, 123);
+  assert.equal(offCalls.length, 1);
+  assert.equal(offCalls[0].w, 3840);
+  assert.equal(offCalls[0].h, 2160);
+  assert.equal(offCalls[0].opts.supersample, 8);
+  assert.equal(offCalls[0].opts.offscreenMsaa, true);
+  assert.equal(ssaaCalls.length, 8);
+  assert.deepEqual(ssaaCalls[0], [0, 8]);
+  assert.deepEqual(ssaaCalls[7], [7, 8]);
+
+  // 8 passes de captura + 1 re-render del viewportCamera
+  assert.equal(times.length, 9);
+  for (let i = 1; i < 8; i++) {
+    assert.equal(times[i], times[0], 'SSAA debe congelar uTime entre sub-muestras');
+  }
+  assert.equal(new Set(proj8Values.slice(0, 8)).size, 8, 'Cada sub-muestra SSAA debe usar un jitter único');
+  assert.equal(shadowRenders, 1, 'Shadow map se renderiza solo en la primera sub-muestra');
+  assert.equal(shadowReuses, 7, 'Las 7 sub-muestras restantes deben reutilizar el shadow map');
+  assert.equal(endOffCount, 1);
+
+  // Estado del visor restaurado por completo
+  assert.equal(r.detailMapsEnabled, false);
+  assert.equal(r.shadowScale, 1);
+  assert.equal(cam.projectionMatrix.elements[8], origProj8);
+});
+
+test('GPUPipelineCache y GPUBackend configuran MSAA 4x, lo desactivan en móvil 4K+SSAA y liberan extras al finalizar', async () => {
+  const { GPUPipelineCache } = await import('../src/render/WebGPU/GPUDevice.js');
+
+  const prevShaderStage = globalThis.GPUShaderStage;
+  globalThis.GPUShaderStage = { VERTEX: 1, FRAGMENT: 2, COMPUTE: 4 };
+  try {
+    const createdPipes = [];
+    const recordedPasses = [];
+    const fakeDevice = {
+      createBindGroupLayout: () => ({}),
+      createPipelineLayout: () => ({}),
+      createShaderModule: ({ code }) => ({ code }),
+      createRenderPipeline: (desc) => { createdPipes.push(desc); return { getBindGroupLayout: () => ({}) }; },
+      createCommandEncoder: () => ({
+        beginRenderPass: (desc) => {
+          recordedPasses.push(desc);
+          return { setViewport() {}, setBindGroup() {}, setPipeline() {}, draw() {}, end() {} };
+        },
+        finish: () => ({}),
+      }),
+      queue: { submit() {}, writeBuffer() {} },
+    };
+
+    const pipes = new GPUPipelineCache(fakeDevice, 'bgra8unorm');
+    pipes.getRenderPipeline({
+      cacheKey: 'std|ms4',
+      wgslTemplate: '@vertex fn vs_main(@location(0) p: vec3<f32>) -> @builtin(position) vec4<f32> { return vec4<f32>(p, 1.0); }\n@fragment fn fs_main() -> @location(0) vec4<f32> { return vec4<f32>(1.0); }',
+      defines: {},
+      instanced: false,
+      srgb: true,
+      custom: true,
+      texMask: 0,
+      attrInfo: { hasNormal: false, hasUv: false, colorSize: 0, hasUv1: false },
+      topology: 'triangle-list',
+      cullMode: 'back',
+      blendMode: 'none',
+      depthTest: true,
+      depthWrite: true,
+      colorFormat: 'bgra8unorm',
+      depthFormat: 'depth24plus',
+      sampleCount: 4,
+    });
+    pipes.getSkyPipeline({
+      wgslTemplate: '@vertex fn vs_main() -> @builtin(position) vec4<f32> { return vec4<f32>(0.0); }\n@fragment fn fs_main() -> @location(0) vec4<f32> { return vec4<f32>(0.0); }',
+      srgb: true,
+      colorFormat: 'bgra8unorm',
+      depthFormat: 'depth24plus',
+      sampleCount: 4,
+    });
+
+    assert.equal(createdPipes.length, 2);
+    assert.deepEqual(createdPipes[0].multisample, { count: 4 });
+    assert.deepEqual(createdPipes[1].multisample, { count: 4 });
+
+    // GPUBackend endMainPass MSAA + mobile 4K SSAA skip + disposeRecCaptureExtras
+    const msaaView = { tag: 'msaaColor' };
+    const swapView = { tag: 'swap' };
+    let msaaQueries = 0;
+    let extrasDisposed = 0;
+    const backend = Object.create(GPUBackend.prototype);
+    backend.renderer = {
+      isMobile: false,
+      _quality: 'high',
+      _colorSpace: 'srgb',
+      _fogOn: false,
+      _shadowOn: false,
+      _skyOn: false,
+      _globals: { uEnvHasMap: 0, uEnvMap: null },
+      _frame: 1,
+      info: { calls: 0, triangles: 0, lines: 0, points: 0 },
+      domElement: { width: 1920, height: 1080 },
+    };
+    backend.device = fakeDevice;
+    backend.pipes = pipes;
+    backend.presentationFormat = 'bgra8unorm';
+    backend._antialias = true;
+    backend.context = { getCurrentTexture: () => ({ width: 1920, height: 1080, createView: () => swapView }) };
+    backend.res = {
+      getMainDepthView: () => ({ tag: 'mainDepth' }),
+      getRecDepthView: () => ({ tag: 'recDepth' }),
+      getMsaaViews: () => { msaaQueries++; return { colorView: msaaView, depthView: { tag: 'msaaDepth' }, samples: 4 }; },
+      disposeRecCaptureExtras: () => { extrasDisposed++; },
+      beginFrame() {},
+      flushArenas() {},
+    };
+    backend._uploadGlobals = () => {};
+    backend._createGroup0 = () => ({});
+    backend._pendingDraws = [];
+    backend._shadowDraws = [];
+    backend._clearRGB = [0, 0, 0];
+
+    backend.beginMainPass([0, 0, 0], null);
+    backend.endMainPass();
+    assert.equal(msaaQueries, 1);
+    assert.equal(recordedPasses[0].colorAttachments[0].view, msaaView);
+    assert.equal(recordedPasses[0].colorAttachments[0].resolveTarget, swapView);
+    assert.equal(recordedPasses[0].colorAttachments[0].storeOp, 'discard');
+
+    // Móvil en 4K con SSAA 8x evita MSAA 4x adicional para no agotar VRAM
+    recordedPasses.length = 0;
+    msaaQueries = 0;
+    backend.renderer.isMobile = true;
+    backend._offscreenCapture = { w: 3840, h: 2160, pixelReadback: false, ssaaCount: 8, passIdx: 0 };
+    backend.res.getSsaaTargets = () => ({ sampleView: { tag: 'ssaaSample' }, accumView: { tag: 'ssaaAccum' } });
+    backend._encodeSsaaPasses = () => {};
+    backend.beginMainPass([0, 0, 0], null);
+    backend.endMainPass();
+    assert.equal(msaaQueries, 0);
+    assert.equal(recordedPasses[0].colorAttachments[0].resolveTarget, undefined);
+
+    backend.endOffscreenCapture();
+    assert.equal(extrasDisposed, 1);
+  } finally {
+    if (prevShaderStage === undefined) delete globalThis.GPUShaderStage;
+    else globalThis.GPUShaderStage = prevShaderStage;
+  }
+});
+
+test('GL2Backend captura offscreen con SSAA lineal CPU LUT, lee resolveFbo con flip-Y y libera buffers', () => {
+  const blits = [];
+  const viewports = [];
+  let disposedCaps = 0;
+  const backend = Object.create(GL2Backend.prototype);
+  backend.renderer = { _colorSpace: 'srgb', isMobile: false, domElement: { width: 2, height: 2 } };
+  backend._antialias = true;
+  backend._st = { depthWrite: true };
+
+  // Textura 2x2: pixel bottom-left (GL y=0,x=0) alterna rojo=255 y rojo=0 en 2 pasadas
+  let passRead = 0;
+  const gl = {
+    FRAMEBUFFER: 0x8d40,
+    READ_FRAMEBUFFER: 0x8ca8,
+    DRAW_FRAMEBUFFER: 0x8ca9,
+    COLOR_BUFFER_BIT: 0x4000,
+    DEPTH_BUFFER_BIT: 0x0100,
+    NEAREST: 0x2600,
+    RGBA: 0x1908,
+    UNSIGNED_BYTE: 0x1401,
+    drawingBufferWidth: 1,
+    drawingBufferHeight: 1,
+    isContextLost: () => false,
+    clearColor() {},
+    bindFramebuffer() {},
+    viewport(x, y, w, h) { viewports.push([x, y, w, h]); },
+    depthMask() {},
+    clear() {},
+    blitFramebuffer(...args) { blits.push(args); },
+    readPixels(x, y, w, h, fmt, type, out) {
+      out.fill(0);
+      // En GL (y=0 es fila inferior), ponemos rojo=255 en pasa 0, rojo=0 en pasa 1
+      out[0] = passRead === 0 ? 255 : 0;
+      out[3] = 255;
+      passRead++;
+    },
+  };
+  backend.gl = gl;
+  backend.res = {
+    getCaptureBuffers: (w, h) => ({
+      w,
+      h,
+      samples: 4,
+      msaaFbo: { id: 'msaa' },
+      resolveFbo: { id: 'resolve' },
+      renderFbo: { id: 'msaa' },
+      accumFbo: null,
+    }),
+    disposeCaptureBuffers: () => { disposedCaps++; },
+  };
+
+  assert.equal(backend.beginOffscreenCapture(2, 2, { supersample: 2, offscreenMsaa: true }), true);
+
+  backend.beginSsaaPass(0, 2);
+  backend.beginMainPass([0, 0, 0], null);
+  backend.endMainPass();
+
+  backend.beginSsaaPass(1, 2);
+  backend.beginMainPass([0, 0, 0], null);
+  backend.endMainPass();
+
+  assert.equal(blits.length, 2, 'Cada pasada debe resolver MSAA -> resolveFbo');
+  assert.deepEqual(viewports, [[0, 0, 2, 2], [0, 0, 2, 2]]);
+
+  let putData = null;
+  const outCanvas = {
+    width: 0,
+    height: 0,
+    getContext: () => ({
+      createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+      putImageData: (img) => { putData = img.data; },
+    }),
+  };
+  backend.copyCanvasTo2D(outCanvas, 2, 2, { opaque: true });
+  assert.ok(putData);
+  // GL row 0 debe terminar en la fila inferior de Canvas 2D (y=1 -> índice 2*4 = 8)
+  assert.equal(putData[0], 0);
+  // Promedio lineal de sRGB 1.0 y 0.0 -> 0.5 lineal -> ~188 sRGB (no ~128 en gamma)
+  assert.ok(putData[8] >= 184 && putData[8] <= 191, `Esperado promedio lineal ~188 sRGB, recibido ${putData[8]}`);
+  assert.equal(putData[11], 255);
+
+  backend.endOffscreenCapture();
+  assert.equal(disposedCaps, 1);
+});
+
+test('Shaders de cielo nocturno SKY_FRAG y SKY_WGSL usan estrellas circulares centradas dentro de la celda', async () => {
+  const { SKY_FRAG } = await import('../src/shaders/GLSL/builtin.js');
+  const { SKY_WGSL } = await import('../src/shaders/WGSL/builtin.js');
+
+  for (const src of [SKY_FRAG, SKY_WGSL]) {
+    assert.match(src, /center\s*=.*0\.25.*0\.5\s*\*\s*rnd/);
+    assert.match(src, /length\s*\(\s*f\s*-\s*center\s*\)/);
+    assert.match(src, /smoothstep\s*\(\s*0\.22\s*,\s*0\.02\s*,\s*dist\s*\)/);
+  }
+});

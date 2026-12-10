@@ -40,6 +40,7 @@ export class VideoRecorder extends EventEmitter {
     this._lastViewportCamera = this.viewportCamera;
     this.maxSize = opts.maxSize || 4096;
     this.neutralLighting = opts.neutralLighting;
+    this.detailMapsEnabled = opts.detailMapsEnabled;
     this.onBeforeCapture = typeof opts.onBeforeCapture === 'function' ? opts.onBeforeCapture : null;
     this.onAfterCapture = typeof opts.onAfterCapture === 'function' ? opts.onAfterCapture : null;
     this.hasAudio = Boolean(opts.hasAudio);
@@ -284,6 +285,7 @@ export class VideoRecorder extends EventEmitter {
           maxSize: this.maxSize,
           opaque: true,
           ...(this.neutralLighting !== undefined ? { neutralLighting: this.neutralLighting } : {}),
+          ...(this.detailMapsEnabled !== undefined ? { detailMapsEnabled: this.detailMapsEnabled } : {}),
           ...(this.onBeforeCapture ? { onBeforeCapture: this.onBeforeCapture } : {}),
           ...(this.onAfterCapture ? { onAfterCapture: this.onAfterCapture } : {}),
           onFrameReady: (srcCanvas) => {
@@ -330,6 +332,7 @@ export class VideoRecorder extends EventEmitter {
       maxSize: this.maxSize,
       opaque: true,
       ...(this.neutralLighting !== undefined ? { neutralLighting: this.neutralLighting } : {}),
+      ...(this.detailMapsEnabled !== undefined ? { detailMapsEnabled: this.detailMapsEnabled } : {}),
       ...(this.onBeforeCapture ? { onBeforeCapture: this.onBeforeCapture } : {}),
       ...(this.onAfterCapture ? { onAfterCapture: this.onAfterCapture } : {}),
     });
@@ -444,6 +447,7 @@ export class VideoRecorder extends EventEmitter {
         time: opts.time,
         opaque: true,
         ...(this.neutralLighting !== undefined ? { neutralLighting: this.neutralLighting } : {}),
+        ...(this.detailMapsEnabled !== undefined ? { detailMapsEnabled: this.detailMapsEnabled } : {}),
         ...(this.onBeforeCapture ? { onBeforeCapture: this.onBeforeCapture } : {}),
         ...(this.onAfterCapture ? { onAfterCapture: this.onAfterCapture } : {}),
         onFrameReady: (srcCanvas) => {
@@ -490,6 +494,7 @@ export class VideoRecorder extends EventEmitter {
       time: opts.time,
       opaque: true,
       ...(this.neutralLighting !== undefined ? { neutralLighting: this.neutralLighting } : {}),
+      ...(this.detailMapsEnabled !== undefined ? { detailMapsEnabled: this.detailMapsEnabled } : {}),
       ...(this.onBeforeCapture ? { onBeforeCapture: this.onBeforeCapture } : {}),
       ...(this.onAfterCapture ? { onAfterCapture: this.onAfterCapture } : {}),
     });
@@ -597,6 +602,7 @@ export class VideoRecorder extends EventEmitter {
       time: opts.time,
       opaque: true,
       ...(this.neutralLighting !== undefined ? { neutralLighting: this.neutralLighting } : {}),
+      ...(this.detailMapsEnabled !== undefined ? { detailMapsEnabled: this.detailMapsEnabled } : {}),
       ...(this.onBeforeCapture ? { onBeforeCapture: this.onBeforeCapture } : {}),
       ...(this.onAfterCapture ? { onAfterCapture: this.onAfterCapture } : {}),
       onFrameReady: useGpuReadback

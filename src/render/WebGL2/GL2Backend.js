@@ -6,6 +6,57 @@ import { SHADOW_VERT, SHADOW_FRAG, SKY_VERT, SKY_FRAG } from '../../shaders/GLSL
 
 const PROG_SLOT_COUNT = 256;
 const s2l = (v) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
+const l2s = (v) => {
+  const c = Math.max(0, Math.min(1, v));
+  return c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(Math.max(c, 1e-5), 1 / 2.4) - 0.055;
+};
+
+const SRGB8_TO_LIN = new Float32Array(256);
+for (let i = 0; i < 256; i++) SRGB8_TO_LIN[i] = s2l(i / 255);
+
+const LIN_TO_SRGB8 = new Uint8Array(4096);
+for (let i = 0; i < 4096; i++) LIN_TO_SRGB8[i] = Math.max(0, Math.min(255, Math.round(l2s(i / 4095) * 255)));
+
+const SSAA_QUAD_VERT = `#version 300 es
+precision highp float;
+void main() {
+  vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+}
+`;
+
+const SSAA_ACCUM_FRAG = `#version 300 es
+precision highp float;
+uniform sampler2D uTex;
+uniform float uWeight;
+uniform float uIsSrgb;
+out vec4 fragColor;
+vec3 srgbToLin(vec3 c) {
+  c = clamp(c, 0.0, 1.0);
+  return mix(c / 12.92, pow(max((c + 0.055) / 1.055, vec3(0.0)), vec3(2.4)), step(0.04045, c));
+}
+void main() {
+  vec4 c = texelFetch(uTex, ivec2(gl_FragCoord.xy), 0);
+  vec3 rgb = uIsSrgb > 0.5 ? srgbToLin(c.rgb) : clamp(c.rgb, 0.0, 1.0);
+  fragColor = vec4(rgb * uWeight, c.a * uWeight);
+}
+`;
+
+const SSAA_RESOLVE_FRAG = `#version 300 es
+precision highp float;
+uniform sampler2D uAccum;
+uniform float uIsSrgb;
+out vec4 fragColor;
+vec3 linToSrgb(vec3 c) {
+  c = clamp(c, 0.0, 1.0);
+  return mix(c * 12.92, 1.055 * pow(max(c, vec3(1e-5)), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
+}
+void main() {
+  vec4 c = texelFetch(uAccum, ivec2(gl_FragCoord.xy), 0);
+  vec3 rgb = uIsSrgb > 0.5 ? linToSrgb(c.rgb) : clamp(c.rgb, 0.0, 1.0);
+  fragColor = vec4(rgb, clamp(c.a, 0.0, 1.0));
+}
+`;
 
 export class GL2Backend {
   constructor(renderer, opts = {}) {
@@ -23,10 +74,16 @@ export class GL2Backend {
     this.gl = gl;
     this.res = new GL2Resources(this);
     this.outline = new GL2Outline();
+    this.supportsNativeSsaa = true;
+    this._antialias = aa;
     this._programs = new Map();
     this._shadowProgs = new Map();
     this._skyProgs = new Map();
     this._skyVao = null;
+    this._ssaaAccumProg = null;
+    this._ssaaResolveProg = null;
+    this._glCapture = null;
+    this._activeRt = null;
     this._nm = new Float32Array(9);
     this._scratch = new Float32Array(16 * 256);
 
@@ -56,6 +113,9 @@ export class GL2Backend {
     this._shadowProgs = new Map();
     this._skyProgs = new Map();
     this._skyVao = gl.createVertexArray();
+    this._ssaaAccumProg = null;
+    this._ssaaResolveProg = null;
+    this._glCapture = null;
     this.res.reset();
     this._aniso = gl.getExtension('EXT_texture_filter_anisotropic');
     this.renderer._epoch++;
@@ -228,10 +288,52 @@ export class GL2Backend {
     return { texture: sm.texture, matrix: lightVP, size: sm.size };
   }
 
+  beginOffscreenCapture(w, h, opts = {}) {
+    if (this.isContextLost()) return false;
+    const ssaaCount = Math.max(1, Math.min(16, Math.round(opts?.supersample || 1)));
+    const isLargeMobile = Boolean(this.renderer.isMobile) && (w * h > 3_700_000);
+    const wantSamples = (this._antialias === false || (ssaaCount >= 4 && isLargeMobile)) ? 0 : 4;
+    const cap = this.res.getCaptureBuffers ? this.res.getCaptureBuffers(w, h, wantSamples, ssaaCount > 1) : null;
+    if (!cap) {
+      this._glCapture = null;
+      return false;
+    }
+    this._glCapture = {
+      w,
+      h,
+      cap,
+      ssaaCount,
+      passIdx: 0,
+      forceResolveRead: Boolean(opts?.forceResolveRead || opts?.offscreenMsaa),
+      blittedToDefault: false,
+      cpuAccum: (ssaaCount > 1 && !cap.accumFbo) ? new Float32Array(w * h * 4) : null,
+      cpuReadBuf: null,
+    };
+    return true;
+  }
+
+  beginSsaaPass(passIdx, count) {
+    if (this._glCapture) {
+      this._glCapture.passIdx = passIdx;
+      this._glCapture.ssaaCount = Math.max(1, Math.round(count || 1));
+    }
+  }
+
+  endOffscreenCapture() {
+    const gc = this._glCapture;
+    this._glCapture = null;
+    if (gc && (gc.ssaaCount > 1 || (gc.w * gc.h > 2048 * 2048))) {
+      if (this.res && typeof this.res.disposeCaptureBuffers === 'function') {
+        this.res.disposeCaptureBuffers();
+      }
+    }
+  }
+
   beginMainPass(clearRGB, rt) {
     const gl = this.gl, r = this.renderer;
     this._lastMat = null;
     this._lastMatProg = null;
+    this._activeRt = rt || null;
     const lin = !!rt && r._colorSpace === 'srgb';
     gl.clearColor(
       lin ? s2l(clearRGB[0]) : clearRGB[0],
@@ -243,6 +345,10 @@ export class GL2Backend {
       const t = this.res.getTarget(rt);
       gl.bindFramebuffer(gl.FRAMEBUFFER, t.fbo);
       gl.viewport(0, 0, t.w, t.h);
+    } else if (this._glCapture && this._glCapture.cap) {
+      const cap = this._glCapture.cap;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, cap.renderFbo);
+      gl.viewport(0, 0, cap.w, cap.h);
     } else {
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.viewport(0, 0, gl.drawingBufferWidth || r.domElement.width, gl.drawingBufferHeight || r.domElement.height);
@@ -302,6 +408,104 @@ export class GL2Backend {
   endMainPass() {
     this._lastMat = null;
     this._lastMatProg = null;
+    const gc = this._glCapture;
+    if (this._activeRt || !gc || !gc.cap) return;
+
+    const gl = this.gl, cap = gc.cap, r = this.renderer;
+    const w = cap.w, h = cap.h;
+    const isSrgb = r._colorSpace === 'srgb';
+    gc.blittedToDefault = false;
+
+    if (cap.msaaFbo && cap.samples > 1) {
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, cap.msaaFbo);
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, cap.resolveFbo);
+      gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    }
+
+    if (gc.ssaaCount > 1) {
+      if (cap.accumFbo) {
+        if (!this._ssaaAccumProg) {
+          this._ssaaAccumProg = new Program(gl, SSAA_QUAD_VERT, SSAA_ACCUM_FRAG);
+        }
+        const ap = this._ssaaAccumProg;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, cap.accumFbo);
+        gl.viewport(0, 0, w, h);
+        gl.disable(gl.SCISSOR_TEST);
+        gl.disable(gl.DEPTH_TEST);
+        gl.depthMask(false);
+        gl.disable(gl.CULL_FACE);
+        if (gc.passIdx === 0) {
+          gl.disable(gl.BLEND);
+          gl.clearColor(0, 0, 0, 0);
+          gl.clear(gl.COLOR_BUFFER_BIT);
+        }
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.ONE, gl.ONE);
+        gl.useProgram(ap.program);
+        this.res.bindTex2D(0, cap.resolveTex);
+        if (ap.byName.uTex) gl.uniform1i(ap.byName.uTex.loc, 0);
+        if (ap.byName.uWeight) gl.uniform1f(ap.byName.uWeight.loc, 1 / gc.ssaaCount);
+        if (ap.byName.uIsSrgb) gl.uniform1f(ap.byName.uIsSrgb.loc, isSrgb ? 1.0 : 0.0);
+        this.res.bindVAO(this._skyVao);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+        if (gc.passIdx >= gc.ssaaCount - 1) {
+          if (!this._ssaaResolveProg) {
+            this._ssaaResolveProg = new Program(gl, SSAA_QUAD_VERT, SSAA_RESOLVE_FRAG);
+          }
+          const rp = this._ssaaResolveProg;
+          gl.disable(gl.BLEND);
+          gl.bindFramebuffer(gl.FRAMEBUFFER, cap.resolveFbo);
+          gl.viewport(0, 0, w, h);
+          gl.useProgram(rp.program);
+          this.res.bindTex2D(0, cap.accumTex);
+          if (rp.byName.uAccum) gl.uniform1i(rp.byName.uAccum.loc, 0);
+          if (rp.byName.uIsSrgb) gl.uniform1f(rp.byName.uIsSrgb.loc, isSrgb ? 1.0 : 0.0);
+          gl.drawArrays(gl.TRIANGLES, 0, 3);
+        }
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.disable(gl.BLEND);
+        gl.enable(gl.DEPTH_TEST);
+        gl.depthMask(true);
+        gl.enable(gl.CULL_FACE);
+        gl.cullFace(gl.BACK);
+        this.resetState();
+      } else if (gc.cpuAccum) {
+        const pxLen = w * h * 4;
+        if (!gc.cpuReadBuf || gc.cpuReadBuf.length !== pxLen) {
+          gc.cpuReadBuf = new Uint8Array(pxLen);
+        }
+        gl.bindFramebuffer(gl.FRAMEBUFFER, cap.resolveFbo);
+        gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, gc.cpuReadBuf);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        const src = gc.cpuReadBuf;
+        const acc = gc.cpuAccum;
+        if (isSrgb) {
+          for (let i = 0; i < pxLen; i += 4) {
+            acc[i] += SRGB8_TO_LIN[src[i]];
+            acc[i + 1] += SRGB8_TO_LIN[src[i + 1]];
+            acc[i + 2] += SRGB8_TO_LIN[src[i + 2]];
+            acc[i + 3] += src[i + 3];
+          }
+        } else {
+          for (let i = 0; i < pxLen; i += 4) {
+            acc[i] += src[i] / 255;
+            acc[i + 1] += src[i + 1] / 255;
+            acc[i + 2] += src[i + 2] / 255;
+            acc[i + 3] += src[i + 3];
+          }
+        }
+      }
+      return;
+    }
+
+    if (!gc.forceResolveRead && gl.drawingBufferWidth === w && gl.drawingBufferHeight === h) {
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, cap.resolveFbo);
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+      gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+      gc.blittedToDefault = true;
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
 
   _uploadSamplers(p, obj) {
@@ -560,8 +764,6 @@ export class GL2Backend {
   }
 
   copyCanvasTo2D(outCanvas, w, h, opts = {}) {
-    const dw = this.gl.drawingBufferWidth || this.renderer.domElement.width || w;
-    const dh = this.gl.drawingBufferHeight || this.renderer.domElement.height || h;
     if (outCanvas.width !== w) outCanvas.width = w;
     if (outCanvas.height !== h) outCanvas.height = h;
     const opaque = opts.opaque !== false && !this._alpha;
@@ -569,11 +771,78 @@ export class GL2Backend {
       outCanvas.getContext('2d', opaque ? { alpha: false } : undefined) ||
       outCanvas.getContext('2d')
     ));
-    if (ctx) {
-      if (this.gl && typeof this.gl.flush === 'function') this.gl.flush();
-      if (!opaque) ctx.clearRect(0, 0, w, h);
-      ctx.drawImage(this.renderer.domElement, 0, 0, dw, dh, 0, 0, w, h);
+    if (!ctx) return;
+
+    const gl = this.gl;
+    const gc = this._glCapture;
+    if (gc && gc.cap && (gc.cpuAccum || !gc.blittedToDefault)) {
+      const cw = gc.w, ch = gc.h;
+      const imgData = ctx.createImageData(cw, ch);
+      const dst = imgData.data;
+      const isSrgb = this.renderer._colorSpace === 'srgb';
+
+      if (gc.cpuAccum && gc.ssaaCount > 1) {
+        const acc = gc.cpuAccum;
+        const inv = 1 / gc.ssaaCount;
+        for (let y = 0; y < ch; y++) {
+          const srcRow = (ch - 1 - y) * cw * 4;
+          const dstRow = y * cw * 4;
+          for (let x = 0; x < cw; x++) {
+            const si = srcRow + x * 4;
+            const di = dstRow + x * 4;
+            if (isSrgb) {
+              dst[di] = LIN_TO_SRGB8[Math.max(0, Math.min(4095, Math.round(acc[si] * inv * 4095)))];
+              dst[di + 1] = LIN_TO_SRGB8[Math.max(0, Math.min(4095, Math.round(acc[si + 1] * inv * 4095)))];
+              dst[di + 2] = LIN_TO_SRGB8[Math.max(0, Math.min(4095, Math.round(acc[si + 2] * inv * 4095)))];
+            } else {
+              dst[di] = Math.max(0, Math.min(255, Math.round(acc[si] * inv * 255)));
+              dst[di + 1] = Math.max(0, Math.min(255, Math.round(acc[si + 1] * inv * 255)));
+              dst[di + 2] = Math.max(0, Math.min(255, Math.round(acc[si + 2] * inv * 255)));
+            }
+            dst[di + 3] = opaque ? 255 : Math.max(0, Math.min(255, Math.round(acc[si + 3] * inv)));
+          }
+        }
+      } else {
+        const pxLen = cw * ch * 4;
+        if (!gc.cpuReadBuf || gc.cpuReadBuf.length !== pxLen) {
+          gc.cpuReadBuf = new Uint8Array(pxLen);
+        }
+        gl.bindFramebuffer(gl.FRAMEBUFFER, gc.cap.resolveFbo);
+        gl.readPixels(0, 0, cw, ch, gl.RGBA, gl.UNSIGNED_BYTE, gc.cpuReadBuf);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        const src = gc.cpuReadBuf;
+        const rowBytes = cw * 4;
+        for (let y = 0; y < ch; y++) {
+          const srcOff = (ch - 1 - y) * rowBytes;
+          const dstOff = y * rowBytes;
+          dst.set(src.subarray(srcOff, srcOff + rowBytes), dstOff);
+          if (opaque) {
+            for (let x = 3; x < rowBytes; x += 4) dst[dstOff + x] = 255;
+          }
+        }
+      }
+
+      if (cw === w && ch === h) {
+        ctx.putImageData(imgData, 0, 0);
+      } else if (typeof document !== 'undefined') {
+        const tmp = document.createElement('canvas');
+        tmp.width = cw;
+        tmp.height = ch;
+        const tCtx = tmp.getContext('2d');
+        if (tCtx) {
+          tCtx.putImageData(imgData, 0, 0);
+          if (!opaque) ctx.clearRect(0, 0, w, h);
+          ctx.drawImage(tmp, 0, 0, cw, ch, 0, 0, w, h);
+        }
+      }
+      return;
     }
+
+    const dw = gl.drawingBufferWidth || this.renderer.domElement.width || w;
+    const dh = gl.drawingBufferHeight || this.renderer.domElement.height || h;
+    if (gl && typeof gl.flush === 'function') gl.flush();
+    if (!opaque) ctx.clearRect(0, 0, w, h);
+    ctx.drawImage(this.renderer.domElement, 0, 0, dw, dh, 0, 0, w, h);
   }
 
   async waitForGpu(timeoutMs = 250) {
@@ -601,12 +870,15 @@ export class GL2Backend {
       if (this._onLost) cv.removeEventListener('webglcontextlost', this._onLost);
       if (this._onRestored) cv.removeEventListener('webglcontextrestored', this._onRestored);
     }
+    this._glCapture = null;
     for (const p of this._programs.values()) gl.deleteProgram(p.program);
     this._programs.clear();
     for (const p of this._shadowProgs.values()) gl.deleteProgram(p.program);
     this._shadowProgs.clear();
     for (const p of this._skyProgs.values()) gl.deleteProgram(p.program);
     this._skyProgs.clear();
+    if (this._ssaaAccumProg) { gl.deleteProgram(this._ssaaAccumProg.program); this._ssaaAccumProg = null; }
+    if (this._ssaaResolveProg) { gl.deleteProgram(this._ssaaResolveProg.program); this._ssaaResolveProg = null; }
     if (this._skyVao) { gl.deleteVertexArray(this._skyVao); this._skyVao = null; }
     if (this.outline && typeof this.outline.dispose === 'function') this.outline.dispose(this);
     this.res.disposeAll();

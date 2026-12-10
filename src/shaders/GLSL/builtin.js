@@ -660,10 +660,20 @@ void main() {
     vec3 raw = textureLod(uEnvMap, vec2(u, v), 0.0).rgb * max(uSkyGain, 1.0);
     col = raw / (vec3(1.0) + raw * 0.32);
     if (uSkyNight > 0.5 && dir.y > 0.03) {
-      vec3 cell = floor(dir * 260.0);
-      float h = fract(sin(dot(cell, vec3(127.1, 311.7, 74.7))) * 43758.5453);
-      float star = smoothstep(0.9965, 0.9997, h) * smoothstep(0.03, 0.25, dir.y);
-      col += vec3(0.24, 0.28, 0.38) * star;
+      vec3 sp = dir * 220.0;
+      vec3 cell = floor(sp);
+      vec3 f = fract(sp);
+      vec3 rnd = fract(sin(vec3(
+        dot(cell, vec3(127.1, 311.7, 74.7)),
+        dot(cell, vec3(269.5, 183.3, 246.1)),
+        dot(cell, vec3(113.5, 271.9, 124.6))
+      )) * 43758.5453);
+      float prob = smoothstep(0.991, 0.9994, rnd.x);
+      vec3 center = 0.25 + 0.5 * rnd;
+      float dist = length(f - center);
+      float point = smoothstep(0.22, 0.02, dist);
+      float star = prob * point * smoothstep(0.03, 0.25, dir.y);
+      col += vec3(0.28, 0.32, 0.42) * star;
     }
   } else {
     float dy = dir.y;

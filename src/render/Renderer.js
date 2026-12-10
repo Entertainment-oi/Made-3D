@@ -17,6 +17,48 @@ import {
   disposeRenderObject,
 } from './rendererHelpers.js';
 
+const _RGSS_4 = [
+  [-0.125, -0.375],
+  [0.375, -0.125],
+  [-0.375, 0.125],
+  [0.125, 0.375],
+];
+
+function _halton(index, base) {
+  let result = 0;
+  let f = 1 / base;
+  let i = index;
+  while (i > 0) {
+    result += f * (i % base);
+    i = Math.floor(i / base);
+    f /= base;
+  }
+  return result;
+}
+
+export function getSsaaJitterSamples(count) {
+  const n = Math.max(1, Math.min(16, Math.round(count || 1)));
+  if (n <= 1) return [[0, 0]];
+  if (n === 4) return _RGSS_4;
+  const pts = new Array(n);
+  let sx = 0;
+  let sy = 0;
+  for (let i = 0; i < n; i++) {
+    const x = _halton(i + 1, 2) - 0.5;
+    const y = _halton(i + 1, 3) - 0.5;
+    pts[i] = [x, y];
+    sx += x;
+    sy += y;
+  }
+  const mx = sx / n;
+  const my = sy / n;
+  for (let i = 0; i < n; i++) {
+    pts[i][0] -= mx;
+    pts[i][1] -= my;
+  }
+  return pts;
+}
+
 export class Renderer {
   /**
    * opts: { canvas, backend: 'webgl2'|'webgpu'|'auto', quality: 'auto'|'high'|'medium'|'low',
@@ -522,6 +564,7 @@ export class Renderer {
           this._shadowLight,
           isPointShadow ? prevShadow.lightVPs : prevShadow.lightVP
         );
+        if (sm) prevShadow.frame = this._frame;
       } else {
         const lightVP = this._lightMatrix(this._shadowLight);
         sm = this.backend.renderShadowMap(this._shadowLight, this._casters, lightVP);
@@ -844,8 +887,13 @@ export class Renderer {
     const prevLast = this._last;
     const prevAspect = camera.aspect;
     const prevLeft = camera.left, prevRight = camera.right, prevTop = camera.top, prevBottom = camera.bottom;
+    const prevProj = camera.projectionMatrix ? new Float32Array(camera.projectionMatrix.elements) : null;
     const hasNeutralOverride = opts.neutralLighting !== undefined;
     const prevNeutralLighting = this.neutralLighting;
+    const hasDetailOverride = opts.detailMapsEnabled !== undefined;
+    const prevDetailMaps = this.detailMapsEnabled;
+    const hasShadowScaleOverride = opts.shadowScale !== undefined;
+    const prevShadowScale = this.shadowScale;
 
     const out = opts.targetCanvas || (typeof document !== 'undefined' ? document.createElement('canvas') : null);
     if (!out) return null;
@@ -880,10 +928,20 @@ export class Renderer {
       if (hasNeutralOverride) {
         this.neutralLighting = Boolean(opts.neutralLighting);
       }
+      if (hasDetailOverride) {
+        this.detailMapsEnabled = Boolean(opts.detailMapsEnabled);
+      }
+      if (hasShadowScaleOverride) {
+        this.shadowScale = Math.max(0.25, Number(opts.shadowScale) || 1);
+      }
       if (typeof opts.onBeforeCapture === 'function') {
         const res = opts.onBeforeCapture(scene, camera);
         if (typeof res === 'function') restoreCapture = res;
       }
+
+      const wantSsaa = Math.max(1, Math.min(16, Math.round(opts.supersample || 1)));
+      const ssaaCapable = Boolean(this.backend && this.backend.supportsNativeSsaa && typeof this.backend.beginOffscreenCapture === 'function');
+      const requestedSsaa = ssaaCapable ? wantSsaa : 1;
 
       if (
         this.backend &&
@@ -892,11 +950,30 @@ export class Renderer {
       ) {
         usedOffscreen = this.backend.beginOffscreenCapture(w, h, {
           pixelReadback: Boolean(opts.pixelReadback),
+          supersample: requestedSsaa,
+          offscreenMsaa: Boolean(opts.offscreenMsaa),
         });
       }
       if (!usedOffscreen) {
         if (this.domElement.width !== w) this.domElement.width = w;
         if (this.domElement.height !== h) this.domElement.height = h;
+        const gl = this.backend && this.backend.gl;
+        const dbMismatch = Boolean(
+          gl &&
+          ((gl.drawingBufferWidth && gl.drawingBufferWidth !== w) ||
+            (gl.drawingBufferHeight && gl.drawingBufferHeight !== h))
+        );
+        if (
+          this.backend &&
+          typeof this.backend.beginOffscreenCapture === 'function' &&
+          (requestedSsaa > 1 || opts.offscreenMsaa || dbMismatch)
+        ) {
+          usedOffscreen = this.backend.beginOffscreenCapture(w, h, {
+            supersample: requestedSsaa,
+            offscreenMsaa: Boolean(opts.offscreenMsaa),
+            forceResolveRead: Boolean(opts.offscreenMsaa || requestedSsaa > 1 || dbMismatch),
+          });
+        }
       }
 
       if (camera.fov !== undefined) {
@@ -911,7 +988,44 @@ export class Renderer {
         if (camera.updateProjection) camera.updateProjection();
       }
 
-      this.render(scene, camera, { skipAdapt: true, time: opts.time });
+      const baseProj = camera.projectionMatrix ? new Float32Array(camera.projectionMatrix.elements) : null;
+      const effectiveSsaa = (usedOffscreen && requestedSsaa > 1 && typeof this.backend?.beginSsaaPass === 'function')
+        ? requestedSsaa
+        : 1;
+      const jitters = getSsaaJitterSamples(effectiveSsaa);
+      const captureTime = typeof opts.time === 'number' && Number.isFinite(opts.time)
+        ? opts.time
+        : (performance.now() - this._t0) / 1000;
+
+      for (let p = 0; p < effectiveSsaa; p++) {
+        if (effectiveSsaa > 1) {
+          this.backend.beginSsaaPass(p, effectiveSsaa);
+        }
+        if (baseProj && camera.projectionMatrix) {
+          camera.projectionMatrix.elements.set(baseProj);
+          const [jx, jy] = jitters[p];
+          if (effectiveSsaa > 1 && (jx !== 0 || jy !== 0)) {
+            const pe = camera.projectionMatrix.elements;
+            const ox = (2 * jx) / w;
+            const oy = (2 * jy) / h;
+            pe[0] += ox * pe[3];
+            pe[4] += ox * pe[7];
+            pe[8] += ox * pe[11];
+            pe[12] += ox * pe[15];
+            pe[1] += oy * pe[3];
+            pe[5] += oy * pe[7];
+            pe[9] += oy * pe[11];
+            pe[13] += oy * pe[15];
+          }
+        }
+        this.render(scene, camera, {
+          skipAdapt: true,
+          time: captureTime,
+          ...(hasDetailOverride ? { detailMapsEnabled: opts.detailMapsEnabled } : {}),
+          reuseShadowMap: p > 0,
+        });
+      }
+
       if (usedOffscreen && opts.pixelReadback) {
         return out;
       }
@@ -933,6 +1047,12 @@ export class Renderer {
       }
       if (hasNeutralOverride) {
         this.neutralLighting = prevNeutralLighting;
+      }
+      if (hasDetailOverride) {
+        this.detailMapsEnabled = prevDetailMaps;
+      }
+      if (hasShadowScaleOverride) {
+        this.shadowScale = prevShadowScale;
       }
       if (usedOffscreen && typeof this.backend.endOffscreenCapture === 'function') {
         this.backend.endOffscreenCapture();
@@ -956,6 +1076,9 @@ export class Renderer {
         camera.bottom = prevBottom;
         if (camera.updateProjection) camera.updateProjection();
       }
+      if (prevProj && camera.projectionMatrix) {
+        camera.projectionMatrix.elements.set(prevProj);
+      }
       this._rt = prevRt;
       this.adaptive = prevAdaptive;
       this.pixelRatio = prevPR;
@@ -975,10 +1098,20 @@ export class Renderer {
   }
 
   captureBlob(scene, camera, width = 1920, height = 1080, opts = {}) {
-    const cv = this.renderToCanvas(scene, camera, width, height, opts);
+    const rw = Math.round(Number(width) || 1920);
+    const rh = Math.round(Number(height) || 1080);
+    const isHiRes = rw >= 2560 || rh >= 1440;
+    const capOpts = {
+      ...opts,
+      detailMapsEnabled: opts.detailMapsEnabled !== undefined ? opts.detailMapsEnabled : true,
+      shadowScale: opts.shadowScale !== undefined ? opts.shadowScale : Math.max(this.shadowScale || 1, isHiRes ? 2 : 1.5),
+      supersample: opts.supersample !== undefined ? opts.supersample : (isHiRes ? 8 : 4),
+      offscreenMsaa: opts.offscreenMsaa !== undefined ? opts.offscreenMsaa : true,
+    };
+    const cv = this.renderToCanvas(scene, camera, width, height, capOpts);
     if (!cv) return Promise.resolve(null);
-    const mime = opts.mimeType || 'image/png';
-    const quality = opts.quality ?? 0.95;
+    const mime = capOpts.mimeType || 'image/png';
+    const quality = capOpts.quality ?? 0.95;
     return new Promise((resolve) => {
       if (cv.toBlob) cv.toBlob((blob) => resolve(blob), mime, quality);
       else resolve(null);

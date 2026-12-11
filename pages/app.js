@@ -101,6 +101,7 @@ import { initZoomGuard } from '../editor/ui/zoomGuard.js';
 import { ensureInitialStoragePrompt } from '../editor/ui/storagePrompt.js';
 import { initStudioTutorials } from '../editor/ui/tutorial.js';
 import { closeAllPopovers, syncAppModeUI } from '../editor/ui/popovers.js';
+import { bindMyThingsUI } from '../editor/ui/myThingsUI.js';
 import {
   applyLayoutConfigToDom,
   readLayoutConfig,
@@ -532,6 +533,7 @@ if (await initEngine()) {
   applyStudioPreferencesToUI(readStudioPreferences());
   bindUI();
   bindAnimationUI();
+  bindMyThingsUI();
   await initStudioProject({ preload: _preload });
   if (_preload) {
     if (viewport.renderer && viewport.scene && viewport.camera) {

@@ -297,6 +297,10 @@ html.is-mobile-landscape-90 .top-popover.popover-mode .menu-stack {
   flex-shrink: 0;
 }
 
+.popover-tabs.popover-tabs-3 {
+  grid-template-columns: repeat(3, 1fr);
+}
+
 .subtab-btn {
   height: 30px;
   border-radius: 8px;
@@ -1017,8 +1021,18 @@ input[type="range"]:disabled {
   background: rgba(251, 191, 36, 0.065);
 }
 
+.object-item.is-drag-primed {
+  transform: scale(1.02);
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.36);
+}
+
 .object-item.is-dragging {
-  opacity: 0.42;
+  opacity: 0.34;
+  border-style: dashed;
+  border-color: var(--accent-border);
+  background: rgba(255, 255, 255, 0.02);
 }
 
 .object-item.is-drop-target {
@@ -1386,3 +1400,390 @@ input[type="range"]:disabled {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ============================================================
+   VISUAL LIFT & DRAG GHOST + ESCENA "MIS COSAS" DROP TARGETS
+   ============================================================ */
+.top-menu-btn.is-scene-drop-ready {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.top-menu-btn.is-scene-drop-hover {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-contrast);
+  transform: scale(1.05);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.42);
+}
+
+.scene-save-drop-zone {
+  position: fixed;
+  top: calc(var(--topbar-h) + var(--safe-bar-top) + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 62;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  max-width: calc(var(--app-vw) - 24px - var(--safe-left) - var(--safe-right));
+  border-radius: 12px;
+  border: 1.5px dashed var(--accent-border);
+  background: var(--panel);
+  color: var(--accent-ink);
+  font-size: 12px;
+  font-weight: 500;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.48);
+  backdrop-filter: blur(12px);
+  transition: transform 140ms var(--ease-out), background 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.scene-save-drop-zone[hidden] {
+  display: none !important;
+}
+
+.scene-save-drop-zone.is-drop-target {
+  transform: translateX(-50%) scale(1.04);
+  border-style: solid;
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+
+.scene-save-drop-icon {
+  font-size: 14px;
+  line-height: 1;
+}
+
+.m3d-drag-ghost {
+  position: fixed;
+  z-index: 95;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px 10px;
+  border-radius: 11px;
+  background: var(--panel-solid);
+  border: 1.5px solid var(--accent-border);
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.35);
+  transform: scale(0.98) translateY(0);
+  opacity: 0.92;
+  transition: transform 130ms var(--ease-out), box-shadow 130ms ease, border-color 130ms ease, opacity 130ms ease;
+  will-change: left, top, transform;
+}
+
+.m3d-drag-ghost.is-lifted {
+  transform: scale(1.045) translateY(-5px) rotate(-1deg);
+  box-shadow: 0 20px 38px rgba(0, 0, 0, 0.56);
+  border-color: var(--accent);
+  opacity: 0.98;
+}
+
+.m3d-drag-ghost.is-over-scene {
+  transform: scale(1.06) translateY(-6px) rotate(0deg);
+  box-shadow: 0 22px 44px rgba(0, 0, 0, 0.62), 0 0 0 2px var(--accent);
+}
+
+.m3d-drag-ghost-body {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.m3d-drag-ghost-thumb {
+  width: 34px;
+  height: 34px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  flex-shrink: 0;
+  object-fit: cover;
+}
+
+.m3d-drag-ghost-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex-shrink: 0;
+}
+
+.m3d-drag-ghost-dot.is-kind-folder {
+  width: 14px;
+  height: 11px;
+  border-radius: 3px;
+  background: #fbbf24;
+}
+
+.m3d-drag-ghost-dot.is-kind-bone {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  transform: rotate(45deg);
+  background: #a78bfa;
+}
+
+.m3d-drag-ghost-dot.is-kind-light {
+  background: #fde047;
+}
+
+.m3d-drag-ghost-dot.is-kind-camera {
+  background: #38bdf8;
+}
+
+.m3d-drag-ghost-dot.is-kind-particles {
+  background: #fb923c;
+}
+
+.m3d-drag-ghost-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.m3d-drag-ghost-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.m3d-drag-ghost-sub {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.m3d-drag-ghost-badge {
+  align-self: flex-start;
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 10.5px;
+  font-weight: 700;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  color: var(--accent-ink);
+}
+
+.m3d-drag-ghost-badge[data-tone="scene"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-contrast);
+}
+
+.m3d-drag-ghost-badge[hidden] {
+  display: none !important;
+}
+
+/* ============================================================
+   MIS COSAS (ESCENA)
+   ============================================================ */
+.mythings-drop-hint {
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px dashed var(--border-strong);
+  background: rgba(255, 255, 255, 0.03);
+  font-size: 11px;
+  line-height: 1.38;
+  color: var(--text-dim);
+  text-align: center;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.mythings-drop-hint.is-scene-drop-ready {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.mythings-drop-hint.is-drop-target {
+  border-style: solid;
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+
+.mythings-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.mythings-empty {
+  grid-column: 1 / -1;
+  padding: 18px 10px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.mything-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.035);
+  transition: transform 130ms var(--ease-out), border-color 130ms ease, background 130ms ease;
+}
+
+.mything-card:hover {
+  border-color: var(--accent-border);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.mything-card.is-dragging {
+  opacity: 0.38;
+  border-style: dashed;
+}
+
+.mything-thumb-wrap {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  border-radius: 7px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: #12151e;
+  cursor: pointer;
+}
+
+.mything-thumb {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+}
+
+.mything-kind-chip {
+  position: absolute;
+  left: 5px;
+  bottom: 5px;
+  padding: 2px 5px;
+  border-radius: 5px;
+  background: rgba(12, 14, 20, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: var(--accent-ink);
+  font-size: 9.5px;
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.mything-name {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mything-summary {
+  font-size: 10px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mything-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.mything-actions .action-btn {
+  flex: 1;
+  min-height: 26px;
+  padding: 3px 6px;
+  font-size: 11px;
+}
+
+.mything-icon-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-dim);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  flex-shrink: 0;
+}
+
+.mything-icon-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text);
+}
+
+.mything-icon-btn.is-danger:hover {
+  background: rgba(239, 68, 68, 0.2);
+  border-color: rgba(239, 68, 68, 0.45);
+  color: #fca5a5;
+}
+
+/* Modal Guardar en Mis Cosas */
+.save-mything-card {
+  width: min(380px, calc(var(--app-vw) - 24px - var(--safe-left) - var(--safe-right)));
+}
+
+.save-mything-desc {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-dim);
+}
+
+.save-mything-preview-box {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.save-mything-preview-img {
+  width: 68px;
+  height: 68px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: #12151e;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.save-mything-meta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.save-mything-kind-badge {
+  align-self: flex-start;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  color: var(--accent-ink);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.save-mything-summary {
+  font-size: 11.5px;
+  color: var(--text-dim);
+}
+

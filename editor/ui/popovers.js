@@ -26,6 +26,7 @@ import { switchObjectSubtab } from './objectInspector.js';
 import { syncAllRanges } from './rangeControls.js';
 import { closeWebOverlays } from './webControls.js';
 import { renderObjectListIfDirty } from './outliner.js';
+import { renderMyThingsList } from './myThingsUI.js';
 import { markFilePickerOpen, setFileImportBusy } from './pwa.js';
 
 const POPOVER_IDS = ['menu-scene', 'menu-object', 'menu-mode', 'menu-settings', 'menu-outliner'];
@@ -74,6 +75,8 @@ export function openPopover(id, toggle = true) {
   target.hidden = false;
   if (id === 'menu-outliner') {
     renderObjectListIfDirty();
+  } else if (id === 'menu-scene') {
+    void renderMyThingsList();
   }
   syncAllRanges(target);
   viewport.openPopover = id;
@@ -194,15 +197,18 @@ export function bindPopoverNav() {
   dom.popoverBackdrop?.addEventListener('click', closeAllPopovers);
   dom.btnCloseOutliner?.addEventListener('click', closeAllPopovers);
 
-  // Menú Escena: Modelos / Malla (Primitivas / Agregar)
+  // Menú Escena: Modelos / Malla (Primitivas / Agregar) / Mis Cosas
   document.querySelectorAll('[data-scene-sec]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const sec = btn.dataset.sceneSec;
       document.querySelectorAll('[data-scene-sec]').forEach((b) => b.classList.toggle('is-active', b === btn));
       const secModelos = document.getElementById('scene-sec-modelos');
       const secMalla = document.getElementById('scene-sec-malla');
+      const secMyThings = document.getElementById('scene-sec-mythings');
       if (secModelos) secModelos.hidden = sec !== 'modelos';
       if (secMalla) secMalla.hidden = sec !== 'malla';
+      if (secMyThings) secMyThings.hidden = sec !== 'mis-cosas';
+      if (sec === 'mis-cosas') void renderMyThingsList();
     });
   });
 

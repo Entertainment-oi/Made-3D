@@ -1,4 +1,4 @@
-const CACHE_NAME = 'made3d-studio-static-v24';
+const CACHE_NAME = 'made3d-studio-static-v25';
 
 const CORE_PRECACHE_ASSETS = [
   './',
@@ -56,6 +56,7 @@ const CORE_PRECACHE_ASSETS = [
   './editor/media/videoSegments.js',
   './editor/meshMerge.js',
   './editor/meshSimplify.js',
+  './editor/myThingsStorage.js',
   './editor/paint/colorWheel.js',
   './editor/paint/exportMerge.js',
   './editor/paint/textureSpaces.js',
@@ -75,6 +76,7 @@ const CORE_PRECACHE_ASSETS = [
   './editor/rigController.js',
   './editor/scene/environment.js',
   './editor/scene/lighting.js',
+  './editor/scene/myThings.js',
   './editor/scene/objects.js',
   './editor/sceneActions.js',
   './editor/sculptController.js',
@@ -89,6 +91,7 @@ const CORE_PRECACHE_ASSETS = [
   './editor/shader/shaderLibrary.js',
   './editor/shaderController.js',
   './editor/store.js',
+  './editor/ui/dragVisual.js',
   './editor/ui/gizmoPanel.js',
   './editor/ui/inspector/lightCamera.js',
   './editor/ui/inspector/material.js',
@@ -98,6 +101,7 @@ const CORE_PRECACHE_ASSETS = [
   './editor/ui/layoutConfig.js',
   './editor/ui/layoutEditor.js',
   './editor/ui/mobileLandscape.js',
+  './editor/ui/myThingsUI.js',
   './editor/ui/objectInspector.js',
   './editor/ui/outliner.js',
   './editor/ui/pageTransition.js',

@@ -477,6 +477,11 @@
         />
       </header>
 
+      <div id="scene-save-drop-zone" class="scene-save-drop-zone" hidden>
+        <span class="scene-save-drop-icon" aria-hidden="true">✦</span>
+        <span class="scene-save-drop-label">Suelta para guardar en <strong>Escena › Mis Cosas</strong></span>
+      </div>
+
       <!-- Área principal del visor -->
       <main class="workspace">
         <section id="viewport-wrap" class="viewport-wrap" aria-label="Visor 3D">
@@ -1597,11 +1602,12 @@
           <!-- ========================== MENÚS DESPLEGABLES ANIMADOS SUPERIORES ========================== -->
           <div id="popover-backdrop" class="popover-backdrop" hidden></div>
 
-          <!-- Popover 1: ESCENA (Modelos [Importar, Exportar], Malla [Primitivas, Agregar]) -->
+          <!-- Popover 1: ESCENA (Modelos [Importar, Exportar], Malla [Primitivas, Agregar], Mis Cosas) -->
           <section id="menu-scene" class="top-popover" aria-label="Menú Escena" hidden>
-            <div class="popover-tabs">
+            <div class="popover-tabs popover-tabs-3">
               <button type="button" class="subtab-btn is-active" data-scene-sec="modelos">Modelos</button>
               <button type="button" class="subtab-btn" data-scene-sec="malla">Malla</button>
+              <button type="button" class="subtab-btn" data-scene-sec="mis-cosas">Mis Cosas</button>
             </div>
 
             <div id="scene-sec-modelos" class="popover-body">
@@ -1685,6 +1691,13 @@
                 <button type="button" class="action-btn is-accent" data-add="particles">+ Partículas</button>
                 <button type="button" class="action-btn is-accent" data-add="folder">+ Carpeta</button>
               </div>
+            </div>
+
+            <div id="scene-sec-mythings" class="popover-body" hidden>
+              <div id="scene-mythings-dropzone" class="mythings-drop-hint">
+                Arrastra objetos, carpetas, huesos o texturas a <strong>Escena</strong> para guardarlos aquí.
+              </div>
+              <div id="scene-mythings-list" class="mythings-grid"></div>
             </div>
           </section>
 
@@ -2899,6 +2912,32 @@
               <div class="studio-modal-foot">
                 <button type="button" id="btn-media-cancel" class="action-btn">Cancelar</button>
                 <button type="button" id="btn-media-confirm" class="action-btn is-accent">Importar</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Modal de confirmación para guardar en Escena > Mis Cosas -->
+          <div id="save-my-thing-modal" class="studio-modal" role="dialog" aria-modal="true" aria-labelledby="save-my-thing-title" hidden>
+            <div class="studio-modal-card save-mything-card">
+              <div class="studio-modal-head">
+                <h2 id="save-my-thing-title" class="group-title">Guardar en Mis Cosas</h2>
+                <button type="button" id="btn-save-mything-x" class="xyz-panel-close" aria-label="Cerrar">×</button>
+              </div>
+              <p class="save-mything-desc">¿Deseas guardar este elemento en <strong>Escena › Mis Cosas</strong> para reutilizarlo en cualquier proyecto?</p>
+              <div class="save-mything-preview-box">
+                <img id="save-mything-preview" class="save-mything-preview-img" alt="Vista previa del elemento" />
+                <div class="save-mything-meta">
+                  <span id="save-mything-kind" class="save-mything-kind-badge">Objeto</span>
+                  <div id="save-mything-summary" class="save-mything-summary">Objeto 3D</div>
+                </div>
+              </div>
+              <div class="field-row">
+                <label class="field-label" for="save-mything-name">Nombre en Mis Cosas</label>
+                <input type="text" id="save-mything-name" class="paint-mgr-inline-input" maxlength="64" placeholder="Mi objeto..." />
+              </div>
+              <div class="studio-modal-foot">
+                <button type="button" id="btn-save-mything-cancel" class="action-btn">Cancelar</button>
+                <button type="button" id="btn-save-mything-confirm" class="action-btn is-accent">Guardar en Mis Cosas</button>
               </div>
             </div>
           </div>

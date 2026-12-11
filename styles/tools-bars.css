@@ -361,8 +361,18 @@
   background: rgba(255, 255, 255, 0.025);
 }
 
+.paint-tex-item.is-drag-primed {
+  transform: scale(1.02);
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.35);
+}
+
 .paint-tex-item.is-dragging {
-  opacity: 0.45;
+  opacity: 0.34;
+  border-style: dashed;
+  border-color: var(--accent-border);
+  background: rgba(255, 255, 255, 0.02);
 }
 
 .paint-tex-item.is-active {

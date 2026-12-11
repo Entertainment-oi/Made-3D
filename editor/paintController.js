@@ -51,6 +51,15 @@ import {
   closePaintUvModal,
   bindPaintUvControls,
 } from './paint/uvPreview.js';
+import {
+  startFloatingDragGhost,
+  updateFloatingDragGhost,
+  endFloatingDragGhost,
+  updateSceneSaveDropHover,
+  isPointOverSceneSaveDrop,
+} from './ui/dragVisual.js';
+import { describeTextureForMyThings } from './scene/myThings.js';
+import { saveTextureDirectlyToMyThings } from './ui/myThingsUI.js';
 
 export { updatePaintUvPreview };
 
@@ -212,10 +221,11 @@ function updateTexRootDropBar(show) {
 
 function clearTexDragState() {
   if (_dragTexCard) {
-    _dragTexCard.classList.remove('is-dragging');
+    _dragTexCard.classList.remove('is-dragging', 'is-drag-primed');
     _dragTexCard = null;
   }
   setTexDropTargetHighlight(null);
+  endFloatingDragGhost();
   _dragTex = null;
   _dragSpaceId = null;
   _pointerTexDragging = false;
@@ -239,31 +249,75 @@ function applyTexFolderDrop(tex, spaceId, targetFolderId) {
   );
 }
 
-function beginPointerTexDrag(tex, spaceId, cardEl, pointerId) {
+function beginPointerTexDrag(tex, spaceId, cardEl, pointerId, startClientX = 0, startClientY = 0) {
   if (!tex || _pointerTexDragging) return;
   _pointerTexDragging = true;
   _dragTex = tex;
   _dragSpaceId = spaceId;
   _dragTexCard = cardEl;
   cardEl.draggable = false;
+  cardEl.classList.remove('is-drag-primed');
   cardEl.classList.add('is-dragging');
   updateTexRootDropBar(true);
+
+  const texInfo = describeTextureForMyThings(tex);
+  const thumbEl = cardEl.querySelector('.paint-tex-thumb');
+  const fallbackRect = (!startClientX && !startClientY && typeof cardEl.getBoundingClientRect === 'function')
+    ? cardEl.getBoundingClientRect()
+    : null;
+  const cx = startClientX || (fallbackRect ? fallbackRect.left + fallbackRect.width * 0.35 : 0);
+  const cy = startClientY || (fallbackRect ? fallbackRect.top + fallbackRect.height * 0.5 : 0);
+
+  startFloatingDragGhost({
+    sourceEl: cardEl,
+    clientX: cx,
+    clientY: cy,
+    label: texInfo.defaultName,
+    subtitle: texInfo.summary,
+    kind: 'texture',
+    previewCanvas: thumbEl,
+    allowSceneDrop: true,
+    initialHint: 'Arrastra a carpeta o Escena',
+  });
 
   const onMove = (ev) => {
     if (pointerId != null && ev.pointerId !== pointerId) return;
     if (ev.cancelable) ev.preventDefault();
+
+    const overScene = updateSceneSaveDropHover(ev.clientX, ev.clientY);
+    if (overScene) {
+      setTexDropTargetHighlight(null);
+      updateFloatingDragGhost(ev.clientX, ev.clientY, {
+        hintText: 'Guardar en Escena › Mis Cosas',
+        hintTone: 'scene',
+      });
+      return;
+    }
+
     const hitEl = document.elementFromPoint(ev.clientX, ev.clientY);
     const rootHit = dom.paintTexRootDrop && !dom.paintTexRootDrop.hidden && hitEl?.closest?.('#paint-tex-root-drop');
     if (rootHit) {
       setTexDropTargetHighlight(dom.paintTexRootDrop);
+      updateFloatingDragGhost(ev.clientX, ev.clientY, {
+        hintText: 'Sacar de carpeta',
+        hintTone: 'reparent',
+      });
       return;
     }
     const folderHit = hitEl?.closest?.('.paint-tex-folder');
     const folderId = folderHit ? _folderElToId.get(folderHit) : null;
     if (folderHit && folderId && _dragTex?.userData?.paintFolderId !== folderId) {
       setTexDropTargetHighlight(folderHit);
+      updateFloatingDragGhost(ev.clientX, ev.clientY, {
+        hintText: 'Mover a carpeta',
+        hintTone: 'reparent',
+      });
     } else {
       setTexDropTargetHighlight(null);
+      updateFloatingDragGhost(ev.clientX, ev.clientY, {
+        hintText: 'Arrastra a carpeta o Escena',
+        hintTone: '',
+      });
     }
   };
 
@@ -271,12 +325,12 @@ function beginPointerTexDrag(tex, spaceId, cardEl, pointerId) {
     window.removeEventListener('pointermove', onMove, true);
     window.removeEventListener('pointerup', onUp, true);
     window.removeEventListener('pointercancel', onCancel, true);
-    cardEl.draggable = true;
   };
 
   const onUp = (ev) => {
     if (pointerId != null && ev.pointerId !== pointerId) return;
     cleanup();
+    const sceneDropHit = isPointOverSceneSaveDrop(ev.clientX, ev.clientY);
     const hitEl = document.elementFromPoint(ev.clientX, ev.clientY);
     const rootHit = dom.paintTexRootDrop && !dom.paintTexRootDrop.hidden && hitEl?.closest?.('#paint-tex-root-drop');
     const folderHit = hitEl?.closest?.('.paint-tex-folder');
@@ -285,7 +339,12 @@ function beginPointerTexDrag(tex, spaceId, cardEl, pointerId) {
     const movingSpaceId = _dragSpaceId;
     clearTexDragState();
 
-    if (!movingTex || !movingSpaceId) return;
+    if (!movingTex) return;
+    if (sceneDropHit) {
+      void saveTextureDirectlyToMyThings(movingTex);
+      return;
+    }
+    if (!movingSpaceId) return;
     if (rootHit && movingTex.userData?.paintFolderId) {
       applyTexFolderDrop(movingTex, movingSpaceId, null);
     } else if (folderId && movingTex.userData?.paintFolderId !== folderId) {
@@ -431,48 +490,72 @@ function createTextureCardElement(tex, idx, { primary, activeTex, spaceId, isChi
   const item = document.createElement('div');
   item.className = 'paint-tex-item' + (isChild ? ' is-child' : '');
   if (tex === activeTex) item.classList.add('is-active');
-  item.draggable = true;
+  item.draggable = false;
 
   const top = document.createElement('div');
   top.className = 'paint-tex-item-top';
 
   const handle = document.createElement('span');
   handle.className = 'paint-tex-drag-handle';
-  handle.title = 'Arrastra para meter o sacar de una carpeta';
+  handle.title = 'Arrastra para agrupar o guardar en Escena';
   handle.textContent = '⋮⋮';
   handle.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    if (e.button && e.button !== 0) return;
     e.stopPropagation();
-    if (e.pointerType === 'mouse') return;
     if (e.cancelable) e.preventDefault();
-    beginPointerTexDrag(tex, spaceId, item, e.pointerId);
+    beginPointerTexDrag(tex, spaceId, item, e.pointerId, e.clientX, e.clientY);
   });
 
-  // Mantener presionado un momento en táctil sobre la tarjeta para arrastrar
-  let holdTimer = 0;
-  let holdStartX = 0;
-  let holdStartY = 0;
+  // Arrastrar desde la tarjeta: umbral inmediato en ratón o pulsación corta en táctil
   item.addEventListener('pointerdown', (e) => {
-    if (e.pointerType === 'mouse' || e.target?.closest?.('button,input,select')) return;
-    holdStartX = e.clientX;
-    holdStartY = e.clientY;
-    clearTimeout(holdTimer);
-    holdTimer = setTimeout(() => {
-      beginPointerTexDrag(tex, spaceId, item, e.pointerId);
-    }, 300);
-  });
-  const cancelHold = (e) => {
-    if (e?.type === 'pointermove') {
-      if (Math.hypot(e.clientX - holdStartX, e.clientY - holdStartY) <= 7) return;
+    if (e.button && e.button !== 0) return;
+    if (e.target?.closest?.('button,input,select,.paint-tex-drag-handle')) return;
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const pid = e.pointerId;
+    const isMouse = e.pointerType === 'mouse';
+    let holdTimer = 0;
+    let primeTimer = 0;
+
+    const cleanupWatch = () => {
+      clearTimeout(holdTimer);
+      clearTimeout(primeTimer);
+      item.classList.remove('is-drag-primed');
+      window.removeEventListener('pointermove', onWatchMove, true);
+      window.removeEventListener('pointerup', cleanupWatch, true);
+      window.removeEventListener('pointercancel', cleanupWatch, true);
+    };
+
+    const onWatchMove = (mv) => {
+      if (mv.pointerId !== pid) return;
+      const dist = Math.hypot(mv.clientX - startX, mv.clientY - startY);
+      if (isMouse) {
+        if (dist >= 5) {
+          cleanupWatch();
+          beginPointerTexDrag(tex, spaceId, item, pid, mv.clientX, mv.clientY);
+        }
+        return;
+      }
+      if (dist > 8) cleanupWatch();
+    };
+
+    if (!isMouse) {
+      primeTimer = setTimeout(() => {
+        item.classList.add('is-drag-primed');
+      }, 90);
+      holdTimer = setTimeout(() => {
+        cleanupWatch();
+        try { navigator.vibrate?.(15); } catch {}
+        beginPointerTexDrag(tex, spaceId, item, pid, startX, startY);
+      }, 210);
     }
-    clearTimeout(holdTimer);
-  };
-  item.addEventListener('pointermove', cancelHold);
-  item.addEventListener('pointerup', cancelHold);
-  item.addEventListener('pointercancel', cancelHold);
+
+    window.addEventListener('pointermove', onWatchMove, true);
+    window.addEventListener('pointerup', cleanupWatch, true);
+    window.addEventListener('pointercancel', cleanupWatch, true);
+  });
 
   item.addEventListener('dragstart', (e) => {
-    clearTimeout(holdTimer);
     if (_pointerTexDragging) {
       e.preventDefault();
       return;

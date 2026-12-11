@@ -19,6 +19,15 @@ import { closeAllPopovers } from './popovers.js';
 import { syncSelectedUI } from './objectInspector.js';
 import { syncViewportContextMenu } from './viewportMenu.js';
 import { prepareVirtualKeyboardInput } from './virtualKeyboard.js';
+import {
+  startFloatingDragGhost,
+  updateFloatingDragGhost,
+  endFloatingDragGhost,
+  updateSceneSaveDropHover,
+  isPointOverSceneSaveDrop,
+} from './dragVisual.js';
+import { describeOutlinerNodeForMyThings } from '../scene/myThings.js';
+import { openSaveMyThingModal } from './myThingsUI.js';
 
 function makeEyeSvg(visible) {
   return visible
@@ -124,39 +133,82 @@ function updateRootDropBar(show) {
 
 function clearDragState() {
   if (_dragRow) {
-    _dragRow.classList.remove('is-dragging');
+    _dragRow.classList.remove('is-dragging', 'is-drag-primed');
     _dragRow = null;
   }
   setDropTargetHighlight(null);
+  endFloatingDragGhost();
   _dragNode = null;
   _pointerDragging = false;
   updateRootDropBar(false);
 }
 
-function beginPointerDrag(obj, li, pointerId) {
-  if (!obj || obj.isBone || _pointerDragging) return;
+function beginPointerDrag(obj, li, pointerId, startClientX = 0, startClientY = 0) {
+  if (!obj || _pointerDragging) return;
   _pointerDragging = true;
   _dragNode = obj;
   _dragRow = li;
   li.draggable = false;
+  li.classList.remove('is-drag-primed');
   li.classList.add('is-dragging');
   updateRootDropBar(true);
+
+  const info = describeOutlinerNodeForMyThings(obj);
+  const displayName = obj.name || info.defaultName;
+  const fallbackRect = (!startClientX && !startClientY && typeof li.getBoundingClientRect === 'function')
+    ? li.getBoundingClientRect()
+    : null;
+  const cx = startClientX || (fallbackRect ? fallbackRect.left + fallbackRect.width * 0.35 : 0);
+  const cy = startClientY || (fallbackRect ? fallbackRect.top + fallbackRect.height * 0.5 : 0);
+
+  startFloatingDragGhost({
+    sourceEl: li,
+    clientX: cx,
+    clientY: cy,
+    label: displayName,
+    subtitle: info.summary,
+    kind: info.kind,
+    allowSceneDrop: true,
+    initialHint: obj.isBone ? 'Arrastra a Escena para guardar' : '',
+  });
 
   const onMove = (ev) => {
     if (pointerId != null && ev.pointerId !== pointerId) return;
     if (ev.cancelable) ev.preventDefault();
+    const overScene = updateSceneSaveDropHover(ev.clientX, ev.clientY);
+    if (overScene) {
+      setDropTargetHighlight(null);
+      updateFloatingDragGhost(ev.clientX, ev.clientY, {
+        hintText: 'Guardar en Escena › Mis Cosas',
+        hintTone: 'scene',
+      });
+      return;
+    }
+
     const hitEl = document.elementFromPoint(ev.clientX, ev.clientY);
     const rootHit = dom.outlinerRootDrop && !dom.outlinerRootDrop.hidden && hitEl?.closest?.('#outliner-root-drop');
     if (rootHit) {
       setDropTargetHighlight(dom.outlinerRootDrop);
+      updateFloatingDragGhost(ev.clientX, ev.clientY, {
+        hintText: 'Sacar a la raíz',
+        hintTone: 'reparent',
+      });
       return;
     }
     const rowHit = hitEl?.closest?.('.object-item');
     const targetNode = rowHit ? _rowToNode.get(rowHit) : null;
     if (rowHit && targetNode && canDropOnto(_dragNode, targetNode)) {
       setDropTargetHighlight(rowHit);
+      updateFloatingDragGhost(ev.clientX, ev.clientY, {
+        hintText: `Meter en ${targetNode.name || 'destino'}`,
+        hintTone: 'reparent',
+      });
     } else {
       setDropTargetHighlight(null);
+      updateFloatingDragGhost(ev.clientX, ev.clientY, {
+        hintText: _dragNode?.isBone ? 'Arrastra a Escena para guardar' : '',
+        hintTone: '',
+      });
     }
   };
 
@@ -164,12 +216,12 @@ function beginPointerDrag(obj, li, pointerId) {
     window.removeEventListener('pointermove', onMove, true);
     window.removeEventListener('pointerup', onUp, true);
     window.removeEventListener('pointercancel', onCancel, true);
-    li.draggable = !obj.isBone;
   };
 
   const onUp = (ev) => {
     if (pointerId != null && ev.pointerId !== pointerId) return;
     cleanup();
+    const sceneDropHit = isPointOverSceneSaveDrop(ev.clientX, ev.clientY);
     const hitEl = document.elementFromPoint(ev.clientX, ev.clientY);
     const rootHit = dom.outlinerRootDrop && !dom.outlinerRootDrop.hidden && hitEl?.closest?.('#outliner-root-drop');
     const rowHit = hitEl?.closest?.('.object-item');
@@ -178,6 +230,10 @@ function beginPointerDrag(obj, li, pointerId) {
     clearDragState();
 
     if (!moving) return;
+    if (sceneDropHit) {
+      void openSaveMyThingModal(moving);
+      return;
+    }
     if (rootHit && moving.parent && moving.parent !== viewport.scene && !moving.isBone) {
       reparentObject(moving, viewport.scene, { keepWorld: true });
     } else if (targetNode && canDropOnto(moving, targetNode)) {
@@ -290,7 +346,7 @@ export function renderObjectList() {
       (isSel ? (isMulti ? ' is-multi' : ' is-selected') : '') +
       (!isVisible ? ' is-hidden-obj' : '');
     li.style.setProperty('--tree-depth', String(Math.min(8, depth)));
-    li.draggable = !obj.isBone;
+    li.draggable = false;
     _rowToNode.set(li, obj);
 
     if (children.length) {
@@ -313,57 +369,79 @@ export function renderObjectList() {
 
     const dragHandle = document.createElement('span');
     dragHandle.className = 'outliner-drag-handle';
-    dragHandle.title = 'Arrastrar para emparentar o mover';
+    dragHandle.title = obj.isBone
+      ? 'Arrastra hacia Escena para guardar en Mis Cosas'
+      : 'Arrastra para emparentar, mover o guardar en Escena';
     dragHandle.textContent = '⋮⋮';
     dragHandle.addEventListener('click', (e) => e.stopPropagation());
     dragHandle.addEventListener('pointerdown', (e) => {
       if (e.button && e.button !== 0) return;
-      if (obj.isBone) return;
       e.preventDefault();
       e.stopPropagation();
-      beginPointerDrag(obj, li, e.pointerId);
+      beginPointerDrag(obj, li, e.pointerId, e.clientX, e.clientY);
     });
 
     const mainBtn = document.createElement('div');
     mainBtn.className = 'object-item-main';
 
-    if (!obj.isBone) {
-      mainBtn.addEventListener('pointerdown', (e) => {
-        if (e.pointerType === 'mouse' || (e.button && e.button !== 0)) return;
-        const startX = e.clientX;
-        const startY = e.clientY;
-        const pid = e.pointerId;
-        let holdTimer = null;
+    mainBtn.addEventListener('pointerdown', (e) => {
+      if (e.button && e.button !== 0) return;
+      const startX = e.clientX;
+      const startY = e.clientY;
+      const pid = e.pointerId;
+      const isMouse = e.pointerType === 'mouse';
+      let holdTimer = null;
+      let primeTimer = null;
 
-        const abortHold = () => {
-          if (holdTimer) {
-            clearTimeout(holdTimer);
-            holdTimer = null;
-          }
-          window.removeEventListener('pointermove', onWatchMove, true);
-          window.removeEventListener('pointerup', abortHold, true);
-          window.removeEventListener('pointercancel', abortHold, true);
-        };
-        const onWatchMove = (mv) => {
-          if (mv.pointerId !== pid) return;
-          if (Math.hypot(mv.clientX - startX, mv.clientY - startY) > 8) {
+      const abortHold = () => {
+        if (holdTimer) {
+          clearTimeout(holdTimer);
+          holdTimer = null;
+        }
+        if (primeTimer) {
+          clearTimeout(primeTimer);
+          primeTimer = null;
+        }
+        li.classList.remove('is-drag-primed');
+        window.removeEventListener('pointermove', onWatchMove, true);
+        window.removeEventListener('pointerup', abortHold, true);
+        window.removeEventListener('pointercancel', abortHold, true);
+      };
+
+      const onWatchMove = (mv) => {
+        if (mv.pointerId !== pid) return;
+        const dist = Math.hypot(mv.clientX - startX, mv.clientY - startY);
+        if (isMouse) {
+          if (dist >= 5) {
             abortHold();
+            _suppressNextClick = true;
+            beginPointerDrag(obj, li, pid, mv.clientX, mv.clientY);
           }
-        };
+          return;
+        }
+        if (dist > 8) {
+          abortHold();
+        }
+      };
 
+      if (!isMouse) {
+        primeTimer = setTimeout(() => {
+          primeTimer = null;
+          li.classList.add('is-drag-primed');
+        }, 90);
         holdTimer = setTimeout(() => {
           holdTimer = null;
           abortHold();
           _suppressNextClick = true;
           try { navigator.vibrate?.(15); } catch {}
-          beginPointerDrag(obj, li, pid);
-        }, 230);
+          beginPointerDrag(obj, li, pid, startX, startY);
+        }, 195);
+      }
 
-        window.addEventListener('pointermove', onWatchMove, true);
-        window.addEventListener('pointerup', abortHold, true);
-        window.addEventListener('pointercancel', abortHold, true);
-      });
-    }
+      window.addEventListener('pointermove', onWatchMove, true);
+      window.addEventListener('pointerup', abortHold, true);
+      window.addEventListener('pointercancel', abortHold, true);
+    });
 
     const dot = document.createElement('span');
     dot.className =

@@ -211,16 +211,64 @@ export function registerUserObject(obj, name, recordHistory = false) {
 
 export function duplicateSelected() {
   const o = sceneStore.selected;
-  if (!o || o.isBone || o.isInstancedMesh) return;
+  if (!o || o.isInstancedMesh) return;
   const prevSelected = o;
-  const copy = cloneObject(o, { cloneMaterial: true, scene: viewport.scene });
+  const copy = cloneObject(o, {
+    cloneMaterial: true,
+    scene: viewport.scene,
+    ignoreBonesInPlainClone: !o.isBone,
+  });
 
   if (!copy) return;
 
+  const ownedIkBones = new Set();
+  copy.traverse?.((node) => {
+    const chains = node?.userData?.ikRig?.chains;
+    if (Array.isArray(chains)) {
+      for (const ch of chains) {
+        if (ch?.upper) ownedIkBones.add(ch.upper);
+        if (ch?.mid) ownedIkBones.add(ch.mid);
+        if (ch?.end) ownedIkBones.add(ch.end);
+      }
+    }
+  });
+  const hasAncestorIkRig = (node) => {
+    let cur = node;
+    while (cur) {
+      if (cur.userData?.ikRig) return true;
+      if (cur === copy) break;
+      cur = cur.parent;
+    }
+    return false;
+  };
+
+  let hasBones = Boolean(copy.isBone);
   const mediaRestores = [];
   const audioRestores = [];
   copy.traverse?.((node) => {
-    if (!node?.userData) return;
+    if (!node) return;
+    if (node.isBone) {
+      hasBones = true;
+      if (
+        node.userData?.rigType === 'ik' &&
+        !ownedIkBones.has(node) &&
+        !hasAncestorIkRig(node)
+      ) {
+        const cleanData = { ...node.userData };
+        delete cleanData.rigType;
+        delete cleanData.ikId;
+        delete cleanData.ikRole;
+        delete cleanData.ikChainId;
+        delete cleanData.ikColor;
+        node.userData = cleanData;
+      }
+    }
+    if (node.isCamera && node !== copy) {
+      const helper = node.children?.find((c) => c.isCameraHelper) || null;
+      setCameraMeta(node, { showThirds: true, includeGrid: true, helper });
+      sceneStore.cameraCounter++;
+    }
+    if (!node.userData) return;
     if (node.userData.imageMedia) {
       const im = node.userData.imageMedia;
       node.userData = {
@@ -286,7 +334,7 @@ export function duplicateSelected() {
   }
 
   const isTopLevel = !o.parent || o.parent === viewport.scene;
-  copy.name = `${o.name || 'Objeto'} copia`;
+  copy.name = `${o.name || (o.isBone ? 'Hueso' : 'Objeto')} copia`;
   copy.position.copy(o.position);
 
   if (isTopLevel) {
@@ -306,6 +354,13 @@ export function duplicateSelected() {
       prevSelected,
     });
     renderObjectList();
+  }
+  if (hasBones) {
+    SkeletonHelper.invalidateScene(viewport.scene, {
+      gizmo: viewport.gizmo,
+      picker: viewport.picker,
+      mixer: sceneStore.mixer,
+    });
   }
   selectObject(copy);
   setStatus(`Duplicado: ${copy.name}`);

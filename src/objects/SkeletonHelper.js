@@ -54,9 +54,19 @@ function projectSegment(ax, ay, az, bx, by, bz, camera, W, H, outA, outB) {
 export function collectRigFromTarget(target, sceneRoot = null) {
   const boneSet = new Set();
   const selectedBones = new Set();
+  const watchedSet = new Set();
+  const watchedNodes = [];
+  const watchedCounts = [];
+  const watchNode = (node) => {
+    if (!node || watchedSet.has(node)) return;
+    watchedSet.add(node);
+    watchedNodes.push(node);
+    watchedCounts.push(Array.isArray(node.children) ? node.children.length : 0);
+  };
   const addBoneSubtree = (bone) => {
     if (!bone || !bone.visible) return;
     if (bone.isBone) boneSet.add(bone);
+    else watchNode(bone);
     const ch = bone.children;
     for (let i = 0; i < ch.length; i++) {
       const c = ch[i];
@@ -106,6 +116,7 @@ export function collectRigFromTarget(target, sceneRoot = null) {
     const walk = (n) => {
       if (!n || !n.visible) return;
       if (n.isBone) boneSet.add(n);
+      else watchNode(n);
       if (n.isSkinnedMesh && n.skeleton) addSkeletonBones(n.skeleton);
       const ch = n.children;
       for (let j = 0; j < ch.length; j++) walk(ch[j]);
@@ -123,9 +134,35 @@ export function collectRigFromTarget(target, sceneRoot = null) {
     return lv;
   };
   const bones = Array.from(boneSet);
-  for (let i = 0; i < bones.length; i++) getLevel(bones[i]);
+  const _boneParents = new Array(bones.length);
+  const _boneChildCounts = new Array(bones.length);
+  const _boneVis = new Array(bones.length);
+  for (let i = 0; i < bones.length; i++) {
+    const b = bones[i];
+    getLevel(b);
+    _boneParents[i] = b.parent || null;
+    _boneVis[i] = Boolean(b.visible);
+    let cnt = 0;
+    const ch = b.children;
+    if (Array.isArray(ch)) {
+      for (let j = 0; j < ch.length; j++) {
+        if (ch[j].isBone && ch[j].visible) cnt++;
+      }
+    }
+    _boneChildCounts[i] = cnt;
+  }
 
-  return { bones, boneSet, selectedBones, levelMap };
+  return {
+    bones,
+    boneSet,
+    selectedBones,
+    levelMap,
+    _boneParents,
+    _boneChildCounts,
+    _boneVis,
+    _watchedNodes: watchedNodes,
+    _watchedCounts: watchedCounts,
+  };
 }
 
 function hasVisibleChildBone(bone, boneSet) {
@@ -217,6 +254,36 @@ export class SkeletonHelper extends Object3D {
     return s;
   }
 
+  _isRigCacheStale(cache) {
+    if (!cache) return true;
+    const bones = cache.bones;
+    const parents = cache._boneParents;
+    const childCounts = cache._boneChildCounts;
+    const vis = cache._boneVis;
+    if (!bones || !parents || !childCounts || !vis) return true;
+    for (let i = 0; i < bones.length; i++) {
+      const b = bones[i];
+      if ((b.parent || null) !== parents[i] || Boolean(b.visible) !== vis[i]) return true;
+      let cnt = 0;
+      const ch = b.children;
+      if (Array.isArray(ch)) {
+        for (let j = 0; j < ch.length; j++) {
+          if (ch[j].isBone && ch[j].visible) cnt++;
+        }
+      }
+      if (cnt !== childCounts[i]) return true;
+    }
+    const wn = cache._watchedNodes;
+    const wc = cache._watchedCounts;
+    if (wn && wc) {
+      for (let i = 0; i < wn.length; i++) {
+        const len = Array.isArray(wn[i]?.children) ? wn[i].children.length : -1;
+        if (len !== wc[i]) return true;
+      }
+    }
+    return false;
+  }
+
   _getRig(sceneRoot = null) {
     if (!this.target) {
       this._rigCache = null;
@@ -230,7 +297,7 @@ export class SkeletonHelper extends Object3D {
       sceneRoot = r;
     }
     const sig = this._targetSignature(this.target, sceneRoot);
-    if (!this._rigCache || this._rigTargetSig !== sig) {
+    if (!this._rigCache || this._rigTargetSig !== sig || this._isRigCacheStale(this._rigCache)) {
       this._rigCache = collectRigFromTarget(this.target, sceneRoot);
       this._rigTargetSig = sig;
       this.bones = this._rigCache.bones;

@@ -282,6 +282,7 @@ export function syncAnimatedMaterialControls(mat) {
 }
 
 export function syncMaterialInspectorControls(mat) {
+  if (!dom.matShaderType) return;
   const shaderType = mat.type || 'standard';
   dom.matShaderType.value = [...dom.matShaderType.options].some((opt) => opt.value === shaderType)
     ? shaderType

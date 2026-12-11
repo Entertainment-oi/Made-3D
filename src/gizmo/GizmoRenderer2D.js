@@ -316,7 +316,7 @@ export class GizmoRenderer2D {
       ) {
         return;
       }
-      if (n.isMesh || n.isSkinnedMesh) return;
+      if (n.isSkinnedMesh || n.isFloor) return;
       if (n.isBone) {
         out.push(n);
         return;

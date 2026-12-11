@@ -116,7 +116,7 @@ export function syncSelectedUI() {
   const isCam = Boolean(o && o.isCamera);
   const isLight = Boolean(o && o.isLight);
   const isParticles = Boolean(o && o.isParticleEmitter);
-  const canDup = hasSelection && !isBone && !o.isInstancedMesh;
+  const canDup = hasSelection && !o.isInstancedMesh;
 
   if (dom.btnToolbarDelete) dom.btnToolbarDelete.disabled = !hasSelection;
   if (dom.btnDockDuplicate) dom.btnDockDuplicate.disabled = !canDup;

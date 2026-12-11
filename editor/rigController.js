@@ -85,9 +85,14 @@ export function getRigContext() {
       if (owningSkinned) {
         root = findOwningUserRoot(owningSkinned) || owningSkinned;
       } else {
-        let p = sel.parent;
-        while (p && p.isBone) p = p.parent;
-        if (p && p !== viewport.scene) root = findOwningUserRoot(p) || p;
+        let topBone = sel;
+        while (topBone.parent && topBone.parent.isBone) topBone = topBone.parent;
+        const p = topBone.parent;
+        if (p && p !== viewport.scene) {
+          root = findOwningUserRoot(p) || p;
+        } else if (Rigger.collectMeshes(topBone).length > 0) {
+          root = findOwningUserRoot(topBone) || topBone;
+        }
       }
     } else if (Rigger.isRigMesh(sel) || Rigger.collectMeshes(sel).length > 0) {
       root = findOwningUserRoot(sel) || sel;

@@ -44,12 +44,17 @@ import {
   createFolder,
   clearUserObjects,
   deleteSelected,
+  duplicateSelected,
   applyEnvironmentPreset,
   setNeutralLightingMode,
 } from '../editor/sceneActions.js';
+import { syncSelectedUI } from '../editor/ui/objectInspector.js';
+import { getRigContext } from '../editor/rigController.js';
+import { selectObject } from '../editor/viewport.js';
 import { syncParentSelectorUI } from '../editor/ui/inspector/parentSelector.js';
 import { serializeStudioScene } from '../editor/projectSerializer.js';
 import { restoreProjectSceneData } from '../editor/project/serializer/sceneGraph.js';
+import { SkeletonHelper, cloneObject } from '../src/modules/rigging.js';
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -928,6 +933,267 @@ test('carpetas en Outliner son neutras sin selección, huesos pueden sacarse con
     dom.objParentRow = prevObjParentRow;
     dom.objParentSelect = prevObjParentSelect;
     dom.btnObjUnparent = prevBtnObjUnparent;
+    if (prevDoc === undefined) delete globalThis.document;
+    else globalThis.document = prevDoc;
+    if (prevRaf === undefined) delete globalThis.requestAnimationFrame;
+    else globalThis.requestAnimationFrame = prevRaf;
+  }
+});
+
+test('duplicar hueso padre con hijos (objetos, luces, cámaras, sub-huesos) y conectar huesos al emparentar', () => {
+  const prevScene = viewport.scene;
+  const prevUserObjects = sceneStore.userObjects;
+  const prevSelected = sceneStore.selected;
+  const prevSelectedList = sceneStore.selectedList;
+  const prevCameraCounter = sceneStore.cameraCounter;
+  const prevDoc = globalThis.document;
+  const prevRaf = globalThis.requestAnimationFrame;
+  const prevBtnDockDup = dom.btnDockDuplicate;
+  const prevBtnDupObj = dom.btnDuplicateObj;
+  const prevBtnDelObj = dom.btnDeleteObj;
+  const prevBtnToolbarDel = dom.btnToolbarDelete;
+  const prevBtnFocusObj = dom.btnFocusObj;
+  const prevObjEmpty = dom.objectEmpty;
+  const prevObjEditor = dom.objectEditor;
+  const prevSelectHook = history._hooks.selectObject;
+
+  history.clear();
+  history.setHooks({ selectObject });
+  globalThis.requestAnimationFrame = () => 1;
+
+  try {
+    const makeEl = (tag) => ({
+      tagName: tag.toUpperCase(),
+      children: [],
+      hidden: false,
+      disabled: false,
+      value: '',
+      textContent: '',
+      classList: { add() {}, remove() {}, toggle() {} },
+      setAttribute() {},
+      removeAttribute() {},
+    });
+    globalThis.document = {
+      activeElement: null,
+      createElement: (tag) => makeEl(tag),
+      querySelectorAll: () => [],
+      querySelector: () => null,
+      getElementById: () => null,
+    };
+
+    dom.btnDockDuplicate = makeEl('button');
+    dom.btnDuplicateObj = makeEl('button');
+    dom.btnDeleteObj = makeEl('button');
+    dom.btnToolbarDelete = makeEl('button');
+    dom.btnFocusObj = makeEl('button');
+    dom.objectEmpty = makeEl('div');
+    dom.objectEditor = makeEl('div');
+
+    const scene = new Scene();
+    viewport.scene = scene;
+    sceneStore.userObjects = [];
+    sceneStore.selected = null;
+    sceneStore.selectedList = [];
+
+    // 1. Hueso padre de 2 objetos (+ luz, cámara e hijo hueso)
+    const parentBone = new Bone();
+    parentBone.name = 'HuesoBrazo';
+    parentBone.length = 1.4;
+    parentBone.position.set(1, 2, 0);
+    parentBone.userData = {
+      rigType: 'ik',
+      ikRole: 'upper',
+      ikChainId: 'arm_L',
+      ikColor: 'orange',
+    };
+
+    const obj1 = new Mesh(new BoxGeometry(1, 1, 1), new StandardMaterial({ color: 0xff4444 }));
+    obj1.name = 'MallaUno';
+    obj1.position.set(0.5, 0, 0);
+
+    const obj2 = new Mesh(new BoxGeometry(0.6, 0.6, 0.6), new StandardMaterial({ color: 0x44ff44 }));
+    obj2.name = 'MallaDos';
+    obj2.position.set(-0.5, 0.5, 0);
+
+    const childBone = new Bone();
+    childBone.name = 'HuesoAntebrazo';
+    childBone.length = 1.0;
+    childBone.position.set(0, 1.4, 0);
+
+    const childLight = new PointLight(0xffffff, 1.5, 8);
+    childLight.name = 'LuzHija';
+    childLight.position.set(0, 0.3, 1);
+
+    const childCam = new PerspectiveCamera(50, 1, 0.1, 100);
+    childCam.name = 'CamHija';
+    childCam.position.set(0, 0, 2);
+
+    parentBone.add(obj1, obj2, childBone, childLight, childCam);
+    scene.add(parentBone);
+    sceneStore.userObjects.push(parentBone);
+    markUserNode(parentBone);
+    scene.updateMatrixWorld(true, true);
+
+    sceneStore.selected = parentBone;
+    sceneStore.selectedList = [parentBone];
+    syncSelectedUI();
+    assert.equal(dom.btnDockDuplicate.disabled, false, 'dock duplicate debe habilitarse para Bone');
+    assert.equal(dom.btnDuplicateObj.disabled, false, 'inspector duplicate debe habilitarse para Bone');
+
+    const rigCtx = getRigContext();
+    assert.equal(rigCtx.root, parentBone, 'getRigContext debe resolver hueso raíz con mallas hijas');
+    assert.equal(rigCtx.meshes.length, 2, 'getRigContext debe detectar los 2 objetos hijos del hueso');
+
+    const camCountBefore = sceneStore.cameraCounter;
+    duplicateSelected();
+
+    const copyBone = sceneStore.selected;
+    assert.ok(copyBone && copyBone !== parentBone, 'debe seleccionar la copia del hueso');
+    assert.equal(copyBone.isBone, true);
+    assert.equal(copyBone.length, 1.4);
+    assert.equal(copyBone.parent, scene);
+    assert.equal(copyBone.userData.rigType, undefined, 'metadatos IK huérfanos deben limpiarse al duplicar');
+    assert.equal(sceneStore.cameraCounter, camCountBefore + 1);
+
+    const clonedMeshes = copyBone.children.filter((c) => c.isMesh);
+    assert.equal(clonedMeshes.length, 2, 'la copia del hueso debe incluir los 2 objetos hijos');
+    assert.notEqual(clonedMeshes[0], obj1);
+    assert.notEqual(clonedMeshes[1], obj2);
+    assert.notEqual(clonedMeshes[0].material, obj1.material, 'materiales deben clonarse');
+    assert.equal(clonedMeshes[0].name, 'MallaUno');
+    assert.equal(clonedMeshes[1].name, 'MallaDos');
+    assert.ok(copyBone.children.some((c) => c.isBone && c !== childBone && c.name === 'HuesoAntebrazo'));
+    assert.ok(copyBone.children.some((c) => c.isPointLight && c !== childLight));
+    assert.ok(copyBone.children.some((c) => c.isCamera && c !== childCam));
+
+    // Undo / Redo de duplicado de hueso
+    history.undo();
+    assert.equal(copyBone.parent, null);
+    assert.equal(sceneStore.selected, parentBone);
+    history.redo();
+    assert.equal(copyBone.parent, scene);
+    assert.equal(sceneStore.selected, copyBone);
+
+    // cloneObject con hueso ligado a SkinnedMesh externo conserva sub-huesos e hijos
+    const extGeo = new BoxGeometry(1, 1, 1);
+    const vCount = extGeo.attributes.position.count;
+    extGeo.setAttribute('skinIndex', new Float32Array(vCount * 4), 4);
+    const sw = new Float32Array(vCount * 4);
+    for (let i = 0; i < vCount; i++) sw[i * 4] = 1;
+    extGeo.setAttribute('skinWeight', sw, 4);
+    const extSkinned = new SkinnedMesh(extGeo, new StandardMaterial());
+    scene.add(extSkinned);
+    extSkinned.bind(new Skeleton([parentBone]));
+    const boundBoneClone = cloneObject(parentBone, { cloneMaterial: true, scene });
+    assert.equal(boundBoneClone.isBone, true);
+    assert.equal(boundBoneClone.children.filter((c) => c.isMesh).length, 2);
+    assert.equal(boundBoneClone.children.filter((c) => c.isBone).length, 1);
+
+    // 2. Emparentar hueso B dentro de hueso A conecta ambos huesos en SkeletonHelper (3D y 2D)
+    const boneA = new Bone();
+    boneA.name = 'HuesoPadre';
+    boneA.length = 1.0;
+    boneA.position.set(0, 0, 0);
+
+    const boneB = new Bone();
+    boneB.name = 'HuesoHijo';
+    boneB.length = 1.0;
+    boneB.position.set(2, 1.5, 0);
+
+    const containerMesh = new Mesh(new BoxGeometry(1, 1, 1), new StandardMaterial());
+    containerMesh.add(boneA, boneB);
+    scene.add(containerMesh);
+    sceneStore.userObjects.push(containerMesh);
+    scene.updateMatrixWorld(true, true);
+
+    const r2d = new GizmoRenderer2D();
+    const collectedInMesh = r2d._collectStandaloneSceneBones(scene);
+    assert.equal(collectedInMesh.includes(boneA), true, 'huesos dentro de Mesh regular deben recogerse');
+    assert.equal(collectedInMesh.includes(boneB), true);
+
+    const cam = new PerspectiveCamera(50, 1, 0.1, 100);
+    cam.position.set(0, 1, 8);
+    cam.lookAt(0, 1, 0);
+    cam.updateMatrixWorld();
+    cam.updateViewMatrix();
+    cam.updateProjection();
+
+    const noop = () => {};
+    const fakeCtx = {
+      fillStyle: '',
+      strokeStyle: '',
+      lineWidth: 1,
+      save: noop,
+      restore: noop,
+      beginPath: noop,
+      moveTo: noop,
+      lineTo: noop,
+      closePath: noop,
+      fill: noop,
+      stroke: noop,
+      arc: noop,
+      setLineDash: noop,
+    };
+
+    const helper = new SkeletonHelper([boneA, boneB]);
+    helper.draw2D(fakeCtx, cam, 400, 400, { sceneRoot: scene });
+    assert.equal(
+      helper._rigScreens.segs.some((s) => s.bone === boneA && s.child === boneB),
+      false,
+      'antes de emparentar no debe haber segmento entre boneA y boneB'
+    );
+
+    const reparentOk = reparentObject(boneB, boneA, { keepWorld: true, recordHistory: true });
+    assert.equal(reparentOk, true);
+    assert.equal(boneB.parent, boneA);
+    scene.updateMatrixWorld(true, true);
+
+    const tailWorld = boneA.getWorldTail();
+    assert.ok(Math.hypot(tailWorld.x - 2, tailWorld.y - 1.5, tailWorld.z) < 1e-4, 'getWorldTail apunta al hueso hijo');
+
+    // Sin invalidateRig manual, draw2D detecta cambio de jerarquía y conecta boneA -> boneB
+    helper.draw2D(fakeCtx, cam, 400, 400, { sceneRoot: scene });
+    assert.equal(
+      helper._rigScreens.segs.some((s) => s.bone === boneA && s.child === boneB),
+      true,
+      'al volver boneB hijo de boneA deben conectarse visualmente'
+    );
+    assert.equal(
+      helper._rigScreens.segs.some((s) => s.bone === boneA && s.child === null),
+      false,
+      'boneA no debe dibujar cola suelta tras conectar con boneB'
+    );
+
+    // También cuando solo se apuntaba al padre [boneA] y se agrega/emparenta directamente boneB
+    const parentOnlyHelper = new SkeletonHelper(boneA);
+    history.undo();
+    assert.equal(boneB.parent, containerMesh);
+    parentOnlyHelper.draw2D(fakeCtx, cam, 400, 400, { sceneRoot: scene });
+    assert.equal(parentOnlyHelper.bones.includes(boneB), false);
+
+    boneB.reparent(boneA, { keepWorld: true });
+    scene.updateMatrixWorld(true, true);
+    parentOnlyHelper.draw2D(fakeCtx, cam, 400, 400, { sceneRoot: scene });
+    assert.equal(parentOnlyHelper.bones.includes(boneB), true, 'auto-invalida al usar reparent() directo');
+    assert.equal(
+      parentOnlyHelper._rigScreens.segs.some((s) => s.bone === boneA && s.child === boneB),
+      true
+    );
+  } finally {
+    history.clear();
+    viewport.scene = prevScene;
+    sceneStore.userObjects = prevUserObjects;
+    sceneStore.selected = prevSelected;
+    sceneStore.selectedList = prevSelectedList;
+    sceneStore.cameraCounter = prevCameraCounter;
+    dom.btnDockDuplicate = prevBtnDockDup;
+    dom.btnDuplicateObj = prevBtnDupObj;
+    dom.btnDeleteObj = prevBtnDelObj;
+    dom.btnToolbarDelete = prevBtnToolbarDel;
+    dom.btnFocusObj = prevBtnFocusObj;
+    dom.objectEmpty = prevObjEmpty;
+    dom.objectEditor = prevObjEditor;
+    history.setHooks({ selectObject: prevSelectHook });
     if (prevDoc === undefined) delete globalThis.document;
     else globalThis.document = prevDoc;
     if (prevRaf === undefined) delete globalThis.requestAnimationFrame;

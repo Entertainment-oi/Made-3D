@@ -21,6 +21,32 @@ function isDescendant(node, ancestor) {
   return false;
 }
 
+function cloneUserData(v, seen = new WeakMap()) {
+  if (v === null || typeof v !== 'object') return v;
+  if (v.isObject3D || v.isMaterial || v.isGeometry || v.isTexture || v.isCamera || v.isLight || v.isSkeleton || v.isBone) return v;
+  if (ArrayBuffer.isView(v)) return typeof v.slice === 'function' ? v.slice() : v;
+  if (seen.has(v)) return seen.get(v);
+  if (Array.isArray(v)) {
+    const out = new Array(v.length);
+    seen.set(v, out);
+    for (let i = 0; i < v.length; i++) out[i] = cloneUserData(v[i], seen);
+    return out;
+  }
+  const proto = Object.getPrototypeOf(v);
+  if (proto === Object.prototype || proto === null) {
+    const out = {};
+    seen.set(v, out);
+    const keys = Object.keys(v);
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
+      out[k] = cloneUserData(v[k], seen);
+    }
+    return out;
+  }
+  if (typeof v.clone === 'function') return v.clone();
+  return v;
+}
+
 /**
  * Copia un árbol de objetos (por ejemplo `gltf.scene`) con huesos y mallas con esqueleto propios.
  * La geometría y los materiales se comparten por defecto (puedes activar `{ copyGeometry: true }`
@@ -29,7 +55,8 @@ function isDescendant(node, ancestor) {
 export function cloneSkinned(source, opts = {}) {
   const map = new Map();
   const matCache = new Map();
-  const geo = (o) => (opts.copyGeometry && o.geometry ? o.geometry.clone() : o.geometry);
+  const cloneTextGeometry = opts.cloneTextGeometry !== false;
+  const geo = (o) => ((opts.copyGeometry || (cloneTextGeometry && o.geometry?.isTextGeometry)) && o.geometry ? o.geometry.clone() : o.geometry);
   const mat = (m) => {
     if (!opts.cloneMaterial || !m) return m;
     if (Array.isArray(m)) return m.map((item) => mat(item));
@@ -52,10 +79,16 @@ export function cloneSkinned(source, opts = {}) {
     }
     else if (o.isMesh) c = new Mesh(geo(o), mat(o.material));
     else if (o.isBone) { c = new Bone(); c.length = o.length; }
+    else if (typeof o.clone === 'function' && o.constructor !== Object3D) c = o.clone(false);
     else c = new Object3D();
     c.name = o.name; c.visible = o.visible; c.castShadow = o.castShadow; c.receiveShadow = o.receiveShadow;
     c.pickable = o.pickable !== false; c.exportable = o.exportable !== false; c.outline = o.outline !== false;
-    c.userData = Object.assign({}, o.userData);
+    c.pickTarget = o.pickTarget === o ? c : (o.pickTarget || null);
+    c.isGroup = Boolean(o.isGroup);
+    c.isFolder = Boolean(o.isFolder);
+    c.selectChildrenAsGroup = o.selectChildrenAsGroup !== false;
+    c.userData = cloneUserData(o.userData || {});
+    if (c.userData && c.userData.pickTarget === o) c.userData.pickTarget = c;
     c.position.copy(o.position);
     if (o.pivot) c.pivot.copy(o.pivot);
     c.quaternion.copy(o.quaternion);
@@ -77,6 +110,12 @@ export function cloneSkinned(source, opts = {}) {
     return c;
   };
   const root = cloneNode(source);
+  root.traverse((node) => {
+    if (node && node.isCameraHelper && node.camera && map.has(node.camera)) {
+      node.setCamera(map.get(node.camera));
+      if (typeof node.update === 'function') node.update();
+    }
+  });
   root.updateMatrixWorld();
   const skeletons = new Map();
   source.traverse((o) => {
@@ -121,7 +160,9 @@ export function cloneObject(source, opts = {}) {
   const cloneGeometry = Boolean(opts.cloneGeometry);
   const cloneTextGeometry = opts.cloneTextGeometry !== false;
   const ignoreHelpers = opts.ignoreHelpers !== false;
-  const ignoreBonesInPlainClone = opts.ignoreBonesInPlainClone !== false;
+  const ignoreBonesInPlainClone = opts.ignoreBonesInPlainClone !== undefined
+    ? Boolean(opts.ignoreBonesInPlainClone)
+    : !source.isBone;
 
   if (source.isCamera) {
     return source.clone(true);
@@ -134,7 +175,7 @@ export function cloneObject(source, opts = {}) {
     const selfContainedBones =
       source.skeleton && source.skeleton.bones.length > 0 && source.skeleton.bones.every((b) => isDescendant(b, source));
     if (selfContainedBones) {
-      return cloneSkinned(source, { copyGeometry: cloneGeometry, cloneMaterial, ignoreHelpers });
+      return cloneSkinned(source, { copyGeometry: cloneGeometry, cloneMaterial, ignoreHelpers, cloneTextGeometry });
     }
   }
 
@@ -163,7 +204,7 @@ export function cloneObject(source, opts = {}) {
         if (!n.skeleton.bones.every((b) => internalBones.has(b))) allSelfContained = false;
       });
       if (allSelfContained) {
-        return cloneSkinned(source, { copyGeometry: cloneGeometry, cloneMaterial, ignoreHelpers });
+        return cloneSkinned(source, { copyGeometry: cloneGeometry, cloneMaterial, ignoreHelpers, cloneTextGeometry });
       }
     }
   }

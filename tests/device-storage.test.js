@@ -12,14 +12,18 @@ import {
   getDeviceStorageStatus,
   sanitizeStorageFilename,
   buildProjectStorageFilename,
+  buildMyThingStorageFilename,
   inspectAndEnsureSubfolders,
   pickDeviceFolderAndPrepare,
   syncProjectToDeviceFolder,
   removeProjectFromDeviceFolder,
+  syncMyThingToDeviceFolder,
+  removeMyThingFromDeviceFolder,
   syncControlsToDeviceFolder,
   saveExportToDeviceFolder,
   syncAllExistingToDeviceFolder,
   readProjectsFromDeviceFolder,
+  readMyThingsFromDeviceFolder,
 } from '../editor/deviceStorage.js';
 import { ensureInitialStoragePrompt } from '../editor/ui/storagePrompt.js';
 import fs from 'node:fs';
@@ -147,7 +151,7 @@ test('storage preferences default to browser and persist folder mode safely', ()
     {
       mode: 'folder',
       folderName: 'MiCarpeta3D',
-      subfolders: { proyectos: true, controles: true, exportaciones: true },
+      subfolders: { proyectos: true, controles: true, exportaciones: true, 'Mis cosas': true },
     },
     mem
   );
@@ -157,6 +161,7 @@ test('storage preferences default to browser and persist folder mode safely', ()
     proyectos: true,
     controles: true,
     exportaciones: true,
+    'Mis cosas': true,
   });
 });
 
@@ -166,6 +171,10 @@ test('sanitizeStorageFilename prevents path traversal and invalid characters', (
   assert.equal(
     buildProjectStorageFilename({ id: 'proj_123', name: 'Mi Nave / v2' }),
     'Mi_Nave___v2__proj_123.made3d'
+  );
+  assert.equal(
+    buildMyThingStorageFilename({ id: 'thing_456', name: 'Espada / 01' }),
+    'Espada___01__thing_456.m3dthing.json'
   );
 });
 
@@ -180,8 +189,9 @@ test('inspectAndEnsureSubfolders detects existing folders and creates missing on
   assert.equal(result.statuses.exportaciones, 'existing');
   assert.equal(result.statuses.proyectos, 'created');
   assert.equal(result.statuses.controles, 'created');
+  assert.equal(result.statuses['Mis cosas'], 'created');
   assert.deepEqual(result.existing, ['exportaciones']);
-  assert.deepEqual(result.created, ['proyectos', 'controles']);
+  assert.deepEqual(result.created, ['proyectos', 'controles', 'Mis cosas']);
 
   for (const sub of REQUIRED_STORAGE_FOLDERS) {
     assert.equal(root._dirs.has(sub), true);
@@ -201,7 +211,7 @@ test('pickDeviceFolderAndPrepare sets folder mode and creates required subfolder
   assert.equal(res.ok, true);
   assert.equal(res.folderName, 'MisProyectos3D');
   assert.equal(readStoragePreferences(mem).mode, 'folder');
-  assert.deepEqual(res.created, ['proyectos', 'controles', 'exportaciones']);
+  assert.deepEqual(res.created, ['proyectos', 'controles', 'exportaciones', 'Mis cosas']);
 });
 
 test('projects, controls, and exports write into their respective subfolders', async () => {
@@ -261,9 +271,40 @@ test('projects, controls, and exports write into their respective subfolders', a
   assert.equal(expRes.ok, true);
   assert.equal(expRes.path, 'exportaciones/nave.glb');
   assert.equal(root._dirs.get('exportaciones')._files.has('nave.glb'), true);
+  // Saving/renaming/reading/removing Mis cosas inside "Mis cosas/"
+  const thing = {
+    id: 'thing_xyz',
+    name: 'Caballero',
+    kind: 'folder',
+    summary: 'Carpeta · 3 elementos',
+    createdAt: 1500,
+    updatedAt: 2500,
+    payload: { type: 'sceneNodes', version: 2, nodes: [] },
+  };
+  const thingRes = await syncMyThingToDeviceFolder(thing, { rootHandle: root, storage: mem });
+  assert.equal(thingRes.ok, true);
+  assert.equal(thingRes.subfolder, 'Mis cosas');
+  assert.equal(thingRes.filename, 'Caballero__thing_xyz.m3dthing.json');
+
+  const thingRenamedRes = await syncMyThingToDeviceFolder(
+    { ...thing, name: 'Caballero Real' },
+    { rootHandle: root, storage: mem }
+  );
+  assert.equal(thingRenamedRes.ok, true);
+  const misCosasDir = root._dirs.get('Mis cosas');
+  assert.equal(misCosasDir._files.has('Caballero__thing_xyz.m3dthing.json'), false);
+  assert.equal(misCosasDir._files.has('Caballero_Real__thing_xyz.m3dthing.json'), true);
+
+  const loadedThings = await readMyThingsFromDeviceFolder(root);
+  assert.equal(loadedThings.length, 1);
+  assert.equal(loadedThings[0].name, 'Caballero Real');
+
+  const delThingRes = await removeMyThingFromDeviceFolder('thing_xyz', { rootHandle: root, storage: mem });
+  assert.equal(delThingRes.ok, true);
+  assert.equal(misCosasDir._files.size, 0);
 });
 
-test('syncAllExistingToDeviceFolder pushes all projects and both control modes and creates missing folders', async () => {
+test('syncAllExistingToDeviceFolder pushes all projects, Mis cosas, and both control modes and creates missing folders', async () => {
   const mem = createMemoryStorage();
   const root = createMockDirectoryHandle('SyncRoot');
 
@@ -274,6 +315,9 @@ test('syncAllExistingToDeviceFolder pushes all projects and both control modes a
       { id: 'p1', name: 'Uno', sceneData: { nodes: [] } },
       { id: 'p2', name: 'Dos', sceneData: { nodes: [] } },
     ],
+    myThings: [
+      { id: 't1', name: 'Árbol', kind: 'object', payload: { type: 'sceneNodes', version: 2, nodes: [] } },
+    ],
     profilesByMode: {
       horizontal: { activeProfileId: 'h1', profiles: [{ id: 'h1', name: 'H1' }] },
       vertical: { activeProfileId: 'v1', profiles: [{ id: 'v1', name: 'V1' }] },
@@ -283,8 +327,10 @@ test('syncAllExistingToDeviceFolder pushes all projects and both control modes a
   assert.equal(res.ok, true);
   assert.equal(res.writtenProjects, 2);
   assert.equal(res.writtenControls, 2);
+  assert.equal(res.writtenMyThings, 1);
   assert.equal(root._dirs.get('proyectos')._files.size, 2);
   assert.equal(root._dirs.get('controles')._files.size, 2);
+  assert.equal(root._dirs.get('Mis cosas')._files.size, 1);
   assert.equal(root._dirs.has('exportaciones'), true);
 });
 
@@ -520,7 +566,7 @@ test('ensureInitialStoragePrompt asks unconfigured users, highlights folder as R
   assert.match(modal1.innerHTML, /Recomendado/);
   assert.match(modal1.innerHTML, /Por qué es mejor guardarlo en una carpeta/);
   assert.equal(/pestaña nueva/i.test(modal1.innerHTML), false);
-  assert.match(modal1.innerHTML, /proyectos\/.*controles\/.*exportaciones\//);
+  assert.match(modal1.innerHTML, /proyectos\/.*controles\/.*exportaciones\/.*Mis cosas\//);
 
   await modal1.querySelector('#btn-initial-storage-browser').trigger('click');
   assert.equal(modal1.hidden, true);
@@ -533,7 +579,7 @@ test('ensureInitialStoragePrompt asks unconfigured users, highlights folder as R
     null
   );
 
-  // 3) Choosing folder picks directory, creates subfolders, syncs projects/controls, and persists folder mode
+  // 3) Choosing folder picks directory, creates subfolders, syncs projects/controls/Mis cosas, and persists folder mode
   const mem2 = createMemoryStorage();
   const docFolder = createMockDom();
   const mockRoot = createMockDirectoryHandle('MisModelos3D');
@@ -552,6 +598,9 @@ test('ensureInitialStoragePrompt asks unconfigured users, highlights folder as R
     storage: mem2,
     listProjectsFn: async () => [{ id: 'p_init', name: 'Cubo Demo', sceneData: { nodes: [] } }],
     saveProjectFn: async (p) => p,
+    listMyThingsFn: async () => [
+      { id: 't_init', name: 'Caja Base', kind: 'object', payload: { type: 'sceneNodes', version: 2, nodes: [] } },
+    ],
     readLayoutProfilesFn: (mode) => ({
       activeProfileId: 'default',
       profiles: [{ id: 'default', name: 'Predeterminado', mode }],
@@ -571,6 +620,7 @@ test('ensureInitialStoragePrompt asks unconfigured users, highlights folder as R
   assert.equal(readStoragePreferences(mem2).mode, 'folder');
   assert.equal(mockRoot._dirs.get('proyectos')._files.size, 1);
   assert.equal(mockRoot._dirs.get('controles')._files.size, 2);
+  assert.equal(mockRoot._dirs.get('Mis cosas')._files.size, 1);
   assert.equal(mockRoot._dirs.has('exportaciones'), true);
 
   // 4) Integration wiring check across entry points and settings

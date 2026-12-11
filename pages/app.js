@@ -101,7 +101,7 @@ import { initZoomGuard } from '../editor/ui/zoomGuard.js';
 import { ensureInitialStoragePrompt } from '../editor/ui/storagePrompt.js';
 import { initStudioTutorials } from '../editor/ui/tutorial.js';
 import { closeAllPopovers, syncAppModeUI } from '../editor/ui/popovers.js';
-import { bindMyThingsUI } from '../editor/ui/myThingsUI.js';
+import { bindMyThingsUI, renderMyThingsList } from '../editor/ui/myThingsUI.js';
 import {
   applyLayoutConfigToDom,
   readLayoutConfig,
@@ -418,7 +418,8 @@ const syncStudioInitialPrompts = () => {
     onSelect: (res) => {
       if (res?.mode === 'folder') {
         const folderLabel = res.folderName ? `"${res.folderName}"` : 'del dispositivo';
-        setStatus(`Carpeta ${folderLabel} conectada (proyectos/, controles/, exportaciones/).`);
+        setStatus(`Carpeta ${folderLabel} conectada (proyectos/, controles/, exportaciones/, Mis cosas/).`);
+        void renderMyThingsList();
       } else {
         setStatus('Guardado en el navegador activado.');
       }
@@ -467,7 +468,7 @@ const resyncStudioOnReturn = (ev) => {
   lastStudioReturnSyncAt = now;
 
   const hadRotate = document.documentElement.classList.contains('is-mobile-landscape-90');
-  verifyOrientationBeforeSwitch();
+  const orientRes = verifyOrientationBeforeSwitch();
   const hasRotate = document.documentElement.classList.contains('is-mobile-landscape-90');
   applyThemeToDocument();
   if (ev?.type === 'storage' && (!ev.key || ev.key === STUDIO_PREFERENCES_STORAGE_KEY)) {
@@ -476,14 +477,14 @@ const resyncStudioOnReturn = (ev) => {
   if (!isFileImportOrPickerActive()) {
     syncStudioInitialPrompts();
   }
-  syncSavedStudioLayout();
-  if (
+  const shouldUpdateLayout =
     hadRotate !== hasRotate ||
+    Boolean(orientRes?.viewportChanged) ||
     ev?.type === 'pageshow' ||
     ev?.type === 'orientationchange' ||
-    ev?.type === 'storage' ||
-    (typeof window !== 'undefined' && window.visualViewport && ev?.target === window.visualViewport)
-  ) {
+    ev?.type === 'storage';
+  if (shouldUpdateLayout) {
+    syncSavedStudioLayout();
     if (viewport.gizmo) viewport.gizmo._rect = null;
     requestAnimationFrame(() => resizeRenderer());
   }
@@ -520,7 +521,16 @@ if (!_preload) {
     }
   });
   if (typeof MutationObserver === 'function' && document.documentElement) {
+    let prevClassSig = '';
+    const readSig = () => {
+      const cl = document.documentElement.classList;
+      return `${cl.contains('is-mobile-landscape-90')}|${cl.contains('is-mobile-phone')}|${cl.contains('is-rounded-corners')}|${cl.contains('is-square-corners')}`;
+    };
+    prevClassSig = readSig();
     const docObs = new MutationObserver(() => {
+      const nextSig = readSig();
+      if (nextSig === prevClassSig) return;
+      prevClassSig = nextSig;
       syncSavedStudioLayout();
       if (viewport.gizmo) viewport.gizmo._rect = null;
       requestAnimationFrame(() => resizeRenderer());

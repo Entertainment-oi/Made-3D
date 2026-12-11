@@ -25,6 +25,8 @@ import {
   endFloatingDragGhost,
   updateSceneSaveDropHover,
   isPointOverSceneSaveDrop,
+  isPointOutsideElementBounds,
+  createDragEdgeAutoScroller,
 } from './dragVisual.js';
 import { describeOutlinerNodeForMyThings } from '../scene/myThings.js';
 import { openSaveMyThingModal } from './myThingsUI.js';
@@ -40,6 +42,8 @@ const TRASH_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" st
 
 const _collapsedNodes = new WeakMap();
 const _rowToNode = new WeakMap();
+const _groupToFolder = new WeakMap();
+const _nodeToFolderGroup = new WeakMap();
 
 let _dragNode = null;
 let _dragRow = null;
@@ -153,6 +157,15 @@ function beginPointerDrag(obj, li, pointerId, startClientX = 0, startClientY = 0
   li.classList.add('is-dragging');
   updateRootDropBar(true);
 
+  const sourceParentFolder =
+    obj.parent && obj.parent !== viewport.scene && obj.parent.isFolder && !obj.isBone
+      ? obj.parent
+      : null;
+  const sourceFolderGroup = sourceParentFolder
+    ? (_nodeToFolderGroup.get(sourceParentFolder) || li.closest?.('.outliner-folder-group') || null)
+    : null;
+  sourceFolderGroup?.classList.add('is-drag-source-folder');
+
   const info = describeOutlinerNodeForMyThings(obj);
   const displayName = obj.name || info.defaultName;
   const fallbackRect = (!startClientX && !startClientY && typeof li.getBoundingClientRect === 'function')
@@ -172,47 +185,97 @@ function beginPointerDrag(obj, li, pointerId, startClientX = 0, startClientY = 0
     initialHint: obj.isBone ? 'Arrastra a Escena para guardar' : '',
   });
 
-  const onMove = (ev) => {
-    if (pointerId != null && ev.pointerId !== pointerId) return;
-    if (ev.cancelable) ev.preventDefault();
-    const overScene = updateSceneSaveDropHover(ev.clientX, ev.clientY);
+  const evaluateTarget = (clientX, clientY) => {
+    const overScene = updateSceneSaveDropHover(clientX, clientY);
     if (overScene) {
+      sourceFolderGroup?.classList.remove('is-exit-warning');
       setDropTargetHighlight(null);
-      updateFloatingDragGhost(ev.clientX, ev.clientY, {
+      updateFloatingDragGhost(clientX, clientY, {
         hintText: 'Guardar en Escena › Mis Cosas',
         hintTone: 'scene',
       });
       return;
     }
 
-    const hitEl = document.elementFromPoint(ev.clientX, ev.clientY);
+    const hitEl = document.elementFromPoint(clientX, clientY);
     const rootHit = dom.outlinerRootDrop && !dom.outlinerRootDrop.hidden && hitEl?.closest?.('#outliner-root-drop');
     if (rootHit) {
+      sourceFolderGroup?.classList.remove('is-exit-warning');
       setDropTargetHighlight(dom.outlinerRootDrop);
-      updateFloatingDragGhost(ev.clientX, ev.clientY, {
+      updateFloatingDragGhost(clientX, clientY, {
         hintText: 'Sacar a la raíz',
         hintTone: 'reparent',
       });
       return;
     }
+
     const rowHit = hitEl?.closest?.('.object-item');
     const targetNode = rowHit ? _rowToNode.get(rowHit) : null;
     if (rowHit && targetNode && canDropOnto(_dragNode, targetNode)) {
+      sourceFolderGroup?.classList.remove('is-exit-warning');
       setDropTargetHighlight(rowHit);
-      updateFloatingDragGhost(ev.clientX, ev.clientY, {
+      updateFloatingDragGhost(clientX, clientY, {
         hintText: `Meter en ${targetNode.name || 'destino'}`,
         hintTone: 'reparent',
       });
-    } else {
-      setDropTargetHighlight(null);
-      updateFloatingDragGhost(ev.clientX, ev.clientY, {
-        hintText: _dragNode?.isBone ? 'Arrastra a Escena para guardar' : '',
-        hintTone: '',
-      });
+      return;
     }
+
+    const groupHit = hitEl?.closest?.('.outliner-folder-group');
+    const groupFolder = groupHit ? _groupToFolder.get(groupHit) : null;
+    if (groupHit && groupFolder && canDropOnto(_dragNode, groupFolder)) {
+      sourceFolderGroup?.classList.remove('is-exit-warning');
+      setDropTargetHighlight(groupHit);
+      updateFloatingDragGhost(clientX, clientY, {
+        hintText: `Meter en ${groupFolder.name || 'carpeta'}`,
+        hintTone: 'reparent',
+      });
+      return;
+    }
+
+    if (
+      sourceFolderGroup &&
+      sourceParentFolder &&
+      !_dragNode?.isBone &&
+      isPointOutsideElementBounds(sourceFolderGroup, { clientX, clientY }, 2)
+    ) {
+      setDropTargetHighlight(null);
+      sourceFolderGroup.classList.add('is-exit-warning');
+      const exitsToParentFolder = Boolean(sourceParentFolder.parent && sourceParentFolder.parent !== viewport.scene);
+      updateFloatingDragGhost(clientX, clientY, {
+        hintText: exitsToParentFolder ? 'Soltar para sacar a carpeta padre' : 'Soltar para sacar de carpeta',
+        hintTone: 'reparent',
+      });
+      return;
+    }
+
+    sourceFolderGroup?.classList.remove('is-exit-warning');
+    setDropTargetHighlight(null);
+    updateFloatingDragGhost(clientX, clientY, {
+      hintText: _dragNode?.isBone ? 'Arrastra a Escena para guardar' : '',
+      hintTone: '',
+    });
+  };
+
+  const autoScroller = createDragEdgeAutoScroller(dom.objectList, {
+    edgePx: 44,
+    maxSpeedPx: 12,
+    horizontalSlopPx: 48,
+    onScroll: (scrollEv) => {
+      evaluateTarget(scrollEv.clientX, scrollEv.clientY);
+    },
+  });
+
+  const onMove = (ev) => {
+    if (pointerId != null && ev.pointerId !== pointerId) return;
+    if (ev.cancelable) ev.preventDefault();
+    evaluateTarget(ev.clientX, ev.clientY);
+    autoScroller.update(ev);
   };
 
   const cleanup = () => {
+    autoScroller.stop();
+    sourceFolderGroup?.classList.remove('is-drag-source-folder', 'is-exit-warning');
     window.removeEventListener('pointermove', onMove, true);
     window.removeEventListener('pointerup', onUp, true);
     window.removeEventListener('pointercancel', onCancel, true);
@@ -220,12 +283,20 @@ function beginPointerDrag(obj, li, pointerId, startClientX = 0, startClientY = 0
 
   const onUp = (ev) => {
     if (pointerId != null && ev.pointerId !== pointerId) return;
+    const exitedSourceFolder = Boolean(
+      sourceFolderGroup &&
+      sourceParentFolder &&
+      !_dragNode?.isBone &&
+      isPointOutsideElementBounds(sourceFolderGroup, ev, 2)
+    );
     cleanup();
     const sceneDropHit = isPointOverSceneSaveDrop(ev.clientX, ev.clientY);
     const hitEl = document.elementFromPoint(ev.clientX, ev.clientY);
     const rootHit = dom.outlinerRootDrop && !dom.outlinerRootDrop.hidden && hitEl?.closest?.('#outliner-root-drop');
     const rowHit = hitEl?.closest?.('.object-item');
     const targetNode = rowHit ? _rowToNode.get(rowHit) : null;
+    const groupHit = hitEl?.closest?.('.outliner-folder-group');
+    const groupFolder = groupHit ? _groupToFolder.get(groupHit) : null;
     const moving = _dragNode;
     clearDragState();
 
@@ -239,6 +310,11 @@ function beginPointerDrag(obj, li, pointerId, startClientX = 0, startClientY = 0
     } else if (targetNode && canDropOnto(moving, targetNode)) {
       _collapsedNodes.set(targetNode, false);
       reparentObject(moving, targetNode, { keepWorld: true });
+    } else if (groupFolder && canDropOnto(moving, groupFolder)) {
+      _collapsedNodes.set(groupFolder, false);
+      reparentObject(moving, groupFolder, { keepWorld: true });
+    } else if (exitedSourceFolder && sourceParentFolder && moving.parent === sourceParentFolder) {
+      reparentObject(moving, sourceParentFolder.parent || viewport.scene, { keepWorld: true });
     }
   };
 
@@ -331,14 +407,15 @@ export function renderObjectList() {
   const isMulti = sceneStore.selectedList.length > 1 || Boolean(viewport.gizmo?.multiSelectMode);
   const nonBoneMemo = new WeakMap();
 
-  const appendNodeRow = (obj, depth) => {
+  const appendNodeRow = (obj, depth, targetContainer = dom.objectList) => {
     const children = getVisibleChildren(obj);
     const expanded = isNodeExpanded(obj, children, nonBoneMemo);
     const isSel = obj === sceneStore.selected || sceneStore.selectedList.includes(obj);
 
     const isVisible = obj.isLight ? isLightEnabled(obj) : obj.visible !== false;
+    const isFolderWrapper = Boolean(obj.isFolder);
 
-    const li = document.createElement('li');
+    const li = document.createElement(isFolderWrapper ? 'div' : 'li');
     li.className =
       'object-item' +
       (depth > 0 ? ' is-child' : '') +
@@ -601,17 +678,67 @@ export function renderObjectList() {
       }
     });
 
-    dom.objectList.appendChild(li);
+    if (isFolderWrapper) {
+      const folderGroup = document.createElement('li');
+      folderGroup.className = 'outliner-folder-group';
+      folderGroup.dataset.folderId = String(obj.id ?? '');
+      _groupToFolder.set(folderGroup, obj);
+      _nodeToFolderGroup.set(obj, folderGroup);
+
+      folderGroup.addEventListener('dragenter', (e) => {
+        if (!_dragNode) return;
+        e.stopPropagation();
+        if (canDropOnto(_dragNode, obj)) e.preventDefault();
+      });
+      folderGroup.addEventListener('dragover', (e) => {
+        if (!_dragNode || !canDropOnto(_dragNode, obj)) return;
+        e.stopPropagation();
+        e.preventDefault();
+        if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+        setDropTargetHighlight(folderGroup);
+      });
+      folderGroup.addEventListener('dragleave', (e) => {
+        if (_dragNode) e.stopPropagation();
+        if (_dropTargetEl === folderGroup && !folderGroup.contains(e.relatedTarget)) {
+          setDropTargetHighlight(null);
+        }
+      });
+      folderGroup.addEventListener('drop', (e) => {
+        if (!_dragNode) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const moving = _dragNode;
+        clearDragState();
+        if (moving && canDropOnto(moving, obj)) {
+          _collapsedNodes.set(obj, false);
+          reparentObject(moving, obj, { keepWorld: true });
+        }
+      });
+
+      folderGroup.appendChild(li);
+      if (expanded) {
+        const childList = document.createElement('ul');
+        childList.className = 'outliner-folder-children';
+        for (const ch of children) {
+          appendNodeRow(ch, depth + 1, childList);
+        }
+        folderGroup.appendChild(childList);
+      }
+      targetContainer.appendChild(folderGroup);
+      return;
+    }
+
+    targetContainer.appendChild(li);
 
     if (expanded) {
       for (const ch of children) {
-        appendNodeRow(ch, depth + 1);
+        appendNodeRow(ch, depth + 1, targetContainer);
       }
     }
   };
 
   for (const root of roots) {
-    appendNodeRow(root, 0);
+    appendNodeRow(root, 0, dom.objectList);
   }
 }
 

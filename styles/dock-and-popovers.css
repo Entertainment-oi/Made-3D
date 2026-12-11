@@ -1018,7 +1018,46 @@ input[type="range"]:disabled {
 }
 
 .object-item.is-folder {
-  background: rgba(251, 191, 36, 0.065);
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+}
+
+.outliner-folder-group {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 10px;
+  border: 1.5px solid var(--accent-border);
+  border-left: 3px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 5%, transparent);
+  transition: border-color 120ms ease, background 120ms ease, box-shadow 120ms ease;
+}
+
+.outliner-folder-group.is-drag-source-folder {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent-border);
+}
+
+.outliner-folder-group.is-exit-warning {
+  border-style: dashed;
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.outliner-folder-group.is-drop-target {
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.outliner-folder-children {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
 }
 
 .object-item.is-drag-primed {
@@ -1129,7 +1168,7 @@ input[type="range"]:disabled {
   width: 12px;
   height: 10px;
   border-radius: 2.5px;
-  background: #fbbf24;
+  background: var(--accent);
   box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.25);
 }
 .object-item-dot.is-bone {
@@ -1516,7 +1555,7 @@ input[type="range"]:disabled {
   width: 14px;
   height: 11px;
   border-radius: 3px;
-  background: #fbbf24;
+  background: var(--accent);
 }
 
 .m3d-drag-ghost-dot.is-kind-bone {

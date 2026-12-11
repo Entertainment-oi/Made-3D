@@ -1,4 +1,4 @@
-import { clientToViewportPoint } from '../../made3d.module.js';
+import { clientToViewportPoint, clientToLocalPoint } from '../../made3d.module.js';
 import { dom } from '../dom.js';
 
 let _ghostEl = null;
@@ -204,4 +204,86 @@ export function endFloatingDragGhost() {
 
 export function isSceneDropCurrentlyHovered() {
   return _sceneDropActive;
+}
+
+export function isPointOutsideElementBounds(el, ev, margin = 2) {
+  if (!el || typeof el.getBoundingClientRect !== 'function' || !ev) return false;
+  const rect = el.getBoundingClientRect();
+  if (!rect || (rect.width <= 0 && rect.height <= 0)) return false;
+  const cx = Number(ev.clientX ?? 0);
+  const cy = Number(ev.clientY ?? 0);
+  return (
+    cx < rect.left - margin ||
+    cx > rect.right + margin ||
+    cy < rect.top - margin ||
+    cy > rect.bottom + margin
+  );
+}
+
+export function createDragEdgeAutoScroller(
+  container,
+  {
+    edgePx = 44,
+    maxSpeedPx = 12,
+    horizontalSlopPx = 44,
+    onScroll = null,
+  } = {}
+) {
+  let rafId = 0;
+  let lastEv = null;
+
+  const stop = () => {
+    if (rafId) {
+      if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
+    lastEv = null;
+  };
+
+  const step = () => {
+    rafId = 0;
+    if (!container || !lastEv || typeof requestAnimationFrame !== 'function') return;
+    const maxScroll = Math.max(0, (container.scrollHeight || 0) - (container.clientHeight || 0));
+    if (maxScroll > 1) {
+      const cw = container.clientWidth || 1;
+      const ch = container.clientHeight || 1;
+      const [lx, ly] = clientToLocalPoint(container, lastEv, cw, ch);
+      if (lx >= -horizontalSlopPx && lx <= cw + horizontalSlopPx) {
+        let delta = 0;
+        if (ly >= -horizontalSlopPx && ly < edgePx) {
+          const clampedLy = Math.max(0, ly);
+          const ratio = Math.max(0.15, Math.min(1, (edgePx - clampedLy) / edgePx));
+          delta = -Math.max(2, Math.round(maxSpeedPx * ratio * ratio + 2 * ratio));
+        } else if (ly > ch - edgePx && ly <= ch + horizontalSlopPx) {
+          const clampedLy = Math.min(ch, ly);
+          const ratio = Math.max(0.15, Math.min(1, (clampedLy - (ch - edgePx)) / edgePx));
+          delta = Math.max(2, Math.round(maxSpeedPx * ratio * ratio + 2 * ratio));
+        }
+        if (delta !== 0) {
+          const prev = container.scrollTop || 0;
+          const next = Math.max(0, Math.min(maxScroll, prev + delta));
+          if (next !== prev) {
+            container.scrollTop = next;
+            onScroll?.(lastEv, next);
+          }
+        }
+      }
+    }
+    rafId = requestAnimationFrame(step);
+  };
+
+  return {
+    update(ev) {
+      if (!ev) return;
+      lastEv = {
+        clientX: Number(ev.clientX ?? 0),
+        clientY: Number(ev.clientY ?? 0),
+        pointerId: ev.pointerId,
+      };
+      if (!rafId && typeof requestAnimationFrame === 'function') {
+        rafId = requestAnimationFrame(step);
+      }
+    },
+    stop,
+  };
 }

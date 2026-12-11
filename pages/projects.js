@@ -171,7 +171,7 @@ function bindEvents() {
         if (res?.mode === 'folder') {
           await refreshProjects();
           const folderLabel = res.folderName ? `"${res.folderName}"` : 'del dispositivo';
-          showToast(`Carpeta ${folderLabel} conectada con proyectos/, controles/ y exportaciones/.`);
+          showToast(`Carpeta ${folderLabel} conectada con proyectos/, controles/, exportaciones/ y Mis cosas/.`);
         } else {
           showToast('Guardado en el navegador activado.');
         }

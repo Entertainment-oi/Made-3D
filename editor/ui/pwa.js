@@ -237,17 +237,11 @@ function bindAndroidImmersiveFullscreen() {
   document.addEventListener?.('fullscreenchange', () => {
     if (document.fullscreenElement) {
       writeSessionFullscreenFlag(true);
-    } else if (
-      !window.__made3dNavigating &&
-      document.visibilityState === 'visible' &&
-      !(_isInstalled || detectStandalone() || isMobileLandscapeStored())
-    ) {
-      writeSessionFullscreenFlag(false);
     }
   });
 
-  document.addEventListener('pointerdown', (e) => tryEnter(e.target), { capture: true, passive: true });
   document.addEventListener('touchend', (e) => tryEnter(e.target), { capture: true, passive: true });
+  document.addEventListener('pointerup', (e) => tryEnter(e.target), { capture: true, passive: true });
   document.addEventListener('click', (e) => tryEnter(e.target), { capture: true, passive: true });
   window.addEventListener('pageshow', () => tryEnter(null));
   window.addEventListener('focus', () => tryEnter(null));

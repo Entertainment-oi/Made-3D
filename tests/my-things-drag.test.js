@@ -14,6 +14,7 @@ import {
   Texture,
 } from '../made3d.module.js';
 import { Bone } from '../src/modules/rigging.js';
+import { AnimationClip, VectorKeyframeTrack } from '../src/modules/animation.js';
 import { saveMyThing, listMyThings, getMyThing, renameMyThing, deleteMyThing } from '../editor/myThingsStorage.js';
 import {
   describeOutlinerNodeForMyThings,
@@ -31,9 +32,11 @@ import {
   updateSceneSaveDropHover,
   isPointOverSceneSaveDrop,
   endFloatingDragGhost,
+  isPointOutsideElementBounds,
+  createDragEdgeAutoScroller,
 } from '../editor/ui/dragVisual.js';
 import { dom } from '../editor/dom.js';
-import { viewport, sceneStore } from '../editor/store.js';
+import { viewport, sceneStore, timeline, getCameraMeta, setCameraMeta } from '../editor/store.js';
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -327,16 +330,22 @@ test('guardar y restaurar carpetas con objetos, huesos sueltos y texturas en Mis
     sceneStore.selectedList = [];
     sceneStore.paintTextures = [];
 
-    // 1. Carpeta con malla + luz
+    // 1. Carpeta con malla + luz (preserva posición real y sombras)
     const folder = new Object3D();
     folder.name = 'Farol';
     folder.isFolder = true;
     folder.position.set(8, 2, -4);
+    folder.rotation.order = 'YXZ';
+    folder.userData = { tagProp: 'farol_custom' };
     const bodyMesh = new Mesh(new BoxGeometry(1, 2, 1), new StandardMaterial({ color: 0x3366ff }));
     bodyMesh.name = 'Poste';
     const bulbLight = new PointLight(0xffeeaa, 10, 14, 2);
     bulbLight.name = 'Foco';
     bulbLight.position.set(0, 1.5, 0);
+    bulbLight.shadow.mapSize = 2048;
+    bulbLight.shadow.bias = 0.004;
+    bulbLight.shadow.radius = 2.5;
+    bulbLight.shadow.autoQuality = false;
     folder.add(bodyMesh, bulbLight);
 
     const savedFolder = await saveOutlinerNodeToMyThings(folder, { name: 'Farol Urbano' });
@@ -346,10 +355,17 @@ test('guardar y restaurar carpetas con objetos, huesos sueltos y texturas en Mis
     const spawnedFolderRes = await spawnMyThingIntoScene(savedFolder, { recordHistory: false, autoSelect: false });
     assert.ok(spawnedFolderRes?.obj);
     assert.equal(spawnedFolderRes.obj.isFolder, true);
-    assert.equal(spawnedFolderRes.obj.position.x, 0);
+    assert.equal(spawnedFolderRes.obj.position.x, 8);
+    assert.equal(spawnedFolderRes.obj.position.y, 2);
+    assert.equal(spawnedFolderRes.obj.position.z, -4);
+    assert.equal(spawnedFolderRes.obj.rotation.order, 'YXZ');
+    assert.equal(spawnedFolderRes.obj.userData?.tagProp, 'farol_custom');
     assert.equal(spawnedFolderRes.obj.children.length, 2);
     assert.equal(spawnedFolderRes.obj.children[0].isMesh, true);
     assert.equal(spawnedFolderRes.obj.children[1].isPointLight, true);
+    assert.equal(spawnedFolderRes.obj.children[1].shadow.mapSize, 2048);
+    assert.equal(spawnedFolderRes.obj.children[1].shadow.radius, 2.5);
+    assert.equal(spawnedFolderRes.obj.children[1].shadow.autoQuality, false);
 
     // 2. Cadena de huesos
     const boneA = new Bone('Muslo');
@@ -519,17 +535,172 @@ test('cableado de studio.html, outliner.js, paintController.js y sw.js para Mis 
   assert.equal(outlinerSrc.includes('if (obj.isBone) return;'), false);
   assert.match(outlinerSrc, /openSaveMyThingModal\(moving\)/);
   assert.match(outlinerSrc, /isPointOverSceneSaveDrop/);
+  assert.match(outlinerSrc, /outliner-folder-group/);
+  assert.match(outlinerSrc, /isPointOutsideElementBounds/);
+  assert.match(outlinerSrc, /createDragEdgeAutoScroller/);
 
   const paintSrc = readRoot('editor/paintController.js');
   assert.match(paintSrc, /saveTextureDirectlyToMyThings\(movingTex\)/);
+  assert.match(paintSrc, /isPointOutsideElementBounds/);
+  assert.match(paintSrc, /createDragEdgeAutoScroller/);
   assert.equal(
     /item\.addEventListener\('dragstart',[\s\S]*?clearTimeout\(holdTimer\)/.test(paintSrc),
     false
   );
+
+  const dockCss = readRoot('styles/dock-and-popovers.css');
+  assert.match(dockCss, /\.outliner-folder-group\s*\{[\s\S]*var\(--accent-border\)[\s\S]*var\(--accent\)/);
+
+  const toolsCss = readRoot('styles/tools-bars.css');
+  assert.match(toolsCss, /\.paint-tex-folder\s*\{[\s\S]*var\(--accent-border\)[\s\S]*var\(--accent\)/);
 
   const swSrc = readRoot('sw.js');
   assert.match(swSrc, /\.\/editor\/myThingsStorage\.js/);
   assert.match(swSrc, /\.\/editor\/scene\/myThings\.js/);
   assert.match(swSrc, /\.\/editor\/ui\/dragVisual\.js/);
   assert.match(swSrc, /\.\/editor\/ui\/myThingsUI\.js/);
+});
+
+test('guardar en Mis Cosas preserva meta de cámaras, animaciones del subárbol y texturas vinculadas', async () => {
+  const restoreLs = installLocalStorage();
+  const prevScene = viewport.scene;
+  const prevUserObjects = sceneStore.userObjects;
+  const prevAnimations = sceneStore.animations;
+  const prevPaintTextures = sceneStore.paintTextures;
+  const prevTextureSpaces = sceneStore.textureSpaces;
+
+  try {
+    const scene = new Scene();
+    viewport.scene = scene;
+    sceneStore.userObjects = [];
+    sceneStore.animations = [];
+    sceneStore.paintTextures = [];
+    sceneStore.textureSpaces = {
+      sp_cam: { folderCounter: 1, folders: [{ id: 'f1', name: 'Variantes', collapsed: false }] },
+    };
+    timeline.clearAllClips();
+
+    const rigGroup = new Object3D();
+    rigGroup.name = 'Cámara Animada';
+    rigGroup.position.set(3, 1.5, -2);
+    rigGroup.userData = { paintSpaceId: 'sp_cam' };
+
+    const cam = new PerspectiveCamera(35, 16 / 9, 0.2, 500);
+    cam.name = 'CamDetalle';
+    setCameraMeta(cam, { showThirds: false, includeGrid: true });
+    rigGroup.add(cam);
+    scene.add(rigGroup);
+    sceneStore.userObjects.push(rigGroup);
+
+    const unusedSpaceTex = Texture.createPreset('checker', { size: 32 });
+    unusedSpaceTex.userData = {
+      ...(unusedSpaceTex.userData || {}),
+      customName: 'Variante',
+      paintSpaceId: 'sp_cam',
+      paintFolderId: 'f1',
+    };
+    sceneStore.paintTextures.push(unusedSpaceTex);
+
+    const clip = new AnimationClip('Paneo', 2.0);
+    const track = new VectorKeyframeTrack('pos', [0, 2], [3, 1.5, -2, 6, 1.5, -2]);
+    track.property = 'position';
+    track.target = rigGroup;
+    clip.addTrack(track);
+    timeline.registerImportedClips(rigGroup, [clip]);
+    sceneStore.animations = timeline.getAllClips();
+
+    const saved = await saveOutlinerNodeToMyThings(rigGroup, { name: 'Cámara Completa' });
+    assert.equal(saved.payload.clips.length, 1);
+    assert.equal(saved.payload.clips[0].name, 'Paneo');
+    assert.equal(saved.payload.paintTextureEntries.length, 1);
+
+    // Restaurar sobre timeline limpio y verificar cámara + clip + textura vinculada
+    timeline.clearAllClips();
+    sceneStore.animations = [];
+    sceneStore.paintTextures = [];
+    sceneStore.textureSpaces = {};
+
+    const spawned = await spawnMyThingIntoScene(saved, { recordHistory: false, autoSelect: false });
+    assert.ok(spawned?.obj);
+    assert.equal(spawned.obj.position.x, 3);
+    const spawnedCam = spawned.obj.children.find((c) => c.isCamera);
+    assert.ok(spawnedCam);
+    assert.equal(getCameraMeta(spawnedCam).showThirds, false);
+    assert.equal(getCameraMeta(spawnedCam).includeGrid, true);
+    assert.equal(sceneStore.paintTextures.length, 1);
+    assert.equal(sceneStore.textureSpaces.sp_cam?.folders?.[0]?.name, 'Variantes');
+    const restoredClips = timeline.getObjectClips(spawned.obj);
+    assert.equal(restoredClips.length, 1);
+    assert.equal(restoredClips[0].name, 'Paneo');
+  } finally {
+    timeline.clearAllClips();
+    viewport.scene = prevScene;
+    sceneStore.userObjects = prevUserObjects;
+    sceneStore.animations = prevAnimations;
+    sceneStore.paintTextures = prevPaintTextures;
+    sceneStore.textureSpaces = prevTextureSpaces;
+    restoreLs();
+  }
+});
+
+test('isPointOutsideElementBounds y createDragEdgeAutoScroller funcionan en límites y scroll vertical', () => {
+  const folderEl = {
+    getBoundingClientRect: () => ({ left: 40, top: 100, right: 260, bottom: 240, width: 220, height: 140 }),
+  };
+  assert.equal(isPointOutsideElementBounds(folderEl, { clientX: 120, clientY: 160 }, 2), false);
+  assert.equal(isPointOutsideElementBounds(folderEl, { clientX: 20, clientY: 160 }, 2), true);
+  assert.equal(isPointOutsideElementBounds(folderEl, { clientX: 120, clientY: 250 }, 2), true);
+
+  const prevRaf = globalThis.requestAnimationFrame;
+  const prevCaf = globalThis.cancelAnimationFrame;
+  const prevDoc = globalThis.document;
+  const prevWin = globalThis.window;
+  let queuedStep = null;
+  globalThis.requestAnimationFrame = (fn) => {
+    queuedStep = fn;
+    return 1;
+  };
+  globalThis.cancelAnimationFrame = () => {
+    queuedStep = null;
+  };
+  globalThis.document = {
+    documentElement: { classList: { contains: () => false } },
+  };
+  globalThis.window = { innerWidth: 400, innerHeight: 800 };
+
+  try {
+    const listEl = {
+      clientWidth: 260,
+      clientHeight: 200,
+      scrollHeight: 600,
+      scrollTop: 50,
+      getBoundingClientRect: () => ({ left: 0, top: 0, right: 260, bottom: 200, width: 260, height: 200 }),
+    };
+    let scrollCallbacks = 0;
+    const scroller = createDragEdgeAutoScroller(listEl, {
+      edgePx: 44,
+      maxSpeedPx: 12,
+      onScroll: () => {
+        scrollCallbacks++;
+      },
+    });
+    // Cerca del borde inferior -> baja scrollTop
+    scroller.update({ clientX: 100, clientY: 192, pointerId: 1 });
+    assert.ok(queuedStep);
+    queuedStep();
+    assert.ok(listEl.scrollTop > 50);
+    assert.equal(scrollCallbacks, 1);
+
+    // Cerca del borde superior -> sube scrollTop
+    const afterDown = listEl.scrollTop;
+    scroller.update({ clientX: 100, clientY: 6, pointerId: 1 });
+    queuedStep();
+    assert.ok(listEl.scrollTop < afterDown);
+    scroller.stop();
+  } finally {
+    globalThis.requestAnimationFrame = prevRaf;
+    globalThis.cancelAnimationFrame = prevCaf;
+    globalThis.document = prevDoc;
+    globalThis.window = prevWin;
+  }
 });

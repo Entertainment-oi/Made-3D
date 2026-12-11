@@ -27,9 +27,27 @@ import {
 import { syncMeshSubsurf, isUntouchedDefaultSubsurf } from '../../src/modules/modeling.js';
 import { CameraHelper } from '../../src/modules/helpers.js';
 import { Painter } from '../../src/modules/paint.js';
-import { viewport, sceneStore, markUserNode, setCameraMeta } from '../store.js';
+import {
+  AnimationClip,
+  VectorKeyframeTrack,
+  QuaternionKeyframeTrack,
+  NumberArrayKeyframeTrack,
+  NumberKeyframeTrack,
+  ColorKeyframeTrack,
+  BooleanKeyframeTrack,
+  ObjectKeyframeTrack,
+} from '../../src/modules/animation.js';
+import {
+  viewport,
+  sceneStore,
+  markUserNode,
+  getCameraMeta,
+  setCameraMeta,
+  timeline,
+} from '../store.js';
 import { setStatus } from '../dom.js';
 import { selectObject } from '../viewport.js';
+import { syncSceneClipListToStore, syncAnimationUI } from '../animationController.js';
 import { registerUserObject } from './objects.js';
 import { isInternalHelperNode } from '../project/serializer/buffers.js';
 import {
@@ -514,12 +532,115 @@ function restoreReferencedShaders(shaderLib) {
   sceneStore.shaderCounter = Math.max(sceneStore.shaderCounter || 0, Number(shaderLib.shaderCounter) || sceneStore.shaders.length);
 }
 
+const RESERVED_USERDATA_KEYS = new Set([
+  'ikRig',
+  'imageMedia',
+  'videoMedia',
+  'audioMedia',
+  'paintSpaceId',
+  'rigType',
+  'ikId',
+  'ikRole',
+  'ikSide',
+  'ikChainId',
+  'ikColor',
+  'enabled',
+]);
+
+function cloneJsonSafeValue(value, depth = 0, seen = null) {
+  if (depth > 8) return undefined;
+  if (value === null) return null;
+  const t = typeof value;
+  if (t === 'string' || t === 'boolean') return value;
+  if (t === 'number') return Number.isFinite(value) ? value : null;
+  if (t === 'undefined' || t === 'function' || t === 'symbol') return undefined;
+  if (t !== 'object') return undefined;
+
+  if (
+    value.isObject3D ||
+    value.isTexture ||
+    value.isMaterial ||
+    value.isGeometry ||
+    typeof value.nodeType === 'number' ||
+    typeof value.play === 'function'
+  ) {
+    return undefined;
+  }
+
+  const visited = seen || new WeakSet();
+  if (visited.has(value)) return undefined;
+  visited.add(value);
+
+  if (Array.isArray(value)) {
+    const arr = [];
+    for (let i = 0; i < value.length; i++) {
+      const cloned = cloneJsonSafeValue(value[i], depth + 1, visited);
+      arr.push(cloned === undefined ? null : cloned);
+    }
+    return arr;
+  }
+
+  if (ArrayBuffer.isView(value)) {
+    return Array.from(value);
+  }
+
+  const proto = Object.getPrototypeOf(value);
+  if (proto && proto !== Object.prototype && proto !== null) {
+    return undefined;
+  }
+
+  const out = {};
+  for (const [k, v] of Object.entries(value)) {
+    const cloned = cloneJsonSafeValue(v, depth + 1, visited);
+    if (cloned !== undefined) out[k] = cloned;
+  }
+  return out;
+}
+
+function extractCustomUserData(userData) {
+  if (!userData || typeof userData !== 'object') return null;
+  const custom = {};
+  let hasKeys = false;
+  for (const [k, v] of Object.entries(userData)) {
+    if (RESERVED_USERDATA_KEYS.has(k)) continue;
+    const cloned = cloneJsonSafeValue(v, 0);
+    if (cloned !== undefined) {
+      custom[k] = cloned;
+      hasKeys = true;
+    }
+  }
+  return hasKeys ? custom : null;
+}
+
 export async function serializeNodeSubtreePayload(rootNode) {
   if (!rootNode) return null;
+  const preSpaceIds = new Set();
+  const collectPreSpaces = (node) => {
+    if (!node || isInternalHelperNode(node)) return;
+    if (node.userData?.paintSpaceId) preSpaceIds.add(String(node.userData.paintSpaceId));
+    if (Array.isArray(node.children)) {
+      for (const ch of node.children) collectPreSpaces(ch);
+    }
+  };
+  collectPreSpaces(rootNode);
+  const matchingPaintTex = (Array.isArray(sceneStore.paintTextures) ? sceneStore.paintTextures : []).filter(
+    (tex) => tex && tex.isTexture && tex.userData?.paintSpaceId && preSpaceIds.has(String(tex.userData.paintSpaceId))
+  );
+  const prewarmObjects = [rootNode];
+  if (matchingPaintTex.length) {
+    prewarmObjects.push({
+      traverse(fn) {
+        for (const t of matchingPaintTex) fn({ material: { map: t } });
+      },
+    });
+  }
   try {
     await prewarmSceneTextureCache({
-      sceneStore: { userObjects: [rootNode], animations: [] },
-      timeline: null,
+      sceneStore: {
+        userObjects: prewarmObjects,
+        animations: timeline ? timeline.getAllClips(sceneStore.animations) : (sceneStore.animations || []),
+      },
+      timeline,
       viewport,
     });
   } catch (_) {}
@@ -587,8 +708,9 @@ export async function serializeNodeSubtreePayload(rootNode) {
       isGroup: Boolean(node.isGroup),
       selectChildrenAsGroup: node.selectChildrenAsGroup !== false,
       isSpinning: Boolean(sceneStore.spinObjects?.has(node)),
-      position: isRoot ? [0, 0, 0] : [node.position.x, node.position.y, node.position.z],
+      position: [node.position.x, node.position.y, node.position.z],
       pivot: node.pivot ? [node.pivot.x, node.pivot.y, node.pivot.z] : [0, 0, 0],
+      rotationOrder: node.rotation?.order || 'XYZ',
       quaternion: [node.quaternion.x, node.quaternion.y, node.quaternion.z, node.quaternion.w],
       scale: [node.scale.x, node.scale.y, node.scale.z],
       children: [],
@@ -607,13 +729,14 @@ export async function serializeNodeSubtreePayload(rootNode) {
         };
       }
     } else if (out.kind === 'camera') {
+      const meta = getCameraMeta(node);
       out.fov = node.fov ?? 50;
       out.near = node.near ?? 0.1;
       out.far = node.far ?? 400;
       out.renderWidth = node.renderWidth || 1920;
       out.renderHeight = node.renderHeight || 1080;
-      out.showThirds = true;
-      out.includeGrid = false;
+      out.showThirds = meta?.showThirds !== false;
+      out.includeGrid = Boolean(meta?.includeGrid);
     } else if (out.kind === 'dirLight') {
       out.color = node.color ? node.color.getHex() : 0xfff5e4;
       out.intensity = node.intensity ?? 1.1;
@@ -736,6 +859,11 @@ export async function serializeNodeSubtreePayload(rootNode) {
       };
     }
 
+    const customUserData = extractCustomUserData(node.userData);
+    if (customUserData) {
+      out.customUserData = customUserData;
+    }
+
     if (Array.isArray(node.children)) {
       for (const ch of node.children) {
         const ser = serializeNode(ch, false);
@@ -764,13 +892,86 @@ export async function serializeNodeSubtreePayload(rootNode) {
     };
   }
 
+  const paintTextureEntries = [];
+  for (const tex of Array.isArray(sceneStore.paintTextures) ? sceneStore.paintTextures : []) {
+    if (!tex || !tex.isTexture) continue;
+    const sid = tex.userData?.paintSpaceId ? String(tex.userData.paintSpaceId) : '';
+    if (!sid || !usedSpaceIds.has(sid)) continue;
+    const idx = serializeTexturePool(textures, texMap, tex);
+    if (idx != null && !paintTextureEntries.includes(idx)) {
+      paintTextureEntries.push(idx);
+    }
+  }
+
+  const allClips = timeline
+    ? timeline.getAllClips(sceneStore.animations)
+    : (Array.isArray(sceneStore.animations) ? sceneStore.animations : []);
+  const clips = [];
+  for (const clip of allClips) {
+    if (!clip) continue;
+    const owner = timeline?.getClipOwner?.(clip) || null;
+    const ownerInSubtree = Boolean(owner && uidMap.has(owner));
+    const subtreeTracks = (clip.tracks || []).filter((tr) => {
+      if (!tr) return false;
+      if (tr.target && uidMap.has(tr.target)) return true;
+      if (tr.isObjectTrack && Array.isArray(tr.values)) {
+        return tr.values.some((v) => v?.isObject3D && uidMap.has(v));
+      }
+      return false;
+    });
+    if (!ownerInSubtree && !subtreeTracks.length) continue;
+
+    const serializedTracks = subtreeTracks.map((tr) => {
+      let trackType = 'vector';
+      if (tr.isQuaternionTrack || tr.property === 'quaternion') trackType = 'quaternion';
+      else if (tr.isColorTrack) trackType = 'color';
+      else if (tr.isBooleanTrack) trackType = 'boolean';
+      else if (tr.isObjectTrack) trackType = 'object';
+      else if (tr.valueSize === 1) trackType = 'number';
+      else if (tr.valueSize && tr.valueSize !== 3) trackType = 'numberArray';
+
+      let valuesOut = null;
+      if (trackType === 'object') {
+        valuesOut = (tr.values || []).map((v) => {
+          if (!v) return null;
+          if (v.isObject3D) return uidMap.has(v) ? { ref: 'node', uid: getUid(v) } : null;
+          if (v.isTexture) return { ref: 'texture', idx: serializeTexturePool(textures, texMap, v) };
+          return null;
+        });
+      } else {
+        valuesOut = Array.from(tr.values || []);
+      }
+
+      return {
+        trackType,
+        name: tr.name || '',
+        property: tr.property || null,
+        targetUid: tr.target && uidMap.has(tr.target) ? getUid(tr.target) : null,
+        interpolation: tr.interpolation || 'linear',
+        valueSize: tr.valueSize || 3,
+        times: Array.from(tr.times || []),
+        values: valuesOut,
+      };
+    });
+
+    if (!serializedTracks.length && !ownerInSubtree) continue;
+    clips.push({
+      name: clip.name || 'Animación',
+      duration: clip.duration ?? 3.0,
+      ownerUid: ownerInSubtree ? getUid(owner) : rootSerialized.uid,
+      tracks: serializedTracks,
+    });
+  }
+
   return {
     type: 'sceneNodes',
-    version: 1,
+    version: 2,
     textures,
+    paintTextureEntries,
     materials,
     shaderLibrary: collectSelectedShaderLibrary(materials),
     textureSpaces,
+    clips,
     nodes: [rootSerialized],
   };
 }
@@ -859,10 +1060,28 @@ async function buildNodesFromPayload(payload, { targetScene = null, registerInSc
     } else if (nd.kind === 'dirLight') {
       obj = new DirectionalLight(nd.color ?? 0xfff5e4, nd.intensity ?? 1.1);
       if (nd.target) obj.target.set(nd.target[0], nd.target[1], nd.target[2]);
+      if (nd.shadow && obj.shadow) {
+        obj.shadow.mapSize = nd.shadow.mapSize ?? 1024;
+        obj.shadow.bias = nd.shadow.bias ?? 0.002;
+        obj.shadow.radius = nd.shadow.radius ?? 1.25;
+        obj.shadow.autoQuality = Boolean(nd.shadow.autoQuality);
+      }
     } else if (nd.kind === 'pointLight') {
       obj = new PointLight(nd.color ?? 0xffe4b5, nd.intensity ?? 8, nd.distance ?? 10, nd.decay ?? 2);
+      if (nd.shadow && obj.shadow) {
+        obj.shadow.mapSize = nd.shadow.mapSize ?? 1024;
+        obj.shadow.bias = nd.shadow.bias ?? 0.002;
+        obj.shadow.radius = nd.shadow.radius ?? 1.25;
+        obj.shadow.autoQuality = nd.shadow.autoQuality !== false;
+      }
     } else if (nd.kind === 'spotLight') {
       obj = new SpotLight(nd.color ?? 0xfff1d6, nd.intensity ?? 14, nd.distance ?? 18, nd.angle ?? Math.PI / 6, nd.penumbra ?? 0.3, nd.decay ?? 2);
+      if (nd.shadow && obj.shadow) {
+        obj.shadow.mapSize = nd.shadow.mapSize ?? 1024;
+        obj.shadow.bias = nd.shadow.bias ?? 0.002;
+        obj.shadow.radius = nd.shadow.radius ?? 1.25;
+        obj.shadow.autoQuality = nd.shadow.autoQuality !== false;
+      }
     } else if (nd.kind === 'particleEmitter') {
       const customMat = !nd.usesDefaultMaterial && nd.material != null ? resolveMaterial(nd.material) : null;
       obj = new ParticleEmitter({
@@ -891,10 +1110,18 @@ async function buildNodesFromPayload(payload, { targetScene = null, registerInSc
     obj.isFolder = Boolean(nd.isFolder);
     obj.isGroup = Boolean(nd.isGroup);
     obj.selectChildrenAsGroup = nd.selectChildrenAsGroup !== false;
+    if (nd.rotationOrder && obj.rotation) obj.rotation.order = nd.rotationOrder;
     if (nd.position) obj.position.set(nd.position[0], nd.position[1], nd.position[2]);
     if (nd.pivot && obj.pivot) obj.pivot.set(nd.pivot[0], nd.pivot[1], nd.pivot[2]);
     if (nd.quaternion) obj.quaternion.set(nd.quaternion[0], nd.quaternion[1], nd.quaternion[2], nd.quaternion[3]);
     if (nd.scale) obj.scale.set(nd.scale[0], nd.scale[1], nd.scale[2]);
+    if (nd.customUserData && typeof nd.customUserData === 'object') {
+      if (!obj.userData) obj.userData = {};
+      const clonedCustom = cloneJsonSafeValue(nd.customUserData, 0);
+      if (clonedCustom && typeof clonedCustom === 'object') {
+        Object.assign(obj.userData, clonedCustom);
+      }
+    }
     if (nd.uid) uidToNode.set(nd.uid, obj);
 
     if (registerInScene) {
@@ -989,11 +1216,35 @@ async function buildNodesFromPayload(payload, { targetScene = null, registerInSc
     if (payload.textureSpaces && typeof payload.textureSpaces === 'object') {
       if (!sceneStore.textureSpaces) sceneStore.textureSpaces = {};
       for (const [spaceId, raw] of Object.entries(payload.textureSpaces)) {
-        if (!sceneStore.textureSpaces[spaceId] && raw && typeof raw === 'object') {
+        if (!raw || typeof raw !== 'object') continue;
+        const incomingFolders = Array.isArray(raw.folders) ? raw.folders.map((f) => ({ ...f })) : [];
+        if (!sceneStore.textureSpaces[spaceId]) {
           sceneStore.textureSpaces[spaceId] = {
-            folderCounter: Number(raw.folderCounter) || 0,
-            folders: Array.isArray(raw.folders) ? raw.folders.map((f) => ({ ...f })) : [],
+            folderCounter: Math.max(incomingFolders.length, Number(raw.folderCounter) || 0),
+            folders: incomingFolders,
           };
+        } else {
+          const existingSp = sceneStore.textureSpaces[spaceId];
+          if (!Array.isArray(existingSp.folders)) existingSp.folders = [];
+          for (const inf of incomingFolders) {
+            if (!existingSp.folders.some((ef) => ef && ef.id === inf.id)) {
+              existingSp.folders.push(inf);
+            }
+          }
+          existingSp.folderCounter = Math.max(
+            Number(existingSp.folderCounter) || 0,
+            Number(raw.folderCounter) || 0,
+            existingSp.folders.length
+          );
+        }
+      }
+    }
+    if (Array.isArray(payload.paintTextureEntries)) {
+      if (!Array.isArray(sceneStore.paintTextures)) sceneStore.paintTextures = [];
+      for (const idx of payload.paintTextureEntries) {
+        const tex = textures[idx];
+        if (tex && tex.isTexture && !sceneStore.paintTextures.includes(tex)) {
+          sceneStore.paintTextures.push(tex);
         }
       }
     }
@@ -1003,6 +1254,55 @@ async function buildNodesFromPayload(payload, { targetScene = null, registerInSc
         if (!sceneStore.paintTextures.includes(tex)) sceneStore.paintTextures.push(tex);
       }
     }
+
+    if (timeline && Array.isArray(payload.clips) && payload.clips.length) {
+      for (const cData of payload.clips) {
+        const clip = new AnimationClip(cData.name || 'Animación', cData.duration ?? 3.0);
+        for (const tData of cData.tracks || []) {
+          let track = null;
+          if (tData.trackType === 'quaternion') {
+            track = new QuaternionKeyframeTrack(tData.name, tData.times, tData.values, tData.interpolation);
+          } else if (tData.trackType === 'color') {
+            track = new ColorKeyframeTrack(tData.name, tData.times, tData.values, tData.interpolation);
+          } else if (tData.trackType === 'boolean') {
+            track = new BooleanKeyframeTrack(tData.name, tData.times, tData.values, 'step');
+          } else if (tData.trackType === 'object') {
+            const vals = (tData.values || []).map((ref) => {
+              if (!ref) return null;
+              if (ref.ref === 'node') return uidToNode.get(ref.uid) || null;
+              if (ref.ref === 'texture') return textures[ref.idx] || null;
+              return null;
+            });
+            track = new ObjectKeyframeTrack(tData.name, tData.times, vals, 'step');
+          } else if (tData.trackType === 'number') {
+            track = new NumberKeyframeTrack(tData.name, tData.times, tData.values, tData.interpolation);
+          } else if (tData.trackType === 'numberArray') {
+            track = new NumberArrayKeyframeTrack(
+              tData.name,
+              tData.times,
+              tData.values,
+              tData.valueSize || 1,
+              tData.interpolation
+            );
+          } else {
+            track = new VectorKeyframeTrack(tData.name, tData.times, tData.values, tData.interpolation);
+          }
+          if (tData.property) track.property = tData.property;
+          if (tData.targetUid && uidToNode.has(tData.targetUid)) {
+            track.target = uidToNode.get(tData.targetUid);
+          }
+          clip.addTrack(track);
+        }
+        const owner = (cData.ownerUid && uidToNode.get(cData.ownerUid)) || builtRoots[0] || null;
+        if (owner) {
+          timeline.registerImportedClips(owner, [clip]);
+        } else {
+          timeline.allClips.push(clip);
+        }
+      }
+      sceneStore.animations = timeline.getAllClips();
+    }
+
     for (const mediaNode of mediaRestores) {
       if (mediaNode.userData?.audioMedia) {
         void restoreAudioMediaRuntime(mediaNode, { sceneStore });
@@ -1330,6 +1630,10 @@ export async function spawnMyThingIntoScene(
       picker: viewport.picker,
       mixer: sceneStore.mixer,
     });
+    if (Array.isArray(item.payload.clips) && item.payload.clips.length) {
+      syncSceneClipListToStore?.();
+      syncAnimationUI?.();
+    }
     if (autoSelect) selectObject(rootObj);
     setStatus(`"${item.name}" agregado desde Mis Cosas.`);
     return { obj: rootObj };

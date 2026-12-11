@@ -5,6 +5,7 @@ export const REQUIRED_STORAGE_FOLDERS = Object.freeze([
   'proyectos',
   'controles',
   'exportaciones',
+  'Mis cosas',
 ]);
 
 const HANDLE_DB_NAME = 'made3d_device_storage_db';
@@ -24,11 +25,13 @@ export function createDefaultStoragePreferences() {
       proyectos: false,
       controles: false,
       exportaciones: false,
+      'Mis cosas': false,
     },
     subfolderStatuses: {
       proyectos: 'pending',
       controles: 'pending',
       exportaciones: 'pending',
+      'Mis cosas': 'pending',
     },
   };
 }
@@ -189,6 +192,13 @@ export function buildProjectStorageFilename(project) {
   return `${base}__${safeId}.made3d`;
 }
 
+export function buildMyThingStorageFilename(record) {
+  const safeId = sanitizeStorageId(record?.id) || 'sin_id';
+  const rawName = String(record?.name || 'elemento').trim() || 'elemento';
+  const base = sanitizeStorageFilename(rawName, 'elemento').slice(0, 80);
+  return `${base}__${safeId}.m3dthing.json`;
+}
+
 function openHandleDatabase() {
   if (_handleDbPromise) return _handleDbPromise;
   _handleDbPromise = new Promise((resolve, reject) => {
@@ -277,14 +287,12 @@ export async function verifyDirectoryPermission(handle, { request = false } = {}
 
 export async function inspectAndEnsureSubfolders(rootHandle, { createMissing = true, storage } = {}) {
   if (!rootHandle || typeof rootHandle.getDirectoryHandle !== 'function') {
+    const errorStatuses = {};
+    for (const folder of REQUIRED_STORAGE_FOLDERS) errorStatuses[folder] = 'error';
     return {
       ok: false,
       folderName: '',
-      statuses: {
-        proyectos: 'error',
-        controles: 'error',
-        exportaciones: 'error',
-      },
+      statuses: errorStatuses,
       existing: [],
       created: [],
       missing: [...REQUIRED_STORAGE_FOLDERS],
@@ -475,15 +483,16 @@ export async function pickDeviceFolderAndPrepare({
     storage,
   });
 
+  const nextSubfolders = {};
+  for (const folder of REQUIRED_STORAGE_FOLDERS) {
+    nextSubfolders[folder] = inspected.statuses[folder] !== 'error';
+  }
+
   const prefs = writeStoragePreferences(
     {
       mode: 'folder',
       folderName: inspected.folderName || handle.name || 'Carpeta local',
-      subfolders: {
-        proyectos: inspected.statuses.proyectos !== 'error',
-        controles: inspected.statuses.controles !== 'error',
-        exportaciones: inspected.statuses.exportaciones !== 'error',
-      },
+      subfolders: nextSubfolders,
       subfolderStatuses: inspected.statuses,
     },
     storage
@@ -655,6 +664,85 @@ export async function removeProjectFromDeviceFolder(projectId, options = {}) {
   }
 }
 
+export async function removeMyThingFilesById(rootHandle, thingId) {
+  const safeId = sanitizeStorageId(thingId);
+  if (!rootHandle || !safeId) return 0;
+  let removed = 0;
+  const suffix = `__${safeId}.m3dthing.json`;
+  try {
+    const dir = await rootHandle.getDirectoryHandle('Mis cosas', { create: false });
+    const matches = [];
+    if (typeof dir.keys === 'function') {
+      for await (const entryName of dir.keys()) {
+        if (typeof entryName === 'string' && entryName.endsWith(suffix)) {
+          matches.push(entryName);
+        }
+      }
+    } else if (typeof dir.entries === 'function') {
+      for await (const [entryName] of dir.entries()) {
+        if (typeof entryName === 'string' && entryName.endsWith(suffix)) {
+          matches.push(entryName);
+        }
+      }
+    }
+    for (const name of matches) {
+      if (typeof dir.removeEntry === 'function') {
+        await dir.removeEntry(name);
+        removed++;
+      }
+    }
+  } catch (_) {
+    /* dir missing or removeEntry unsupported */
+  }
+  return removed;
+}
+
+export function serializeMyThingForDeviceFile(record) {
+  const payload = {
+    format: 'made3d-my-thing',
+    version: 1,
+    exportedAt: Date.now(),
+    item: {
+      id: String(record.id),
+      name: record.name || 'Elemento',
+      kind: record.kind || 'object',
+      summary: String(record.summary || ''),
+      previewDataUrl: record.previewDataUrl || null,
+      createdAt: Number(record.createdAt) || Date.now(),
+      updatedAt: Number(record.updatedAt) || Date.now(),
+      payload: record.payload ? ensureJsonSerializableSceneData(record.payload) : null,
+    },
+  };
+  return JSON.stringify(payload);
+}
+
+export async function syncMyThingToDeviceFolder(record, options = {}) {
+  if (!record || !record.id) return { ok: false, skipped: true };
+  try {
+    const handle = await resolveWritableFolderHandle(options);
+    if (!handle) return { ok: false, skipped: true };
+    await removeMyThingFilesById(handle, record.id);
+    const filename = buildMyThingStorageFilename(record);
+    const json = serializeMyThingForDeviceFile(record);
+    const written = await writeFileInSubfolder(handle, 'Mis cosas', filename, json);
+    return { ok: true, ...written };
+  } catch (err) {
+    return { ok: false, error: err?.message || String(err) };
+  }
+}
+
+export async function removeMyThingFromDeviceFolder(thingId, options = {}) {
+  if (!thingId) return { ok: false, skipped: true };
+  try {
+    const handle = await resolveWritableFolderHandle(options);
+    if (!handle) return { ok: false, skipped: true };
+    const removed = await removeMyThingFilesById(handle, thingId);
+    return { ok: true, removed };
+  } catch (err) {
+    return { ok: false, error: err?.message || String(err) };
+  }
+}
+
 export async function syncControlsToDeviceFolder(mode, profilesStore, options = {}) {
   const normalizedMode = mode === 'vertical' ? 'vertical' : 'horizontal';
   if (!profilesStore || !Array.isArray(profilesStore.profiles)) {
@@ -790,6 +878,42 @@ export async function readProjectsFromDeviceFolder(rootHandle) {
   return imported;
 }
 
+export async function readMyThingsFromDeviceFolder(rootHandle) {
+  if (!rootHandle) return [];
+  const imported = [];
+  try {
+    const dir = await rootHandle.getDirectoryHandle('Mis cosas', { create: false });
+    const entries = [];
+    if (typeof dir.values === 'function') {
+      for await (const entry of dir.values()) {
+        entries.push(entry);
+      }
+    } else if (typeof dir.entries === 'function') {
+      for await (const [, entry] of dir.entries()) {
+        entries.push(entry);
+      }
+    }
+    for (const entry of entries) {
+      if (!entry || entry.kind !== 'file') continue;
+      if (!String(entry.name || '').toLowerCase().endsWith('.m3dthing.json')) continue;
+      try {
+        const file = await entry.getFile();
+        const text = await file.text();
+        const parsed = JSON.parse(text);
+        if (parsed?.format !== 'made3d-my-thing' || !parsed?.item) continue;
+        const it = parsed.item;
+        if (!it.id && !it.name) continue;
+        imported.push(it);
+      } catch (_) {
+        /* ignore malformed thing file */
+      }
+    }
+  } catch (_) {
+    /* folder absent */
+  }
+  return imported;
+}
+
 export async function syncAllExistingToDeviceFolder({
   rootHandle = null,
   requestPermission = false,
@@ -797,6 +921,9 @@ export async function syncAllExistingToDeviceFolder({
   projects = null,
   listProjectsFn = null,
   importProjectFn = null,
+  myThings = null,
+  listMyThingsFn = null,
+  importMyThingFn = null,
   profilesByMode = null,
   readLayoutProfilesFn = null,
 } = {}) {
@@ -848,7 +975,44 @@ export async function syncAllExistingToDeviceFolder({
     if (res.ok) writtenProjects++;
   }
 
-  // 3. Guardar perfiles de controles horizontal y vertical en controles/
+  // 3. Leer elementos de Mis cosas existentes del dispositivo que falten en el navegador
+  let currentMyThings = Array.isArray(myThings)
+    ? [...myThings]
+    : typeof listMyThingsFn === 'function'
+      ? await listMyThingsFn()
+      : [];
+
+  if (typeof importMyThingFn === 'function') {
+    const folderThings = await readMyThingsFromDeviceFolder(handle);
+    const byId = new Map(currentMyThings.map((item) => [item.id, item]));
+    let importedThingsCount = 0;
+    for (const ft of folderThings) {
+      if (!ft.id) continue;
+      const localMatch = byId.get(ft.id);
+      if (!localMatch || (Number(ft.updatedAt) || 0) > (Number(localMatch.updatedAt) || 0)) {
+        const saved = await importMyThingFn(ft);
+        if (saved) {
+          byId.set(saved.id, saved);
+          importedThingsCount++;
+        }
+      }
+    }
+    if (importedThingsCount > 0) {
+      currentMyThings = Array.from(byId.values());
+    }
+  }
+
+  // 4. Guardar todos los elementos de Mis cosas en Mis cosas/
+  let writtenMyThings = 0;
+  for (const item of currentMyThings) {
+    const res = await syncMyThingToDeviceFolder(item, {
+      rootHandle: handle,
+      storage,
+    });
+    if (res.ok) writtenMyThings++;
+  }
+
+  // 5. Guardar perfiles de controles horizontal y vertical en controles/
   let writtenControls = 0;
   for (const mode of ['horizontal', 'vertical']) {
     const store = profilesByMode?.[mode] || (readLayoutProfilesFn ? readLayoutProfilesFn(mode, storage) : null);
@@ -861,16 +1025,17 @@ export async function syncAllExistingToDeviceFolder({
     }
   }
 
+  const nextSubfolders = {};
+  for (const folder of REQUIRED_STORAGE_FOLDERS) {
+    nextSubfolders[folder] = inspected.statuses[folder] !== 'error';
+  }
+
   const prefs = writeStoragePreferences(
     {
       mode: 'folder',
       folderName: inspected.folderName,
       lastSyncAt: Date.now(),
-      subfolders: {
-        proyectos: inspected.statuses.proyectos !== 'error',
-        controles: inspected.statuses.controles !== 'error',
-        exportaciones: inspected.statuses.exportaciones !== 'error',
-      },
+      subfolders: nextSubfolders,
       subfolderStatuses: inspected.statuses,
     },
     storage
@@ -881,6 +1046,7 @@ export async function syncAllExistingToDeviceFolder({
     prefs,
     ...inspected,
     writtenProjects,
+    writtenMyThings,
     writtenControls,
   };
 }

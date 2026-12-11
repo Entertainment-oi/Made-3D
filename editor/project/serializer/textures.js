@@ -293,6 +293,9 @@ export async function deserializeTextureEntry(entry) {
     }
   }
   if (tex) {
+    if (entry.userData && typeof entry.userData === 'object') {
+      tex.userData = { ...(tex.userData || {}), ...entry.userData };
+    }
     tex.name = entry.name || tex.name || '';
     tex.needsUpdate = true;
   }

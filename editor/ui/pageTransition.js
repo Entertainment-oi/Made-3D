@@ -111,8 +111,13 @@ export function verifyOrientationBeforeSwitch() {
   if (typeof document !== 'undefined') {
     document.documentElement.classList.toggle('is-mobile-landscape-90', shouldRotate);
   }
-  syncSafeAreaInsets({ isPhoneOverride: isPhone });
-  return { isPhone, landscapeEnabled: !forceVertical && (landscapeEnabled || forcePreview), shouldRotate };
+  const safeRes = syncSafeAreaInsets({ isPhoneOverride: isPhone });
+  return {
+    isPhone,
+    landscapeEnabled: !forceVertical && (landscapeEnabled || forcePreview),
+    shouldRotate,
+    viewportChanged: Boolean(safeRes?.changed),
+  };
 }
 
 export async function settleFullscreenBeforeBoot({ maxWaitMs = 260 } = {}) {

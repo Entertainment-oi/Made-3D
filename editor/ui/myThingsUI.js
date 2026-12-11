@@ -13,6 +13,7 @@ import {
   renderFallbackKindPreviewDataUrl,
   MY_THING_KIND_LABELS,
 } from '../scene/myThings.js';
+import { hydrateMyThingsFromDeviceFolder } from '../myThingsStorage.js';
 import { closeAllPopovers } from './popovers.js';
 import { prepareVirtualKeyboardInput } from './virtualKeyboard.js';
 import {
@@ -382,5 +383,21 @@ export function bindMyThingsUI() {
     }
   });
 
-  void renderMyThingsList();
+  const refreshFromDeviceFolder = () => {
+    void hydrateMyThingsFromDeviceFolder()
+      .then((res) => {
+        if (res?.imported > 0) return renderMyThingsList();
+        return null;
+      })
+      .catch(() => {});
+  };
+
+  dom.btnNavScene?.addEventListener('click', refreshFromDeviceFolder);
+  dom.sceneMyThingsTab?.addEventListener('click', refreshFromDeviceFolder);
+
+  void hydrateMyThingsFromDeviceFolder()
+    .catch(() => null)
+    .finally(() => {
+      void renderMyThingsList();
+    });
 }

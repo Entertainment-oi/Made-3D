@@ -12,6 +12,10 @@ import {
   formatRelativeTime,
 } from '../projectStorage.js';
 import {
+  listMyThings,
+  saveMyThing,
+} from '../myThingsStorage.js';
+import {
   REQUIRED_STORAGE_FOLDERS,
   readStoragePreferences,
   writeStoragePreferences,
@@ -141,6 +145,7 @@ export function initStorageSection() {
     proyectos: document.getElementById('pref-sub-status-proyectos'),
     controles: document.getElementById('pref-sub-status-controles'),
     exportaciones: document.getElementById('pref-sub-status-exportaciones'),
+    'Mis cosas': document.getElementById('pref-sub-status-miscosas'),
   };
 
   let _busy = false;
@@ -206,7 +211,7 @@ export function initStorageSection() {
     if (hintEl) {
       if (!isFolderMode) {
         hintEl.textContent =
-          'Tus proyectos y controles se guardan internamente en el navegador y las exportaciones se descargan normal. Se recomienda usar una carpeta del dispositivo para respaldarlos en proyectos/, controles/ y exportaciones/.';
+          'Tus proyectos, controles y Mis cosas se guardan internamente en el navegador y las exportaciones se descargan normal. Se recomienda usar una carpeta del dispositivo para respaldarlos en proyectos/, controles/, exportaciones/ y Mis cosas/.';
       } else if (canOpenStandaloneForPicker) {
         hintEl.textContent =
           'El navegador bloquea el selector de carpetas cuando la web está dentro de una vista embebida (iframe). Ábrela en una pestaña nueva para elegir una carpeta del dispositivo, o sigue usando el guardado en el navegador.';
@@ -215,7 +220,7 @@ export function initStorageSection() {
           'Este navegador no permite seleccionar carpetas locales del dispositivo. Se mantendrá el guardado seguro en el navegador hasta que uses un navegador compatible.';
       } else {
         hintEl.textContent =
-          'Los proyectos, controles y exportaciones se guardan organizados en proyectos/, controles/ y exportaciones/.';
+          'Los proyectos, controles, exportaciones y Mis cosas se guardan organizados en proyectos/, controles/, exportaciones/ y Mis cosas/.';
       }
     }
 
@@ -243,7 +248,7 @@ export function initStorageSection() {
           'Carpeta vinculada, pero el navegador requiere confirmar el permiso de escritura tras recargar.';
       } else {
         folderSubtitleEl.textContent =
-          'Elige una carpeta de tu dispositivo. Si faltan proyectos/, controles/ o exportaciones/, se crearán automáticamente.';
+          'Elige una carpeta de tu dispositivo. Si faltan proyectos/, controles/, exportaciones/ o Mis cosas/, se crearán automáticamente.';
       }
     }
 
@@ -308,6 +313,8 @@ export function initStorageSection() {
       requestPermission,
       listProjectsFn: listProjects,
       importProjectFn: (proj) => saveProject(proj, { skipDeviceSync: true }),
+      listMyThingsFn: listMyThings,
+      importMyThingFn: (item) => saveMyThing(item, { skipDeviceSync: true }),
       readLayoutProfilesFn: (mode) => readLayoutProfiles(mode),
     });
   }
@@ -346,7 +353,7 @@ export function initStorageSection() {
           ? `Carpetas creadas: ${picked.created.join(', ')}. `
           : 'Carpetas listas. ';
       if (synced.ok) {
-        showToast(`${createdNote}${synced.writtenProjects} proyecto(s) y controles sincronizados.`);
+        showToast(`${createdNote}${synced.writtenProjects} proyecto(s), ${synced.writtenMyThings || 0} de Mis cosas y controles sincronizados.`);
       } else {
         showToast(createdNote + 'Carpeta conectada.', false);
       }
@@ -447,6 +454,8 @@ export function initStorageSection() {
         requestPermission: true,
         listProjectsFn: listProjects,
         importProjectFn: (proj) => saveProject(proj, { skipDeviceSync: true }),
+        listMyThingsFn: listMyThings,
+        importMyThingFn: (item) => saveMyThing(item, { skipDeviceSync: true }),
         readLayoutProfilesFn: (mode) => readLayoutProfiles(mode),
       });
       await refreshStorageStatus();
@@ -459,7 +468,7 @@ export function initStorageSection() {
           ? ` Se crearon: ${synced.created.join(', ')}.`
           : '';
       showToast(
-        `Sincronizado (${synced.writtenProjects} proyectos, ${synced.writtenControls} perfiles).${createdInfo}`
+        `Sincronizado (${synced.writtenProjects} proyectos, ${synced.writtenMyThings || 0} Mis cosas, ${synced.writtenControls} perfiles).${createdInfo}`
       );
     } finally {
       _busy = false;

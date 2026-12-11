@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta
       name="viewport"
-      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=overlays-content"
     />
     <title>Made3D Studio Beta — Configuración</title>
     <meta
@@ -93,6 +93,28 @@
             vpW = Math.round(vpW);
             vpH = Math.round(vpH);
             vpPortrait = vpW > 0 && vpH > 0 ? vpW <= vpH : iw <= ih;
+            var isPreloadBoot = String(window.location && window.location.search || '').indexOf('made3d_preload=1') !== -1;
+            var isAndroidMobile = /android/i.test(ua) && !/iphone|ipad|ipod/i.test(ua) && (isPhone || /mobile/i.test(ua) || shortSide < 900);
+            var isStandaloneBoot = Boolean((typeof window.matchMedia === 'function' && (window.matchMedia('(display-mode: standalone)').matches || window.matchMedia('(display-mode: fullscreen)').matches)) || nav.standalone === true);
+            var isLandscapePrefBoot = false;
+            try { isLandscapePrefBoot = localStorage.getItem('made3d_mobile_landscape_90') === '1'; } catch (_) {}
+            var wasFsBoot = false;
+            try { wasFsBoot = typeof sessionStorage !== 'undefined' && sessionStorage.getItem('made3d_was_fullscreen') === '1'; } catch (_) {}
+            var fsVpMap = null;
+            try {
+              var fsVpRaw = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('made3d_fs_vp_v1') : null;
+              fsVpMap = fsVpRaw ? JSON.parse(fsVpRaw) : null;
+            } catch (_) { fsVpMap = null; }
+            var initBucket = vpPortrait ? 'portrait' : 'landscape';
+            var lockedFsInit = (wasFsBoot || isStandaloneBoot) && fsVpMap && fsVpMap[initBucket];
+            if (lockedFsInit && lockedFsInit.width >= 100 && lockedFsInit.height >= 100) {
+              var initDw = lockedFsInit.width - vpW, initDh = lockedFsInit.height - vpH;
+              var initSmallDip = initBucket === 'portrait' ? (initDw >= 0 && initDh >= 0 && initDh <= 180 && initDw <= 96) : (initDw >= 0 && initDh >= 0 && initDw <= 180 && initDh <= 96);
+              if ((initDw > 0 || initDh > 0) && initSmallDip) {
+                vpW = Math.round(lockedFsInit.width);
+                vpH = Math.round(lockedFsInit.height);
+              }
+            }
             var isCssRot = localStorage.getItem('made3d_mobile_landscape_90') === '1' && vpPortrait;
             if (isCssRot) {
               doc.classList.add('is-mobile-landscape-90');
@@ -101,13 +123,6 @@
               doc.style.setProperty('--app-vw', (isCssRot ? vpH : vpW) + 'px');
               doc.style.setProperty('--app-vh', (isCssRot ? vpW : vpH) + 'px');
             }
-            var isPreloadBoot = String(window.location && window.location.search || '').indexOf('made3d_preload=1') !== -1;
-            var isAndroidMobile = /android/i.test(ua) && !/iphone|ipad|ipod/i.test(ua) && (isPhone || /mobile/i.test(ua) || shortSide < 900);
-            var isStandaloneBoot = Boolean((typeof window.matchMedia === 'function' && (window.matchMedia('(display-mode: standalone)').matches || window.matchMedia('(display-mode: fullscreen)').matches)) || nav.standalone === true);
-            var isLandscapePrefBoot = false;
-            try { isLandscapePrefBoot = localStorage.getItem('made3d_mobile_landscape_90') === '1'; } catch (_) {}
-            var wasFsBoot = false;
-            try { wasFsBoot = typeof sessionStorage !== 'undefined' && sessionStorage.getItem('made3d_was_fullscreen') === '1'; } catch (_) {}
             if (!isPreloadBoot && isAndroidMobile && typeof doc.requestFullscreen === 'function') {
               var syncEarlyViewport = function () {
                 try {
@@ -119,6 +134,30 @@
                   var eH = eVvH >= 100 && eIh >= 100 ? Math.min(eVvH, eIh) : Math.max(eVvH, eIh);
                   if (eW >= 100 && eH >= 100) {
                     var ePort = eW <= eH;
+                    var eBucket = ePort ? 'portrait' : 'landscape';
+                    if (document.fullscreenElement) {
+                      try {
+                        if (typeof sessionStorage !== 'undefined') {
+                          var curMap = {};
+                          try { curMap = JSON.parse(sessionStorage.getItem('made3d_fs_vp_v1') || '{}') || {}; } catch (_) {}
+                          curMap[eBucket] = { width: Math.round(eW), height: Math.round(eH) };
+                          sessionStorage.setItem('made3d_fs_vp_v1', JSON.stringify(curMap));
+                        }
+                      } catch (_) {}
+                    } else if (wasFsBoot || isStandaloneBoot) {
+                      try {
+                        var storedMap = typeof sessionStorage !== 'undefined' ? JSON.parse(sessionStorage.getItem('made3d_fs_vp_v1') || '{}') : null;
+                        var lck = storedMap && storedMap[eBucket];
+                        if (lck && lck.width >= 100 && lck.height >= 100) {
+                          var dW = lck.width - eW, dH = lck.height - eH;
+                          var sDip = eBucket === 'portrait' ? (dW >= 0 && dH >= 0 && dH <= 180 && dW <= 96) : (dW >= 0 && dH >= 0 && dW <= 180 && dH <= 96);
+                          if ((dW > 0 || dH > 0) && sDip) {
+                            eW = lck.width;
+                            eH = lck.height;
+                          }
+                        }
+                      } catch (_) {}
+                    }
                     var eRot = doc.classList.contains('is-mobile-landscape-90') && ePort;
                     doc.style.setProperty('--app-vw', Math.round(eRot ? eH : eW) + 'px');
                     doc.style.setProperty('--app-vh', Math.round(eRot ? eW : eH) + 'px');
@@ -174,8 +213,9 @@
                     if (t && typeof t.closest === 'function' && t.closest('input, select, textarea, [contenteditable], .m3d-select, .m3d-select-trigger, [type="file"], label')) return;
                     window.__made3dEarlyFsPromise = triggerEarlyFs();
                   };
-                  document.addEventListener('pointerdown', onEarlyGesture, { capture: true, passive: true });
                   document.addEventListener('touchend', onEarlyGesture, { capture: true, passive: true });
+                  document.addEventListener('pointerup', onEarlyGesture, { capture: true, passive: true });
+                  document.addEventListener('click', onEarlyGesture, { capture: true, passive: true });
                 }
               }
             }
@@ -591,7 +631,7 @@
                 <div class="settings-card-head">
                   <div>
                     <h2 class="settings-card-title">Ubicación de almacenamiento</h2>
-                    <p class="settings-card-subtitle">Elige dónde guardar proyectos, controles y exportaciones.</p>
+                    <p class="settings-card-subtitle">Elige dónde guardar proyectos, controles, exportaciones y Mis cosas.</p>
                   </div>
                   <span id="pref-storage-badge" class="settings-badge">Navegador</span>
                 </div>
@@ -604,7 +644,7 @@
                     </svg>
                     <div class="settings-mode-copy">
                       <strong>En el navegador</strong>
-                      <small>Guarda proyectos, controles y exportaciones dentro del navegador</small>
+                      <small>Guarda proyectos, controles, Mis cosas y exportaciones dentro del navegador</small>
                     </div>
                   </button>
 
@@ -620,7 +660,7 @@
                 </div>
 
                 <p id="pref-storage-hint" class="settings-hint">
-                  Se recomienda elegir una carpeta del dispositivo para crear las subcarpetas proyectos/, controles/ y exportaciones/, aunque también puedes guardar todo en el navegador.
+                  Se recomienda elegir una carpeta del dispositivo para crear las subcarpetas proyectos/, controles/, exportaciones/ y Mis cosas/, aunque también puedes guardar todo en el navegador.
                 </p>
               </article>
 
@@ -708,6 +748,19 @@
                       </div>
                     </div>
                     <span id="pref-sub-status-exportaciones" class="pref-sub-pill">Pendiente</span>
+                  </div>
+
+                  <div class="pref-subfolder-row">
+                    <div class="pref-subfolder-info">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                        <path d="M3 6.5A2.5 2.5 0 0 1 5.5 4h4.2l2 2.2h6.8A2.5 2.5 0 0 1 21 8.7v8.8a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z" />
+                      </svg>
+                      <div>
+                        <strong>Mis cosas/</strong>
+                        <small>Modelos, carpetas, huesos y texturas reutilizables (.m3dthing.json)</small>
+                      </div>
+                    </div>
+                    <span id="pref-sub-status-miscosas" class="pref-sub-pill">Pendiente</span>
                   </div>
                 </div>
 

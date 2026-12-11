@@ -57,6 +57,8 @@ import {
   endFloatingDragGhost,
   updateSceneSaveDropHover,
   isPointOverSceneSaveDrop,
+  isPointOutsideElementBounds,
+  createDragEdgeAutoScroller,
 } from './ui/dragVisual.js';
 import { describeTextureForMyThings } from './scene/myThings.js';
 import { saveTextureDirectlyToMyThings } from './ui/myThingsUI.js';
@@ -260,6 +262,10 @@ function beginPointerTexDrag(tex, spaceId, cardEl, pointerId, startClientX = 0, 
   cardEl.classList.add('is-dragging');
   updateTexRootDropBar(true);
 
+  const sourceFolderId = tex.userData?.paintFolderId || null;
+  const sourceFolderEl = sourceFolderId ? (cardEl.closest?.('.paint-tex-folder') || null) : null;
+  sourceFolderEl?.classList.add('is-drag-source-folder');
+
   const texInfo = describeTextureForMyThings(tex);
   const thumbEl = cardEl.querySelector('.paint-tex-thumb');
   const fallbackRect = (!startClientX && !startClientY && typeof cardEl.getBoundingClientRect === 'function')
@@ -280,25 +286,24 @@ function beginPointerTexDrag(tex, spaceId, cardEl, pointerId, startClientX = 0, 
     initialHint: 'Arrastra a carpeta o Escena',
   });
 
-  const onMove = (ev) => {
-    if (pointerId != null && ev.pointerId !== pointerId) return;
-    if (ev.cancelable) ev.preventDefault();
-
-    const overScene = updateSceneSaveDropHover(ev.clientX, ev.clientY);
+  const evaluateTarget = (clientX, clientY) => {
+    const overScene = updateSceneSaveDropHover(clientX, clientY);
     if (overScene) {
+      sourceFolderEl?.classList.remove('is-exit-warning');
       setTexDropTargetHighlight(null);
-      updateFloatingDragGhost(ev.clientX, ev.clientY, {
+      updateFloatingDragGhost(clientX, clientY, {
         hintText: 'Guardar en Escena › Mis Cosas',
         hintTone: 'scene',
       });
       return;
     }
 
-    const hitEl = document.elementFromPoint(ev.clientX, ev.clientY);
+    const hitEl = document.elementFromPoint(clientX, clientY);
     const rootHit = dom.paintTexRootDrop && !dom.paintTexRootDrop.hidden && hitEl?.closest?.('#paint-tex-root-drop');
     if (rootHit) {
+      sourceFolderEl?.classList.remove('is-exit-warning');
       setTexDropTargetHighlight(dom.paintTexRootDrop);
-      updateFloatingDragGhost(ev.clientX, ev.clientY, {
+      updateFloatingDragGhost(clientX, clientY, {
         hintText: 'Sacar de carpeta',
         hintTone: 'reparent',
       });
@@ -307,21 +312,57 @@ function beginPointerTexDrag(tex, spaceId, cardEl, pointerId, startClientX = 0, 
     const folderHit = hitEl?.closest?.('.paint-tex-folder');
     const folderId = folderHit ? _folderElToId.get(folderHit) : null;
     if (folderHit && folderId && _dragTex?.userData?.paintFolderId !== folderId) {
+      sourceFolderEl?.classList.remove('is-exit-warning');
       setTexDropTargetHighlight(folderHit);
-      updateFloatingDragGhost(ev.clientX, ev.clientY, {
+      updateFloatingDragGhost(clientX, clientY, {
         hintText: 'Mover a carpeta',
         hintTone: 'reparent',
       });
-    } else {
-      setTexDropTargetHighlight(null);
-      updateFloatingDragGhost(ev.clientX, ev.clientY, {
-        hintText: 'Arrastra a carpeta o Escena',
-        hintTone: '',
-      });
+      return;
     }
+
+    if (
+      sourceFolderEl &&
+      _dragTex?.userData?.paintFolderId &&
+      isPointOutsideElementBounds(sourceFolderEl, { clientX, clientY }, 2)
+    ) {
+      setTexDropTargetHighlight(null);
+      sourceFolderEl.classList.add('is-exit-warning');
+      updateFloatingDragGhost(clientX, clientY, {
+        hintText: 'Soltar para sacar de carpeta',
+        hintTone: 'reparent',
+      });
+      return;
+    }
+
+    sourceFolderEl?.classList.remove('is-exit-warning');
+    setTexDropTargetHighlight(null);
+    updateFloatingDragGhost(clientX, clientY, {
+      hintText: 'Arrastra a carpeta o Escena',
+      hintTone: '',
+    });
+  };
+
+  const autoScroller = createDragEdgeAutoScroller(dom.paintTexList, {
+    edgePx: 42,
+    maxSpeedPx: 12,
+    horizontalSlopPx: 44,
+    onScroll: (scrollEv) => {
+      _texScrollbarCtrl?.sync?.();
+      evaluateTarget(scrollEv.clientX, scrollEv.clientY);
+    },
+  });
+
+  const onMove = (ev) => {
+    if (pointerId != null && ev.pointerId !== pointerId) return;
+    if (ev.cancelable) ev.preventDefault();
+    evaluateTarget(ev.clientX, ev.clientY);
+    autoScroller.update(ev);
   };
 
   const cleanup = () => {
+    autoScroller.stop();
+    sourceFolderEl?.classList.remove('is-drag-source-folder', 'is-exit-warning');
     window.removeEventListener('pointermove', onMove, true);
     window.removeEventListener('pointerup', onUp, true);
     window.removeEventListener('pointercancel', onCancel, true);
@@ -329,6 +370,11 @@ function beginPointerTexDrag(tex, spaceId, cardEl, pointerId, startClientX = 0, 
 
   const onUp = (ev) => {
     if (pointerId != null && ev.pointerId !== pointerId) return;
+    const exitedSourceFolder = Boolean(
+      sourceFolderEl &&
+      _dragTex?.userData?.paintFolderId &&
+      isPointOutsideElementBounds(sourceFolderEl, ev, 2)
+    );
     cleanup();
     const sceneDropHit = isPointOverSceneSaveDrop(ev.clientX, ev.clientY);
     const hitEl = document.elementFromPoint(ev.clientX, ev.clientY);
@@ -349,6 +395,8 @@ function beginPointerTexDrag(tex, spaceId, cardEl, pointerId, startClientX = 0, 
       applyTexFolderDrop(movingTex, movingSpaceId, null);
     } else if (folderId && movingTex.userData?.paintFolderId !== folderId) {
       applyTexFolderDrop(movingTex, movingSpaceId, folderId);
+    } else if (exitedSourceFolder && movingTex.userData?.paintFolderId) {
+      applyTexFolderDrop(movingTex, movingSpaceId, null);
     }
   };
 

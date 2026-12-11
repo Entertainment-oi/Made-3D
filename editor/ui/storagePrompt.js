@@ -7,6 +7,7 @@ import {
   syncAllExistingToDeviceFolder,
 } from '../deviceStorage.js';
 import { listProjects, saveProject } from '../projectStorage.js';
+import { listMyThings, saveMyThing } from '../myThingsStorage.js';
 import { readLayoutProfiles } from './layoutConfig.js';
 
 let _storageStyleInjected = false;
@@ -236,6 +237,8 @@ export function ensureInitialStoragePrompt({
   writePrefsFn = writeStoragePreferences,
   listProjectsFn = listProjects,
   saveProjectFn = saveProject,
+  listMyThingsFn = listMyThings,
+  saveMyThingFn = saveMyThing,
   readLayoutProfilesFn = readLayoutProfiles,
   getCapabilityFn = getDeviceFolderCapability,
 } = {}) {
@@ -272,7 +275,7 @@ export function ensureInitialStoragePrompt({
     modal.setAttribute?.('aria-labelledby', 'm3d-storage-title');
 
     const folderBtnSubtext = capability.supported
-      ? 'Crea las subcarpetas proyectos/, controles/ y exportaciones/ directamente en tu dispositivo.'
+      ? 'Crea las subcarpetas proyectos/, controles/, exportaciones/ y Mis cosas/ directamente en tu dispositivo.'
       : 'Tu navegador actual no permite elegir carpetas locales; usa el guardado en el navegador.';
 
     const badgeText = capability.supported ? 'Recomendado' : 'No compatible aquí';
@@ -321,7 +324,7 @@ export function ensureInitialStoragePrompt({
           <div class="m3d-storage-why-title">¿Por qué es mejor guardarlo en una carpeta?</div>
           <ul class="m3d-storage-why-list">
             <li>Tus proyectos siguen seguros aunque limpies la caché o datos del navegador.</li>
-            <li>Made3D organiza todo en <strong>proyectos/</strong>, <strong>controles/</strong> y <strong>exportaciones/</strong> dentro de tu carpeta.</li>
+            <li>Made3D organiza todo en <strong>proyectos/</strong>, <strong>controles/</strong>, <strong>exportaciones/</strong> y <strong>Mis cosas/</strong> dentro de tu carpeta.</li>
             <li>Puedes respaldar, mover o compartir tus archivos <strong>.made3d</strong> y modelos 3D al instante.</li>
           </ul>
         </div>
@@ -377,7 +380,7 @@ export function ensureInitialStoragePrompt({
       }
 
       setBusy(true);
-      showInlineStatus('Selecciona una carpeta en tu dispositivo para crear proyectos/, controles/ y exportaciones/...');
+      showInlineStatus('Selecciona una carpeta en tu dispositivo para crear proyectos/, controles/, exportaciones/ y Mis cosas/...');
       try {
         const picked = await pickFolderFn({ win, storage });
         if (picked?.cancelled) {
@@ -395,6 +398,8 @@ export function ensureInitialStoragePrompt({
           storage,
           listProjectsFn,
           importProjectFn: (proj) => saveProjectFn(proj, { skipDeviceSync: true }),
+          listMyThingsFn,
+          importMyThingFn: (item) => saveMyThingFn(item, { skipDeviceSync: true }),
           readLayoutProfilesFn: (mode) => readLayoutProfilesFn(mode, storage),
         });
 

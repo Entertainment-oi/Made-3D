@@ -101,14 +101,29 @@ html.is-mobile-landscape-90.is-square-corners {
   --safe-bar-top: var(--safe-env-right);
 }
 
-@supports (height: 100dvh) {
+@supports (height: 100lvh) {
   :root {
-    --app-vh: 100dvh;
+    --app-vh: 100lvh;
   }
 
   html.is-mobile-landscape-90 {
-    --app-vw: 100dvh;
+    --app-vw: 100lvh;
   }
+}
+
+html.is-booting .app-shell,
+html.is-booting .app-shell *,
+html.is-viewport-settling .app-shell,
+html.is-viewport-settling .app-shell * {
+  transition-duration: 0ms !important;
+}
+
+html.is-booting .app-shell {
+  opacity: 0;
+}
+
+.app-shell {
+  transition: opacity 150ms ease;
 }
 
 * {

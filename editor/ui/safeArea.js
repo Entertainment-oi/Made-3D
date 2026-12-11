@@ -2,14 +2,16 @@ import { isMobilePhoneDevice, getVisibleViewportSize } from '../../made3d.module
 
 export const SAFE_AREA_STORAGE_KEY = 'made3d_safe_area_insets_v1';
 export const SCREEN_CORNERS_STORAGE_KEY = 'made3d_screen_corners_v1';
+const FULLSCREEN_VP_SESSION_KEY = 'made3d_fs_vp_v1';
 const EDGES = ['top', 'right', 'bottom', 'left'];
 const MAX_SAFE_INSET_PX = 120;
 
 let _envProbe = null;
-let _svhProbe = null;
 let _boundCleanup = null;
 let _cornersStyleInjected = false;
 let _cornersModalEl = null;
+let _seenFullscreenInPage = false;
+let _fullscreenVpCache = { portrait: null, landscape: null };
 
 function createZeroInsets() {
   return { top: 0, right: 0, bottom: 0, left: 0 };
@@ -94,35 +96,45 @@ function isStandaloneDisplayMode(
   }
 }
 
-function measureSmallViewportSize(
-  doc = typeof document !== 'undefined' ? document : null,
+function readFullscreenSessionViewport(win = typeof window !== 'undefined' ? window : null) {
+  const out = {
+    portrait: _fullscreenVpCache.portrait ? { ..._fullscreenVpCache.portrait } : null,
+    landscape: _fullscreenVpCache.landscape ? { ..._fullscreenVpCache.landscape } : null,
+  };
+  try {
+    const ss = win?.sessionStorage || (typeof sessionStorage !== 'undefined' ? sessionStorage : null);
+    const raw = ss?.getItem?.(FULLSCREEN_VP_SESSION_KEY);
+    if (!raw) return out;
+    const parsed = JSON.parse(raw);
+    for (const b of ['portrait', 'landscape']) {
+      const item = parsed?.[b];
+      const w = Math.round(Number(item?.width || 0));
+      const h = Math.round(Number(item?.height || 0));
+      if (w >= 100 && h >= 100 && (!out[b] || (w >= out[b].width && h >= out[b].height))) {
+        out[b] = { width: w, height: h };
+      }
+    }
+  } catch (_) {}
+  return out;
+}
+
+function writeFullscreenSessionViewport(
+  bucket,
+  width,
+  height,
   win = typeof window !== 'undefined' ? window : null
 ) {
-  if (!doc || !win || typeof win.getComputedStyle !== 'function') return null;
-  const host = doc.body || doc.documentElement;
-  if (!host || typeof host.appendChild !== 'function' || typeof doc.createElement !== 'function') {
-    return null;
-  }
-
+  const w = Math.round(Number(width || 0));
+  const h = Math.round(Number(height || 0));
+  if (w < 100 || h < 100 || (bucket !== 'portrait' && bucket !== 'landscape')) return;
+  _fullscreenVpCache[bucket] = { width: w, height: h };
   try {
-    if (!_svhProbe || _svhProbe.ownerDocument !== doc || !_svhProbe.isConnected) {
-      _svhProbe = doc.createElement('div');
-      _svhProbe.setAttribute?.('aria-hidden', 'true');
-      _svhProbe.style.cssText =
-        'position:fixed;left:0;top:0;width:100svw;height:100svh;margin:0;padding:0;border:0;' +
-        'visibility:hidden;pointer-events:none;z-index:-1;';
-      host.appendChild(_svhProbe);
-    }
-
-    const cs = win.getComputedStyle(_svhProbe);
-    if (!cs) return null;
-    const w = parseFloat(cs.width);
-    const h = parseFloat(cs.height);
-    if (!Number.isFinite(w) || !Number.isFinite(h) || w < 100 || h < 100) return null;
-    return { width: w, height: h };
-  } catch (_) {
-    return null;
-  }
+    const ss = win?.sessionStorage || (typeof sessionStorage !== 'undefined' ? sessionStorage : null);
+    if (!ss || typeof ss.setItem !== 'function') return;
+    const prev = readFullscreenSessionViewport(win);
+    prev[bucket] = { width: w, height: h };
+    ss.setItem(FULLSCREEN_VP_SESSION_KEY, JSON.stringify(prev));
+  } catch (_) {}
 }
 
 function isPreloadSearch(win = typeof window !== 'undefined' ? window : null) {
@@ -242,6 +254,8 @@ export function syncSafeAreaInsets({
   let classChanged = syncClassToggle(root?.classList, 'is-mobile-phone', isPhone);
 
   if (!isPhone) {
+    _seenFullscreenInPage = false;
+    _fullscreenVpCache = { portrait: null, landscape: null };
     classChanged = syncClassToggle(root?.classList, 'is-rounded-corners', false) || classChanged;
     classChanged = syncClassToggle(root?.classList, 'is-square-corners', false) || classChanged;
     let cleared = false;
@@ -271,15 +285,43 @@ export function syncSafeAreaInsets({
     };
   }
 
-  if (!doc?.fullscreenElement && isStandaloneDisplayMode(win, nav)) {
-    const svh = measureSmallViewportSize(doc, win);
-    if (svh) {
-      if (svh.width >= 100 && svh.width < vpW && vpW - svh.width <= 160) {
-        vpW = Math.round(svh.width);
+  const activeEl = doc?.activeElement;
+  const nativeTyping = Boolean(
+    activeEl &&
+      (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA') &&
+      !activeEl.readOnly
+  );
+  const isFullscreenNow = Boolean(doc?.fullscreenElement);
+  const standaloneMode = isStandaloneDisplayMode(win, nav);
+  let wasFullscreenSession = false;
+  try {
+    const ss = win?.sessionStorage || (typeof sessionStorage !== 'undefined' ? sessionStorage : null);
+    wasFullscreenSession = ss?.getItem?.('made3d_was_fullscreen') === '1';
+  } catch (_) {}
+
+  if (isFullscreenNow) {
+    _seenFullscreenInPage = true;
+    if (vpW >= 100 && vpH >= 100) {
+      writeFullscreenSessionViewport(bucket, vpW, vpH, win);
+    }
+  } else if (!nativeTyping && vpW >= 100 && vpH >= 100 && (_seenFullscreenInPage || standaloneMode || wasFullscreenSession)) {
+    const savedFs = readFullscreenSessionViewport(win);
+    const locked = savedFs[bucket];
+    if (locked && locked.width >= 100 && locked.height >= 100) {
+      const dw = locked.width - vpW;
+      const dh = locked.height - vpH;
+      const smallDip =
+        bucket === 'portrait'
+          ? dw >= 0 && dh >= 0 && dh <= 180 && dw <= 96
+          : dw >= 0 && dh >= 0 && dw <= 180 && dh <= 96;
+      if ((dw > 0 || dh > 0) && smallDip) {
+        vpW = locked.width;
+        vpH = locked.height;
+      } else if (standaloneMode && vpW >= locked.width && vpH >= locked.height) {
+        writeFullscreenSessionViewport(bucket, vpW, vpH, win);
       }
-      if (svh.height >= 200 && svh.height < vpH && vpH - svh.height <= 160) {
-        vpH = Math.round(svh.height);
-      }
+    } else if (standaloneMode) {
+      writeFullscreenSessionViewport(bucket, vpW, vpH, win);
     }
   }
 
@@ -358,10 +400,25 @@ export function bindSafeAreaSync(onChange = null) {
     return () => {};
   }
 
+  let settlingCssTimer = 0;
+  const markSettling = () => {
+    const root = document.documentElement;
+    if (!root?.classList) return;
+    root.classList.add('is-viewport-settling');
+    if (settlingCssTimer) clearTimeout(settlingCssTimer);
+    settlingCssTimer = setTimeout(() => {
+      settlingCssTimer = 0;
+      root.classList.remove('is-viewport-settling');
+    }, 140);
+  };
+
   const runSync = () => {
     const res = syncSafeAreaInsets();
-    if (res.changed && typeof onChange === 'function') {
-      onChange(res);
+    if (res.changed) {
+      markSettling();
+      if (typeof onChange === 'function') {
+        onChange(res);
+      }
     }
     return res;
   };
@@ -425,6 +482,8 @@ export function bindSafeAreaSync(onChange = null) {
   _boundCleanup = () => {
     if (lateTimer) clearTimeout(lateTimer);
     if (settleTimer) clearTimeout(settleTimer);
+    if (settlingCssTimer) clearTimeout(settlingCssTimer);
+    document.documentElement?.classList?.remove('is-viewport-settling');
     if (settleRaf && typeof cancelAnimationFrame === 'function') {
       cancelAnimationFrame(settleRaf);
     }

@@ -1898,5 +1898,48 @@ test('settleFullscreenBeforeBoot waits for early fullscreen and syncs viewport b
   }
 });
 
+test('CSS and safeArea keep viewport stable during Android notification/nav-bar peeks and re-enter fullscreen cleanly on touchend', async () => {
+  for (const cssFile of ['styles/base.css', 'pages/projects.css', 'pages/settings.css']) {
+    const css = readRoot(cssFile);
+    assert.equal(css.includes('100dvh'), false, `${cssFile} must not use 100dvh to avoid jump on bar peek`);
+    assert.match(css, /is-viewport-settling/);
+  }
+
+  const pwaCode = readRoot('editor/ui/pwa.js');
+  assert.equal(pwaCode.includes("'pointerdown'"), false, 'Fullscreen re-entry must use touchend/pointerup/click, never pointerdown');
+  assert.match(pwaCode, /touchend/);
+
+  // Simulate Android fullscreen peek: 390x915 fullscreen -> peek bar shrinks height to 860 -> must keep locked 915px
+  const env = installBrowserEnv({
+    innerWidth: 390,
+    innerHeight: 915,
+  });
+  const styleProps = new Map();
+  env.htmlEl.style = {
+    setProperty: (k, v) => styleProps.set(k, v),
+    getPropertyValue: (k) => styleProps.get(k) || '',
+    removeProperty: (k) => styleProps.delete(k),
+  };
+  env.windowObj.screen = { width: 390, height: 915, availWidth: 390, availHeight: 915 };
+  env.documentObj.fullscreenElement = env.htmlEl;
+
+  try {
+    const safeMod = await import(`../editor/ui/safeArea.js?peek=${Date.now()}`);
+    safeMod.syncSafeAreaInsets({ isPhoneOverride: true });
+    assert.equal(styleProps.get('--app-vh'), '915px');
+    assert.equal(styleProps.get('--app-vw'), '390px');
+    assert.ok(globalThis.sessionStorage.getItem('made3d_fs_vp_v1'));
+
+    // Swipe down for clock / up for 3 buttons -> exits fullscreen transiently and dips height by 55px
+    env.documentObj.fullscreenElement = null;
+    env.windowObj.innerHeight = 860;
+    safeMod.syncSafeAreaInsets({ isPhoneOverride: true });
+    assert.equal(styleProps.get('--app-vh'), '915px', 'Transient peek dip must keep locked fullscreen height');
+    assert.equal(styleProps.get('--app-vw'), '390px');
+  } finally {
+    env.restore();
+  }
+});
+
 
 

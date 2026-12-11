@@ -1,3 +1,12 @@
+import {
+  readStoragePreferences,
+  getSavedDirectoryHandle,
+  verifyDirectoryPermission,
+  syncMyThingToDeviceFolder,
+  removeMyThingFromDeviceFolder,
+  readMyThingsFromDeviceFolder,
+} from './deviceStorage.js';
+
 const DB_NAME = 'made3d_assets_db';
 const DB_VERSION = 1;
 const STORE_NAME = 'my_things';
@@ -104,7 +113,10 @@ export async function getMyThing(id) {
   });
 }
 
-export async function saveMyThing(record) {
+export async function saveMyThing(
+  record,
+  { requestFolderPermission = false, skipDeviceSync = false, awaitDeviceSync = false } = {}
+) {
   if (!record || typeof record !== 'object') return null;
   const now = Date.now();
   const next = {
@@ -115,64 +127,114 @@ export async function saveMyThing(record) {
     summary: String(record.summary || ''),
     previewDataUrl: record.previewDataUrl || null,
     createdAt: Number(record.createdAt) || now,
-    updatedAt: now,
+    updatedAt: Number(record.updatedAt) || now,
   };
 
+  let saved = null;
   const db = await openMyThingsDb();
   if (!db) {
     const list = readLocalFallback().filter((item) => item && item.id !== next.id);
     list.unshift(next);
     writeLocalFallback(list);
-    return next;
+    saved = next;
+  } else {
+    saved = await new Promise((resolve, reject) => {
+      try {
+        const tx = db.transaction(STORE_NAME, 'readwrite');
+        tx.objectStore(STORE_NAME).put(next);
+        tx.oncomplete = () => resolve(next);
+        tx.onerror = () => {
+          const list = readLocalFallback().filter((item) => item && item.id !== next.id);
+          list.unshift(next);
+          if (writeLocalFallback(list)) resolve(next);
+          else reject(tx.error || new Error('No se pudo guardar en Mis Cosas'));
+        };
+      } catch (err) {
+        reject(err);
+      }
+    });
   }
 
-  return new Promise((resolve, reject) => {
-    try {
-      const tx = db.transaction(STORE_NAME, 'readwrite');
-      tx.objectStore(STORE_NAME).put(next);
-      tx.oncomplete = () => resolve(next);
-      tx.onerror = () => {
-        const list = readLocalFallback().filter((item) => item && item.id !== next.id);
-        list.unshift(next);
-        if (writeLocalFallback(list)) resolve(next);
-        else reject(tx.error || new Error('No se pudo guardar en Mis Cosas'));
-      };
-    } catch (err) {
-      reject(err);
+  if (saved && !skipDeviceSync) {
+    const syncPromise = syncMyThingToDeviceFolder(saved, {
+      requestPermission: requestFolderPermission,
+    });
+    if (awaitDeviceSync) {
+      await syncPromise;
+    } else {
+      void syncPromise;
     }
-  });
+  }
+  return saved;
 }
 
-export async function renameMyThing(id, newName) {
+export async function renameMyThing(id, newName, options = {}) {
   const clean = String(newName || '').trim();
   if (!id || !clean) return null;
   const existing = await getMyThing(id);
   if (!existing) return null;
-  return saveMyThing({
-    ...existing,
-    name: clean,
-    updatedAt: Date.now(),
-  });
+  return saveMyThing(
+    {
+      ...existing,
+      name: clean,
+      updatedAt: Date.now(),
+    },
+    options
+  );
 }
 
-export async function deleteMyThing(id) {
+export async function deleteMyThing(
+  id,
+  { requestFolderPermission = false, skipDeviceSync = false } = {}
+) {
   if (!id) return false;
   const db = await openMyThingsDb();
+  let deleted = false;
   if (!db) {
     const prev = readLocalFallback();
     const next = prev.filter((item) => item && item.id !== id);
     writeLocalFallback(next);
-    return next.length !== prev.length;
+    deleted = next.length !== prev.length;
+  } else {
+    deleted = await new Promise((resolve) => {
+      try {
+        const tx = db.transaction(STORE_NAME, 'readwrite');
+        tx.objectStore(STORE_NAME).delete(id);
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => resolve(false);
+      } catch (_) {
+        resolve(false);
+      }
+    });
   }
+  if (deleted && !skipDeviceSync) {
+    void removeMyThingFromDeviceFolder(id, { requestPermission: requestFolderPermission });
+  }
+  return deleted;
+}
 
-  return new Promise((resolve) => {
-    try {
-      const tx = db.transaction(STORE_NAME, 'readwrite');
-      tx.objectStore(STORE_NAME).delete(id);
-      tx.oncomplete = () => resolve(true);
-      tx.onerror = () => resolve(false);
-    } catch (_) {
-      resolve(false);
+export async function hydrateMyThingsFromDeviceFolder({ requestPermission = false } = {}) {
+  const prefs = readStoragePreferences();
+  if (prefs.mode !== 'folder') return { ok: false, skipped: true, imported: 0 };
+  const handle = await getSavedDirectoryHandle();
+  if (!handle) return { ok: false, skipped: true, imported: 0 };
+  const perm = await verifyDirectoryPermission(handle, { request: requestPermission });
+  if (perm !== 'granted') return { ok: false, permission: perm, imported: 0 };
+
+  const folderItems = await readMyThingsFromDeviceFolder(handle);
+  if (!folderItems.length) return { ok: true, imported: 0 };
+
+  const localItems = await listMyThings();
+  const byId = new Map(localItems.map((item) => [item.id, item]));
+  let imported = 0;
+
+  for (const fi of folderItems) {
+    if (!fi || !fi.id) continue;
+    const localMatch = byId.get(fi.id);
+    if (!localMatch || (Number(fi.updatedAt) || 0) > (Number(localMatch.updatedAt) || 0)) {
+      const saved = await saveMyThing(fi, { skipDeviceSync: true });
+      if (saved) imported++;
     }
-  });
+  }
+  return { ok: true, imported };
 }

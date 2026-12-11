@@ -27,6 +27,17 @@ import { setSculptMode } from './sculptController.js';
 import { setEditMode } from './editController.js';
 import { syncSelectedUI, syncAppModeUI, syncGizmoXyzPanel, renderObjectList } from './inspectorUI.js';
 import { syncRangeVisual, syncAllRanges } from './ui/rangeControls.js';
+import { bindScrollbar } from './ui/scrollbars.js';
+import {
+  resolveTextureSpaceOwner,
+  getOrCreatePaintSpaceId,
+  createTextureFolder,
+  renameTextureFolder,
+  toggleTextureFolderCollapsed,
+  moveTextureToFolder,
+  deleteTextureFolder,
+  collectSpaceTextures,
+} from './paint/textureSpaces.js';
 import {
   renderColorWheel,
   updateColorControls,
@@ -41,14 +52,36 @@ import {
   bindPaintUvControls,
 } from './paint/uvPreview.js';
 
+export { updatePaintUvPreview };
+
 let _bound = false;
 let _pendingTexSetupMesh = null;
 let _pendingTexSetupCallback = null;
 let _pendingTexSetupForceNew = false;
 let _lastTexBgChoice = 'uv-only';
 let _declinedSetupMeshes = new WeakSet();
-let _activeGroupFilter = 'all';
 let _inlineFormState = null;
+let _texScrollbarCtrl = null;
+let _uvEditorHooks = {
+  openChoice: null,
+  exitUvEditor: null,
+  isUvActive: () => false,
+  renderOverlay: null,
+};
+
+export function registerUvEditorHooks(hooks) {
+  if (hooks && typeof hooks === 'object') {
+    Object.assign(_uvEditorHooks, hooks);
+  }
+}
+
+// Estado drag-and-drop de texturas entre carpetas del gestor
+let _dragTex = null;
+let _dragTexCard = null;
+let _dragSpaceId = null;
+let _dropFolderTargetEl = null;
+let _pointerTexDragging = false;
+let _folderElToId = new WeakMap();
 
 function getPrimaryMat(mesh) {
   return Array.isArray(mesh?.material) ? mesh.material[0] : mesh?.material;
@@ -68,68 +101,24 @@ function getMeshBaseColorHex(mesh) {
   return rgbToHex(c.r * 255, c.g * 255, c.b * 255);
 }
 
-function ensureTextureGroups() {
-  if (!Array.isArray(sceneStore.textureGroups) || !sceneStore.textureGroups.length) {
-    sceneStore.textureGroups = [{ id: 'default', name: 'General' }];
-  }
-  if (!sceneStore.textureGroups.some((g) => g.id === 'default')) {
-    sceneStore.textureGroups.unshift({ id: 'default', name: 'General' });
-  }
-  return sceneStore.textureGroups;
+function getPaintSpaceOwnerForMesh(mesh) {
+  return resolveTextureSpaceOwner(mesh, {
+    scene: viewport.scene,
+    findOwningUserRoot,
+  });
 }
 
-function createTextureGroupRecord(name) {
-  const groups = ensureTextureGroups();
-  const clean = String(name || '').trim() || `Grupo ${groups.length + 1}`;
-  const existing = groups.find((g) => g.name.toLowerCase() === clean.toLowerCase());
-  if (existing) return existing;
-  sceneStore.textureGroupCounter = (sceneStore.textureGroupCounter || groups.length) + 1;
-  const group = {
-    id: `grp_${sceneStore.textureGroupCounter}_${Date.now().toString(36)}`,
-    name: clean,
-  };
-  groups.push(group);
-  return group;
-}
-
-function registerPaintTexture(tex) {
+function registerPaintTexture(tex, spaceOwner = null) {
   if (!tex || !tex.isTexture) return tex;
+  if (!tex.userData) tex.userData = {};
+  if (spaceOwner) {
+    tex.userData.paintSpaceId = getOrCreatePaintSpaceId(spaceOwner);
+  }
   if (!Array.isArray(sceneStore.paintTextures)) sceneStore.paintTextures = [];
   if (!sceneStore.paintTextures.includes(tex)) {
     sceneStore.paintTextures.push(tex);
   }
   return tex;
-}
-
-function collectAllSceneTextures() {
-  const seen = new Set();
-  const list = [];
-  const pushTex = (tex, ownerLabel) => {
-    if (!tex || !tex.isTexture || seen.has(tex)) return;
-    seen.add(tex);
-    if (!tex.userData) tex.userData = {};
-    if (!tex.userData.paintGroupId) tex.userData.paintGroupId = 'default';
-    if (!tex.userData.customName && !tex.name && ownerLabel) {
-      tex.userData.customName = ownerLabel;
-    }
-    list.push(tex);
-  };
-
-  for (const root of sceneStore.userObjects || []) {
-    root?.traverse?.((node) => {
-      if (!node || !node.isMesh) return;
-      const mats = Array.isArray(node.material) ? node.material : node.material ? [node.material] : [];
-      for (const m of mats) {
-        if (m?.map) pushTex(m.map, node.name || 'Textura');
-      }
-    });
-  }
-  if (Array.isArray(sceneStore.paintTextures)) {
-    for (const tex of sceneStore.paintTextures) {
-      pushTex(tex, 'Textura');
-    }
-  }
-  return list;
 }
 
 function getTextureDisplayName(tex, index = 0) {
@@ -204,36 +193,127 @@ function getFolderPaintContext(mesh) {
   };
 }
 
-function populateGroupSelect(selectEl, selectedId, { includeAll = false } = {}) {
-  if (!selectEl) return;
-  const groups = ensureTextureGroups();
-  selectEl.innerHTML = '';
-  if (includeAll) {
-    const optAll = document.createElement('option');
-    optAll.value = 'all';
-    optAll.textContent = 'Todos los grupos';
-    optAll.selected = selectedId === 'all';
-    selectEl.appendChild(optAll);
+function setTexDropTargetHighlight(el) {
+  if (_dropFolderTargetEl && _dropFolderTargetEl !== el) {
+    _dropFolderTargetEl.classList.remove('is-drop-target');
   }
-  for (const g of groups) {
-    const opt = document.createElement('option');
-    opt.value = g.id;
-    opt.textContent = g.name;
-    opt.selected = g.id === selectedId;
-    selectEl.appendChild(opt);
+  _dropFolderTargetEl = el || null;
+  if (_dropFolderTargetEl) {
+    _dropFolderTargetEl.classList.add('is-drop-target');
   }
 }
 
-function openInlineForm(mode, initialValue, targetId = null) {
+function updateTexRootDropBar(show) {
+  if (!dom.paintTexRootDrop) return;
+  const canDropRoot = Boolean(show && _dragTex && _dragTex.userData?.paintFolderId);
+  dom.paintTexRootDrop.hidden = !canDropRoot;
+  if (!canDropRoot) dom.paintTexRootDrop.classList.remove('is-drop-target');
+}
+
+function clearTexDragState() {
+  if (_dragTexCard) {
+    _dragTexCard.classList.remove('is-dragging');
+    _dragTexCard = null;
+  }
+  setTexDropTargetHighlight(null);
+  _dragTex = null;
+  _dragSpaceId = null;
+  _pointerTexDragging = false;
+  updateTexRootDropBar(false);
+}
+
+function applyTexFolderDrop(tex, spaceId, targetFolderId) {
+  if (!tex || !spaceId) return;
+  const prevFolderId = tex.userData?.paintFolderId || null;
+  const nextFolderId = targetFolderId || null;
+  if (prevFolderId === nextFolderId) return;
+  moveTextureToFolder(tex, spaceId, nextFolderId);
+  if (nextFolderId) {
+    toggleTextureFolderCollapsed(sceneStore, spaceId, nextFolderId, false);
+  }
+  renderPaintManagerList();
+  setStatus(
+    nextFolderId
+      ? `Textura "${getTextureDisplayName(tex)}" movida a la carpeta.`
+      : `Textura "${getTextureDisplayName(tex)}" sacada a la raíz.`
+  );
+}
+
+function beginPointerTexDrag(tex, spaceId, cardEl, pointerId) {
+  if (!tex || _pointerTexDragging) return;
+  _pointerTexDragging = true;
+  _dragTex = tex;
+  _dragSpaceId = spaceId;
+  _dragTexCard = cardEl;
+  cardEl.draggable = false;
+  cardEl.classList.add('is-dragging');
+  updateTexRootDropBar(true);
+
+  const onMove = (ev) => {
+    if (pointerId != null && ev.pointerId !== pointerId) return;
+    if (ev.cancelable) ev.preventDefault();
+    const hitEl = document.elementFromPoint(ev.clientX, ev.clientY);
+    const rootHit = dom.paintTexRootDrop && !dom.paintTexRootDrop.hidden && hitEl?.closest?.('#paint-tex-root-drop');
+    if (rootHit) {
+      setTexDropTargetHighlight(dom.paintTexRootDrop);
+      return;
+    }
+    const folderHit = hitEl?.closest?.('.paint-tex-folder');
+    const folderId = folderHit ? _folderElToId.get(folderHit) : null;
+    if (folderHit && folderId && _dragTex?.userData?.paintFolderId !== folderId) {
+      setTexDropTargetHighlight(folderHit);
+    } else {
+      setTexDropTargetHighlight(null);
+    }
+  };
+
+  const cleanup = () => {
+    window.removeEventListener('pointermove', onMove, true);
+    window.removeEventListener('pointerup', onUp, true);
+    window.removeEventListener('pointercancel', onCancel, true);
+    cardEl.draggable = true;
+  };
+
+  const onUp = (ev) => {
+    if (pointerId != null && ev.pointerId !== pointerId) return;
+    cleanup();
+    const hitEl = document.elementFromPoint(ev.clientX, ev.clientY);
+    const rootHit = dom.paintTexRootDrop && !dom.paintTexRootDrop.hidden && hitEl?.closest?.('#paint-tex-root-drop');
+    const folderHit = hitEl?.closest?.('.paint-tex-folder');
+    const folderId = folderHit ? _folderElToId.get(folderHit) : null;
+    const movingTex = _dragTex;
+    const movingSpaceId = _dragSpaceId;
+    clearTexDragState();
+
+    if (!movingTex || !movingSpaceId) return;
+    if (rootHit && movingTex.userData?.paintFolderId) {
+      applyTexFolderDrop(movingTex, movingSpaceId, null);
+    } else if (folderId && movingTex.userData?.paintFolderId !== folderId) {
+      applyTexFolderDrop(movingTex, movingSpaceId, folderId);
+    }
+  };
+
+  const onCancel = (ev) => {
+    if (pointerId != null && ev.pointerId !== pointerId) return;
+    cleanup();
+    clearTexDragState();
+  };
+
+  window.addEventListener('pointermove', onMove, { passive: false, capture: true });
+  window.addEventListener('pointerup', onUp, true);
+  window.addEventListener('pointercancel', onCancel, true);
+}
+
+function openInlineForm(mode, initialValue, targetId = null, spaceId = null) {
   if (!dom.paintMgrInlineForm || !dom.paintMgrInlineInput) return;
-  _inlineFormState = { mode, targetId };
+  _inlineFormState = { mode, targetId, spaceId };
   dom.paintMgrInlineForm.hidden = false;
   dom.paintMgrInlineInput.value = initialValue || '';
   dom.paintMgrInlineInput.placeholder =
-    mode === 'new-group'
-      ? 'Nombre del nuevo grupo...'
-      : mode === 'rename-group'
-      ? 'Nuevo nombre del grupo...'
+    mode === 'new-folder'
+      ? 'Nombre de la carpeta...'
+      : mode === 'rename-folder'
+      ? 'Nuevo nombre de la carpeta...'
       : 'Nuevo nombre de la textura...';
   requestAnimationFrame(() => {
     dom.paintMgrInlineInput?.focus();
@@ -257,17 +337,12 @@ function submitInlineForm() {
     closeInlineForm();
     return;
   }
-  if (st.mode === 'new-group') {
-    const created = createTextureGroupRecord(value);
-    _activeGroupFilter = created.id;
-    setStatus(`Grupo creado: "${created.name}".`);
-  } else if (st.mode === 'rename-group') {
-    const groups = ensureTextureGroups();
-    const grp = groups.find((g) => g.id === st.targetId);
-    if (grp) {
-      grp.name = value;
-      setStatus(`Grupo renombrado a "${value}".`);
-    }
+  if (st.mode === 'new-folder' && st.spaceId) {
+    const created = createTextureFolder(sceneStore, st.spaceId, value);
+    setStatus(`Carpeta "${created.name}" creada.`);
+  } else if (st.mode === 'rename-folder' && st.spaceId && st.targetId) {
+    const updated = renameTextureFolder(sceneStore, st.spaceId, st.targetId, value);
+    if (updated) setStatus(`Carpeta renombrada a "${updated.name}".`);
   } else if (st.mode === 'rename-tex' && st.targetId) {
     const tex = st.targetId;
     tex.name = value;
@@ -348,28 +423,169 @@ function deleteManagedTexture(tex) {
   );
 }
 
+function createTextureCardElement(tex, idx, { primary, activeTex, spaceId, isChild = false }) {
+  const item = document.createElement('div');
+  item.className = 'paint-tex-item' + (isChild ? ' is-child' : '');
+  if (tex === activeTex) item.classList.add('is-active');
+  item.draggable = true;
+
+  const top = document.createElement('div');
+  top.className = 'paint-tex-item-top';
+
+  const handle = document.createElement('span');
+  handle.className = 'paint-tex-drag-handle';
+  handle.title = 'Arrastra para meter o sacar de una carpeta';
+  handle.textContent = '⋮⋮';
+  handle.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    e.stopPropagation();
+    if (e.pointerType === 'mouse') return;
+    if (e.cancelable) e.preventDefault();
+    beginPointerTexDrag(tex, spaceId, item, e.pointerId);
+  });
+
+  // Mantener presionado un momento en táctil sobre la tarjeta para arrastrar
+  let holdTimer = 0;
+  let holdStartX = 0;
+  let holdStartY = 0;
+  item.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' || e.target?.closest?.('button,input,select')) return;
+    holdStartX = e.clientX;
+    holdStartY = e.clientY;
+    clearTimeout(holdTimer);
+    holdTimer = setTimeout(() => {
+      beginPointerTexDrag(tex, spaceId, item, e.pointerId);
+    }, 300);
+  });
+  const cancelHold = (e) => {
+    if (e?.type === 'pointermove') {
+      if (Math.hypot(e.clientX - holdStartX, e.clientY - holdStartY) <= 7) return;
+    }
+    clearTimeout(holdTimer);
+  };
+  item.addEventListener('pointermove', cancelHold);
+  item.addEventListener('pointerup', cancelHold);
+  item.addEventListener('pointercancel', cancelHold);
+
+  item.addEventListener('dragstart', (e) => {
+    clearTimeout(holdTimer);
+    if (_pointerTexDragging) {
+      e.preventDefault();
+      return;
+    }
+    _dragTex = tex;
+    _dragSpaceId = spaceId;
+    _dragTexCard = item;
+    item.classList.add('is-dragging');
+    updateTexRootDropBar(true);
+    try {
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', getTextureDisplayName(tex, idx));
+    } catch (_) {}
+  });
+  item.addEventListener('dragend', () => clearTexDragState());
+
+  const thumb = document.createElement('canvas');
+  thumb.className = 'paint-tex-thumb';
+  thumb.width = 40;
+  thumb.height = 40;
+  Painter.renderUvPreview(thumb, { material: { map: tex }, geometry: null }, {
+    width: 40,
+    height: 40,
+    showWireframe: false,
+  });
+
+  const info = document.createElement('div');
+  info.className = 'paint-tex-item-info';
+
+  const nameEl = document.createElement('div');
+  nameEl.className = 'paint-tex-item-name';
+  nameEl.textContent = getTextureDisplayName(tex, idx);
+
+  const w = tex.mipmaps?.[0]?.width || tex.image?.naturalWidth || tex.image?.width || tex.width || 0;
+  const h = tex.mipmaps?.[0]?.height || tex.image?.naturalHeight || tex.image?.height || tex.height || 0;
+  const useCount = countMeshesUsingTexture(tex);
+  const tags = [w && h ? `${w}×${h}` : 'Imagen'];
+  if (tex.userData?.sharedFolderAtlas) tags.push('Atlas');
+  if (useCount > 0) tags.push(`${useCount} pieza${useCount === 1 ? '' : 's'}`);
+
+  const metaEl = document.createElement('div');
+  metaEl.className = 'paint-tex-item-meta';
+  metaEl.textContent = tags.join(' · ');
+
+  info.appendChild(nameEl);
+  info.appendChild(metaEl);
+  top.appendChild(handle);
+  top.appendChild(thumb);
+  top.appendChild(info);
+
+  const actions = document.createElement('div');
+  actions.className = 'paint-tex-item-actions';
+
+  const btnUse = document.createElement('button');
+  btnUse.type = 'button';
+  btnUse.className = 'paint-mgr-icon-btn';
+  btnUse.textContent = tex === activeTex ? 'Activa' : 'Usar';
+  btnUse.disabled = !primary || tex === activeTex;
+  btnUse.addEventListener('click', () => {
+    if (!primary) return;
+    applyTextureToMesh(primary, tex);
+    renderPaintManagerList();
+    setStatus(`Textura "${getTextureDisplayName(tex, idx)}" aplicada a "${primary.name || 'malla'}".`);
+  });
+
+  const btnRen = document.createElement('button');
+  btnRen.type = 'button';
+  btnRen.className = 'paint-mgr-icon-btn';
+  btnRen.textContent = 'Renombrar';
+  btnRen.addEventListener('click', () => {
+    openInlineForm('rename-tex', getTextureDisplayName(tex, idx), tex, spaceId);
+  });
+
+  const btnExp = document.createElement('button');
+  btnExp.type = 'button';
+  btnExp.className = 'paint-mgr-icon-btn';
+  btnExp.textContent = 'PNG';
+  btnExp.title = 'Exportar esta textura individual en PNG';
+  btnExp.addEventListener('click', () => {
+    void exportIndividualTexture(tex, idx);
+  });
+
+  const btnDel = document.createElement('button');
+  btnDel.type = 'button';
+  btnDel.className = 'paint-mgr-icon-btn is-danger';
+  btnDel.textContent = '×';
+  btnDel.title = 'Eliminar textura';
+  btnDel.addEventListener('click', () => {
+    deleteManagedTexture(tex);
+  });
+
+  actions.appendChild(btnUse);
+  actions.appendChild(btnRen);
+  actions.appendChild(btnExp);
+  actions.appendChild(btnDel);
+
+  item.appendChild(top);
+  item.appendChild(actions);
+  return item;
+}
+
 export function renderPaintManagerList() {
-  const groups = ensureTextureGroups();
   const primary = getPaintPrimaryMesh();
+  const spaceOwner = getPaintSpaceOwnerForMesh(primary);
   const activeTex = getPrimaryTex(primary);
   const folderCtx = getFolderPaintContext(primary);
 
   if (dom.paintMgrOwner) {
     dom.paintMgrOwner.textContent = folderCtx
       ? `${folderCtx.folder.name || 'Carpeta'} (${folderCtx.meshes.length} piezas)`
-      : primary
-      ? (primary.name || `Malla #${primary.id}`)
+      : spaceOwner
+      ? (spaceOwner.name || `Malla #${spaceOwner.id}`)
       : 'Sin selección';
   }
-
-  if (_activeGroupFilter !== 'all' && !groups.some((g) => g.id === _activeGroupFilter)) {
-    _activeGroupFilter = 'all';
+  if (dom.btnPaintFolderAdd) {
+    dom.btnPaintFolderAdd.disabled = !spaceOwner;
   }
-  populateGroupSelect(dom.paintGroupFilter, _activeGroupFilter, { includeAll: true });
-
-  const canModifyGroup = _activeGroupFilter !== 'all';
-  if (dom.btnPaintGroupRename) dom.btnPaintGroupRename.disabled = !canModifyGroup;
-  if (dom.btnPaintGroupDel) dom.btnPaintGroupDel.disabled = _activeGroupFilter === 'all' || _activeGroupFilter === 'default';
 
   if (dom.paintAtlasSyncRow) {
     const unsynced = folderCtx?.unsyncedMeshes || [];
@@ -383,129 +599,130 @@ export function renderPaintManagerList() {
   }
 
   if (!dom.paintTexList) return;
-  const allTextures = collectAllSceneTextures();
-  const filtered = _activeGroupFilter === 'all'
-    ? allTextures
-    : allTextures.filter((t) => (t.userData?.paintGroupId || 'default') === _activeGroupFilter);
-
   dom.paintTexList.innerHTML = '';
-  if (!filtered.length) {
+  _folderElToId = new WeakMap();
+
+  if (!spaceOwner) {
     const empty = document.createElement('div');
     empty.className = 'paint-tex-empty';
-    empty.textContent =
-      _activeGroupFilter === 'all'
-        ? 'No hay texturas aún. Usa "+ Nueva" o toca el modelo para crear una.'
-        : 'No hay texturas en este grupo todavía.';
+    empty.textContent = 'Selecciona un objeto para ver sus texturas y carpetas.';
     dom.paintTexList.appendChild(empty);
+    _texScrollbarCtrl?.sync?.();
     return;
   }
 
-  filtered.forEach((tex, idx) => {
-    const item = document.createElement('div');
-    item.className = 'paint-tex-item';
-    if (tex === activeTex) item.classList.add('is-active');
+  const { spaceId, space, textures } = collectSpaceTextures(spaceOwner, { sceneStore });
+  const folders = space?.folders || [];
 
-    const top = document.createElement('div');
-    top.className = 'paint-tex-item-top';
+  if (!textures.length && !folders.length) {
+    const empty = document.createElement('div');
+    empty.className = 'paint-tex-empty';
+    empty.textContent = 'Este objeto aún no tiene texturas. Usa "+ Nueva" o "+ Carpeta".';
+    dom.paintTexList.appendChild(empty);
+    _texScrollbarCtrl?.sync?.();
+    return;
+  }
 
-    const thumb = document.createElement('canvas');
-    thumb.className = 'paint-tex-thumb';
-    thumb.width = 40;
-    thumb.height = 40;
-    Painter.renderUvPreview(thumb, { material: { map: tex }, geometry: null }, {
-      width: 40,
-      height: 40,
-      showWireframe: false,
+  // 1. Carpetas de este espacio de texturas
+  folders.forEach((folder) => {
+    const folderTextures = textures.filter((t) => t.userData?.paintFolderId === folder.id);
+    const box = document.createElement('div');
+    box.className = 'paint-tex-folder';
+    _folderElToId.set(box, folder.id);
+
+    box.addEventListener('dragover', (e) => {
+      if (!_dragTex || _dragSpaceId !== spaceId || _dragTex.userData?.paintFolderId === folder.id) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      setTexDropTargetHighlight(box);
+    });
+    box.addEventListener('dragleave', (e) => {
+      if (_dropFolderTargetEl === box && !box.contains(e.relatedTarget)) {
+        setTexDropTargetHighlight(null);
+      }
+    });
+    box.addEventListener('drop', (e) => {
+      if (!_dragTex || _dragSpaceId !== spaceId || _dragTex.userData?.paintFolderId === folder.id) return;
+      e.preventDefault();
+      const movingTex = _dragTex;
+      clearTexDragState();
+      applyTexFolderDrop(movingTex, spaceId, folder.id);
     });
 
-    const info = document.createElement('div');
-    info.className = 'paint-tex-item-info';
+    const head = document.createElement('div');
+    head.className = 'paint-tex-folder-head';
 
-    const nameEl = document.createElement('div');
-    nameEl.className = 'paint-tex-item-name';
-    nameEl.textContent = getTextureDisplayName(tex, idx);
-
-    const w = tex.mipmaps?.[0]?.width || tex.image?.naturalWidth || tex.image?.width || tex.width || 0;
-    const h = tex.mipmaps?.[0]?.height || tex.image?.naturalHeight || tex.image?.height || tex.height || 0;
-    const useCount = countMeshesUsingTexture(tex);
-    const groupObj = groups.find((g) => g.id === (tex.userData?.paintGroupId || 'default'));
-    const tags = [w && h ? `${w}×${h}` : 'Imagen'];
-    if (tex.userData?.sharedFolderAtlas) tags.push('Atlas');
-    if (useCount > 0) tags.push(`${useCount} pieza${useCount === 1 ? '' : 's'}`);
-    if (_activeGroupFilter === 'all' && groupObj) tags.push(groupObj.name);
-
-    const metaEl = document.createElement('div');
-    metaEl.className = 'paint-tex-item-meta';
-    metaEl.textContent = tags.join(' · ');
-
-    info.appendChild(nameEl);
-    info.appendChild(metaEl);
-    top.appendChild(thumb);
-    top.appendChild(info);
-
-    const actions = document.createElement('div');
-    actions.className = 'paint-tex-item-actions';
-
-    const btnUse = document.createElement('button');
-    btnUse.type = 'button';
-    btnUse.className = 'paint-mgr-icon-btn';
-    btnUse.textContent = tex === activeTex ? 'Activa' : 'Usar';
-    btnUse.disabled = !primary || tex === activeTex;
-    btnUse.addEventListener('click', () => {
-      if (!primary) return;
-      applyTextureToMesh(primary, tex);
+    const toggleBtn = document.createElement('button');
+    toggleBtn.type = 'button';
+    toggleBtn.className = 'paint-tex-folder-toggle';
+    toggleBtn.textContent = folder.collapsed ? '▸' : '▾';
+    toggleBtn.title = folder.collapsed ? 'Expandir carpeta' : 'Contraer carpeta';
+    toggleBtn.addEventListener('click', () => {
+      toggleTextureFolderCollapsed(sceneStore, spaceId, folder.id);
       renderPaintManagerList();
-      setStatus(`Textura "${getTextureDisplayName(tex, idx)}" aplicada a "${primary.name || 'malla'}".`);
     });
+
+    const nameEl = document.createElement('span');
+    nameEl.className = 'paint-tex-folder-name';
+    nameEl.textContent = folder.name;
+
+    const countEl = document.createElement('span');
+    countEl.className = 'paint-tex-folder-count';
+    countEl.textContent = String(folderTextures.length);
 
     const btnRen = document.createElement('button');
     btnRen.type = 'button';
     btnRen.className = 'paint-mgr-icon-btn';
-    btnRen.textContent = 'Renombrar';
+    btnRen.textContent = 'Ren.';
+    btnRen.title = 'Renombrar carpeta';
     btnRen.addEventListener('click', () => {
-      openInlineForm('rename-tex', getTextureDisplayName(tex, idx), tex);
-    });
-
-    const btnExp = document.createElement('button');
-    btnExp.type = 'button';
-    btnExp.className = 'paint-mgr-icon-btn';
-    btnExp.textContent = 'PNG';
-    btnExp.title = 'Exportar esta textura individual en PNG';
-    btnExp.addEventListener('click', () => {
-      void exportIndividualTexture(tex, idx);
+      openInlineForm('rename-folder', folder.name, folder.id, spaceId);
     });
 
     const btnDel = document.createElement('button');
     btnDel.type = 'button';
     btnDel.className = 'paint-mgr-icon-btn is-danger';
     btnDel.textContent = '×';
-    btnDel.title = 'Eliminar textura';
+    btnDel.title = 'Eliminar carpeta (las texturas vuelven a la raíz)';
     btnDel.addEventListener('click', () => {
-      deleteManagedTexture(tex);
-    });
-
-    const groupSel = document.createElement('select');
-    groupSel.className = 'input-select paint-tex-item-group-sel';
-    groupSel.setAttribute('aria-label', 'Mover a grupo de texturas');
-    populateGroupSelect(groupSel, tex.userData?.paintGroupId || 'default');
-    groupSel.addEventListener('change', () => {
-      if (!tex.userData) tex.userData = {};
-      tex.userData.paintGroupId = groupSel.value || 'default';
+      const removed = deleteTextureFolder(sceneStore, spaceId, folder.id, textures);
       renderPaintManagerList();
-      const targetGrp = groups.find((g) => g.id === tex.userData.paintGroupId);
-      setStatus(`"${getTextureDisplayName(tex, idx)}" movida al grupo "${targetGrp?.name || 'General'}".`);
+      if (removed) setStatus(`Carpeta "${removed.name}" eliminada.`);
     });
 
-    actions.appendChild(btnUse);
-    actions.appendChild(btnRen);
-    actions.appendChild(btnExp);
-    actions.appendChild(btnDel);
-    actions.appendChild(groupSel);
+    head.append(toggleBtn, nameEl, countEl, btnRen, btnDel);
+    box.appendChild(head);
 
-    item.appendChild(top);
-    item.appendChild(actions);
-    dom.paintTexList.appendChild(item);
+    const childrenWrap = document.createElement('div');
+    childrenWrap.className = 'paint-tex-folder-children';
+    childrenWrap.hidden = Boolean(folder.collapsed);
+    if (!folderTextures.length) {
+      const hint = document.createElement('div');
+      hint.className = 'paint-tex-item-meta';
+      hint.textContent = 'Arrastra aquí texturas para agruparlas.';
+      childrenWrap.appendChild(hint);
+    } else {
+      folderTextures.forEach((tex) => {
+        const idx = textures.indexOf(tex);
+        childrenWrap.appendChild(
+          createTextureCardElement(tex, idx, { primary, activeTex, spaceId, isChild: true })
+        );
+      });
+    }
+    box.appendChild(childrenWrap);
+    dom.paintTexList.appendChild(box);
   });
+
+  // 2. Texturas sueltas en la raíz de este objeto / modelo
+  const rootTextures = textures.filter((t) => !t.userData?.paintFolderId);
+  rootTextures.forEach((tex) => {
+    const idx = textures.indexOf(tex);
+    dom.paintTexList.appendChild(
+      createTextureCardElement(tex, idx, { primary, activeTex, spaceId, isChild: false })
+    );
+  });
+
+  requestAnimationFrame(() => _texScrollbarCtrl?.sync?.());
 }
 
 export function closePaintTextureSetupModal({ markDeclined = false } = {}) {
@@ -515,7 +732,6 @@ export function closePaintTextureSetupModal({ markDeclined = false } = {}) {
   _pendingTexSetupMesh = null;
   _pendingTexSetupCallback = null;
   _pendingTexSetupForceNew = false;
-  if (dom.paintTexNewGroupRow) dom.paintTexNewGroupRow.hidden = true;
   if (dom.paintTexSetupModal) {
     dom.paintTexSetupModal.hidden = true;
   }
@@ -544,7 +760,7 @@ export function openPaintTextureSetupModal(
       : `"${meshLabel}" necesita una textura. Configura cómo deseas crearla.`;
   }
 
-  // Nombre y grupo
+  // Nombre
   const folderName = folderCtx?.folder?.name || '';
   const defaultName =
     existingTex && !forceNew
@@ -555,15 +771,6 @@ export function openPaintTextureSetupModal(
   if (dom.paintTexNameInput) {
     dom.paintTexNameInput.value = defaultName;
   }
-
-  const preferredGroupId =
-    existingTex?.userData?.paintGroupId ||
-    (_activeGroupFilter !== 'all' ? _activeGroupFilter : null) ||
-    folderCtx?.meshes.map((m) => getPrimaryTex(m)?.userData?.paintGroupId).find(Boolean) ||
-    'default';
-  populateGroupSelect(dom.paintTexGroupSelect, preferredGroupId);
-  if (dom.paintTexNewGroupRow) dom.paintTexNewGroupRow.hidden = true;
-  if (dom.paintTexNewGroupInput) dom.paintTexNewGroupInput.value = '';
 
   // Alcance: carpeta completa vs objeto seleccionado
   if (dom.paintTexScopeRow) {
@@ -640,8 +847,9 @@ function confirmPaintTextureSetup() {
     : 'uv-only';
   const baseColor = dom.paintTexBgColor?.value || getMeshBaseColorHex(mesh);
   const texName = dom.paintTexNameInput?.value?.trim() || `${mesh.name || 'Textura'}`;
-  const groupId = dom.paintTexGroupSelect?.value || 'default';
   const folderCtx = getFolderPaintContext(mesh);
+  const spaceOwner = getPaintSpaceOwnerForMesh(mesh);
+  const spaceId = getOrCreatePaintSpaceId(spaceOwner);
   const useFolderScope = Boolean(
     folderCtx &&
       folderCtx.meshes.length >= 2 &&
@@ -661,35 +869,17 @@ function confirmPaintTextureSetup() {
   let tex = null;
 
   if (useFolderScope) {
-    const prevShared = folderCtx.sharedAtlasTex;
-    if (prevShared && preserveExisting && !forceNew && folderCtx.unsyncedMeshes.length === 0) {
-      // Mismas piezas en el atlas compartido; re-hornear / redimensionar preservando todo
-      const packRes = Painter.packSharedFolderUvAtlas(folderCtx.meshes, {
-        width,
-        height,
-        backgroundMode,
-        baseColor,
-        preserveExisting: true,
-        name: texName,
-        groupId,
-        folderName: folderCtx.folder?.name || '',
-        scene: viewport.scene,
-      });
-      tex = packRes?.texture || null;
-    } else {
-      const packRes = Painter.packSharedFolderUvAtlas(folderCtx.meshes, {
-        width,
-        height,
-        backgroundMode,
-        baseColor,
-        preserveExisting,
-        name: texName,
-        groupId,
-        folderName: folderCtx.folder?.name || '',
-        scene: viewport.scene,
-      });
-      tex = packRes?.texture || null;
-    }
+    const packRes = Painter.packSharedFolderUvAtlas(folderCtx.meshes, {
+      width,
+      height,
+      backgroundMode,
+      baseColor,
+      preserveExisting,
+      name: texName,
+      folderName: folderCtx.folder?.name || '',
+      scene: viewport.scene,
+    });
+    tex = packRes?.texture || null;
     if (tex) {
       for (const m of folderCtx.meshes) _declinedSetupMeshes.delete(m);
     }
@@ -702,21 +892,19 @@ function confirmPaintTextureSetup() {
         backgroundMode,
         baseColor,
         name: texName,
-        groupId,
         scene: viewport.scene,
       });
       if (upgraded) {
         tex = Painter.resizePaintTexture(mesh, { width, height }, viewport.scene) || upgraded;
       }
     } else {
-      if (existing) registerPaintTexture(existing);
+      if (existing) registerPaintTexture(existing, spaceOwner);
       tex = Painter.ensurePaintTexture(mesh, {
         width,
         height,
         backgroundMode,
         baseColor,
         name: texName,
-        groupId,
         forceCreate: true,
         scene: viewport.scene,
       });
@@ -731,8 +919,9 @@ function confirmPaintTextureSetup() {
     tex.name = texName;
     if (!tex.userData) tex.userData = {};
     tex.userData.customName = texName;
-    tex.userData.paintGroupId = groupId;
-    registerPaintTexture(tex);
+    tex.userData.paintSpaceId = spaceId;
+    if (!tex.userData.paintFolderId) tex.userData.paintFolderId = null;
+    registerPaintTexture(tex, spaceOwner);
   }
 
   closePaintTextureSetupModal();
@@ -920,12 +1109,16 @@ export function syncPaintUI() {
   if (dom.btnPaintCreateTex) {
     dom.btnPaintCreateTex.hidden = !targetMesh || painter.paintMode !== 'texture';
   }
+  if (dom.btnPaintEditUv) {
+    dom.btnPaintEditUv.disabled = !targetMesh;
+  }
 
   if (dom.paintMeshInfo) {
     if (targetMesh) {
       const vCount = targetMesh.geometry?.attributes?.position?.count || 0;
       const tex = getPrimaryTex(targetMesh);
-      if (tex) registerPaintTexture(tex);
+      const spaceOwner = getPaintSpaceOwnerForMesh(targetMesh);
+      if (tex) registerPaintTexture(tex, spaceOwner);
       const isPaintTex = Boolean(tex?.userData?.isPaintTexture && tex?.mipmaps?.[0]);
       const bgHint = tex?.userData?.backgroundMode === 'uv-only'
         ? ' · Solo UVs'
@@ -969,6 +1162,9 @@ export function setPaintMode(enabled) {
   const next = Boolean(enabled);
   const wasActive = paint.active;
 
+  if (!next && _uvEditorHooks.isUvActive?.()) {
+    _uvEditorHooks.exitUvEditor?.({ commit: false, silent: true });
+  }
   if (next && cameraView.activeSceneCam) exitCameraView();
   if (next && edit.active) setEditMode(false);
   if (next && sculpt.active) setSculptMode(false);
@@ -1048,6 +1244,10 @@ export function setPaintMode(enabled) {
 }
 
 export function renderPaintOverlay(camera) {
+  if (_uvEditorHooks.isUvActive?.()) {
+    _uvEditorHooks.renderOverlay?.(camera);
+    return;
+  }
   if (!paint.active || !camera) return;
   paint.painter.drawAttachedOverlay(camera);
 }
@@ -1145,7 +1345,7 @@ export function bindPaintControls() {
 
   bindPaintColorControls(syncPaintUI);
 
-  // Menú hamburguesa superior izquierda (Gestor de texturas y grupos)
+  // Menú hamburguesa superior izquierda (Gestor de texturas y carpetas)
   dom.btnPaintMenu?.addEventListener('click', () => {
     if (!dom.paintManagerPopover) return;
     const willOpen = dom.paintManagerPopover.hidden;
@@ -1156,6 +1356,10 @@ export function bindPaintControls() {
     if (willOpen) {
       closeInlineForm();
       renderPaintManagerList();
+      if (!_texScrollbarCtrl && dom.paintTexList) {
+        _texScrollbarCtrl = bindScrollbar(dom.paintTexList, { axis: 'y', inset: 3, edgeOffset: 2 });
+      }
+      requestAnimationFrame(() => _texScrollbarCtrl?.sync?.());
     }
   });
   dom.btnPaintMgrClose?.addEventListener('click', () => {
@@ -1171,34 +1375,36 @@ export function bindPaintControls() {
     closePaintFlyouts();
     openPaintTextureSetupModal(mesh, { allowExisting: true, forceNew: true });
   });
-  dom.paintGroupFilter?.addEventListener('change', (e) => {
-    _activeGroupFilter = e.target.value || 'all';
-    closeInlineForm();
-    renderPaintManagerList();
+  dom.btnPaintFolderAdd?.addEventListener('click', () => {
+    const primary = getPaintPrimaryMesh();
+    const spaceOwner = getPaintSpaceOwnerForMesh(primary);
+    if (!spaceOwner) return;
+    const spaceId = getOrCreatePaintSpaceId(spaceOwner);
+    const { space } = collectSpaceTextures(spaceOwner, { sceneStore });
+    const nextIdx = (space?.folders?.length || 0) + 1;
+    openInlineForm('new-folder', `Carpeta ${nextIdx}`, null, spaceId);
   });
-  dom.btnPaintGroupAdd?.addEventListener('click', () => {
-    const groups = ensureTextureGroups();
-    openInlineForm('new-group', `Grupo ${groups.length + 1}`);
-  });
-  dom.btnPaintGroupRename?.addEventListener('click', () => {
-    if (_activeGroupFilter === 'all') return;
-    const grp = ensureTextureGroups().find((g) => g.id === _activeGroupFilter);
-    if (grp) openInlineForm('rename-group', grp.name, grp.id);
-  });
-  dom.btnPaintGroupDel?.addEventListener('click', () => {
-    if (_activeGroupFilter === 'all' || _activeGroupFilter === 'default') return;
-    const groups = ensureTextureGroups();
-    const target = groups.find((g) => g.id === _activeGroupFilter);
-    for (const tex of collectAllSceneTextures()) {
-      if (tex.userData?.paintGroupId === _activeGroupFilter) {
-        tex.userData.paintGroupId = 'default';
-      }
-    }
-    sceneStore.textureGroups = groups.filter((g) => g.id !== _activeGroupFilter);
-    _activeGroupFilter = 'all';
-    renderPaintManagerList();
-    setStatus(`Grupo "${target?.name || ''}" eliminado (sus texturas pasaron a General).`);
-  });
+
+  if (dom.paintTexRootDrop) {
+    dom.paintTexRootDrop.addEventListener('dragover', (e) => {
+      if (!_dragTex || !_dragTex.userData?.paintFolderId) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      setTexDropTargetHighlight(dom.paintTexRootDrop);
+    });
+    dom.paintTexRootDrop.addEventListener('dragleave', () => {
+      if (_dropFolderTargetEl === dom.paintTexRootDrop) setTexDropTargetHighlight(null);
+    });
+    dom.paintTexRootDrop.addEventListener('drop', (e) => {
+      if (!_dragTex || !_dragSpaceId || !_dragTex.userData?.paintFolderId) return;
+      e.preventDefault();
+      const movingTex = _dragTex;
+      const movingSpaceId = _dragSpaceId;
+      clearTexDragState();
+      applyTexFolderDrop(movingTex, movingSpaceId, null);
+    });
+  }
+
   dom.btnPaintMgrInlineOk?.addEventListener('click', submitInlineForm);
   dom.btnPaintMgrInlineCancel?.addEventListener('click', closeInlineForm);
   dom.paintMgrInlineInput?.addEventListener('keydown', (e) => {
@@ -1383,35 +1589,17 @@ export function bindPaintControls() {
     const mesh = getPaintPrimaryMesh();
     if (mesh) openPaintTextureSetupModal(mesh, { allowExisting: true, forceNew: true });
   });
+  dom.btnPaintEditUv?.addEventListener('click', () => {
+    closePaintFlyouts();
+    const mesh = getPaintPrimaryMesh();
+    if (!mesh) {
+      setStatus('Selecciona un objeto para editar sus UVs.', true);
+      return;
+    }
+    _uvEditorHooks.openChoice?.(mesh);
+  });
 
   // Modal de configuración de textura
-  dom.btnPaintTexNewGroup?.addEventListener('click', () => {
-    if (!dom.paintTexNewGroupRow) return;
-    dom.paintTexNewGroupRow.hidden = !dom.paintTexNewGroupRow.hidden;
-    if (!dom.paintTexNewGroupRow.hidden) {
-      const groups = ensureTextureGroups();
-      if (dom.paintTexNewGroupInput) {
-        dom.paintTexNewGroupInput.value = `Grupo ${groups.length + 1}`;
-        dom.paintTexNewGroupInput.focus();
-        dom.paintTexNewGroupInput.select();
-      }
-    }
-  });
-  const confirmModalNewGroup = () => {
-    const val = dom.paintTexNewGroupInput?.value?.trim();
-    if (!val) return;
-    const grp = createTextureGroupRecord(val);
-    populateGroupSelect(dom.paintTexGroupSelect, grp.id);
-    if (dom.paintTexNewGroupRow) dom.paintTexNewGroupRow.hidden = true;
-    setStatus(`Grupo "${grp.name}" añadido.`);
-  };
-  dom.btnPaintTexNewGroupOk?.addEventListener('click', confirmModalNewGroup);
-  dom.paintTexNewGroupInput?.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      confirmModalNewGroup();
-    }
-  });
   dom.paintTexBgColor?.addEventListener('input', (e) => {
     const hex = String(e.target.value || '#ffffff').toUpperCase();
     if (dom.paintTexSetupBaseLabel) {
@@ -1483,7 +1671,7 @@ export function bindPaintControls() {
     onStrokeEnd: (res) => {
       clearPendingUvTimerOnly();
       if (res && res.diff) {
-        if (res.texture) registerPaintTexture(res.texture);
+        if (res.texture) registerPaintTexture(res.texture, getPaintSpaceOwnerForMesh(res.mesh));
         history.push({
           type: 'paint',
           label: 'Trazo de pintura',

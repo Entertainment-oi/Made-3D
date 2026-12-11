@@ -246,6 +246,9 @@ export function serializeStudioScene({
       }
     }
 
+    if (node.userData?.paintSpaceId) {
+      out.paintSpaceId = String(node.userData.paintSpaceId);
+    }
     if (node.userData && node.userData.ikRig) {
       const serIk = serializeIkRigData(node.userData.ikRig, getUid);
       if (serIk) out.ikRig = serIk;
@@ -424,10 +427,27 @@ export function serializeStudioScene({
         : null,
     },
     textures,
-    textureGroups: Array.isArray(sceneStore.textureGroups)
-      ? sceneStore.textureGroups.map((g) => ({ id: String(g.id), name: String(g.name || 'Grupo') }))
-      : [{ id: 'default', name: 'General' }],
-    textureGroupCounter: sceneStore.textureGroupCounter || 1,
+    textureSpaces: (() => {
+      const out = {};
+      const spaces = sceneStore.textureSpaces || {};
+      for (const [spaceId, sp] of Object.entries(spaces)) {
+        if (!sp) continue;
+        out[spaceId] = {
+          folderCounter: Number(sp.folderCounter) || 0,
+          folders: Array.isArray(sp.folders)
+            ? sp.folders.map((f) => ({
+                id: String(f.id),
+                name: String(f.name || 'Carpeta'),
+                collapsed: Boolean(f.collapsed),
+              }))
+            : [],
+        };
+      }
+      return out;
+    })(),
+    paintTextureEntries: (Array.isArray(sceneStore.paintTextures) ? sceneStore.paintTextures : [])
+      .map((t) => serializeTexturePool(textures, texMap, t))
+      .filter((idx) => idx != null),
     materials,
     shaderLibrary: exportShaderLibraryData(),
     nodes,
@@ -620,6 +640,10 @@ export async function restoreProjectSceneData(sceneData, {
     markUserNode?.(obj);
     if (nd.isSpinning) sceneStore.spinObjects.add(obj);
     if (nd.uid) uidToNode.set(nd.uid, obj);
+    if (nd.paintSpaceId) {
+      if (!obj.userData) obj.userData = {};
+      obj.userData.paintSpaceId = String(nd.paintSpaceId);
+    }
     if (nd.ikRig) {
       ikRigRestores.push({ node: obj, rawIkRig: nd.ikRig });
     }
@@ -736,15 +760,34 @@ export async function restoreProjectSceneData(sceneData, {
     sceneStore.lightCounter = sceneData.counters.lightCounter || 0;
     sceneStore.particleCounter = sceneData.counters.particleCounter || 0;
   }
-  if (Array.isArray(sceneData.textureGroups) && sceneData.textureGroups.length) {
-    const cleanGroups = sceneData.textureGroups
-      .filter((g) => g && g.id)
-      .map((g) => ({ id: String(g.id), name: String(g.name || 'Grupo') }));
-    if (!cleanGroups.some((g) => g.id === 'default')) {
-      cleanGroups.unshift({ id: 'default', name: 'General' });
+  // Espacios y carpetas de texturas por objeto / grupo
+  sceneStore.textureSpaces = {};
+  if (sceneData.textureSpaces && typeof sceneData.textureSpaces === 'object') {
+    for (const [spaceId, raw] of Object.entries(sceneData.textureSpaces)) {
+      if (!raw || typeof raw !== 'object') continue;
+      const folders = Array.isArray(raw.folders)
+        ? raw.folders
+            .filter((f) => f && f.id)
+            .map((f) => ({
+              id: String(f.id),
+              name: String(f.name || 'Carpeta'),
+              collapsed: Boolean(f.collapsed),
+            }))
+        : [];
+      sceneStore.textureSpaces[String(spaceId)] = {
+        folderCounter: Math.max(folders.length, Number(raw.folderCounter) || folders.length),
+        folders,
+      };
     }
-    sceneStore.textureGroups = cleanGroups;
-    sceneStore.textureGroupCounter = Math.max(cleanGroups.length, Number(sceneData.textureGroupCounter) || cleanGroups.length);
+  }
+  sceneStore.paintTextures = [];
+  if (Array.isArray(sceneData.paintTextureEntries)) {
+    for (const idx of sceneData.paintTextureEntries) {
+      const pt = textures[idx];
+      if (pt && pt.isTexture && !sceneStore.paintTextures.includes(pt)) {
+        sceneStore.paintTextures.push(pt);
+      }
+    }
   }
 
   // Entorno

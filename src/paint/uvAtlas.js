@@ -5,7 +5,7 @@ import { parseHexColor, rgbToHex, wrapUnit } from './colorUtils.js';
 const _invMat = new Mat4();
 export const _triCache = new WeakMap();
 
-const GUTTER_RADIUS = 6;
+export const GUTTER_RADIUS = 6;
 
 export function getMeshPrimaryMaterial(mesh) {
   if (!mesh || !mesh.material) return null;
@@ -165,7 +165,7 @@ function edgeKeyPair(a, b) {
   return a < b ? a * 4294967296 + b : b * 4294967296 + a;
 }
 
-function buildWeldedTopology(geo, pos, vCount, idx, tris) {
+export function buildWeldedTopology(geo, pos, vCount, idx, tris) {
   const bb = geo.getBoundingBox();
   const dx = bb ? bb.max.x - bb.min.x : 1;
   const dy = bb ? bb.max.y - bb.min.y : 1;
@@ -320,7 +320,7 @@ function makeTangentBasis(nx, ny, nz) {
   };
 }
 
-function commitUnwrappedUVs(geo, posAttr, idx, tris, triChart, triVertexUv) {
+export function commitUnwrappedUVs(geo, posAttr, idx, tris, triChart, triVertexUv) {
   const vCount = posAttr.count;
   const vertFirstChart = new Int32Array(vCount).fill(-1);
   let needsSplit = false;
@@ -416,7 +416,7 @@ function commitUnwrappedUVs(geo, posAttr, idx, tris, triChart, triVertexUv) {
  * Estrategia A: Atlas bi-hemisférico Lambert de áreas iguales para superficies suaves y cerradas
  * (p. ej. cubo alisado convertido en esfera, esferas esculpidas, icosaedros) sin trazos del cubo original.
  */
-function tryDualHemisphereSmoothAtlas(topo, tris) {
+export function tryDualHemisphereSmoothAtlas(topo, tris) {
   if (tris < 12) return null;
   const { wVerts, wCount, triWeld, triNormals, triAreas, edges } = topo;
 
@@ -634,7 +634,7 @@ function trianglesOverlap2D(a0x, a0y, a1x, a1y, a2x, a2y, b0x, b0y, b1x, b1y, b2
  * Estrategia B: Segmentación por islas conectadas de normales, proyección tangente PCA que conserva
  * proporciones reales, relajación laplaciana segura contra pliegues y empaquetado óptimo por estantes.
  */
-function buildChartedAtlas(topo, tris) {
+export function buildChartedAtlas(topo, tris) {
   const { wVerts, triWeld, triNormals, triAreas, edges, triEdges } = topo;
 
   const triOrder = Array.from({ length: tris }, (_, i) => i);
@@ -1715,7 +1715,7 @@ function isolateFolderMeshes(meshes, scene = null) {
   }
 }
 
-function computeUvBounds(uvAttr, idxAttr) {
+export function computeUvBounds(uvAttr, idxAttr) {
   const arr = uvAttr?.array;
   if (!arr || arr.length < 2) {
     return { minU: 0, maxU: 1, minV: 0, maxV: 1, spanU: 1, spanV: 1 };
@@ -1740,7 +1740,7 @@ function computeUvBounds(uvAttr, idxAttr) {
   return { minU, maxU, minV, maxV, spanU, spanV };
 }
 
-function packDisjointMeshRects(items, width, height) {
+export function packDisjointMeshRects(items, width, height) {
   // items: [{ index, weight, aspect }]
   const n = items.length;
   if (!n) return [];
@@ -1833,7 +1833,7 @@ function remapGeometryUvIntoRect(geo, rect, srcBounds = null) {
   return true;
 }
 
-function sampleRgbaBilinear(srcData, sw, sh, u, v, wrapS = 'repeat', wrapT = 'repeat') {
+export function sampleRgbaBilinear(srcData, sw, sh, u, v, wrapS = 'repeat', wrapT = 'repeat') {
   const applyWrap = (val, mode) => {
     if (mode === 'clamp') return Math.max(0, Math.min(0.999999, val));
     if (mode === 'mirror') {

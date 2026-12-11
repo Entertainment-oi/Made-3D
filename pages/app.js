@@ -11,6 +11,7 @@ import {
   edit,
   paint,
   rig,
+  uvEditor,
   debug,
   timeline,
   getCameraMeta,
@@ -45,7 +46,10 @@ import {
   setPaintMode,
   syncPaintUI,
   renderPaintOverlay,
+  renderPaintManagerList,
+  updatePaintUvPreview,
 } from '../editor/paintController.js';
+import { exitUvEditor } from '../editor/paint/uvEditor.js';
 import {
   setEditMode,
   syncEditUI,
@@ -143,6 +147,12 @@ history.setHooks({
   syncSculptUI,
   setPaintMode,
   syncPaintUI,
+  onUvEditRestored: (cmd) => {
+    if (cmd?.mesh) {
+      updatePaintUvPreview(cmd.mesh, { force: true });
+      renderPaintManagerList();
+    }
+  },
   syncEditUI,
   setEditMode,
   setRigMode,
@@ -185,6 +195,8 @@ scheduler.register('spinObjects', (dt) => {
     paint.active && paint.painter.isStroking ? paint.painter.activeMesh : null;
   const editingMesh =
     edit.active && edit.editor.drag ? edit.editor.mesh : null;
+  const uvEditingMesh =
+    uvEditor.active ? uvEditor.mesh : null;
   for (const obj of sceneStore.spinObjects) {
     const dragging = viewport.gizmo?.drag && viewport.gizmo.objects.includes(obj);
     const beingSculpted =
@@ -193,7 +205,9 @@ scheduler.register('spinObjects', (dt) => {
       Boolean(paintingMesh) && (obj === paintingMesh || isDescendantOrSelf(paintingMesh, obj));
     const beingEdited =
       Boolean(editingMesh) && (obj === editingMesh || isDescendantOrSelf(editingMesh, obj));
-    if (!dragging && !beingSculpted && !beingPainted && !beingEdited) {
+    const beingUvEdited =
+      Boolean(uvEditingMesh) && (obj === uvEditingMesh || isDescendantOrSelf(uvEditingMesh, obj));
+    if (!dragging && !beingSculpted && !beingPainted && !beingEdited && !beingUvEdited) {
       obj.rotation.y += dt * 0.85;
       if (obj === sceneStore.selected) syncTransformInputs();
     }
@@ -332,6 +346,7 @@ const handleCornerPromptChange = () => {
 
 const activateTutorialSection = (sectionId) => {
   closeAllPopovers();
+  if (uvEditor.active) exitUvEditor({ commit: false, silent: true });
   if (sectionId === 'studio') {
     if (edit.active) setEditMode(false);
     if (sculpt.active) setSculptMode(false);

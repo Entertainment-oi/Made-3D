@@ -36,6 +36,7 @@ import {
   cameraView,
   sculpt,
   edit,
+  paint,
   rig,
   timeline,
   shaderEditor,
@@ -154,8 +155,7 @@ export function clearUserObjects({ dispose = false, keepSceneLights = false } = 
   if (!keepSceneLights) {
     sceneStore.shaders = [];
     sceneStore.shaderCounter = 0;
-    sceneStore.textureGroupCounter = 1;
-    sceneStore.textureGroups = [{ id: 'default', name: 'General' }];
+    sceneStore.textureSpaces = {};
     sceneStore.paintTextures = [];
     shaderEditor.activeShaderId = null;
     shaderEditor.pendingSocket = null;
@@ -166,6 +166,7 @@ export function clearUserObjects({ dispose = false, keepSceneLights = false } = 
   if (viewport.picker) viewport.picker.setMixer(null);
   if (edit.active) setEditMode(false);
   if (sculpt.active) setSculptMode(false);
+  if (paint.active) history._hooks.setPaintMode?.(false);
   if (rig.active) history._hooks.setRigMode?.(false);
   rig.rigger.activeTipBone = null;
   rig.rigger.selectedBone = null;
@@ -902,8 +903,7 @@ export function initDefaultScene() {
   sceneStore.objectCounter = 0;
   sceneStore.folderCounter = 0;
   sceneStore.particleCounter = 0;
-  sceneStore.textureGroupCounter = 1;
-  sceneStore.textureGroups = [{ id: 'default', name: 'General' }];
+  sceneStore.textureSpaces = {};
   sceneStore.paintTextures = [];
   setStatus('');
 

@@ -47,8 +47,7 @@ export const sceneStore = {
   particleCounter: 0,
   shaderCounter: 0,
   shaders: [],
-  textureGroupCounter: 1,
-  textureGroups: [{ id: 'default', name: 'General' }],
+  textureSpaces: {},
   paintTextures: [],
 };
 
@@ -129,6 +128,19 @@ export const shaderEditor = {
   swapSides: false,
   splitRatio: 0.38,
   pendingSocket: null,
+};
+
+export const uvEditor = {
+  active: false,
+  mode: 'island', // 'island' | 'triangle'
+  mesh: null,
+  session: null,
+  previewCollapsed: false,
+  panelCollapsed: false,
+  swapSides: false,
+  splitRatio: 0.44,
+  tool: 'move', // 'move' | 'scale' | 'rotate' | 'pan'
+  carryPaint: true,
 };
 
 export const debug = {

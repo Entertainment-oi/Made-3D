@@ -1,4 +1,4 @@
-const CACHE_NAME = 'made3d-studio-static-v21';
+const CACHE_NAME = 'made3d-studio-static-v22';
 
 const CORE_PRECACHE_ASSETS = [
   './',
@@ -21,6 +21,7 @@ const CORE_PRECACHE_ASSETS = [
   './styles/layout-editor.css',
   './styles/mobile-landscape.css',
   './styles/shader-editor.css',
+  './styles/uv-editor.css',
   './styles/web-controls.css',
   './pages/projects.js',
   './pages/app.js',
@@ -56,6 +57,9 @@ const CORE_PRECACHE_ASSETS = [
   './editor/meshMerge.js',
   './editor/meshSimplify.js',
   './editor/paint/colorWheel.js',
+  './editor/paint/exportMerge.js',
+  './editor/paint/textureSpaces.js',
+  './editor/paint/uvEditor.js',
   './editor/paint/uvPreview.js',
   './editor/paintController.js',
   './editor/project/serializer/buffers.js',
@@ -231,6 +235,7 @@ const CORE_PRECACHE_ASSETS = [
   './src/paint/colorUtils.js',
   './src/paint/paintEvents.js',
   './src/paint/uvAtlas.js',
+  './src/paint/uvEditorOps.js',
   './src/paint/uvPreview.js',
   './src/picking/Picker.js',
   './src/render/Frustum.js',

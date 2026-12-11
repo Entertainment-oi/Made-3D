@@ -14,7 +14,7 @@ export function estimateCommandBytes(cmd) {
     if (afterPos) bytes += afterPos.byteLength || afterPos.length * 4;
     if (beforeNor) bytes += beforeNor.byteLength || beforeNor.length * 4;
     if (afterNor) bytes += afterNor.byteLength || afterNor.length * 4;
-  } else if (cmd.type === 'subdivide' || cmd.type === 'simplify' || cmd.type === 'geometry') {
+  } else if (cmd.type === 'subdivide' || cmd.type === 'simplify' || cmd.type === 'geometry' || cmd.type === 'uvEdit') {
     const countGeo = (geo) => {
       if (!geo || !geo.attributes) return 0;
       let total = 0;
@@ -25,6 +25,8 @@ export function estimateCommandBytes(cmd) {
       return total;
     };
     bytes += countGeo(cmd.beforeGeo) + countGeo(cmd.afterGeo);
+    if (cmd.beforeTexData?.byteLength) bytes += cmd.beforeTexData.byteLength;
+    if (cmd.afterTexData?.byteLength) bytes += cmd.afterTexData.byteLength;
   } else if (cmd.type === 'meshEdit' || cmd.type === 'mergeMeshes') {
     const bMesh = cmd.beforeState?.baseMesh;
     const aMesh = cmd.afterState?.baseMesh;
@@ -605,6 +607,47 @@ export class HistoryManager extends EventEmitter {
       return;
     }
 
+    if (cmd.type === 'uvEdit') {
+      if (cmd.mesh) {
+        if (typeof cmd.mesh.setGeometry === 'function') cmd.mesh.setGeometry(cmd.beforeGeo);
+        else cmd.mesh.geometry = cmd.beforeGeo;
+        if ('beforeSubsurf' in cmd) {
+          HistoryManager.restoreSubsurfSnapshot(cmd.mesh, cmd.beforeSubsurf, cmd.beforeGeo);
+        }
+        const mat = Array.isArray(cmd.mesh.material) ? (cmd.mesh.material.find(Boolean) || null) : cmd.mesh.material;
+        if (mat) {
+          if (!cmd.hadMap) {
+            mat.map = null;
+          } else if (cmd.tex) {
+            mat.map = cmd.tex;
+            if (cmd.beforeTexData) {
+              cmd.tex.mipmaps = [{ data: new Uint8Array(cmd.beforeTexData), width: cmd.beforeTexW, height: cmd.beforeTexH }];
+              cmd.tex.width = cmd.beforeTexW;
+              cmd.tex.height = cmd.beforeTexH;
+              if (cmd.tex.userData) {
+                if (cmd.beforeBasePixels) cmd.tex.userData.basePixels = new Uint8Array(cmd.beforeBasePixels);
+                else delete cmd.tex.userData.basePixels;
+              }
+              cmd.tex.needsUpdate = true;
+            }
+          }
+          if (cmd.beforeMatColorHex !== undefined && mat.color?.setHex) {
+            mat.color.setHex(cmd.beforeMatColorHex);
+          }
+          if (cmd.beforeMatTransparent !== undefined) {
+            mat.transparent = cmd.beforeMatTransparent;
+          }
+          mat.needsUpdate = true;
+          mat.invalidate?.();
+        }
+        this._hooks.onGeometryRestored?.(cmd.mesh, cmd, 'undo');
+        this._hooks.onUvEditRestored?.(cmd, 'undo');
+        this._selectIfPresent(cmd.mesh);
+      }
+      this._emitStatus(`${cmd.label || 'Edición UV'} deshecha.`, cmd, 'undo');
+      return;
+    }
+
     if (cmd.type === 'meshEdit') {
       if (cmd.mesh && cmd.beforeState) {
         this._getHandler('restoreMeshModelingState')?.(cmd.mesh, cmd.beforeState);
@@ -773,6 +816,42 @@ export class HistoryManager extends EventEmitter {
         cmd,
         'redo'
       );
+      return;
+    }
+
+    if (cmd.type === 'uvEdit') {
+      if (cmd.mesh) {
+        if (typeof cmd.mesh.setGeometry === 'function') cmd.mesh.setGeometry(cmd.afterGeo);
+        else cmd.mesh.geometry = cmd.afterGeo;
+        if ('afterSubsurf' in cmd) {
+          HistoryManager.restoreSubsurfSnapshot(cmd.mesh, cmd.afterSubsurf, cmd.afterGeo);
+        }
+        const mat = Array.isArray(cmd.mesh.material) ? (cmd.mesh.material.find(Boolean) || null) : cmd.mesh.material;
+        if (mat && cmd.tex) {
+          mat.map = cmd.tex;
+          if (cmd.afterTexData) {
+            cmd.tex.mipmaps = [{ data: new Uint8Array(cmd.afterTexData), width: cmd.afterTexW, height: cmd.afterTexH }];
+            cmd.tex.width = cmd.afterTexW;
+            cmd.tex.height = cmd.afterTexH;
+            if (cmd.tex.userData && cmd.afterBasePixels) {
+              cmd.tex.userData.basePixels = new Uint8Array(cmd.afterBasePixels);
+            }
+            cmd.tex.needsUpdate = true;
+          }
+          if (cmd.afterMatColorHex !== undefined && mat.color?.setHex) {
+            mat.color.setHex(cmd.afterMatColorHex);
+          }
+          if (cmd.afterMatTransparent !== undefined) {
+            mat.transparent = cmd.afterMatTransparent;
+          }
+          mat.needsUpdate = true;
+          mat.invalidate?.();
+        }
+        this._hooks.onGeometryRestored?.(cmd.mesh, cmd, 'redo');
+        this._hooks.onUvEditRestored?.(cmd, 'redo');
+        this._selectIfPresent(cmd.mesh);
+      }
+      this._emitStatus(`${cmd.label || 'Edición UV'} rehecha.`, cmd, 'redo');
       return;
     }
 

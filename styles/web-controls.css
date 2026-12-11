@@ -728,6 +728,10 @@ html.is-mobile-landscape-90 .m3d-has-scrollbar,
   cursor: pointer;
 }
 
+.viewport-wrap > .m3d-scrollbar-rail.is-x {
+  z-index: 26;
+}
+
 .m3d-scrollbar-rail::before {
   content: '';
   position: absolute;

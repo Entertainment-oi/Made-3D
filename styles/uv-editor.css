@@ -1,0 +1,374 @@
+/* ============================================================
+   EDITOR INTERACTIVO DE UV (PANTALLA DIVIDIDA)
+   ============================================================ */
+
+.workspace.is-uv-mode {
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  min-width: 0;
+  min-height: 0;
+}
+
+.workspace.is-uv-mode.is-uv-swapped {
+  flex-direction: row-reverse;
+}
+
+.workspace.is-uv-mode .viewport-wrap {
+  flex: 0 0 var(--uv-preview-basis, 44%);
+  width: auto;
+  height: auto;
+  min-width: 0;
+  min-height: 0;
+  border-right: 1px solid var(--border-strong);
+  transition: flex-basis 180ms var(--ease-out), opacity 150ms ease;
+}
+
+.workspace.is-uv-mode.is-uv-swapped .viewport-wrap {
+  border-right: none;
+  border-left: 1px solid var(--border-strong);
+}
+
+.workspace.is-uv-mode.is-resizing .viewport-wrap,
+.workspace.is-uv-mode.is-resizing .uv-editor-panel {
+  transition: none !important;
+}
+
+.workspace.is-uv-mode.is-uv-preview-collapsed .viewport-wrap {
+  flex: 0 0 0%;
+  width: 0;
+  min-width: 0;
+  border-right: none;
+  border-left: none;
+  border-bottom: none;
+  border-top: none;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.workspace.is-uv-mode.is-uv-panel-collapsed .viewport-wrap {
+  flex: 1 1 100%;
+  width: auto;
+  height: auto;
+  border-right: none;
+  border-left: none;
+  border-bottom: none;
+  border-top: none;
+}
+
+.workspace.is-uv-mode.is-uv-panel-collapsed .uv-editor-panel {
+  flex: 0 0 0%;
+  width: 0;
+  height: 0;
+  min-width: 0;
+  min-height: 0;
+  opacity: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+/* Ocultar herramientas flotantes de Pintura mientras el Editor UV está activo */
+.workspace.is-uv-mode #paint-brush-bar,
+.workspace.is-uv-mode #paint-params-bar,
+.workspace.is-uv-mode #paint-top-left,
+.workspace.is-uv-mode #paint-uv-card,
+.workspace.is-uv-mode #paint-manager-popover,
+.workspace.is-uv-mode #undo-redo-bar,
+.workspace.is-uv-mode #bottom-dock,
+.workspace.is-uv-mode #gizmo-readout {
+  display: none !important;
+}
+
+.uv-split-resizer {
+  position: relative;
+  flex: 0 0 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #131620;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+  z-index: 14;
+  transition: background 120ms ease;
+}
+
+.uv-split-resizer[hidden] {
+  display: none !important;
+}
+
+.uv-split-grip {
+  width: 3px;
+  height: 36px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.24);
+  pointer-events: none;
+  transition: background 120ms ease;
+}
+
+.uv-split-resizer:hover,
+.uv-split-resizer:active {
+  background: #1a2030;
+}
+
+.uv-split-resizer:hover .uv-split-grip,
+.uv-split-resizer:active .uv-split-grip {
+  background: var(--accent);
+}
+
+.uv-restore-pill {
+  position: absolute;
+  top: 10px;
+  z-index: 28;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 8px;
+  border: 1px solid var(--accent-border);
+  background: rgba(15, 18, 26, 0.92);
+  color: var(--accent-ink);
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(8px);
+  cursor: pointer;
+}
+
+.uv-restore-pill:hover {
+  background: var(--accent-soft);
+}
+
+.uv-restore-pill[hidden] {
+  display: none !important;
+}
+
+.uv-restore-pill.is-restore-3d {
+  left: 10px;
+}
+
+.uv-restore-pill.is-restore-panel {
+  right: 10px;
+}
+
+.uv-viewport-hint {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  z-index: 25;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: rgba(13, 16, 23, 0.84);
+  color: var(--text-dim);
+  font-size: 11px;
+  font-weight: 600;
+  pointer-events: none;
+  backdrop-filter: blur(6px);
+  display: none;
+}
+
+.workspace.is-uv-mode .uv-viewport-hint {
+  display: block;
+}
+
+/* Vertical en móviles en modo retrato */
+@media (max-width: 900px) and (orientation: portrait) {
+  html:not(.is-mobile-landscape-90) .workspace.is-uv-mode {
+    flex-direction: column;
+  }
+
+  html:not(.is-mobile-landscape-90) .workspace.is-uv-mode.is-uv-swapped {
+    flex-direction: column-reverse;
+  }
+
+  html:not(.is-mobile-landscape-90) .workspace.is-uv-mode .viewport-wrap {
+    flex: 0 0 var(--uv-preview-basis, 40%);
+    width: 100%;
+    height: auto;
+    border-right: none;
+    border-left: none;
+    border-bottom: 1px solid var(--border-strong);
+  }
+
+  html:not(.is-mobile-landscape-90) .workspace.is-uv-mode.is-uv-swapped .viewport-wrap {
+    border-bottom: none;
+    border-top: 1px solid var(--border-strong);
+  }
+
+  html:not(.is-mobile-landscape-90) .workspace.is-uv-mode.is-uv-preview-collapsed .viewport-wrap {
+    flex: 0 0 0%;
+    height: 0;
+    border-bottom: none;
+    border-top: none;
+  }
+
+  html:not(.is-mobile-landscape-90) .workspace.is-uv-mode.is-uv-panel-collapsed .viewport-wrap {
+    flex: 1 1 100%;
+    height: auto;
+    border-bottom: none;
+    border-top: none;
+  }
+
+  html:not(.is-mobile-landscape-90) .uv-split-resizer {
+    flex: 0 0 10px;
+    width: 100%;
+    height: 10px;
+    cursor: row-resize;
+  }
+
+  html:not(.is-mobile-landscape-90) .uv-split-grip {
+    width: 38px;
+    height: 3px;
+  }
+}
+
+html.is-mobile-landscape-90 .workspace.is-uv-mode {
+  flex-direction: row;
+}
+
+html.is-mobile-landscape-90 .workspace.is-uv-mode.is-uv-swapped {
+  flex-direction: row-reverse;
+}
+
+html.is-mobile-landscape-90 .workspace.is-uv-mode .viewport-wrap {
+  flex: 0 0 var(--uv-preview-basis, 42%);
+  border-right: 1px solid var(--border-strong);
+  border-bottom: none;
+}
+
+html.is-mobile-landscape-90 .workspace.is-uv-mode.is-uv-swapped .viewport-wrap {
+  border-right: none;
+  border-left: 1px solid var(--border-strong);
+}
+
+html.is-mobile-landscape-90 .workspace.is-uv-mode.is-uv-preview-collapsed .viewport-wrap {
+  flex: 0 0 0%;
+  border-right: none;
+  border-left: none;
+}
+
+html.is-mobile-landscape-90 .workspace.is-uv-mode.is-uv-panel-collapsed .viewport-wrap {
+  flex: 1 1 100%;
+  border-right: none;
+  border-left: none;
+}
+
+.uv-editor-panel {
+  --shader-btn-h: 28px;
+  position: relative;
+  flex: 1 1 0%;
+  min-width: 0;
+  min-height: 0;
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  background: #101218;
+  overflow: hidden;
+  z-index: 10;
+  transition: opacity 150ms ease;
+}
+
+.uv-editor-panel[hidden] {
+  display: none !important;
+}
+
+html.is-mobile-phone .uv-editor-panel {
+  --shader-btn-h: 27px;
+}
+
+html.is-mobile-landscape-90 .uv-editor-panel {
+  --shader-btn-h: 25px;
+}
+
+.uv-topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  padding: 5px 10px;
+  background: var(--panel-solid);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.uv-topbar-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.uv-topbar-actions {
+  margin-left: auto;
+}
+
+.uv-topbar-title {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--text);
+  letter-spacing: 0.01em;
+}
+
+.uv-mode-badge {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  color: var(--accent-ink);
+  white-space: nowrap;
+}
+
+.uv-subbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  padding: 5px 10px;
+  background: rgba(18, 20, 27, 0.96);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.uv-stage-wrap {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  background: radial-gradient(circle at 50% 45%, #191d28 0%, #0e1016 100%);
+  overflow: hidden;
+  touch-action: none;
+}
+
+.uv-editor-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  user-select: none;
+}
+
+.uv-status-bar {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 10px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: rgba(13, 16, 23, 0.86);
+  color: var(--text-dim);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: center;
+  pointer-events: none;
+  backdrop-filter: blur(6px);
+}

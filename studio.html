@@ -530,7 +530,7 @@
               type="button"
               id="btn-paint-menu"
               class="anim-hamburger-btn"
-              title="Gestionar texturas y grupos de texturas"
+              title="Gestionar texturas y carpetas de este objeto"
               aria-label="Menú de texturas"
               aria-expanded="false"
             >
@@ -551,11 +551,9 @@
                 </div>
               </div>
 
-              <div class="paint-mgr-group-bar">
-                <select id="paint-group-filter" class="input-select paint-mgr-group-select" aria-label="Grupo de texturas"></select>
-                <button type="button" id="btn-paint-group-add" class="mini-accent-btn" title="Crear grupo de texturas">+ Grupo</button>
-                <button type="button" id="btn-paint-group-rename" class="paint-mgr-icon-btn" title="Renombrar grupo">Ren.</button>
-                <button type="button" id="btn-paint-group-del" class="paint-mgr-icon-btn is-danger" title="Eliminar grupo">×</button>
+              <div class="paint-mgr-toolbar">
+                <span class="paint-mgr-space-hint">Carpetas de este objeto / modelo</span>
+                <button type="button" id="btn-paint-folder-add" class="paint-mgr-icon-btn" title="Crear carpeta para agrupar texturas">+ Carpeta</button>
               </div>
 
               <div id="paint-mgr-inline-form" class="paint-mgr-inline-form" hidden>
@@ -568,6 +566,8 @@
                 <span id="paint-atlas-sync-text" class="paint-atlas-sync-text">Hay piezas nuevas en esta carpeta sin integrar al atlas.</span>
                 <button type="button" id="btn-paint-atlas-sync" class="mini-accent-btn">Integrar piezas</button>
               </div>
+
+              <div id="paint-tex-root-drop" class="paint-tex-root-drop" hidden>Soltar aquí para sacar de la carpeta</div>
 
               <div id="paint-tex-list" class="paint-tex-list"></div>
             </div>
@@ -1165,6 +1165,7 @@
                   <button type="button" id="btn-paint-clear" class="mini-btn is-danger">Limpiar</button>
                 </div>
                 <button type="button" id="btn-paint-create-tex" class="mini-accent-btn" hidden>Configurar textura / UV...</button>
+                <button type="button" id="btn-paint-edit-uv" class="mini-accent-btn">Editar UV...</button>
                 <div id="paint-mesh-info" class="flyout-info"></div>
               </div>
             </div>
@@ -2229,6 +2230,56 @@
             <div id="outliner-root-drop" class="outliner-root-drop" hidden>Soltar aquí para sacar a la raíz de la escena</div>
             <ul id="object-list" class="object-list"></ul>
           </aside>
+          <!-- Pills flotantes para restaurar panel en Shader Editor o UV Editor -->
+          <button type="button" id="btn-uv-restore-panel" class="uv-restore-pill is-restore-uv" title="Mostrar editor de UV" hidden>⇄ Volver UV</button>
+        </section>
+
+        <div id="uv-split-resizer" class="uv-split-resizer" role="separator" aria-label="Redimensionar escena 3D y editor de UV" hidden>
+          <span class="uv-split-grip" aria-hidden="true"></span>
+        </div>
+
+        <!-- Editor interactivo de UV (pantalla dividida: 3D izquierda, UV derecha) -->
+        <section id="uv-editor-panel" class="uv-editor-panel" aria-label="Editor interactivo de UV" hidden>
+          <div class="uv-topbar">
+            <div class="uv-topbar-group">
+              <span class="uv-topbar-title">Editor UV</span>
+              <span id="uv-mode-badge" class="uv-mode-badge">Por islas / caras</span>
+            </div>
+            <div class="uv-topbar-group uv-topbar-actions">
+              <button type="button" id="btn-uv-toggle-3d" class="shader-btn is-active" title="Mostrar u ocultar escena 3D">3D</button>
+              <button type="button" id="btn-uv-swap-sides" class="shader-btn" title="Intercambiar lado de la escena 3D y editor UV">⇄ Mover</button>
+              <button type="button" id="btn-uv-toggle-panel" class="shader-btn is-active" title="Ocultar editor UV para seleccionar caras en 3D">UV</button>
+              <button type="button" id="btn-uv-cancel" class="shader-btn is-danger" title="Descartar cambios de UV">Cancelar</button>
+              <button type="button" id="btn-uv-done" class="shader-btn is-primary" title="Guardar UVs ajustadas">Hecho</button>
+            </div>
+          </div>
+
+          <div class="uv-subbar">
+            <div class="uv-topbar-group">
+              <button type="button" class="shader-btn is-active" data-uv-tool="move" title="Mover UVs seleccionadas">Mover</button>
+              <button type="button" class="shader-btn" data-uv-tool="scale" title="Escalar UVs seleccionadas">Escalar</button>
+              <button type="button" class="shader-btn" data-uv-tool="rotate" title="Rotar UVs seleccionadas">Rotar</button>
+              <button type="button" class="shader-btn" data-uv-tool="pan" title="Desplazar vista del lienzo UV">Pan</button>
+              <div class="shader-zoom-group" role="group" aria-label="Zoom UV">
+                <button type="button" id="btn-uv-zoom-out" class="shader-btn is-icon" title="Alejar mapa UV">−</button>
+                <button type="button" id="btn-uv-fit" class="shader-btn" title="Centrar vista UV">Centrar</button>
+                <button type="button" id="btn-uv-zoom-in" class="shader-btn is-icon" title="Acercar mapa UV">+</button>
+              </div>
+            </div>
+            <div class="uv-topbar-group">
+              <button type="button" id="btn-uv-carry-paint" class="shader-btn is-active" aria-pressed="true" title="Trasladar también lo pintado cuando mueves o escalas las UVs">Llevar pintura</button>
+              <button type="button" id="btn-uv-sel-all" class="shader-btn" title="Seleccionar todas las UVs">Todo</button>
+              <button type="button" id="btn-uv-sel-none" class="shader-btn" title="Deseleccionar UVs">Nada</button>
+              <button type="button" id="btn-uv-sel-inv" class="shader-btn" title="Invertir selección UV">Inv.</button>
+              <button type="button" id="btn-uv-auto-repack" class="shader-btn is-primary" title="Reubicar todas las UVs automáticamente sin superposición">Reubicar auto</button>
+            </div>
+          </div>
+
+          <div id="uv-stage-wrap" class="uv-stage-wrap">
+            <canvas id="uv-editor-canvas" class="uv-editor-canvas"></canvas>
+            <button type="button" id="btn-uv-restore-3d" class="uv-restore-pill is-restore-3d" title="Volver a mostrar escena 3D" hidden>⇄ Volver 3D</button>
+            <div id="uv-status-bar" class="uv-status-bar">Toca una cara en 3D para seleccionar/deseleccionar · Mantén presionado y arrastra para selección múltiple</div>
+          </div>
         </section>
 
         <div id="shader-split-resizer" class="shader-split-resizer" role="separator" aria-label="Redimensionar paneles del editor de shaders" hidden>
@@ -2406,17 +2457,6 @@
                   <label class="field-label" for="paint-tex-name-input">Nombre</label>
                   <input type="text" id="paint-tex-name-input" class="input-text" maxlength="64" placeholder="Ej. Piel_modelo" />
                 </div>
-                <div class="field-row">
-                  <label class="field-label" for="paint-tex-group-select">Grupo</label>
-                  <div class="paint-tex-group-row">
-                    <select id="paint-tex-group-select" class="input-select"></select>
-                    <button type="button" id="btn-paint-tex-new-group" class="mini-accent-btn" title="Crear nuevo grupo">+ Grupo</button>
-                  </div>
-                </div>
-                <div id="paint-tex-new-group-row" class="paint-mgr-inline-form" hidden>
-                  <input type="text" id="paint-tex-new-group-input" class="paint-mgr-inline-input" maxlength="48" placeholder="Nombre del grupo..." />
-                  <button type="button" id="btn-paint-tex-new-group-ok" class="mini-accent-btn">Añadir</button>
-                </div>
               </div>
 
               <div id="paint-tex-scope-row" class="export-opt-section" hidden>
@@ -2529,6 +2569,23 @@
                   <input type="checkbox" id="export-opt-textures" checked />
                   <span>Texturas, pintura y UVs</span>
                 </label>
+                <div id="export-opt-tex-mode-row" class="export-opt-subchoices" hidden>
+                  <div class="export-opt-subtitle">Cómo exportar varias texturas</div>
+                  <label class="tex-bg-choice">
+                    <input type="radio" name="export-opt-tex-mode" id="export-opt-tex-individual" value="individual" checked />
+                    <div class="tex-bg-choice-text">
+                      <strong>Usar todas por individual</strong>
+                      <small>Mantiene cada malla con su textura y sus UVs originales por separado.</small>
+                    </div>
+                  </label>
+                  <label class="tex-bg-choice">
+                    <input type="radio" name="export-opt-tex-mode" id="export-opt-tex-merge" value="merge" />
+                    <div class="tex-bg-choice-text">
+                      <strong>Fusionar todas las texturas en una sola</strong>
+                      <small>Reempaca las mallas exportadas en un solo atlas sin modificar tus texturas originales de la escena.</small>
+                    </div>
+                  </label>
+                </div>
                 <label id="row-export-opt-animations" class="check-row">
                   <input type="checkbox" id="export-opt-animations" checked />
                   <span>Animaciones</span>
@@ -2583,6 +2640,62 @@
               <div class="studio-modal-foot mobile-rotate-foot">
                 <button type="button" id="btn-mobile-rotate-cancel" class="action-btn">Cancelar</button>
                 <button type="button" id="btn-mobile-rotate-now" class="action-btn is-accent">Girar ahora</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Modal de elección de modo para Editar UV -->
+          <div id="uv-mode-choice-modal" class="studio-modal" role="dialog" aria-modal="true" aria-labelledby="uv-mode-choice-title" hidden>
+            <div class="studio-modal-card rig-choice-card">
+              <div class="studio-modal-head">
+                <div>
+                  <h2 id="uv-mode-choice-title" class="group-title">Editar UV</h2>
+                  <p id="uv-mode-choice-sub" class="rig-choice-sub">Elige cómo quieres organizar y mover las piezas de la textura:</p>
+                </div>
+                <button type="button" id="btn-uv-choice-x" class="xyz-panel-close" aria-label="Cerrar">×</button>
+              </div>
+              <div class="rig-choice-grid">
+                <button type="button" id="btn-uv-choice-island" class="rig-choice-btn is-ik">
+                  <span class="rig-choice-badge is-ik">Islas</span>
+                  <strong>UV por caras / islas</strong>
+                  <small>Un cubo se divide en 6 caras y una esfera ("círculo") en 2 círculos (mitades). Al tocar seleccionas toda la cara o mitad completa.</small>
+                </button>
+                <button type="button" id="btn-uv-choice-triangle" class="rig-choice-btn">
+                  <span class="rig-choice-badge">Triángulos</span>
+                  <strong>UV por triángulo individual</strong>
+                  <small>Cada triángulo queda independiente para poder mover, rotar o escalar cada pieza por separado.</small>
+                </button>
+              </div>
+              <div class="studio-modal-foot">
+                <button type="button" id="btn-uv-choice-cancel" class="action-btn">Cancelar</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Modal de reubicación automática dentro del Editor UV -->
+          <div id="uv-repack-modal" class="studio-modal" role="dialog" aria-modal="true" aria-labelledby="uv-repack-title" hidden>
+            <div class="studio-modal-card rig-choice-card">
+              <div class="studio-modal-head">
+                <div>
+                  <h2 id="uv-repack-title" class="group-title">Reubicar UVs automáticamente</h2>
+                  <p class="rig-choice-sub">¿Qué deseas hacer con la pintura actual al reacomodar las piezas?</p>
+                </div>
+                <button type="button" id="btn-uv-repack-x" class="xyz-panel-close" aria-label="Cerrar">×</button>
+              </div>
+              <div class="rig-choice-grid">
+                <button type="button" id="btn-uv-repack-keep" class="rig-choice-btn is-ik">
+                  <span class="rig-choice-badge is-ik">Conservar</span>
+                  <strong>Conservar lo pintado</strong>
+                  <small>Reacomoda todas las UVs sin superponerlas y traslada tu pintura actual a sus nuevas posiciones.</small>
+                </button>
+                <button type="button" id="btn-uv-repack-fresh" class="rig-choice-btn">
+                  <span class="rig-choice-badge">Nueva</span>
+                  <strong>Con textura nueva</strong>
+                  <small>Reacomoda todas las UVs limpiamente y crea un lienzo limpio con el color base.</small>
+                </button>
+              </div>
+              <div class="studio-modal-foot">
+                <button type="button" id="btn-uv-repack-cancel" class="action-btn">Cancelar</button>
               </div>
             </div>
           </div>

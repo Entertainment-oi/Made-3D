@@ -53,6 +53,7 @@ import {
   createAudioMediaNode,
 } from './media/audioRuntime.js';
 import { setFileImportBusy } from './ui/pwa.js';
+import { inspectExportTextureStats, createMergedTexturesExportTarget } from './paint/exportMerge.js';
 
 export function buildExportTarget() {
   const scope = dom.exportScope?.value;
@@ -120,7 +121,8 @@ function inspectExportCapabilities(target) {
     });
   }
   const clips = collectExportableAnimations(target);
-  return { hasMeshes, hasLights, hasRigging, hasTextures, clips };
+  const texStats = inspectExportTextureStats(target);
+  return { hasMeshes, hasLights, hasRigging, hasTextures, clips, texStats };
 }
 
 function promptExportOptions(kind) {
@@ -133,6 +135,7 @@ function promptExportOptions(kind) {
       baseName: info.baseName,
       includeRigging: true,
       includeTextures: true,
+      texMode: 'individual',
       optimizeMesh: kind === 'glb' || kind === 'gltf',
       compressDraco: false,
       animations: collectExportableAnimations(info.target),
@@ -250,7 +253,7 @@ function promptExportOptions(kind) {
       dom.exportOptTargetRow.hidden = scope !== 'selected';
     }
     const { target } = resolveCurrentTarget();
-    const { hasMeshes, hasLights, hasRigging, hasTextures, clips } = inspectExportCapabilities(target);
+    const { hasMeshes, hasLights, hasRigging, hasTextures, clips, texStats } = inspectExportCapabilities(target);
     const lightOnly = hasLights && !hasMeshes;
 
     if (dom.rowExportOptRigging) {
@@ -287,6 +290,16 @@ function promptExportOptions(kind) {
     if (dom.exportOptTextures) {
       dom.exportOptTextures.checked = lightOnly ? supportsLights : true;
       dom.exportOptTextures.disabled = kind === 'mtl' || lightOnly;
+    }
+    if (dom.exportOptTexIndividual) dom.exportOptTexIndividual.checked = true;
+    if (dom.exportOptTexMerge) dom.exportOptTexMerge.checked = false;
+    if (dom.exportOptTexModeRow) {
+      dom.exportOptTexModeRow.hidden = !(
+        kind !== 'mtl' &&
+        !lightOnly &&
+        Boolean(dom.exportOptTextures?.checked) &&
+        Boolean(texStats?.hasMultipleTextures)
+      );
     }
 
     if (dom.rowExportOptAnimations) {
@@ -332,6 +345,7 @@ function promptExportOptions(kind) {
       modal.hidden = true;
       dom.exportOptScope?.removeEventListener('change', syncModalToTarget);
       dom.exportOptTarget?.removeEventListener('change', syncModalToTarget);
+      dom.exportOptTextures?.removeEventListener('change', onTexturesToggle);
       dom.exportOptAnimations?.removeEventListener('change', onAnimToggle);
       dom.btnExportOptAnimAll?.removeEventListener('click', onAll);
       dom.btnExportOptAnimNone?.removeEventListener('click', onNone);
@@ -339,6 +353,18 @@ function promptExportOptions(kind) {
       dom.btnExportOptCancel?.removeEventListener('click', onCancel);
       dom.btnExportOptX?.removeEventListener('click', onCancel);
       modal.removeEventListener('click', onBackdrop);
+    };
+    const onTexturesToggle = () => {
+      if (!dom.exportOptTexModeRow) return;
+      const { target } = resolveCurrentTarget();
+      const { hasMeshes, hasLights, texStats } = inspectExportCapabilities(target);
+      const lightOnly = hasLights && !hasMeshes;
+      dom.exportOptTexModeRow.hidden = !(
+        kind !== 'mtl' &&
+        !lightOnly &&
+        Boolean(dom.exportOptTextures?.checked) &&
+        Boolean(texStats?.hasMultipleTextures)
+      );
     };
     const onAnimToggle = () => {
       if (dom.exportOptAnimWrap) {
@@ -358,6 +384,14 @@ function promptExportOptions(kind) {
       }
       const includeRigging = supportsRigging && Boolean(dom.exportOptRigging?.checked);
       const includeTextures = dom.exportOptTextures ? Boolean(dom.exportOptTextures.checked) : true;
+      const texMode =
+        includeTextures &&
+        kind !== 'mtl' &&
+        dom.exportOptTexModeRow &&
+        !dom.exportOptTexModeRow.hidden &&
+        dom.exportOptTexMerge?.checked
+          ? 'merge'
+          : 'individual';
       const includeAnimations = supportsAnimations && Boolean(dom.exportOptAnimations?.checked);
       const { hasMeshes } = inspectExportCapabilities(target);
       const canOptimizeGltf = supportsGltfOpt && hasMeshes;
@@ -372,6 +406,7 @@ function promptExportOptions(kind) {
         baseName,
         includeRigging,
         includeTextures,
+        texMode,
         optimizeMesh,
         compressDraco,
         animations,
@@ -387,6 +422,7 @@ function promptExportOptions(kind) {
 
     dom.exportOptScope?.addEventListener('change', syncModalToTarget);
     dom.exportOptTarget?.addEventListener('change', syncModalToTarget);
+    dom.exportOptTextures?.addEventListener('change', onTexturesToggle);
     dom.exportOptAnimations?.addEventListener('change', onAnimToggle);
     dom.btnExportOptAnimAll?.addEventListener('click', onAll);
     dom.btnExportOptAnimNone?.addEventListener('click', onNone);
@@ -413,7 +449,7 @@ export async function exportSceneFormat(kind) {
     return;
   }
 
-  const { target, baseName, includeRigging, includeTextures, optimizeMesh, compressDraco, animations } = options;
+  const { target, baseName, includeRigging, includeTextures, texMode, optimizeMesh, compressDraco, animations } = options;
   if (target === viewport.scene && !hasUserExportables) {
     setStatus('No hay objetos en la escena; elige "Solo un objeto específico" para exportar el Sol.', true);
     return;
@@ -426,7 +462,17 @@ export async function exportSceneFormat(kind) {
   }
 
   history._hooks.ensureRigWeightPaintRestored?.();
+  let mergedExportBundle = null;
   try {
+    let exportTarget = target;
+    let exportAnimations = animations;
+    if (includeTextures && texMode === 'merge' && kind !== 'mtl' && caps.hasMeshes) {
+      setStatus('Fusionando texturas en un único atlas para exportar...');
+      mergedExportBundle = createMergedTexturesExportTarget(target, animations, { baseName });
+      exportTarget = mergedExportBundle.target;
+      exportAnimations = mergedExportBundle.animations;
+    }
+
     if (kind === 'glb' || kind === 'gltf') {
       try {
         setStatus(`Generando archivo .${kind}${compressDraco ? ' (Draco)' : ''}...`);
@@ -435,7 +481,7 @@ export async function exportSceneFormat(kind) {
         const isSingleLightTarget = Boolean(target && target !== viewport.scene && target.isLight);
         const parseOpts = {
           binary: kind === 'glb',
-          animations,
+          animations: exportAnimations,
           includeRigging,
           includeTextures,
           optimize: Boolean(optimizeMesh),
@@ -443,22 +489,23 @@ export async function exportSceneFormat(kind) {
           ...(isSingleLightTarget ? { onlyVisible: false, forceExportRoots: true } : {}),
         };
         const dracoSuffix = compressDraco ? ' · Draco' : '';
+        const mergedSuffix = mergedExportBundle ? ' · Texturas fusionadas' : '';
         if (kind === 'glb') {
-          const buffer = await exporter.parse(target, parseOpts);
+          const buffer = await exporter.parse(exportTarget, parseOpts);
           downloadBlob(new Blob([buffer], { type: 'model/gltf-binary' }), `${baseName}.glb`);
           setStatus(
             `Exportado: ${baseName}.glb (${(buffer.byteLength / 1024).toFixed(1)} KB${
-              animations.length ? ` · ${animations.length} anim.` : ''
-            }${dracoSuffix})`
+              exportAnimations.length ? ` · ${exportAnimations.length} anim.` : ''
+            }${dracoSuffix}${mergedSuffix})`
           );
         } else {
-          const json = await exporter.parse(target, parseOpts);
+          const json = await exporter.parse(exportTarget, parseOpts);
           const text = JSON.stringify(json, null, 2);
           downloadBlob(new Blob([text], { type: 'model/gltf+json' }), `${baseName}.gltf`);
           setStatus(
             `Exportado: ${baseName}.gltf (${(text.length / 1024).toFixed(1)} KB${
-              animations.length ? ` · ${animations.length} anim.` : ''
-            }${dracoSuffix})`
+              exportAnimations.length ? ` · ${exportAnimations.length} anim.` : ''
+            }${dracoSuffix}${mergedSuffix})`
           );
         }
       } catch (err) {
@@ -471,13 +518,17 @@ export async function exportSceneFormat(kind) {
       try {
         const { OBJExporter } = await loadOBJExporter();
         const exporter = new OBJExporter();
-        const { obj } = exporter.parseWithMaterials(target, {
+        const { obj } = exporter.parseWithMaterials(exportTarget, {
           mtlFilename: `${baseName}.mtl`,
           includeRigging,
           includeTextures,
         });
         downloadBlob(new Blob([obj], { type: 'text/plain;charset=utf-8' }), `${baseName}.obj`);
-        setStatus(`Exportado: ${baseName}.obj (${(obj.length / 1024).toFixed(1)} KB)`);
+        setStatus(
+          `Exportado: ${baseName}.obj (${(obj.length / 1024).toFixed(1)} KB${
+            mergedExportBundle ? ' · Texturas fusionadas' : ''
+          })`
+        );
       } catch (err) {
         setStatus(`Error al exportar OBJ: ${err.message}`, true);
       }
@@ -504,6 +555,7 @@ export async function exportSceneFormat(kind) {
       }
     }
   } finally {
+    mergedExportBundle?.dispose?.();
     history._hooks.syncRigUI?.();
   }
 }

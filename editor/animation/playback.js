@@ -123,7 +123,7 @@ export function syncUserObjectsAfterEval(updatedObjects = []) {
   if (!viewport.scene || !Array.isArray(updatedObjects) || !updatedObjects.length) return false;
   let changed = false;
   for (const obj of updatedObjects) {
-    if (!obj || obj.isBone) continue;
+    if (!obj) continue;
     if (obj.parent === viewport.scene) {
       if ((userNodeSet.has(obj) || sceneStore.userObjects.includes(obj)) && !sceneStore.userObjects.includes(obj)) {
         sceneStore.userObjects.push(obj);

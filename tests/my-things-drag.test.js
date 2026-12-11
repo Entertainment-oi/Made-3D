@@ -13,7 +13,8 @@ import {
   PerspectiveCamera,
   Texture,
 } from '../made3d.module.js';
-import { Bone } from '../src/modules/rigging.js';
+import { Bone, Skeleton, SkinnedMesh } from '../src/modules/rigging.js';
+import { GizmoRenderer2D } from '../src/modules/gizmo.js';
 import { AnimationClip, VectorKeyframeTrack } from '../src/modules/animation.js';
 import { saveMyThing, listMyThings, getMyThing, renameMyThing, deleteMyThing } from '../editor/myThingsStorage.js';
 import {
@@ -36,7 +37,19 @@ import {
   createDragEdgeAutoScroller,
 } from '../editor/ui/dragVisual.js';
 import { dom } from '../editor/dom.js';
-import { viewport, sceneStore, timeline, getCameraMeta, setCameraMeta } from '../editor/store.js';
+import { viewport, sceneStore, timeline, lighting, cameraView, getCameraMeta, setCameraMeta, markUserNode } from '../editor/store.js';
+import { history } from '../editor/history.js';
+import {
+  reparentObject,
+  createFolder,
+  clearUserObjects,
+  deleteSelected,
+  applyEnvironmentPreset,
+  setNeutralLightingMode,
+} from '../editor/sceneActions.js';
+import { syncParentSelectorUI } from '../editor/ui/inspector/parentSelector.js';
+import { serializeStudioScene } from '../editor/projectSerializer.js';
+import { restoreProjectSceneData } from '../editor/project/serializer/sceneGraph.js';
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -549,7 +562,10 @@ test('cableado de studio.html, outliner.js, paintController.js y sw.js para Mis 
   );
 
   const dockCss = readRoot('styles/dock-and-popovers.css');
-  assert.match(dockCss, /\.outliner-folder-group\s*\{[\s\S]*var\(--accent-border\)[\s\S]*var\(--accent\)/);
+  assert.match(dockCss, /\.outliner-folder-group\s*\{[\s\S]*rgba\(255,\s*255,\s*255/);
+  assert.match(dockCss, /\.outliner-folder-group\.is-selected\s*\{[\s\S]*var\(--accent-border\)[\s\S]*var\(--accent\)/);
+  assert.match(dockCss, /\.object-item\.is-folder\.is-selected\s*\{[\s\S]*var\(--accent-soft\)/);
+  assert.equal(/\.object-item\.is-folder\s*\{[^}]*var\(--accent-soft\)/.test(dockCss), false);
 
   const toolsCss = readRoot('styles/tools-bars.css');
   assert.match(toolsCss, /\.paint-tex-folder\s*\{[\s\S]*var\(--accent-border\)[\s\S]*var\(--accent\)/);
@@ -704,3 +720,218 @@ test('isPointOutsideElementBounds y createDragEdgeAutoScroller funcionan en lím
     globalThis.window = prevWin;
   }
 });
+
+test('carpetas en Outliner son neutras sin selección, huesos pueden sacarse con undo/redo y ser padres de otros objetos', async () => {
+  const prevScene = viewport.scene;
+  const prevUserObjects = sceneStore.userObjects;
+  const prevSelected = sceneStore.selected;
+  const prevSelectedList = sceneStore.selectedList;
+  const prevObjCounter = sceneStore.objectCounter;
+  const prevFolderCounter = sceneStore.folderCounter;
+  const prevDoc = globalThis.document;
+  const prevRaf = globalThis.requestAnimationFrame;
+  const prevObjParentRow = dom.objParentRow;
+  const prevObjParentSelect = dom.objParentSelect;
+  const prevBtnObjUnparent = dom.btnObjUnparent;
+
+  history.clear();
+  globalThis.requestAnimationFrame = () => 1;
+
+  try {
+    const scene = new Scene();
+    viewport.scene = scene;
+    sceneStore.userObjects = [];
+    sceneStore.selected = null;
+    sceneStore.selectedList = [];
+
+    // 1. Verificar que parentSelector permite huesos y muestra [Hueso] como candidato padre
+    const makeMockEl = (tag) => {
+      const el = {
+        tagName: tag.toUpperCase(),
+        children: [],
+        hidden: false,
+        disabled: false,
+        value: '',
+        textContent: '',
+        _innerHTML: '',
+        appendChild(ch) {
+          this.children.push(ch);
+          return ch;
+        },
+        set innerHTML(v) {
+          this._innerHTML = String(v);
+          if (!v) this.children = [];
+        },
+        get innerHTML() {
+          return this._innerHTML;
+        },
+      };
+      return el;
+    };
+    globalThis.document = {
+      activeElement: null,
+      createElement: (tag) => makeMockEl(tag),
+      querySelectorAll: () => [],
+      querySelector: () => null,
+      getElementById: () => null,
+    };
+    dom.objParentRow = makeMockEl('div');
+    dom.objParentSelect = makeMockEl('select');
+    dom.btnObjUnparent = makeMockEl('button');
+
+    // 2. Sacar hueso de una malla normal (Mesh) hacia raíz de escena con keepWorld y undo/redo
+    const hostCube = new Mesh(new BoxGeometry(1, 1, 1), new StandardMaterial());
+    hostCube.name = 'CuboHost';
+    hostCube.position.set(4, 0, 0);
+    scene.add(hostCube);
+    sceneStore.userObjects.push(hostCube);
+    markUserNode(hostCube);
+
+    const looseBone = new Bone();
+    looseBone.name = 'HuesoSuelto';
+    looseBone.length = 1.2;
+    looseBone.position.set(1, 2, 0);
+    hostCube.add(looseBone);
+    scene.updateMatrixWorld(true, true);
+
+    syncParentSelectorUI(looseBone);
+    assert.equal(dom.objParentRow.hidden, false);
+    assert.equal(dom.btnObjUnparent.disabled, false);
+
+    const movedOut = reparentObject(looseBone, scene, { keepWorld: true, recordHistory: true });
+    assert.equal(movedOut, true);
+    assert.equal(looseBone.parent, scene);
+    assert.equal(sceneStore.userObjects.includes(looseBone), true);
+    assert.ok(Math.abs(looseBone.position.x - 5) < 1e-4);
+    assert.ok(Math.abs(looseBone.position.y - 2) < 1e-4);
+
+    // 3. Emparentar otro objeto dentro del hueso y comprobar herencia de transform + selector
+    const childSphere = new Mesh(new BoxGeometry(0.5, 0.5, 0.5), new StandardMaterial());
+    childSphere.name = 'EsferaHija';
+    childSphere.position.set(5, 4, 0);
+    scene.add(childSphere);
+    sceneStore.userObjects.push(childSphere);
+    markUserNode(childSphere);
+
+    syncParentSelectorUI(childSphere);
+    const hasBoneOption = dom.objParentSelect.children.some((opt) =>
+      String(opt.textContent).includes('[Hueso] HuesoSuelto')
+    );
+    assert.equal(hasBoneOption, true);
+
+    const parentedToBone = reparentObject(childSphere, looseBone, { keepWorld: true, recordHistory: true });
+    assert.equal(parentedToBone, true);
+    assert.equal(childSphere.parent, looseBone);
+    assert.equal(sceneStore.userObjects.includes(childSphere), false);
+    assert.ok(Math.abs(childSphere.position.x - 0) < 1e-4);
+    assert.ok(Math.abs(childSphere.position.y - 2) < 1e-4);
+
+    // Al mover el hueso padre, su hijo se mueve en mundo
+    looseBone.position.x += 3;
+    scene.updateMatrixWorld(true, true);
+    assert.ok(Math.abs(childSphere.matrixWorld.elements[12] - 8) < 1e-4);
+
+    // GizmoRenderer2D detecta huesos sueltos en escena aunque no estén dentro de una malla
+    const r2d = new GizmoRenderer2D();
+    const standalone = r2d._collectStandaloneSceneBones(scene);
+    assert.equal(standalone.includes(looseBone), true);
+
+    // Agrupar un hueso en carpeta también funciona
+    const boneFolder = createFolder({ children: [looseBone], recordHistory: true, select: false });
+    assert.ok(boneFolder?.isFolder);
+    assert.equal(looseBone.parent, boneFolder);
+
+    // 4. Sacar un hueso de un SkinnedMesh desvincula el esqueleto y conserva Undo/Redo
+    const skGeo = new BoxGeometry(1, 1, 1);
+    const vCount = skGeo.attributes.position.count;
+    const si = new Float32Array(vCount * 4);
+    const sw = new Float32Array(vCount * 4);
+    for (let i = 0; i < vCount; i++) {
+      sw[i * 4] = 1;
+    }
+    skGeo.setAttribute('skinIndex', si, 4);
+    skGeo.setAttribute('skinWeight', sw, 4);
+    const skinned = new SkinnedMesh(skGeo, new StandardMaterial());
+    skinned.name = 'MallaRig';
+    skinned.position.set(-3, 0, 0);
+    const skBone = new Bone();
+    skBone.name = 'HuesoRig';
+    skinned.add(skBone);
+    scene.add(skinned);
+    sceneStore.userObjects.push(skinned);
+    scene.updateMatrixWorld(true, true);
+    skinned.bind(new Skeleton([skBone]));
+    assert.equal(skinned.skeleton.bones.length, 1);
+
+    const detached = reparentObject(skBone, scene, { keepWorld: true, recordHistory: true });
+    assert.equal(detached, true);
+    assert.equal(skBone.parent, scene);
+    assert.equal(skinned.skeleton.bones.length, 0);
+    assert.equal(skinned.updateSkinnedVertices(), false);
+
+    history.undo();
+    assert.equal(skBone.parent, skinned);
+    assert.equal(skinned.skeleton.bones.length, 1);
+
+    history.redo();
+    assert.equal(skBone.parent, scene);
+    assert.equal(skinned.skeleton.bones.length, 0);
+
+    // 5. Serialización / restauración preserva hueso raíz y objeto hijo emparentado a ese hueso
+    const savedScene = serializeStudioScene({
+      viewport,
+      sceneStore,
+      lighting,
+      cameraView,
+      timeline,
+      getCameraMeta,
+    });
+    clearUserObjects({ dispose: false });
+    await restoreProjectSceneData(savedScene, {
+      viewport,
+      sceneStore,
+      lighting,
+      cameraView,
+      timeline,
+      dom,
+      clearUserObjects,
+      setCameraMeta,
+      markUserNode,
+      applyEnvironmentPreset,
+      setNeutralLightingMode,
+      history,
+    });
+    let restoredBone = null;
+    let restoredChild = null;
+    scene.traverse((n) => {
+      if (n.isBone && n.name === 'HuesoSuelto') restoredBone = n;
+      if (n.name === 'EsferaHija') restoredChild = n;
+    });
+    assert.ok(restoredBone);
+    assert.ok(restoredChild);
+    assert.equal(restoredChild.parent, restoredBone);
+
+    // 6. Eliminar hueso en Outliner no está bloqueado cuando cuelga de Mesh normal
+    const outlinerSrc = readRoot('editor/ui/outliner.js');
+    assert.equal(outlinerSrc.includes('!obj.isBone || obj.parent?.isBone'), false);
+    assert.equal(outlinerSrc.includes('dragNode.isBone && !targetParent.isBone'), false);
+    deleteSelected(restoredBone);
+    assert.equal(restoredBone.parent, null);
+  } finally {
+    history.clear();
+    viewport.scene = prevScene;
+    sceneStore.userObjects = prevUserObjects;
+    sceneStore.selected = prevSelected;
+    sceneStore.selectedList = prevSelectedList;
+    sceneStore.objectCounter = prevObjCounter;
+    sceneStore.folderCounter = prevFolderCounter;
+    dom.objParentRow = prevObjParentRow;
+    dom.objParentSelect = prevObjParentSelect;
+    dom.btnObjUnparent = prevBtnObjUnparent;
+    if (prevDoc === undefined) delete globalThis.document;
+    else globalThis.document = prevDoc;
+    if (prevRaf === undefined) delete globalThis.requestAnimationFrame;
+    else globalThis.requestAnimationFrame = prevRaf;
+  }
+});
+

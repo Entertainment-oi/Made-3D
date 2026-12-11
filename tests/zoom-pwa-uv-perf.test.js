@@ -272,3 +272,60 @@ test('UV and Shader split resizers compute exact pointer fractions and clean win
   assert.equal(Math.round(lx), 620);
   assert.equal(Math.round(ly), 300);
 });
+
+test('zoomGuard and stylesheets prevent browser image callout menu and native drag on icons/thumbnails', () => {
+  const win = createMockEventTarget();
+  const doc = createMockEventTarget();
+  const cleanup = initZoomGuard(doc, win);
+
+  const imgEl = {
+    nodeType: 1,
+    tagName: 'IMG',
+    closest: () => null,
+  };
+  const thumbWrapEl = {
+    nodeType: 1,
+    tagName: 'DIV',
+    closest: (selector) => (selector.includes('.mything-thumb-wrap') ? thumbWrapEl : null),
+  };
+  const projectThumbBtn = {
+    nodeType: 1,
+    tagName: 'BUTTON',
+    closest: (selector) => (selector.includes('.project-thumb-btn') ? projectThumbBtn : null),
+  };
+  const normalDiv = {
+    nodeType: 1,
+    tagName: 'DIV',
+    closest: () => null,
+  };
+
+  assert.equal(doc.dispatch('contextmenu', { target: imgEl }), true);
+  assert.equal(doc.dispatch('contextmenu', { target: thumbWrapEl }), true);
+  assert.equal(doc.dispatch('contextmenu', { target: projectThumbBtn }), true);
+  assert.equal(doc.dispatch('contextmenu', { target: normalDiv }), false);
+
+  assert.equal(doc.dispatch('dragstart', { target: imgEl }), true);
+  assert.equal(doc.dispatch('dragstart', { target: normalDiv }), false);
+
+  cleanup();
+  assert.equal(doc.dispatch('contextmenu', { target: imgEl }), false);
+  assert.equal(doc.dispatch('dragstart', { target: imgEl }), false);
+
+  for (const cssPath of [
+    'styles/base.css',
+    'styles/dock-and-popovers.css',
+    'pages/projects.css',
+    'pages/settings.css',
+  ]) {
+    const css = fs.readFileSync(cssPath, 'utf8');
+    assert.match(css, /pointer-events:\s*none/);
+    assert.match(css, /-webkit-touch-callout:\s*none/);
+    assert.match(css, /-webkit-user-drag:\s*none/);
+  }
+
+  const myThingsUiSrc = fs.readFileSync('editor/ui/myThingsUI.js', 'utf8');
+  assert.match(myThingsUiSrc, /thumb\.draggable\s*=\s*false/);
+  assert.match(myThingsUiSrc, /thumb\.addEventListener\('contextmenu'/);
+  assert.match(myThingsUiSrc, /thumbWrap\.addEventListener\('contextmenu'/);
+});
+

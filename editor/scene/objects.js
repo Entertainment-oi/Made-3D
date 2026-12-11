@@ -444,6 +444,46 @@ function syncUserRootMembership(node, parentNode, preferredIndex = -1) {
   }
 }
 
+function collectDetachedBonePatches(boneNode, targetParent) {
+  if (!boneNode || !boneNode.isBone || !viewport.scene) return [];
+  const movingBones = new Set();
+  if (boneNode.traverse) {
+    boneNode.traverse((n) => {
+      if (n.isBone) movingBones.add(n);
+    });
+  } else {
+    movingBones.add(boneNode);
+  }
+  if (!movingBones.size) return [];
+
+  const bySkel = new Map();
+  viewport.scene.traverse((n) => {
+    if (!n.isSkinnedMesh || !n.skeleton || !Array.isArray(n.skeleton.bones)) return;
+    const sk = n.skeleton;
+    if (!sk.bones.some((b) => movingBones.has(b))) return;
+
+    const staysInSameMesh = Boolean(targetParent && isDescendantOrSelf(targetParent, n));
+    const staysInSameSkeletonBone = Boolean(
+      targetParent?.isBone && !movingBones.has(targetParent) && sk.bones.includes(targetParent)
+    );
+    if (staysInSameMesh || staysInSameSkeletonBone) return;
+
+    let entry = bySkel.get(sk);
+    if (!entry) {
+      entry = { skeleton: sk, meshes: [] };
+      bySkel.set(sk, entry);
+    }
+    entry.meshes.push(n);
+  });
+
+  const patches = [];
+  for (const { skeleton: sk, meshes } of bySkel.values()) {
+    const patch = sk.createBoneRemovalPatch(movingBones, meshes);
+    if (patch && patch.removedCount > 0) patches.push(patch);
+  }
+  return patches;
+}
+
 export function reparentObject(
   child,
   newParent = null,
@@ -456,10 +496,6 @@ export function reparentObject(
     setStatus('No puedes meter un objeto dentro de sí mismo ni de uno de sus hijos.', true);
     return false;
   }
-  if (child.isBone && !targetParent.isBone && !targetParent.isSkinnedMesh) {
-    setStatus('Un hueso solo puede moverse dentro de su mismo esqueleto.', true);
-    return false;
-  }
 
   const oldParent = child.parent || viewport.scene;
   const oldChildIndex = Array.isArray(oldParent?.children) ? oldParent.children.indexOf(child) : -1;
@@ -470,6 +506,7 @@ export function reparentObject(
   const wasUserObject = sceneStore.userObjects.includes(child);
   const oldUserIndex = sceneStore.userObjects.indexOf(child);
   const beforeLocal = snapshotLocal(child);
+  const skeletonPatches = child.isBone ? collectDetachedBonePatches(child, targetParent) : [];
 
   const shouldAnimKey =
     viewport.appMode === 'animacion' &&
@@ -521,7 +558,7 @@ export function reparentObject(
     }
   }
 
-  const applyHierarchyState = (parentNode, childIdx, localTransform, userIdx = -1) => {
+  const applyHierarchyState = (parentNode, childIdx, localTransform, userIdx = -1, patchUseAfter = null) => {
     if (typeof child.reparent === 'function') {
       child.reparent(parentNode, { keepWorld: false, index: childIdx });
     } else {
@@ -531,6 +568,9 @@ export function reparentObject(
     if (localTransform) restoreLocal(child, localTransform);
     child.updateWorldMatrix(true, true);
     syncUserRootMembership(child, parentNode, userIdx);
+    if (patchUseAfter !== null && skeletonPatches.length) {
+      history.applySkeletonPatches(skeletonPatches, patchUseAfter);
+    }
     SkeletonHelper.invalidateScene(viewport.scene, {
       gizmo: viewport.gizmo,
       picker: viewport.picker,
@@ -547,6 +587,9 @@ export function reparentObject(
     child.updateWorldMatrix(true, true);
   }
   syncUserRootMembership(child, targetParent);
+  if (skeletonPatches.length) {
+    history.applySkeletonPatches(skeletonPatches, true);
+  }
   SkeletonHelper.invalidateScene(viewport.scene, {
     gizmo: viewport.gizmo,
     picker: viewport.picker,
@@ -571,10 +614,10 @@ export function reparentObject(
         type: 'reparent',
         label: `Emparentar "${child.name || 'objeto'}"`,
         undo() {
-          applyHierarchyState(oldParent, oldChildIndex, beforeLocal, wasUserObject ? oldUserIndex : -1);
+          applyHierarchyState(oldParent, oldChildIndex, beforeLocal, wasUserObject ? oldUserIndex : -1, false);
         },
         redo() {
-          applyHierarchyState(targetParent, afterChildIndex, afterLocal);
+          applyHierarchyState(targetParent, afterChildIndex, afterLocal, -1, true);
         },
       });
       if (shouldAnimKey && clip) {
@@ -633,7 +676,7 @@ export function createFolder(opts = {}) {
     ? sceneStore.selectedList
     : [];
   const childrenToGroup = rawChildren.filter(
-    (c) => c && !c.isBone && c !== folder && c !== viewport.scene && isInScene(c)
+    (c) => c && c !== folder && c !== viewport.scene && isInScene(c)
   );
   // Evitar agrupar a la vez un padre y su propio hijo
   const topChildren = childrenToGroup.filter(

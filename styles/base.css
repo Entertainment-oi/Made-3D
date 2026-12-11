@@ -186,6 +186,14 @@ button {
   touch-action: manipulation;
 }
 
+img {
+  pointer-events: none;
+  -webkit-touch-callout: none;
+  -webkit-user-drag: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
 button:focus-visible,
 input:focus-visible,
 select:focus-visible,

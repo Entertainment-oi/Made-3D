@@ -71,6 +71,30 @@ export function initZoomGuard(
     e.preventDefault();
   };
 
+  const isImageContextTarget = (target) => {
+    const el = resolveTargetElement(target);
+    if (!el) return false;
+    const tag = String(el.tagName || '').toUpperCase();
+    if (tag === 'IMG') return true;
+    if (typeof el.closest === 'function') {
+      return Boolean(el.closest('img, .mything-thumb-wrap, .project-thumb-btn'));
+    }
+    return false;
+  };
+
+  const onContextMenu = (e) => {
+    if (isImageContextTarget(e?.target)) {
+      e.preventDefault();
+    }
+  };
+
+  const onDragStart = (e) => {
+    const el = resolveTargetElement(e?.target);
+    if (el && String(el.tagName || '').toUpperCase() === 'IMG') {
+      e.preventDefault();
+    }
+  };
+
   const onKeyDown = (e) => {
     if (isBrowserZoomShortcut(e)) {
       e.preventDefault();
@@ -83,6 +107,8 @@ export function initZoomGuard(
   doc.addEventListener?.('gesturestart', onGesture, { passive: false, capture: true });
   doc.addEventListener?.('gesturechange', onGesture, { passive: false, capture: true });
   doc.addEventListener?.('gestureend', onGesture, { passive: false, capture: true });
+  doc.addEventListener?.('contextmenu', onContextMenu, { capture: true });
+  doc.addEventListener?.('dragstart', onDragStart, { capture: true });
   win.addEventListener?.('keydown', onKeyDown, { capture: true });
 
   const cleanup = () => {
@@ -92,6 +118,8 @@ export function initZoomGuard(
     doc.removeEventListener?.('gesturestart', onGesture, { capture: true });
     doc.removeEventListener?.('gesturechange', onGesture, { capture: true });
     doc.removeEventListener?.('gestureend', onGesture, { capture: true });
+    doc.removeEventListener?.('contextmenu', onContextMenu, { capture: true });
+    doc.removeEventListener?.('dragstart', onDragStart, { capture: true });
     win.removeEventListener?.('keydown', onKeyDown, { capture: true });
     if (win[ZOOM_GUARD_CLEANUP_KEY] === cleanup) {
       delete win[ZOOM_GUARD_CLEANUP_KEY];

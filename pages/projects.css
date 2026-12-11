@@ -144,6 +144,14 @@ body {
   touch-action: pan-x pan-y;
 }
 
+img {
+  pointer-events: none;
+  -webkit-touch-callout: none;
+  -webkit-user-drag: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
 html.is-shell-host,
 html.is-shell-host body {
   width: 100%;

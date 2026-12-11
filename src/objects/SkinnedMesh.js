@@ -88,6 +88,10 @@ export class SkinnedMesh extends Mesh {
     this.computeSkinPad();
     this._worldVersion = -1;
     this._worldPosAttr = null;
+    if (this.skeleton && (!this.skeleton.bones || !this.skeleton.bones.length)) {
+      this.restoreBindPose();
+      return this;
+    }
     if (!this._gpu) this.updateSkinnedVertices();
     return this;
   }
@@ -280,6 +284,10 @@ export class SkinnedMesh extends Mesh {
     const geo = this.geometry;
     const pos = geo && geo.attributes ? geo.attributes.position : null;
     if (!pos || !this.skeleton) return false;
+    if (!this.skeleton.bones || !this.skeleton.bones.length) {
+      if (this._bind || this._bindNormal) this.restoreBindPose();
+      return false;
+    }
     if (!this._bind) this._bind = Float32Array.from(pos.array);   // con skinning en GPU la geometría sigue en la pose de unión: se guarda antes de sobrescribirla
     const nor = geo.attributes.normal;
     if (nor && !this._bindNormal) this._bindNormal = Float32Array.from(nor.array);

@@ -114,7 +114,6 @@ function canDropOnto(dragNode, targetParent) {
   if (!dragNode || !targetParent || dragNode === targetParent) return false;
   if (isDescendantOrSelf(targetParent, dragNode)) return false;
   if (dragNode.parent === targetParent) return false;
-  if (dragNode.isBone && !targetParent.isBone && !targetParent.isSkinnedMesh) return false;
   return true;
 }
 
@@ -130,7 +129,7 @@ function setDropTargetHighlight(el) {
 
 function updateRootDropBar(show) {
   if (!dom.outlinerRootDrop) return;
-  const canDropRoot = Boolean(show && _dragNode && _dragNode.parent && _dragNode.parent !== viewport.scene && !_dragNode.isBone);
+  const canDropRoot = Boolean(show && _dragNode && _dragNode.parent && _dragNode.parent !== viewport.scene);
   dom.outlinerRootDrop.hidden = !canDropRoot;
   if (!canDropRoot) dom.outlinerRootDrop.classList.remove('is-drop-target');
 }
@@ -158,7 +157,7 @@ function beginPointerDrag(obj, li, pointerId, startClientX = 0, startClientY = 0
   updateRootDropBar(true);
 
   const sourceParentFolder =
-    obj.parent && obj.parent !== viewport.scene && obj.parent.isFolder && !obj.isBone
+    obj.parent && obj.parent !== viewport.scene && obj.parent.isFolder
       ? obj.parent
       : null;
   const sourceFolderGroup = sourceParentFolder
@@ -182,7 +181,7 @@ function beginPointerDrag(obj, li, pointerId, startClientX = 0, startClientY = 0
     subtitle: info.summary,
     kind: info.kind,
     allowSceneDrop: true,
-    initialHint: obj.isBone ? 'Arrastra a Escena para guardar' : '',
+    initialHint: '',
   });
 
   const evaluateTarget = (clientX, clientY) => {
@@ -236,7 +235,6 @@ function beginPointerDrag(obj, li, pointerId, startClientX = 0, startClientY = 0
     if (
       sourceFolderGroup &&
       sourceParentFolder &&
-      !_dragNode?.isBone &&
       isPointOutsideElementBounds(sourceFolderGroup, { clientX, clientY }, 2)
     ) {
       setDropTargetHighlight(null);
@@ -252,7 +250,7 @@ function beginPointerDrag(obj, li, pointerId, startClientX = 0, startClientY = 0
     sourceFolderGroup?.classList.remove('is-exit-warning');
     setDropTargetHighlight(null);
     updateFloatingDragGhost(clientX, clientY, {
-      hintText: _dragNode?.isBone ? 'Arrastra a Escena para guardar' : '',
+      hintText: '',
       hintTone: '',
     });
   };
@@ -286,7 +284,6 @@ function beginPointerDrag(obj, li, pointerId, startClientX = 0, startClientY = 0
     const exitedSourceFolder = Boolean(
       sourceFolderGroup &&
       sourceParentFolder &&
-      !_dragNode?.isBone &&
       isPointOutsideElementBounds(sourceFolderGroup, ev, 2)
     );
     cleanup();
@@ -305,7 +302,7 @@ function beginPointerDrag(obj, li, pointerId, startClientX = 0, startClientY = 0
       void openSaveMyThingModal(moving);
       return;
     }
-    if (rootHit && moving.parent && moving.parent !== viewport.scene && !moving.isBone) {
+    if (rootHit && moving.parent && moving.parent !== viewport.scene) {
       reparentObject(moving, viewport.scene, { keepWorld: true });
     } else if (targetNode && canDropOnto(moving, targetNode)) {
       _collapsedNodes.set(targetNode, false);
@@ -446,9 +443,7 @@ export function renderObjectList() {
 
     const dragHandle = document.createElement('span');
     dragHandle.className = 'outliner-drag-handle';
-    dragHandle.title = obj.isBone
-      ? 'Arrastra hacia Escena para guardar en Mis Cosas'
-      : 'Arrastra para emparentar, mover o guardar en Escena';
+    dragHandle.title = 'Arrastra para emparentar, mover o guardar en Escena';
     dragHandle.textContent = '⋮⋮';
     dragHandle.addEventListener('click', (e) => e.stopPropagation());
     dragHandle.addEventListener('pointerdown', (e) => {
@@ -615,18 +610,16 @@ export function renderObjectList() {
     });
     meta.appendChild(renameBtn);
 
-    if (!obj.isBone || obj.parent?.isBone || obj.parent?.isSkinnedMesh) {
-      const delBtn = document.createElement('button');
-      delBtn.type = 'button';
-      delBtn.className = 'outliner-icon-btn is-danger';
-      delBtn.title = 'Eliminar';
-      delBtn.innerHTML = TRASH_SVG;
-      delBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        deleteSelected(obj);
-      });
-      meta.appendChild(delBtn);
-    }
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'outliner-icon-btn is-danger';
+    delBtn.title = 'Eliminar';
+    delBtn.innerHTML = TRASH_SVG;
+    delBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      deleteSelected(obj);
+    });
+    meta.appendChild(delBtn);
 
     li.append(dragHandle, mainBtn, meta);
 
@@ -680,7 +673,9 @@ export function renderObjectList() {
 
     if (isFolderWrapper) {
       const folderGroup = document.createElement('li');
-      folderGroup.className = 'outliner-folder-group';
+      folderGroup.className =
+        'outliner-folder-group' +
+        (isSel ? (isMulti ? ' is-multi' : ' is-selected') : '');
       folderGroup.dataset.folderId = String(obj.id ?? '');
       _groupToFolder.set(folderGroup, obj);
       _nodeToFolderGroup.set(obj, folderGroup);
@@ -769,12 +764,12 @@ export function bindOutlinerActions() {
     dom.outlinerRootDrop.addEventListener('dragenter', (e) => {
       if (!_dragNode) return;
       e.stopPropagation();
-      if (!_dragNode.isBone && _dragNode.parent && _dragNode.parent !== viewport.scene) e.preventDefault();
+      if (_dragNode.parent && _dragNode.parent !== viewport.scene) e.preventDefault();
     });
     dom.outlinerRootDrop.addEventListener('dragover', (e) => {
       if (!_dragNode) return;
       e.stopPropagation();
-      if (_dragNode.isBone || !_dragNode.parent || _dragNode.parent === viewport.scene) return;
+      if (!_dragNode.parent || _dragNode.parent === viewport.scene) return;
       e.preventDefault();
       if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
       setDropTargetHighlight(dom.outlinerRootDrop);
@@ -788,7 +783,7 @@ export function bindOutlinerActions() {
       e.stopPropagation();
       const moving = _dragNode;
       clearDragState();
-      if (moving && !moving.isBone && moving.parent && moving.parent !== viewport.scene) {
+      if (moving && moving.parent && moving.parent !== viewport.scene) {
         reparentObject(moving, viewport.scene, { keepWorld: true });
       }
     });

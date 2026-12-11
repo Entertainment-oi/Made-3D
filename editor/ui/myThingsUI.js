@@ -239,6 +239,9 @@ export async function renderMyThingsList() {
     thumb.alt = item.name || 'Vista previa';
     thumb.src = item.previewDataUrl || renderFallbackKindPreviewDataUrl(item.kind || 'object', 160) || '';
     thumb.draggable = false;
+    thumb.setAttribute?.('draggable', 'false');
+    thumb.addEventListener('contextmenu', (e) => e.preventDefault());
+    thumbWrap.addEventListener('contextmenu', (e) => e.preventDefault());
 
     const chip = document.createElement('span');
     chip.className = 'mything-kind-chip';
@@ -374,6 +377,7 @@ export function bindMyThingsUI() {
     });
   }
 
+  dom.saveMyThingPreview?.addEventListener('contextmenu', (e) => e.preventDefault());
   dom.btnSaveMyThingConfirm?.addEventListener('click', () => void confirmSaveMyThingModal());
   dom.btnSaveMyThingCancel?.addEventListener('click', () => closeSaveMyThingModal());
   dom.btnSaveMyThingX?.addEventListener('click', () => closeSaveMyThingModal());

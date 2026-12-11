@@ -49,7 +49,7 @@ function isValidParentCandidate(node) {
 
 export function syncParentSelectorUI(o) {
   if (!dom.objParentRow || !dom.objParentSelect) return;
-  if (!o || o.isBone || !viewport.scene) {
+  if (!o || !viewport.scene) {
     dom.objParentRow.hidden = true;
     return;
   }
@@ -156,7 +156,7 @@ export function bindParentAndCommonControls() {
 
   dom.objParentSelect?.addEventListener('change', (e) => {
     const o = sceneStore.selected;
-    if (!o || o.isBone) return;
+    if (!o) return;
     const val = e.target.value;
     const nextParent = val ? (_parentCandidateById.get(val) || null) : viewport.scene;
     if (val && !nextParent) return;
@@ -165,7 +165,7 @@ export function bindParentAndCommonControls() {
 
   dom.btnObjUnparent?.addEventListener('click', () => {
     const o = sceneStore.selected;
-    if (!o || o.isBone || !viewport.scene) return;
+    if (!o || !viewport.scene) return;
     reparentObject(o, viewport.scene, { keepWorld: true });
   });
 

@@ -300,6 +300,37 @@ export class GizmoRenderer2D {
     return res ? res.shape : null;
   }
 
+  _collectStandaloneSceneBones(sceneRoot, out = []) {
+    if (!sceneRoot || !Array.isArray(sceneRoot.children)) return out;
+    const walk = (n) => {
+      if (!n || n.visible === false) return;
+      if (typeof n.isHelper === 'function' && n.isHelper()) return;
+      if (
+        n.isGizmo ||
+        n.isSelectionOutline ||
+        n.isSkeletonHelper ||
+        n.isCameraHelper ||
+        n.isLightOverlay ||
+        n.isCameraOverlay ||
+        n.isParticleMesh
+      ) {
+        return;
+      }
+      if (n.isMesh || n.isSkinnedMesh) return;
+      if (n.isBone) {
+        out.push(n);
+        return;
+      }
+      const ch = n.children;
+      if (Array.isArray(ch)) {
+        for (let i = 0; i < ch.length; i++) walk(ch[i]);
+      }
+    };
+    const rootCh = sceneRoot.children;
+    for (let i = 0; i < rootCh.length; i++) walk(rootCh[i]);
+    return out;
+  }
+
   draw2D(gizmo, skipOutline) {
     gizmo._layout();
     const c = gizmo.ctx;
@@ -307,15 +338,48 @@ export class GizmoRenderer2D {
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
     c.clearRect(0, 0, gizmo.W, gizmo.H);
     if (!gizmo._vis) return;
-    const F = this.computeFrame(gizmo);
-    if (!F) return;
 
+    const F = this.computeFrame(gizmo);
     const use3DRig = gizmo._has3DSkeletonHelper();
     const rigHelper = gizmo.showRig && !use3DRig ? gizmo._getRigHelper() : null;
+    const sceneRoot = gizmo.selectionRoot || gizmo._sceneRoot();
+    const standaloneBones = rigHelper ? this._collectStandaloneSceneBones(sceneRoot) : [];
+
+    if (!F && !standaloneBones.length) return;
+
     if (rigHelper) {
-      const last = gizmo.objects.length ? gizmo.objects[gizmo.objects.length - 1] : null;
-      rigHelper.setTarget(gizmo.objects.length ? (gizmo.objects.length === 1 ? gizmo.objects[0] : gizmo.objects) : null);
+      const objs = gizmo.objects;
+      let rigTarget = null;
+      if (!standaloneBones.length) {
+        rigTarget = objs.length ? (objs.length === 1 ? objs[0] : objs) : null;
+      } else {
+        const merged = objs.slice();
+        for (let i = 0; i < standaloneBones.length; i++) {
+          if (!merged.includes(standaloneBones[i])) merged.push(standaloneBones[i]);
+        }
+        const prev = gizmo._cachedRigTarget;
+        let same = Array.isArray(prev) && prev.length === merged.length;
+        if (same) {
+          for (let i = 0; i < merged.length; i++) {
+            if (prev[i] !== merged[i]) { same = false; break; }
+          }
+        }
+        if (!same) gizmo._cachedRigTarget = merged;
+        rigTarget = gizmo._cachedRigTarget;
+      }
+      const last = objs.length ? objs[objs.length - 1] : null;
+      rigHelper.setTarget(rigTarget);
       if (rigHelper.setSelected) rigHelper.setSelected(last && last.isBone ? last : null);
+    }
+
+    if (!F) {
+      if (rigHelper && rigHelper.draw2D) {
+        rigHelper.draw2D(c, gizmo.camera, gizmo.W, gizmo.H, {
+          sceneRoot,
+          hoverBone: gizmo._hoverBone,
+        });
+      }
+      return;
     }
 
     c.save();
@@ -350,7 +414,7 @@ export class GizmoRenderer2D {
 
     if (rigHelper && rigHelper.draw2D) {
       rigHelper.draw2D(c, gizmo.camera, gizmo.W, gizmo.H, {
-        sceneRoot: gizmo.selectionRoot || gizmo._sceneRoot(),
+        sceneRoot,
         hoverBone: gizmo._hoverBone,
       });
     }

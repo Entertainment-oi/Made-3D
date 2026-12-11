@@ -1018,8 +1018,22 @@ input[type="range"]:disabled {
 }
 
 .object-item.is-folder {
+  background: rgba(255, 255, 255, 0.045);
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+.object-item.is-folder:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.object-item.is-folder.is-selected {
   background: var(--accent-soft);
   border-color: var(--accent-border);
+}
+
+.object-item.is-folder.is-multi {
+  background: var(--multi-soft);
+  border-color: rgba(250, 204, 21, 0.55);
 }
 
 .outliner-folder-group {
@@ -1028,10 +1042,22 @@ input[type="range"]:disabled {
   gap: 3px;
   padding: 3px;
   border-radius: 10px;
-  border: 1.5px solid var(--accent-border);
-  border-left: 3px solid var(--accent);
-  background: color-mix(in srgb, var(--accent) 5%, transparent);
+  border: 1.5px solid rgba(255, 255, 255, 0.14);
+  border-left: 3px solid rgba(255, 255, 255, 0.34);
+  background: rgba(255, 255, 255, 0.02);
   transition: border-color 120ms ease, background 120ms ease, box-shadow 120ms ease;
+}
+
+.outliner-folder-group.is-selected {
+  border-color: var(--accent-border);
+  border-left-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+}
+
+.outliner-folder-group.is-multi {
+  border-color: rgba(250, 204, 21, 0.55);
+  border-left-color: #facc15;
+  background: color-mix(in srgb, #facc15 6%, transparent);
 }
 
 .outliner-folder-group.is-drag-source-folder {
@@ -1168,8 +1194,14 @@ input[type="range"]:disabled {
   width: 12px;
   height: 10px;
   border-radius: 2.5px;
-  background: var(--accent);
+  background: #94a3b8;
   box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.25);
+}
+.object-item.is-selected .object-item-dot.is-folder {
+  background: var(--accent);
+}
+.object-item.is-multi .object-item-dot.is-folder {
+  background: #facc15;
 }
 .object-item-dot.is-bone {
   width: 7px;
@@ -1693,6 +1725,9 @@ input[type="range"]:disabled {
   border: 1px solid rgba(255, 255, 255, 0.1);
   background: #12151e;
   cursor: pointer;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .mything-thumb {
@@ -1700,6 +1735,11 @@ input[type="range"]:disabled {
   height: 100%;
   display: block;
   object-fit: cover;
+  pointer-events: none;
+  -webkit-touch-callout: none;
+  -webkit-user-drag: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .mything-kind-chip {
@@ -1801,6 +1841,11 @@ input[type="range"]:disabled {
   background: #12151e;
   object-fit: cover;
   flex-shrink: 0;
+  pointer-events: none;
+  -webkit-touch-callout: none;
+  -webkit-user-drag: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .save-mything-meta {

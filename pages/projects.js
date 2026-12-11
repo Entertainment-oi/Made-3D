@@ -185,6 +185,7 @@ function bindEvents() {
 
   let lastReturnResyncAt = 0;
   const resyncOnReturn = (ev) => {
+    if (typeof window !== 'undefined' && window.__MADE3D_SHELL_HOST__) return;
     const now = Date.now();
     if (!ev?.persisted && now - lastReturnResyncAt < 200) return;
     lastReturnResyncAt = now;

@@ -113,6 +113,8 @@ html.is-mobile-landscape-90.is-square-corners {
 
 html.is-booting .app-shell,
 html.is-booting .app-shell *,
+html.is-viewport-settling,
+html.is-viewport-settling *,
 html.is-viewport-settling .app-shell,
 html.is-viewport-settling .app-shell * {
   transition-duration: 0ms !important;
@@ -145,6 +147,27 @@ body {
   line-height: 1.35;
   user-select: none;
   touch-action: pan-x pan-y;
+}
+
+html.is-shell-host,
+html.is-shell-host body {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+#m3d-shell-frame {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
 }
 
 button,

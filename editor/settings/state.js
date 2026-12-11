@@ -1,3 +1,5 @@
+import { syncShellHistoryUrl } from '../ui/pageTransition.js';
+
 const toastEl =
   typeof document !== 'undefined' ? document.getElementById('settings-toast') : null;
 let _toastTimer = 0;
@@ -52,7 +54,9 @@ export function createSettingsNavigation() {
       try {
         const url = new URL(window.location.href);
         url.searchParams.set('section', valid);
-        window.history.replaceState({}, '', url.toString());
+        const nextUrl = url.toString();
+        window.history.replaceState({}, '', nextUrl);
+        syncShellHistoryUrl(nextUrl);
       } catch (_) {}
     }
 
@@ -81,7 +85,9 @@ export function createSettingsNavigation() {
       try {
         const url = new URL(window.location.href);
         url.searchParams.set('pref', valid);
-        window.history.replaceState({}, '', url.toString());
+        const nextUrl = url.toString();
+        window.history.replaceState({}, '', nextUrl);
+        syncShellHistoryUrl(nextUrl);
       } catch (_) {}
     }
 

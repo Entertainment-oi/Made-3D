@@ -1,4 +1,4 @@
-const CACHE_NAME = 'made3d-studio-static-v25';
+const CACHE_NAME = 'made3d-studio-static-v26';
 
 const CORE_PRECACHE_ASSETS = [
   './',

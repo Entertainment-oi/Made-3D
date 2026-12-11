@@ -100,6 +100,7 @@ settingsRuntime.syncScrollbars = () => {
 bindSafeAreaSync(() => requestAnimationFrame(() => settingsRuntime.syncScrollbars()));
 
 const resyncSettingsOnReturn = (ev) => {
+  if (typeof window !== 'undefined' && window.__MADE3D_SHELL_HOST__) return;
   verifyOrientationBeforeSwitch();
   mobileOrientCtrl.syncFromStorage?.();
   screenCornersCtrl.syncUI();

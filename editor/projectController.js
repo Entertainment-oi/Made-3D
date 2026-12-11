@@ -56,7 +56,7 @@ import {
   serializeStudioScene,
   restoreProjectSceneData,
 } from './projectSerializer.js';
-import { navigateWithPreload } from './ui/pageTransition.js';
+import { navigateWithPreload, syncShellHistoryUrl } from './ui/pageTransition.js';
 import { getLayoutEditorMode } from './ui/layoutEditor.js';
 import { isFileImportOrPickerActive } from './ui/pwa.js';
 
@@ -287,6 +287,7 @@ export async function initStudioProject({ preload = false } = {}) {
       try {
         const cleanUrl = `${window.location.pathname}?project=${encodeURIComponent(loaded.id)}`;
         window.history.replaceState(null, '', cleanUrl);
+        syncShellHistoryUrl(cleanUrl);
       } catch (_) {
         /* ignore */
       }
@@ -302,7 +303,9 @@ export async function initStudioProject({ preload = false } = {}) {
       const created = await saveCurrentProject({ silent: true, asNew: true });
       if (created) {
         try {
-          window.history.replaceState(null, '', `${window.location.pathname}?project=${encodeURIComponent(created.id)}`);
+          const createdUrl = `${window.location.pathname}?project=${encodeURIComponent(created.id)}`;
+          window.history.replaceState(null, '', createdUrl);
+          syncShellHistoryUrl(createdUrl);
         } catch (_) {
           /* ignore */
         }
@@ -354,7 +357,7 @@ function bindProjectUI() {
     }
   });
   window.addEventListener('beforeunload', (e) => {
-    if (isFileImportOrPickerActive()) return;
+    if (window.__made3dShellDisposing || isFileImportOrPickerActive()) return;
     const hasUnsavedScene = projectState.dirty || projectState.saving;
     if (projectState.dirty || projectState.cameraDirty) {
       void saveCurrentProject({ silent: true, fast: true });

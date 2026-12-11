@@ -1,5 +1,5 @@
 import { isMobilePhoneDevice } from '../../made3d.module.js';
-import { navigateWithPreload } from '../ui/pageTransition.js';
+import { navigateWithPreload, syncShellHistoryUrl } from '../ui/pageTransition.js';
 import {
   readEditorLayoutMode,
   writeEditorLayoutMode,
@@ -443,7 +443,9 @@ export function initEditorSection() {
     try {
       const url = new URL(window.location.href);
       url.searchParams.set('editorMode', resolved);
-      window.history.replaceState({}, '', url.toString());
+      const nextUrl = url.toString();
+      window.history.replaceState({}, '', nextUrl);
+      syncShellHistoryUrl(nextUrl);
     } catch (_) {}
     syncEditorLayoutUI();
   }

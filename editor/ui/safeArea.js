@@ -1,8 +1,10 @@
 import { isMobilePhoneDevice, getVisibleViewportSize } from '../../made3d.module.js';
+import { getShellHostWindow, getShellHostDocument, isNativeDisplayFullscreen } from './pwa.js';
 
 export const SAFE_AREA_STORAGE_KEY = 'made3d_safe_area_insets_v1';
 export const SCREEN_CORNERS_STORAGE_KEY = 'made3d_screen_corners_v1';
 const FULLSCREEN_VP_SESSION_KEY = 'made3d_fs_vp_v1';
+const FULLSCREEN_VP_LOCAL_KEY = 'made3d_pwa_fs_vp_v1';
 const EDGES = ['top', 'right', 'bottom', 'left'];
 const MAX_SAFE_INSET_PX = 120;
 
@@ -11,6 +13,8 @@ let _boundCleanup = null;
 let _cornersStyleInjected = false;
 let _cornersModalEl = null;
 let _seenFullscreenInPage = false;
+let _wasFullscreenLastSync = false;
+let _lastFsEnterAt = 0;
 let _fullscreenVpCache = { portrait: null, landscape: null };
 
 function createZeroInsets() {
@@ -96,24 +100,34 @@ function isStandaloneDisplayMode(
   }
 }
 
-function readFullscreenSessionViewport(win = typeof window !== 'undefined' ? window : null) {
+function readFullscreenSessionViewport(
+  win = typeof window !== 'undefined' ? window : null,
+  storage = typeof localStorage !== 'undefined' ? localStorage : null
+) {
   const out = {
     portrait: _fullscreenVpCache.portrait ? { ..._fullscreenVpCache.portrait } : null,
     landscape: _fullscreenVpCache.landscape ? { ..._fullscreenVpCache.landscape } : null,
   };
+  const mergeRaw = (raw) => {
+    if (!raw) return;
+    try {
+      const parsed = JSON.parse(raw);
+      for (const b of ['portrait', 'landscape']) {
+        const item = parsed?.[b];
+        const w = Math.round(Number(item?.width || 0));
+        const h = Math.round(Number(item?.height || 0));
+        if (w >= 100 && h >= 100 && (!out[b] || (w >= out[b].width && h >= out[b].height))) {
+          out[b] = { width: w, height: h };
+        }
+      }
+    } catch (_) {}
+  };
   try {
     const ss = win?.sessionStorage || (typeof sessionStorage !== 'undefined' ? sessionStorage : null);
-    const raw = ss?.getItem?.(FULLSCREEN_VP_SESSION_KEY);
-    if (!raw) return out;
-    const parsed = JSON.parse(raw);
-    for (const b of ['portrait', 'landscape']) {
-      const item = parsed?.[b];
-      const w = Math.round(Number(item?.width || 0));
-      const h = Math.round(Number(item?.height || 0));
-      if (w >= 100 && h >= 100 && (!out[b] || (w >= out[b].width && h >= out[b].height))) {
-        out[b] = { width: w, height: h };
-      }
-    }
+    mergeRaw(ss?.getItem?.(FULLSCREEN_VP_SESSION_KEY));
+  } catch (_) {}
+  try {
+    mergeRaw(storage?.getItem?.(FULLSCREEN_VP_LOCAL_KEY));
   } catch (_) {}
   return out;
 }
@@ -122,18 +136,22 @@ function writeFullscreenSessionViewport(
   bucket,
   width,
   height,
-  win = typeof window !== 'undefined' ? window : null
+  win = typeof window !== 'undefined' ? window : null,
+  storage = typeof localStorage !== 'undefined' ? localStorage : null
 ) {
   const w = Math.round(Number(width || 0));
   const h = Math.round(Number(height || 0));
   if (w < 100 || h < 100 || (bucket !== 'portrait' && bucket !== 'landscape')) return;
   _fullscreenVpCache[bucket] = { width: w, height: h };
+  const prev = readFullscreenSessionViewport(win, storage);
+  prev[bucket] = { width: w, height: h };
+  const serialized = JSON.stringify(prev);
   try {
     const ss = win?.sessionStorage || (typeof sessionStorage !== 'undefined' ? sessionStorage : null);
-    if (!ss || typeof ss.setItem !== 'function') return;
-    const prev = readFullscreenSessionViewport(win);
-    prev[bucket] = { width: w, height: h };
-    ss.setItem(FULLSCREEN_VP_SESSION_KEY, JSON.stringify(prev));
+    ss?.setItem?.(FULLSCREEN_VP_SESSION_KEY, serialized);
+  } catch (_) {}
+  try {
+    storage?.setItem?.(FULLSCREEN_VP_LOCAL_KEY, serialized);
   } catch (_) {}
 }
 
@@ -255,6 +273,8 @@ export function syncSafeAreaInsets({
 
   if (!isPhone) {
     _seenFullscreenInPage = false;
+    _wasFullscreenLastSync = false;
+    _lastFsEnterAt = 0;
     _fullscreenVpCache = { portrait: null, landscape: null };
     classChanged = syncClassToggle(root?.classList, 'is-rounded-corners', false) || classChanged;
     classChanged = syncClassToggle(root?.classList, 'is-square-corners', false) || classChanged;
@@ -291,23 +311,75 @@ export function syncSafeAreaInsets({
       (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA') &&
       !activeEl.readOnly
   );
-  const isFullscreenNow = Boolean(doc?.fullscreenElement);
-  const standaloneMode = isStandaloneDisplayMode(win, nav);
-  let wasFullscreenSession = false;
+  const hostWin = getShellHostWindow(win);
+  const hostDoc = getShellHostDocument(win);
+  const isShellChild = Boolean(hostWin && hostWin !== win);
+  const activeWin = hostWin || win;
+  let isDisplayFs = false;
   try {
-    const ss = win?.sessionStorage || (typeof sessionStorage !== 'undefined' ? sessionStorage : null);
-    wasFullscreenSession = ss?.getItem?.('made3d_was_fullscreen') === '1';
-  } catch (_) {}
+    isDisplayFs = Boolean(activeWin?.matchMedia?.('(display-mode: fullscreen)')?.matches);
+  } catch (_) {
+    isDisplayFs = false;
+  }
+  const isNativeDisplayFs = isNativeDisplayFullscreen(activeWin);
+  const isFullscreenNow = Boolean(doc?.fullscreenElement || hostDoc?.fullscreenElement || isNativeDisplayFs);
+  const standaloneMode = isStandaloneDisplayMode(win, nav);
+
+  if (isFullscreenNow && !_wasFullscreenLastSync) {
+    _lastFsEnterAt = Date.now();
+  }
+  _wasFullscreenLastSync = isFullscreenNow;
+
+  const isLockedWithinScreen = (locked) => {
+    if (!locked || locked.width < 100 || locked.height < 100) return false;
+    let sw = Number(win?.screen?.width || 0);
+    let sh = Number(win?.screen?.height || 0);
+    const iw = Number(win?.innerWidth || 0);
+    const ih = Number(win?.innerHeight || 0);
+    const dpr = Number(win?.devicePixelRatio || 1);
+    if (
+      Number.isFinite(dpr) &&
+      dpr > 1 &&
+      sw > 0 &&
+      sh > 0 &&
+      iw > 0 &&
+      ih > 0 &&
+      Math.min(sw, sh) > Math.min(iw, ih) * 1.4
+    ) {
+      sw /= dpr;
+      sh /= dpr;
+    }
+    if (sw < 200 || sh < 200) return true;
+    const scrW = bucket === 'portrait' ? Math.min(sw, sh) : Math.max(sw, sh);
+    const scrH = bucket === 'portrait' ? Math.max(sw, sh) : Math.min(sw, sh);
+    return locked.width <= Math.round(scrW) + 2 && locked.height <= Math.round(scrH) + 2;
+  };
 
   if (isFullscreenNow) {
     _seenFullscreenInPage = true;
-    if (vpW >= 100 && vpH >= 100) {
-      writeFullscreenSessionViewport(bucket, vpW, vpH, win);
-    }
-  } else if (!nativeTyping && vpW >= 100 && vpH >= 100 && (_seenFullscreenInPage || standaloneMode || wasFullscreenSession)) {
-    const savedFs = readFullscreenSessionViewport(win);
+    const savedFs = readFullscreenSessionViewport(win, storage);
     const locked = savedFs[bucket];
-    if (locked && locked.width >= 100 && locked.height >= 100) {
+    const inFsAnimation = Date.now() - _lastFsEnterAt < 350;
+    if (!nativeTyping && isLockedWithinScreen(locked)) {
+      const dw = locked.width - vpW;
+      const dh = locked.height - vpH;
+      const smallDip =
+        bucket === 'portrait'
+          ? dw >= 0 && dh >= 0 && dh <= 180 && dw <= 96
+          : dw >= 0 && dh >= 0 && dw <= 180 && dh <= 96;
+      if ((dw > 0 || dh > 0) && smallDip && inFsAnimation) {
+        vpW = locked.width;
+        vpH = locked.height;
+      } else if (vpW >= 100 && vpH >= 100) {
+        writeFullscreenSessionViewport(bucket, vpW, vpH, win, storage);
+      }
+    } else if (vpW >= 100 && vpH >= 100) {
+      writeFullscreenSessionViewport(bucket, vpW, vpH, win, storage);
+    }
+  } else if (!nativeTyping && vpW >= 100 && vpH >= 100 && (_seenFullscreenInPage || isDisplayFs)) {
+    const savedFs = readFullscreenSessionViewport(win, storage);
+    const locked = savedFs[bucket];
+    if (isLockedWithinScreen(locked)) {
       const dw = locked.width - vpW;
       const dh = locked.height - vpH;
       const smallDip =
@@ -318,10 +390,8 @@ export function syncSafeAreaInsets({
         vpW = locked.width;
         vpH = locked.height;
       } else if (standaloneMode && vpW >= locked.width && vpH >= locked.height) {
-        writeFullscreenSessionViewport(bucket, vpW, vpH, win);
+        writeFullscreenSessionViewport(bucket, vpW, vpH, win, storage);
       }
-    } else if (standaloneMode) {
-      writeFullscreenSessionViewport(bucket, vpW, vpH, win);
     }
   }
 
@@ -334,7 +404,16 @@ export function syncSafeAreaInsets({
   const currentBucket = { ...saved[bucket] };
   const isPreload = isPreloadSearch(win);
 
-  const live = !isPreload ? measureLiveSafeAreaInsets(doc, win) : null;
+  let live = !isPreload ? measureLiveSafeAreaInsets(doc, win) : null;
+  if (
+    isShellChild &&
+    hostDoc &&
+    hostWin &&
+    (!live || (live.top === 0 && live.right === 0 && live.bottom === 0 && live.left === 0))
+  ) {
+    const hostLive = measureLiveSafeAreaInsets(hostDoc, hostWin);
+    if (hostLive) live = hostLive;
+  }
   let storageUpdated = false;
   if (live) {
     for (const edge of EDGES) {
@@ -409,7 +488,7 @@ export function bindSafeAreaSync(onChange = null) {
     settlingCssTimer = setTimeout(() => {
       settlingCssTimer = 0;
       root.classList.remove('is-viewport-settling');
-    }, 140);
+    }, 240);
   };
 
   const runSync = () => {
@@ -468,6 +547,8 @@ export function bindSafeAreaSync(onChange = null) {
   };
 
   const vv = window.visualViewport;
+  const hostDoc = getShellHostDocument(window);
+  const watchHostFs = Boolean(hostDoc && hostDoc !== document);
   window.addEventListener('load', runSettleSync);
   window.addEventListener('resize', runSync);
   window.addEventListener('orientationchange', runSettleSync);
@@ -477,6 +558,9 @@ export function bindSafeAreaSync(onChange = null) {
   vv?.addEventListener?.('resize', runSync);
   vv?.addEventListener?.('scroll', runSync);
   document.addEventListener?.('fullscreenchange', runSettleSync);
+  if (watchHostFs) {
+    hostDoc.addEventListener?.('fullscreenchange', runSettleSync);
+  }
   document.addEventListener?.('visibilitychange', onVisibility);
 
   _boundCleanup = () => {
@@ -496,6 +580,9 @@ export function bindSafeAreaSync(onChange = null) {
     vv?.removeEventListener?.('resize', runSync);
     vv?.removeEventListener?.('scroll', runSync);
     document.removeEventListener?.('fullscreenchange', runSettleSync);
+    if (watchHostFs) {
+      hostDoc.removeEventListener?.('fullscreenchange', runSettleSync);
+    }
     document.removeEventListener?.('visibilitychange', onVisibility);
     _boundCleanup = null;
   };

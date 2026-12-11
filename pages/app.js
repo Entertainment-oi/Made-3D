@@ -80,6 +80,7 @@ import {
   finishPageBoot,
   verifyOrientationBeforeSwitch,
   settleFullscreenBeforeBoot,
+  registerShellDeactivateHandler,
 } from '../editor/ui/pageTransition.js';
 import {
   bindSafeAreaSync,
@@ -457,6 +458,7 @@ const syncStudioPreferencesFromStorage = () => {
 
 let lastStudioReturnSyncAt = 0;
 const resyncStudioOnReturn = (ev) => {
+  if (typeof window !== 'undefined' && window.__MADE3D_SHELL_HOST__) return;
   const now = Date.now();
   const isImmediateTrigger =
     ev?.persisted ||
@@ -537,6 +539,23 @@ if (!_preload) {
     });
     docObs.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
   }
+}
+
+if (!_preload) {
+  registerShellDeactivateHandler(() => {
+    try {
+      window.__made3dShellDisposing = true;
+    } catch (_) {}
+    try {
+      scheduler.stop();
+    } catch (_) {}
+    try {
+      stopCameraVideo();
+    } catch (_) {}
+    try {
+      viewport.renderer?.dispose?.();
+    } catch (_) {}
+  });
 }
 
 if (await initEngine()) {

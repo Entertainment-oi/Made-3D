@@ -1941,5 +1941,374 @@ test('CSS and safeArea keep viewport stable during Android notification/nav-bar 
   }
 });
 
+test('persistent fullscreen shell keeps top-level host alive across sub-HTML navigation, popstate, and URL sync', async () => {
+  const env = installBrowserEnv({
+    innerWidth: 390,
+    innerHeight: 844,
+  });
+
+  const historyCalls = [];
+  let historyState = null;
+  env.windowObj.history = {
+    get state() {
+      return historyState;
+    },
+    pushState(state, _title, url) {
+      historyState = state;
+      historyCalls.push({ kind: 'push', url: String(url), state });
+    },
+    replaceState(state, _title, url) {
+      historyState = state;
+      historyCalls.push({ kind: 'replace', url: String(url), state });
+    },
+  };
+
+  let fsRequestCount = 0;
+  env.documentObj.documentElement.requestFullscreen = async (opts) => {
+    fsRequestCount += 1;
+    assert.equal(opts?.navigationUI, 'hide');
+    env.documentObj.fullscreenElement = env.htmlEl;
+  };
+  env.documentObj.title = 'Made3D Studio Beta — Proyectos';
+  env.documentObj.querySelector = () => null;
+  env.documentObj.querySelectorAll = () => [];
+
+  let pageTransitionMod = null;
+  try {
+    pageTransitionMod = await import(`../editor/ui/pageTransition.js?shellhost=${Date.now()}`);
+
+    let deactivated = 0;
+    pageTransitionMod.registerShellDeactivateHandler(() => {
+      deactivated += 1;
+    });
+
+    // Navigate from index -> studio using persistent shell host
+    const navPromise = pageTransitionMod.navigateWithPreload('./studio.html?project=p1', {
+      targetKind: 'studio',
+      timeoutMs: 250,
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    assert.equal(env.windowObj.__MADE3D_SHELL_HOST__, true);
+    assert.equal(env.htmlEl.classList.contains('is-shell-host'), true);
+    assert.equal(deactivated, 1);
+    assert.equal(fsRequestCount, 1);
+
+    const frame1 = env.createdIframes[env.createdIframes.length - 1];
+    assert.ok(frame1 && frame1.id === 'm3d-shell-frame');
+    assert.match(frame1.src, /\/studio\.html\?project=p1$/);
+
+    // Emit shell-ready from child iframe
+    env.windowObj.dispatch('message', {
+      origin: 'https://made3d.local',
+      source: frame1.contentWindow,
+      data: {
+        type: 'made3d:shell-ready',
+        title: 'Made3D Studio Beta',
+        url: frame1.src,
+      },
+    });
+    await navPromise;
+
+    // Host location must NOT perform top-level navigation reload
+    assert.equal(env.windowObj.location.href, 'https://made3d.local/index.html');
+    assert.equal(env.documentObj.title, 'Made3D Studio Beta');
+    assert.ok(historyCalls.some((c) => c.kind === 'push' && c.url.endsWith('/studio.html?project=p1')));
+    assert.equal(env.loaderEl.classList.contains('is-leaving'), true);
+    await new Promise((r) => setTimeout(r, 210));
+    assert.equal(env.loaderEl.hidden, true);
+
+    // Child can sync URL without triggering navigation
+    env.windowObj.dispatch('message', {
+      origin: 'https://made3d.local',
+      source: frame1.contentWindow,
+      data: {
+        type: 'made3d:shell-url-sync',
+        url: 'https://made3d.local/studio.html?project=p1-saved',
+      },
+    });
+    assert.ok(historyCalls.some((c) => c.kind === 'replace' && c.url.endsWith('/studio.html?project=p1-saved')));
+
+    // Child can trigger shell navigation to settings.html
+    env.windowObj.dispatch('message', {
+      origin: 'https://made3d.local',
+      source: frame1.contentWindow,
+      data: {
+        type: 'made3d:shell-navigate',
+        url: 'https://made3d.local/settings.html',
+        targetKind: 'settings',
+        timeoutMs: 250,
+      },
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    const frame2 = env.createdIframes[env.createdIframes.length - 1];
+    assert.ok(frame2 && frame2 !== frame1);
+    assert.match(frame2.src, /\/settings\.html$/);
+    env.windowObj.dispatch('message', {
+      origin: 'https://made3d.local',
+      source: frame2.contentWindow,
+      data: { type: 'made3d:shell-ready', title: 'Made3D Studio Beta — Configuración' },
+    });
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(env.documentObj.title, 'Made3D Studio Beta — Configuración');
+
+    // Browser popstate back swaps shell frame cleanly
+    env.windowObj.dispatch('popstate', {
+      state: { made3dShellUrl: 'https://made3d.local/index.html' },
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+    const frame3 = env.createdIframes[env.createdIframes.length - 1];
+    assert.ok(frame3 && frame3 !== frame2);
+    assert.match(frame3.src, /\/index\.html$/);
+    env.windowObj.dispatch('message', {
+      origin: 'https://made3d.local',
+      source: frame3.contentWindow,
+      data: { type: 'made3d:shell-ready', title: 'Made3D Studio Beta — Proyectos' },
+    });
+    await new Promise((r) => setTimeout(r, 15));
+  } finally {
+    pageTransitionMod?.resetNavigationState?.();
+    env.restore();
+  }
+});
+
+test('shell child delegates fullscreen & safeArea, disable() preserves fullscreen, and fresh non-fullscreen pages do not false-stretch', async () => {
+  const env = installBrowserEnv({
+    innerWidth: 390,
+    innerHeight: 844,
+    initialStorage: { made3d_mobile_landscape_90: '1' },
+  });
+  const styleMap = new Map();
+  env.htmlEl.style = {
+    setProperty: (k, v) => styleMap.set(k, v),
+    getPropertyValue: (k) => styleMap.get(k) || '',
+    removeProperty: (k) => styleMap.delete(k),
+  };
+
+  // Pre-seed stale session fullscreen viewport without active fullscreen
+  globalThis.sessionStorage.setItem('made3d_was_fullscreen', '1');
+  globalThis.sessionStorage.setItem(
+    'made3d_fs_vp_v1',
+    JSON.stringify({ portrait: { width: 390, height: 915 } })
+  );
+
+  let hostFsCalls = 0;
+  let exitFsCalls = 0;
+  const hostDoc = {
+    fullscreenElement: null,
+    fullscreenEnabled: true,
+    documentElement: {
+      requestFullscreen: async (opts) => {
+        hostFsCalls += 1;
+        assert.equal(opts?.navigationUI, 'hide');
+        hostDoc.fullscreenElement = hostDoc.documentElement;
+      },
+    },
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  };
+  env.documentObj.exitFullscreen = async () => {
+    exitFsCalls += 1;
+  };
+  env.windowObj.parent = {
+    __MADE3D_SHELL_HOST__: true,
+    document: hostDoc,
+  };
+
+  try {
+    const safeMod = await import(`../editor/ui/safeArea.js?child=${Date.now()}`);
+    const pwaMod = await import(`../editor/ui/pwa.js?child=${Date.now()}`);
+    const landscapeMod = await import(`../editor/ui/mobileLandscape.js?child=${Date.now()}`);
+
+    // Without active fullscreen, safeArea must use actual 844px (no premature clip before fullscreen settles)
+    safeMod.syncSafeAreaInsets({ isPhoneOverride: true });
+    assert.equal(styleMap.get('--app-vw'), '390px');
+    assert.equal(styleMap.get('--app-vh'), '844px');
+
+    // requestImmersiveFullscreen inside shell child delegates to host documentElement
+    const entered = await pwaMod.requestImmersiveFullscreen();
+    assert.equal(entered, true);
+    assert.equal(hostFsCalls, 1);
+
+    // Switching back to vertical (disable) keeps fullscreen active instead of popping 3 buttons back up
+    const ctrl = landscapeMod.createMobileLandscapeController();
+    assert.equal(ctrl.isEnabled(), true);
+    assert.equal(styleMap.get('--app-vw'), '844px');
+    assert.equal(styleMap.get('--app-vh'), '390px');
+    ctrl.disable({ silent: true });
+    assert.equal(ctrl.isEnabled(), false);
+    assert.equal(styleMap.get('--app-vw'), '390px');
+    assert.equal(styleMap.get('--app-vh'), '844px');
+    assert.equal(exitFsCalls, 0, 'disable() must keep immersive fullscreen active');
+    assert.equal(globalThis.sessionStorage.getItem('made3d_was_fullscreen'), '1');
+
+    // Shell host CSS rules exist across all three CSS entrypoints
+    for (const cssFile of ['styles/base.css', 'pages/projects.css', 'pages/settings.css']) {
+      const css = readRoot(cssFile);
+      assert.match(css, /html\.is-shell-host/);
+      assert.match(css, /#m3d-shell-frame/);
+    }
+  } finally {
+    env.restore();
+  }
+});
+
+test('installed PWA display-mode: fullscreen avoids redundant DOM requestFullscreen, allows cutouts, and keeps viewport unclamped across shell and safeArea', async () => {
+  const { getVisibleViewportSize } = await import(`../made3d.module.js?pwafs=${Date.now()}`);
+
+  // 1) getVisibleViewportSize must NOT clamp to availH inside display-mode: fullscreen or shell host fullscreen
+  const env = installBrowserEnv({
+    innerWidth: 390,
+    innerHeight: 915,
+  });
+  env.windowObj.screen = { width: 390, height: 915, availWidth: 390, availHeight: 840 };
+  env.windowObj.visualViewport = { width: 390, height: 920, scale: 1 };
+  env.windowObj.matchMedia = (q) => ({
+    matches: q.includes('display-mode: fullscreen') || q.includes('pointer: coarse'),
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  });
+
+  try {
+    env.windowObj.innerHeight = 920;
+    const fsVis = getVisibleViewportSize(env.windowObj, env.documentObj);
+    assert.equal(fsVis.height, 915, 'display-mode: fullscreen must clamp excess to full screenH, never availH');
+
+    // Shell child whose parent has active fullscreenElement also keeps full screenH
+    env.windowObj.matchMedia = (q) => ({ matches: q.includes('pointer: coarse') });
+    env.windowObj.parent = {
+      __MADE3D_SHELL_HOST__: true,
+      document: { fullscreenElement: {} },
+    };
+    const childVis = getVisibleViewportSize(env.windowObj, env.documentObj);
+    assert.equal(childVis.height, 915, 'shell child must recognize parent fullscreenElement and keep screenH');
+  } finally {
+    env.restore();
+  }
+
+  // 2) isNativeDisplayFullscreen & requestImmersiveFullscreen respect notch cutout tolerance and skip redundant DOM requestFullscreen
+  const fsEnv = installBrowserEnv({
+    innerWidth: 390,
+    innerHeight: 875,
+  });
+  fsEnv.windowObj.screen = { width: 390, height: 915, availWidth: 390, availHeight: 840 };
+  let domFsCalls = 0;
+  fsEnv.documentObj.documentElement.requestFullscreen = async () => {
+    domFsCalls += 1;
+    fsEnv.documentObj.fullscreenElement = fsEnv.htmlEl;
+  };
+  fsEnv.windowObj.matchMedia = (q) => ({
+    matches: q.includes('display-mode: fullscreen') || q.includes('pointer: coarse'),
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  });
+
+  try {
+    const pwaMod = await import(`../editor/ui/pwa.js?nativefs=${Date.now()}`);
+    assert.equal(pwaMod.isNativeDisplayFullscreen(fsEnv.windowObj), true, 'Cutout height 875/915 (> availH) counts as native fullscreen');
+    const ok = await pwaMod.requestImmersiveFullscreen();
+    assert.equal(ok, true);
+    assert.equal(domFsCalls, 0, 'Must NOT call DOM requestFullscreen when native WebAPK display-mode: fullscreen is active');
+
+    // If a launcher still left >64px nav bar visible (e.g. 810 <= availH), fall back to DOM requestFullscreen
+    fsEnv.windowObj.innerHeight = 810;
+    fsEnv.windowObj.screen = { width: 390, height: 915, availWidth: 390, availHeight: 840 };
+    assert.equal(pwaMod.isNativeDisplayFullscreen(fsEnv.windowObj), false);
+    await pwaMod.requestImmersiveFullscreen();
+    assert.equal(domFsCalls, 1, 'Must still call DOM requestFullscreen if bottom bar shrinks height below tolerance');
+  } finally {
+    fsEnv.restore();
+  }
+
+  // 3) <head> boot scripts skip synchronous requestFullscreen under display-mode: fullscreen and pre-snap cached height
+  for (const page of ['index.html', 'studio.html', 'settings.html']) {
+    const html = readRoot(page);
+    const match = html.match(/<head>[\s\S]*?<script>([\s\S]*?)<\/script>/);
+    assert.ok(match, `Missing <head> boot script in ${page}`);
+    const scriptCode = match[1];
+
+    const props = {};
+    const fsCalls = [];
+    const ls = new Map([
+      ['made3d_pwa_fs_vp_v1', JSON.stringify({ portrait: { width: 390, height: 915 } })],
+    ]);
+    vm.runInNewContext(scriptCode, {
+      document: {
+        documentElement: {
+          dataset: {},
+          classList: createMockClassList(),
+          style: { setProperty: (k, v) => { props[k] = v; } },
+          requestFullscreen: async () => { fsCalls.push(true); },
+        },
+        addEventListener: () => {},
+      },
+      navigator: {
+        userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) Mobile Safari/537.36',
+        maxTouchPoints: 5,
+      },
+      window: {
+        innerWidth: 390,
+        innerHeight: 860,
+        screen: { width: 390, height: 915, availWidth: 390, availHeight: 840 },
+        location: { search: '' },
+        matchMedia: (q) => ({ matches: q.includes('display-mode: fullscreen') || q.includes('pointer: coarse') }),
+      },
+      localStorage: {
+        getItem: (k) => (ls.has(k) ? ls.get(k) : null),
+        setItem: (k, v) => ls.set(k, String(v)),
+        removeItem: (k) => ls.delete(k),
+      },
+      sessionStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    });
+
+    assert.equal(fsCalls.length, 0, `${page} must not call requestFullscreen when display-mode: fullscreen is active`);
+    assert.equal(props['--app-vh'], '915px', `${page} must snap mid-animation display-mode: fullscreen boot to cached 915px`);
+  }
+
+  // 4) safeArea persists made3d_pwa_fs_vp_v1, snaps intermediate fullscreen-enter frames, and avoids clipping cold standalone
+  const saEnv = installBrowserEnv({
+    innerWidth: 390,
+    innerHeight: 844,
+  });
+  const saProps = new Map();
+  saEnv.htmlEl.style = {
+    setProperty: (k, v) => saProps.set(k, v),
+    getPropertyValue: (k) => saProps.get(k) || '',
+    removeProperty: (k) => saProps.delete(k),
+  };
+  saEnv.windowObj.screen = { width: 390, height: 915, availWidth: 390, availHeight: 844 };
+  saEnv.windowObj.matchMedia = (q) => ({
+    matches: q.includes('display-mode: standalone') || q.includes('pointer: coarse'),
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  });
+  globalThis.localStorage.setItem(
+    'made3d_pwa_fs_vp_v1',
+    JSON.stringify({ portrait: { width: 390, height: 915 } })
+  );
+
+  try {
+    const safeMod = await import(`../editor/ui/safeArea.js?pwasnap=${Date.now()}`);
+    // Cold standalone launch before entering fullscreen must NOT clip 844px window to 915px
+    safeMod.syncSafeAreaInsets({ isPhoneOverride: true });
+    assert.equal(saProps.get('--app-vh'), '844px');
+
+    // Entering fullscreen with mid-animation intermediate height (860px) snaps immediately to locked 915px
+    saEnv.documentObj.fullscreenElement = saEnv.htmlEl;
+    saEnv.windowObj.innerHeight = 860;
+    safeMod.syncSafeAreaInsets({ isPhoneOverride: true });
+    assert.equal(saProps.get('--app-vh'), '915px');
+    const savedLocal = JSON.parse(globalThis.localStorage.getItem('made3d_pwa_fs_vp_v1') || '{}');
+    assert.equal(savedLocal.portrait?.height, 915, 'Mid-animation frame must preserve 915px in made3d_pwa_fs_vp_v1');
+  } finally {
+    saEnv.restore();
+  }
+});
+
+
 
 

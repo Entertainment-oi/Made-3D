@@ -58,12 +58,28 @@ export function getVisibleViewportSize(
   const screenH = sw > 0 && sh > 0 ? (isPortrait ? Math.max(sw, sh) : Math.min(sw, sh)) : 0;
   const availH = saw > 0 && sah > 0 ? (isPortrait ? Math.max(saw, sah) : Math.min(saw, sah)) : 0;
 
+  let hasFullscreen = Boolean(doc?.fullscreenElement);
+  if (!hasFullscreen) {
+    try {
+      if (win?.parent && win.parent !== win && win.parent.__MADE3D_SHELL_HOST__) {
+        hasFullscreen = Boolean(win.parent.document?.fullscreenElement);
+      }
+    } catch (_) {}
+  }
+  if (!hasFullscreen) {
+    try {
+      if (typeof win?.matchMedia === 'function' && win.matchMedia('(display-mode: fullscreen)')?.matches) {
+        hasFullscreen = true;
+      }
+    } catch (_) {}
+  }
+
   if (screenW >= 200 && screenH >= 200) {
     const looksPhoneScreen = Math.min(sw, sh) <= 600 || isMobilePhoneDevice({ window: win, navigator: win?.navigator });
     if (looksPhoneScreen) {
       if (width > screenW) width = screenW;
       if (height > screenH) {
-        height = !doc?.fullscreenElement && availH >= 200 && availH < screenH ? availH : screenH;
+        height = !hasFullscreen && availH >= 200 && availH < screenH ? availH : screenH;
       }
     }
   }

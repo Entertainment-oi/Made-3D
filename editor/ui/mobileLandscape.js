@@ -1,5 +1,6 @@
 import { isMobilePhoneDevice, getVisibleViewportSize } from '../../made3d.module.js';
 import { syncSafeAreaInsets } from './safeArea.js';
+import { requestImmersiveFullscreen } from './pwa.js';
 
 const STORAGE_KEY = 'made3d_mobile_landscape_90';
 
@@ -155,16 +156,7 @@ export function createMobileLandscapeController({
 
     if (fromUserClick) {
       try {
-        if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
-          try {
-            await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
-          } catch (_) {
-            await document.documentElement.requestFullscreen();
-          }
-        }
-        if (document.fullscreenElement && typeof sessionStorage !== 'undefined') {
-          sessionStorage.setItem('made3d_was_fullscreen', '1');
-        }
+        await requestImmersiveFullscreen();
       } catch (_) {}
       try {
         if (screen.orientation && typeof screen.orientation.lock === 'function') {
@@ -192,18 +184,8 @@ export function createMobileLandscapeController({
     mobileLandscapeEnabled = false;
     writeSavedPreference(false);
     try {
-      if (typeof sessionStorage !== 'undefined') {
-        sessionStorage.removeItem('made3d_was_fullscreen');
-      }
-    } catch (_) {}
-    try {
       if (screen.orientation && typeof screen.orientation.unlock === 'function') {
         screen.orientation.unlock();
-      }
-    } catch (_) {}
-    try {
-      if (document.fullscreenElement && typeof document.exitFullscreen === 'function') {
-        document.exitFullscreen().catch(() => {});
       }
     } catch (_) {}
     syncButtonAvailability();

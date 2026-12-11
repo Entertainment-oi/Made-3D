@@ -435,7 +435,7 @@ test('Sol y Sombras son totalmente independientes incluso sin luces o al apagar 
   }
 });
 
-test('Desactivar HDRI con applyEnvironmentPreset("none") no reactiva el modo neutro y mantiene oscuridad sin luces', async () => {
+test('Desactivar HDRI con applyEnvironmentPreset("none") vuelve al modo neutro inicial si no hay luces activas', async () => {
   const { viewport, lighting, sceneStore } = await import('../editor/store.js');
   const {
     applyEnvironmentPreset,
@@ -469,15 +469,35 @@ test('Desactivar HDRI con applyEnvironmentPreset("none") no reactiva el modo neu
     lighting.dirLight = dir;
     lighting.pointLight = pt;
     sceneStore.userObjects = [];
-    setNeutralLightingMode(false, { silent: true });
 
-    // Quitamos HDRI sin luces activas: neutralMode y renderer.neutralLighting deben seguir en false
+    // 1) Modo noche manual (sin HDRI activo): applyEnvironmentPreset('none') mantiene oscuridad
+    setNeutralLightingMode(false, { silent: true });
     applyEnvironmentPreset('none');
     assert.equal(hasAnyActiveSceneLight(), false);
+    assert.equal(lighting.neutralMode, false);
+    assert.equal(renderer.neutralLighting, false);
+
+    // 2) Flujo normal: inicia en modo neutro -> activa HDRI -> desactiva HDRI -> vuelve a modo neutro inicial
+    setNeutralLightingMode(true, { silent: true });
+    applyEnvironmentPreset('studio');
+    assert.ok(scene.environment, 'HDRI activado');
+    assert.equal(lighting.neutralMode, false);
+    assert.equal(renderer.neutralLighting, false);
+
+    applyEnvironmentPreset('none');
     assert.equal(scene.environment, null);
     assert.equal(scene.environmentPreset, 'none');
-    assert.equal(lighting.neutralMode, false, 'Desactivar HDRI no debe reactivar modo neutro');
-    assert.equal(renderer.neutralLighting, false, 'El renderer debe quedar con neutralLighting=false para mostrar oscuridad');
+    assert.equal(lighting.neutralMode, true, 'Desactivar HDRI sin luces debe volver al modo neutro inicial');
+    assert.equal(renderer.neutralLighting, true, 'El renderer debe volver a neutralLighting=true');
+
+    // 3) Si el usuario activó luces reales, desactivar HDRI mantiene neutralMode=false para usar sus luces
+    applyEnvironmentPreset('studio');
+    dir.intensity = 1.2;
+    setLightVisibility(dir, true);
+    assert.equal(hasAnyActiveSceneLight(), true);
+    applyEnvironmentPreset('none');
+    assert.equal(lighting.neutralMode, false, 'Con luces activas no debe activar modo neutro');
+    assert.equal(renderer.neutralLighting, false);
   } finally {
     viewport.scene = prevScene;
     viewport.renderer = prevRenderer;

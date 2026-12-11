@@ -222,6 +222,9 @@ export function setNeutralLightingMode(enabled, { silent = false } = {}) {
   if (dom.neutralLighting) {
     dom.neutralLighting.checked = next;
   }
+  if (dom.dirEnabled) {
+    dom.dirEnabled.checked = !next && isStageSunActive();
+  }
   if (!silent) {
     if (next) {
       setStatus('Luces desactivadas: vista neutra sin reflejos ni sombras.');

@@ -6,7 +6,7 @@ import {
 import { dom, setStatus } from '../dom.js';
 import { viewport, lighting } from '../store.js';
 import { syncRangeVisual } from '../ui/rangeControls.js';
-import { setNeutralLightingMode } from './lighting.js';
+import { setNeutralLightingMode, hasAnyActiveSceneLight } from './lighting.js';
 
 const _texturePresetCache = new Map();
 
@@ -28,10 +28,15 @@ export function applyEnvironmentPreset(preset = 'none', opts = {}) {
   const scene = viewport.scene;
   if (!scene) return null;
   const prev = scene.environment;
+  const prevPreset = scene.environmentPreset || 'none';
+  const hadEnv = Boolean(prev) || prevPreset !== 'none';
   if (preset === 'none' || !preset) {
     scene.environment = null;
     scene.environmentPreset = 'none';
     if (opts.intensity !== undefined) scene.environmentIntensity = opts.intensity;
+    if (!opts.preserveNeutral && hadEnv && !lighting.neutralMode && !hasAnyActiveSceneLight()) {
+      setNeutralLightingMode(true, { silent: true });
+    }
   } else {
     lighting.lastEnvPreset = preset;
     const tex = createProceduralEnvironment(preset, 128, 64);

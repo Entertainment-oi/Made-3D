@@ -188,6 +188,7 @@ export class OBJLoader {
       if (b.hasT) g.setAttribute('uv', Float32Array.from(b.uv), 2);
       g.setIndex(b.idx);
       if (!g.attributes.normal) g.computeNormals();
+      g.ensureOutwardWinding({ hadExplicitNormals: b.hasN && !b.missN });
       const mesh = new Mesh(g, materialFor(b.mat));
       mesh.name = b.name || 'obj' + n++;
       mesh.castShadow = true;

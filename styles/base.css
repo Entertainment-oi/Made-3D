@@ -461,6 +461,7 @@ html.is-mobile-landscape-90 .app-shell {
 .viewport-wrap.is-camera-view .sculpt-params-bar,
 .viewport-wrap.is-camera-view #paint-brush-bar,
 .viewport-wrap.is-camera-view #paint-params-bar,
+.viewport-wrap.is-camera-view #paint-top-left,
 .viewport-wrap.is-camera-view #paint-uv-card,
 .viewport-wrap.is-camera-view #rig-tool-bar,
 .viewport-wrap.is-camera-view #rig-weights-bar {

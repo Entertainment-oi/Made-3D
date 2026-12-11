@@ -1868,9 +1868,9 @@ export function initLayoutEditor() {
         return;
       }
 
-      // Direct widget drag / tap (#paint-uv-card, #ik-view-gizmo, #anim-top-left / #btn-anim-menu)
+      // Direct widget drag / tap (#paint-top-left, #paint-uv-card, #ik-view-gizmo, #anim-top-left / #btn-anim-menu)
       const widgetEl = e.target.closest(
-        '#paint-uv-card, #ik-view-gizmo, #anim-top-left'
+        '#paint-top-left, #paint-uv-card, #ik-view-gizmo, #anim-top-left'
       );
       if (widgetEl) {
         const barId = widgetEl.dataset.modeBarId || widgetEl.id;

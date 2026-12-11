@@ -47,6 +47,9 @@ export const sceneStore = {
   particleCounter: 0,
   shaderCounter: 0,
   shaders: [],
+  textureGroupCounter: 1,
+  textureGroups: [{ id: 'default', name: 'General' }],
+  paintTextures: [],
 };
 
 export const userNodeSet = new WeakSet();

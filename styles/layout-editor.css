@@ -1102,6 +1102,7 @@ html body :is(
   #sculpt-params-bar,
   #edit-sel-bar,
   #edit-tool-bar,
+  #paint-top-left,
   #paint-uv-card,
   #paint-brush-bar,
   #paint-params-bar,
@@ -1124,6 +1125,7 @@ html body :is(
   #sculpt-params-bar,
   #edit-sel-bar,
   #edit-tool-bar,
+  #paint-top-left,
   #paint-uv-card,
   #paint-brush-bar,
   #paint-params-bar,
@@ -1146,6 +1148,7 @@ html body :is(
   #sculpt-params-bar,
   #edit-sel-bar,
   #edit-tool-bar,
+  #paint-top-left,
   #paint-uv-card,
   #paint-brush-bar,
   #paint-params-bar,
@@ -1168,6 +1171,7 @@ html body :is(
   #sculpt-params-bar,
   #edit-sel-bar,
   #edit-tool-bar,
+  #paint-top-left,
   #paint-uv-card,
   #paint-brush-bar,
   #paint-params-bar,
@@ -1189,6 +1193,7 @@ html body :is(
   #sculpt-params-bar,
   #edit-sel-bar,
   #edit-tool-bar,
+  #paint-top-left,
   #paint-uv-card,
   #paint-brush-bar,
   #paint-params-bar,
@@ -1210,6 +1215,7 @@ html body :is(
   #sculpt-params-bar,
   #edit-sel-bar,
   #edit-tool-bar,
+  #paint-top-left,
   #paint-uv-card,
   #paint-brush-bar,
   #paint-params-bar,
@@ -1232,6 +1238,7 @@ html body :is(
   #sculpt-params-bar,
   #edit-sel-bar,
   #edit-tool-bar,
+  #paint-top-left,
   #paint-uv-card,
   #paint-brush-bar,
   #paint-params-bar,
@@ -1254,6 +1261,7 @@ html body :is(
   #sculpt-params-bar,
   #edit-sel-bar,
   #edit-tool-bar,
+  #paint-top-left,
   #paint-uv-card,
   #paint-brush-bar,
   #paint-params-bar,
@@ -1541,7 +1549,7 @@ html.is-layout-editor [data-mode-bar-id].is-le-drop-target {
   box-shadow: 0 0 0 2px var(--accent-soft);
 }
 
-html.is-layout-editor :is(#paint-uv-card, #ik-view-gizmo, #anim-top-left) {
+html.is-layout-editor :is(#paint-top-left, #paint-uv-card, #ik-view-gizmo, #anim-top-left) {
   border: 1.5px dashed var(--accent-border);
   cursor: grab;
   touch-action: none;

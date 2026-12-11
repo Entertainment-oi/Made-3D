@@ -128,6 +128,180 @@ export class Geometry extends EventEmitter {
     }
     return this.setAttribute('normal', n, 3);
   }
+  // Repara caras invertidas (por ejemplo, mallas exportadas con escala -1 sin invertir los índices).
+  ensureOutwardWinding({ hadExplicitNormals = false } = {}) {
+    const posAttr = this.attributes.position;
+    if (!posAttr) return false;
+    const p = posAttr.array;
+    const idxAttr = this.index;
+    const idx = idxAttr ? idxAttr.array : null;
+    const tris = idx ? (idx.length / 3) | 0 : (posAttr.count / 3) | 0;
+    if (tris < 1) return false;
+
+    const norAttr = this.attributes.normal;
+    const nArr = norAttr ? norAttr.array : null;
+
+    let flipWinding = false;
+    let flipNormals = false;
+
+    if (hadExplicitNormals && nArr) {
+      let dotSum = 0;
+      let areaSum = 0;
+      for (let t = 0; t < tris; t++) {
+        const t3 = t * 3;
+        const a = idx ? idx[t3] : t3;
+        const b = idx ? idx[t3 + 1] : t3 + 1;
+        const c = idx ? idx[t3 + 2] : t3 + 2;
+        const a3 = a * 3, b3 = b * 3, c3 = c * 3;
+        const e1x = p[b3] - p[a3], e1y = p[b3 + 1] - p[a3 + 1], e1z = p[b3 + 2] - p[a3 + 2];
+        const e2x = p[c3] - p[a3], e2y = p[c3 + 1] - p[a3 + 1], e2z = p[c3 + 2] - p[a3 + 2];
+        const cx = e1y * e2z - e1z * e2y;
+        const cy = e1z * e2x - e1x * e2z;
+        const cz = e1x * e2y - e1y * e2x;
+        const area = Math.hypot(cx, cy, cz);
+        if (area <= 1e-12) continue;
+        const nx = nArr[a3] + nArr[b3] + nArr[c3];
+        const ny = nArr[a3 + 1] + nArr[b3 + 1] + nArr[c3 + 1];
+        const nz = nArr[a3 + 2] + nArr[b3 + 2] + nArr[c3 + 2];
+        const nLen = Math.hypot(nx, ny, nz);
+        if (nLen <= 1e-12) continue;
+        dotSum += cx * nx + cy * ny + cz * nz;
+        areaSum += area * nLen;
+      }
+      if (areaSum > 1e-10 && dotSum < -0.45 * areaSum) {
+        flipWinding = true;
+      }
+    }
+
+    // Comprobación volumétrica para mallas cerradas (también cubre normales invertidas junto con el giro)
+    if (!flipWinding && tris <= 80000) {
+      const bb = this.getBoundingBox();
+      const cx0 = bb ? (bb.min.x + bb.max.x) * 0.5 : 0;
+      const cy0 = bb ? (bb.min.y + bb.max.y) * 0.5 : 0;
+      const cz0 = bb ? (bb.min.z + bb.max.z) * 0.5 : 0;
+      const dxB = bb ? (bb.max.x - bb.min.x) : 1;
+      const dyB = bb ? (bb.max.y - bb.min.y) : 1;
+      const dzB = bb ? (bb.max.z - bb.min.z) : 1;
+      const diag = Math.hypot(dxB, dyB, dzB) || 1;
+      const bboxVol = Math.max(1e-12, dxB * dyB * dzB);
+      const eps = Math.max(1e-6, diag * 1e-5);
+      const invEps = 1 / eps;
+
+      const vCount = posAttr.count;
+      const weldMap = new Map();
+      const weldOf = new Int32Array(vCount);
+      let nextW = 0;
+      for (let i = 0; i < vCount; i++) {
+        const o = i * 3;
+        const key = `${Math.round((p[o] - cx0) * invEps)},${Math.round((p[o + 1] - cy0) * invEps)},${Math.round((p[o + 2] - cz0) * invEps)}`;
+        let w = weldMap.get(key);
+        if (w === undefined) {
+          w = nextW++;
+          weldMap.set(key, w);
+        }
+        weldOf[i] = w;
+      }
+
+      const edgeCounts = new Map();
+      let signedVol6 = 0;
+      for (let t = 0; t < tris; t++) {
+        const t3 = t * 3;
+        const ia = idx ? idx[t3] : t3;
+        const ib = idx ? idx[t3 + 1] : t3 + 1;
+        const ic = idx ? idx[t3 + 2] : t3 + 2;
+        const a3 = ia * 3, b3 = ib * 3, c3 = ic * 3;
+        const ax = p[a3] - cx0, ay = p[a3 + 1] - cy0, az = p[a3 + 2] - cz0;
+        const bx = p[b3] - cx0, by = p[b3 + 1] - cy0, bz = p[b3 + 2] - cz0;
+        const cx = p[c3] - cx0, cy = p[c3 + 1] - cy0, cz = p[c3 + 2] - cz0;
+        signedVol6 += ax * (by * cz - bz * cy) + ay * (bz * cx - bx * cz) + az * (bx * cy - by * cx);
+
+        const wa = weldOf[ia], wb = weldOf[ib], wc = weldOf[ic];
+        const pairs = [[wa, wb], [wb, wc], [wc, wa]];
+        for (let k = 0; k < 3; k++) {
+          const u = pairs[k][0], v = pairs[k][1];
+          if (u === v) continue;
+          const lo = u < v ? u : v;
+          const hi = u < v ? v : u;
+          const ek = `${lo},${hi}`;
+          edgeCounts.set(ek, (edgeCounts.get(ek) || 0) + 1);
+        }
+      }
+
+      let boundaryEdges = 0;
+      for (const cnt of edgeCounts.values()) {
+        if (cnt === 1) boundaryEdges++;
+      }
+      const isClosed = edgeCounts.size > 0 && boundaryEdges <= Math.max(0, Math.floor(edgeCounts.size * 0.02));
+      if (isClosed && signedVol6 < -1e-6 * bboxVol) {
+        flipWinding = true;
+        if (nArr) {
+          let postFlipDot = 0;
+          let postFlipArea = 0;
+          for (let t = 0; t < tris; t++) {
+            const t3 = t * 3;
+            const a = idx ? idx[t3] : t3;
+            const b = idx ? idx[t3 + 2] : t3 + 2;
+            const c = idx ? idx[t3 + 1] : t3 + 1;
+            const a3 = a * 3, b3 = b * 3, c3 = c * 3;
+            const e1x = p[b3] - p[a3], e1y = p[b3 + 1] - p[a3 + 1], e1z = p[b3 + 2] - p[a3 + 2];
+            const e2x = p[c3] - p[a3], e2y = p[c3 + 1] - p[a3 + 1], e2z = p[c3 + 2] - p[a3 + 2];
+            const cx = e1y * e2z - e1z * e2y;
+            const cy = e1z * e2x - e1x * e2z;
+            const cz = e1x * e2y - e1y * e2x;
+            const area = Math.hypot(cx, cy, cz);
+            if (area <= 1e-12) continue;
+            const nx = nArr[a3] + nArr[b3] + nArr[c3];
+            const ny = nArr[a3 + 1] + nArr[b3 + 1] + nArr[c3 + 1];
+            const nz = nArr[a3 + 2] + nArr[b3 + 2] + nArr[c3 + 2];
+            const nLen = Math.hypot(nx, ny, nz);
+            if (nLen <= 1e-12) continue;
+            postFlipDot += cx * nx + cy * ny + cz * nz;
+            postFlipArea += area * nLen;
+          }
+          if (postFlipArea > 1e-10 && postFlipDot < -0.45 * postFlipArea) {
+            flipNormals = true;
+          }
+        }
+      }
+    }
+
+    if (!flipWinding) return false;
+
+    if (idx) {
+      for (let t = 0; t < tris; t++) {
+        const t3 = t * 3;
+        const tmp = idx[t3 + 1];
+        idx[t3 + 1] = idx[t3 + 2];
+        idx[t3 + 2] = tmp;
+      }
+      idxAttr.needsUpdate = true;
+    } else {
+      for (const key in this.attributes) {
+        const attr = this.attributes[key];
+        const arr = attr?.array;
+        const size = attr?.itemSize || 0;
+        if (!arr || !size) continue;
+        for (let t = 0; t < tris; t++) {
+          const bOff = (t * 3 + 1) * size;
+          const cOff = (t * 3 + 2) * size;
+          for (let k = 0; k < size; k++) {
+            const tmp = arr[bOff + k];
+            arr[bOff + k] = arr[cOff + k];
+            arr[cOff + k] = tmp;
+          }
+        }
+        attr.needsUpdate = true;
+      }
+    }
+
+    if (flipNormals && nArr) {
+      for (let i = 0; i < nArr.length; i++) nArr[i] = -nArr[i];
+      norAttr.needsUpdate = true;
+    } else if (!hadExplicitNormals) {
+      this.computeNormals();
+    }
+    return true;
+  }
   // Copia independiente (atributos e índices propios).
   clone() {
     const g = new Geometry();

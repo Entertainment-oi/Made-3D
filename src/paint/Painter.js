@@ -24,13 +24,16 @@ import {
 } from './colorUtils.js';
 import {
   _triCache,
+  getMeshPrimaryMaterial,
   hasOverlappingOrMissingUVs,
   unwrapBoxAtlas,
   unwrapSmartAtlas,
   getPaintTriData,
   readTextureRgbaBytes,
+  packSharedFolderUvAtlas,
+  syncNewMeshesIntoSharedAtlas,
 } from './uvAtlas.js';
-import { renderUvPreviewImpl, exportUvTextureBlobImpl } from './uvPreview.js';
+import { renderUvPreviewImpl, exportUvTextureBlobImpl, exportTextureBlobImpl } from './uvPreview.js';
 import {
   fillSplatterDrops,
   applyBucketFillImpl,
@@ -65,6 +68,8 @@ export {
   hasOverlappingOrMissingUVs,
   unwrapBoxAtlas,
   unwrapSmartAtlas,
+  packSharedFolderUvAtlas,
+  syncNewMeshesIntoSharedAtlas,
 };
 
 const _invMat = new Mat4();
@@ -210,76 +215,124 @@ export class Painter {
 
   static ensureUniqueResources(mesh, scene = null) {
     if (!mesh || !mesh.geometry) return mesh;
+    const primaryMat = getMeshPrimaryMaterial(mesh);
     if (scene && typeof scene.traverse === 'function') {
       let geoShared = false;
       let matShared = false;
       scene.traverse((n) => {
         if (n === mesh) return;
         if (n.geometry === mesh.geometry) geoShared = true;
-        if (mesh.material && n.material === mesh.material) matShared = true;
+        if (primaryMat) {
+          if (Array.isArray(n.material)) {
+            if (n.material.includes(primaryMat)) matShared = true;
+          } else if (n.material === primaryMat) {
+            matShared = true;
+          }
+        }
       });
       if (geoShared) {
         const cloned = mesh.geometry.clone();
         if (typeof mesh.setGeometry === 'function') mesh.setGeometry(cloned);
         else mesh.geometry = cloned;
       }
-      if (matShared && mesh.material && typeof mesh.material.clone === 'function') {
-        mesh.material = mesh.material.clone();
+      if (matShared && primaryMat && typeof primaryMat.clone === 'function') {
+        mesh.material = primaryMat.clone();
+      } else if (Array.isArray(mesh.material) && primaryMat && typeof primaryMat.clone === 'function') {
+        mesh.material = primaryMat.clone();
       }
+    } else if (Array.isArray(mesh.material) && primaryMat && typeof primaryMat.clone === 'function') {
+      mesh.material = primaryMat.clone();
     }
     return mesh;
   }
 
   static ensurePaintTexture(mesh, opts = {}) {
-    if (!Painter.isPaintable(mesh) || !mesh.material) return null;
+    const primaryMat = getMeshPrimaryMaterial(mesh);
+    if (!Painter.isPaintable(mesh) || !primaryMat) return null;
     Painter.ensureUniqueResources(mesh, opts.scene || null);
-    const mat = mesh.material;
+    const mat = getMeshPrimaryMaterial(mesh);
     const clampDim = (val, fallback) => Math.max(64, Math.min(4096, Math.round(Number(val) || fallback)));
     const fallbackRes = clampDim(opts.resolution, 1024);
     const desiredW = clampDim(opts.width, fallbackRes);
     const desiredH = clampDim(opts.height, fallbackRes);
-    const backgroundMode = opts.backgroundMode === 'uv-only' ? 'uv-only' : 'solid';
+    const backgroundMode = opts.backgroundMode === 'transparent'
+      ? 'transparent'
+      : (opts.backgroundMode === 'uv-only' ? 'uv-only' : 'solid');
+    const forceCreate = Boolean(opts.forceCreate);
 
-    if (mat.map && mat.map.userData?.isPaintTexture && Array.isArray(mat.map.mipmaps) && mat.map.mipmaps[0]?.data) {
+    if (
+      !forceCreate &&
+      mat.map &&
+      mat.map.userData?.isPaintTexture &&
+      Array.isArray(mat.map.mipmaps) &&
+      mat.map.mipmaps[0]?.data
+    ) {
       return mat.map;
     }
 
-    const baseColor = mat.color ? { r: mat.color.r, g: mat.color.g, b: mat.color.b } : { r: 1, g: 1, b: 1 };
-    const existingBytes = mat.map ? readTextureRgbaBytes(mat.map) : null;
+    const baseColor = opts.baseColor
+      ? (() => {
+          const [r, g, b] = parseHexColor(opts.baseColor);
+          return { r: r / 255, g: g / 255, b: b / 255 };
+        })()
+      : (mat.color ? { r: mat.color.r, g: mat.color.g, b: mat.color.b } : { r: 1, g: 1, b: 1 });
+    const baseColorHex = rgbToHex(baseColor.r * 255, baseColor.g * 255, baseColor.b * 255);
 
-    if (existingBytes) {
+    if (mat.map && !forceCreate) {
+      const existingBytes = readTextureRgbaBytes(mat.map);
+      if (!existingBytes) {
+        // No sobrescribir silenciosamente mapas externos no legibles o comprimidos
+        return null;
+      }
       const { width: w, height: h, data } = existingBytes;
-      const prevBgMode = mat.map.userData?.backgroundMode === 'uv-only' ? 'uv-only' : 'solid';
-      const prevExternal = mat.map.userData?.isPaintTexture
-        ? Boolean(mat.map.userData?.hadExternalMap)
+      const oldMap = mat.map;
+      const prevBgMode = oldMap.userData?.backgroundMode || 'solid';
+      const prevExternal = oldMap.userData?.isPaintTexture
+        ? Boolean(oldMap.userData?.hadExternalMap)
         : true;
-      if (baseColor.r < 0.996 || baseColor.g < 0.996 || baseColor.b < 0.996) {
+      if (mat.color && (mat.color.r < 0.996 || mat.color.g < 0.996 || mat.color.b < 0.996)) {
         for (let i = 0; i < data.length; i += 4) {
-          data[i] = Math.round(data[i] * baseColor.r);
-          data[i + 1] = Math.round(data[i + 1] * baseColor.g);
-          data[i + 2] = Math.round(data[i + 2] * baseColor.b);
+          data[i] = Math.round(data[i] * mat.color.r);
+          data[i + 1] = Math.round(data[i + 1] * mat.color.g);
+          data[i + 2] = Math.round(data[i + 2] * mat.color.b);
         }
-        if (mat.color && typeof mat.color.setHex === 'function') mat.color.setHex(0xffffff);
+        if (typeof mat.color.setHex === 'function') mat.color.setHex(0xffffff);
+      }
+      let anyTrans = Boolean(mat.transparent || prevBgMode !== 'solid');
+      if (!anyTrans) {
+        for (let i = 3; i < data.length; i += 4) {
+          if (data[i] < 252) { anyTrans = true; break; }
+        }
       }
       const tex = new Texture(null, {
         mipmaps: [{ data, width: w, height: h }],
         width: w,
         height: h,
-        wrapS: mat.map.wrapS || 'clamp',
-        wrapT: mat.map.wrapT || 'clamp',
+        wrapS: oldMap.wrapS || 'clamp',
+        wrapT: oldMap.wrapT || 'clamp',
+        texCoord: oldMap.texCoord ?? 0,
+        repeat: oldMap.repeat ? { x: oldMap.repeat.x, y: oldMap.repeat.y } : undefined,
+        offset: oldMap.offset ? { x: oldMap.offset.x, y: oldMap.offset.y } : undefined,
+        center: oldMap.center ? { x: oldMap.center.x, y: oldMap.center.y } : undefined,
+        rotation: oldMap.rotation ?? 0,
         minFilter: 'linear-mipmap',
         magFilter: 'linear',
         flipY: false,
         colorSpace: 'srgb',
         userData: {
+          ...(oldMap.userData || {}),
           isPaintTexture: true,
           basePixels: new Uint8Array(data),
           hadExternalMap: prevExternal,
           backgroundMode: prevBgMode,
+          customName: opts.name || oldMap.userData?.customName || oldMap.name || '',
+          paintGroupId: opts.groupId || oldMap.userData?.paintGroupId || 'default',
         },
       });
+      if (oldMap.name) tex.name = oldMap.name;
       tex.needsUpdate = true;
       mat.map = tex;
+      if (anyTrans) mat.transparent = true;
       if (typeof mat.invalidate === 'function') mat.invalidate();
       return tex;
     }
@@ -294,7 +347,9 @@ export class Painter {
     const bg = Math.max(0, Math.min(255, Math.round(baseColor.g * 255)));
     const bb = Math.max(0, Math.min(255, Math.round(baseColor.b * 255)));
 
-    if (backgroundMode === 'uv-only') {
+    if (backgroundMode === 'transparent') {
+      // Lienzo 100% transparente (RGBA = 0)
+    } else if (backgroundMode === 'uv-only') {
       const td = getPaintTriData(mesh, desiredW, desiredH, true);
       const owner = td?.pixelTriOwner || null;
       const gutter = td?.gutterSource || null;
@@ -345,10 +400,17 @@ export class Painter {
         basePixels: new Uint8Array(data),
         hadExternalMap: false,
         backgroundMode,
+        baseColorHex,
+        customName: opts.name || '',
+        paintGroupId: opts.groupId || 'default',
       },
     });
+    if (opts.name) tex.name = opts.name;
     tex.needsUpdate = true;
     mat.map = tex;
+    if (backgroundMode !== 'solid') {
+      mat.transparent = true;
+    }
     if (typeof mat.invalidate === 'function') mat.invalidate();
     return tex;
   }
@@ -505,6 +567,18 @@ export class Painter {
     return exportUvTextureBlobImpl(mesh, opts);
   }
 
+  static async exportTextureBlob(tex, opts = {}) {
+    return exportTextureBlobImpl(tex, opts);
+  }
+
+  static packSharedFolderUvAtlas(meshes, opts = {}) {
+    return packSharedFolderUvAtlas(meshes, opts);
+  }
+
+  static syncNewMeshesIntoSharedAtlas(sharedTex, allFolderMeshes, opts = {}) {
+    return syncNewMeshesIntoSharedAtlas(sharedTex, allFolderMeshes, opts);
+  }
+
   _nextTriStamp(tris) {
     if (!this._triStamp || this._triStamp.length < tris) {
       this._triStamp = new Uint32Array(tris);
@@ -582,7 +656,8 @@ export class Painter {
     }
     if (tmax < tmin || tmax < 0) return null;
 
-    const side = mesh.material ? mesh.material.side : 'front';
+    const mat = getMeshPrimaryMaterial(mesh);
+    const side = mat ? mat.side : 'front';
     let cull = side === 'double' ? 0 : side === 'back' ? 2 : 1;
     if (cull !== 0) {
       const det3 = we[0] * (we[5] * we[10] - we[9] * we[6]) - we[4] * (we[1] * we[10] - we[9] * we[2]) + we[8] * (we[1] * we[6] - we[5] * we[2]);
@@ -756,20 +831,41 @@ export class Painter {
       mesh.updateWorldMatrix(true, false);
       _invMat.copyInverse(mesh.matrixWorld);
       const localPt = hit.point.clone().applyMatrix4(_invMat);
-      const me = mesh.matrixWorld.elements;
-      const n0 = hit.normal || { x: 0, y: 1, z: 0 };
-      const localNormal = new Vec3(
-        me[0] * n0.x + me[1] * n0.y + me[2] * n0.z,
-        me[4] * n0.x + me[5] * n0.y + me[6] * n0.z,
-        me[8] * n0.x + me[9] * n0.y + me[10] * n0.z
-      ).normalize();
+      let localNormal = null;
+      if (hit.face?.normal && typeof hit.face.normal.clone === 'function') {
+        localNormal = hit.face.normal.clone().normalize();
+      } else {
+        const ie = _invMat.elements;
+        const n0 = hit.normal || { x: 0, y: 1, z: 0 };
+        localNormal = new Vec3(
+          ie[0] * n0.x + ie[1] * n0.y + ie[2] * n0.z,
+          ie[4] * n0.x + ie[5] * n0.y + ie[6] * n0.z,
+          ie[8] * n0.x + ie[9] * n0.y + ie[10] * n0.z
+        ).normalize();
+      }
+      let uv = hit.uv ? hit.uv.clone() : null;
+      const mat = getMeshPrimaryMaterial(mesh);
+      const tex = mat?.map || null;
+      if (uv && tex && typeof tex.getUvMatrix === 'function') {
+        const rx = tex.repeat?.x ?? 1;
+        const ry = tex.repeat?.y ?? 1;
+        const ox = tex.offset?.x ?? 0;
+        const oy = tex.offset?.y ?? 0;
+        const rot = tex.rotation || 0;
+        if (Math.abs(rx - 1) > 1e-5 || Math.abs(ry - 1) > 1e-5 || Math.abs(ox) > 1e-5 || Math.abs(oy) > 1e-5 || Math.abs(rot) > 1e-5) {
+          const m = tex.getUvMatrix();
+          const u0 = uv.x, v0 = uv.y;
+          uv.x = m[0] * u0 + m[3] * v0 + m[6];
+          uv.y = m[1] * u0 + m[4] * v0 + m[7];
+        }
+      }
       return {
         mesh,
         point: hit.point.clone(),
         normal: hit.normal ? hit.normal.clone() : new Vec3(0, 1, 0),
         localPoint: localPt,
         localNormal,
-        uv: hit.uv ? hit.uv.clone() : null,
+        uv,
         face: hit.face || null,
         faceIndex: hit.faceIndex ?? -1,
         distance: hit.distance,
@@ -872,6 +968,7 @@ export class Painter {
 
   _sampleColorAtHit(mesh, hit, scene = null) {
     const mode = this.paintMode === 'vertex' ? 'vertex' : 'texture';
+    const mat = getMeshPrimaryMaterial(mesh);
     if (mode === 'vertex') {
       const colAttr = mesh.geometry?.attributes?.color;
       if (colAttr && hit.face) {
@@ -880,13 +977,13 @@ export class Painter {
         const arr = colAttr.array;
         return rgbToHex(arr[ia] * 255, arr[ia + 1] * 255, arr[ia + 2] * 255);
       }
-      if (mesh.material?.color) {
-        return rgbToHex(mesh.material.color.r * 255, mesh.material.color.g * 255, mesh.material.color.b * 255);
+      if (mat?.color) {
+        return rgbToHex(mat.color.r * 255, mat.color.g * 255, mat.color.b * 255);
       }
       return this.color;
     }
 
-    if (mesh.material?.map) {
+    if (mat?.map) {
       const tex = Painter.ensurePaintTexture(mesh, { resolution: this.resolution, scene });
       if (tex && tex.mipmaps?.[0]?.data && hit.uv) {
         const mip = tex.mipmaps[0];
@@ -900,8 +997,8 @@ export class Painter {
         }
       }
     }
-    if (mesh.material?.color) {
-      return rgbToHex(mesh.material.color.r * 255, mesh.material.color.g * 255, mesh.material.color.b * 255);
+    if (mat?.color) {
+      return rgbToHex(mat.color.r * 255, mat.color.g * 255, mat.color.b * 255);
     }
     return this.color;
   }
@@ -1487,7 +1584,7 @@ export class Painter {
     const data = mip.data;
     const before = new Uint8Array(data);
     const total = (data.length / 4) | 0;
-    const uvOnly = tex.userData?.backgroundMode === 'uv-only';
+    const uvOnly = tex.userData?.backgroundMode === 'uv-only' || tex.userData?.backgroundMode === 'transparent';
     const td = uvOnly ? getPaintTriData(mesh, mip.width, mip.height, true) : null;
     const owner = td?.pixelTriOwner || null;
     const gutter = td?.gutterSource || null;
@@ -1551,7 +1648,8 @@ export class Painter {
       };
     }
 
-    const tex = mesh.material?.map;
+    const mat = getMeshPrimaryMaterial(mesh);
+    const tex = mat?.map;
     if (!tex || !tex.userData?.isPaintTexture || !tex.mipmaps?.[0]?.data) {
       Painter.ensurePaintTexture(mesh, { resolution: this.resolution, scene });
       return null;

@@ -188,6 +188,16 @@ export const MODE_LAYOUT_BAR_META = Object.freeze({
       'btn-edit-more',
     ]),
   },
+  'paint-top-left': {
+    workspace: 'pintar',
+    label: 'Menú de texturas',
+    defaultAnchor: 'top-left',
+    defaultOrient: 'horizontal',
+    supportsOrient: false,
+    isWidget: true,
+    hideable: true,
+    defaultItems: Object.freeze([]),
+  },
   'paint-uv-card': {
     workspace: 'pintar',
     label: 'Vista previa UV',

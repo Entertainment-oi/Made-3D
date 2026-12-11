@@ -652,13 +652,15 @@ test('CSS compacts topbar and [data-layout-id] topbar buttons on vertical mobile
   assert.match(layoutCss, /@media\s*\(max-width:\s*390px\)[\s\S]*html:not\(\.is-mobile-landscape-90\)\s+#topbar-right\s+\.top-icon-btn\[data-layout-id\]:not\(\[data-le-label="show"\]\)[\s\S]*width:\s*calc\(21px/);
 });
 
-test('multi-mode layout defaults cover all workspaces, 13 bars/widgets, and all mode items with zero initial customizations', () => {
+test('multi-mode layout defaults cover all workspaces, 14 bars/widgets, and all mode items with zero initial customizations', () => {
   const cfg = createDefaultLayoutConfig('horizontal');
   assert.equal(APP_WORKSPACES.length, 6);
-  assert.equal(ALL_MODE_BAR_IDS.length, 13);
+  assert.equal(ALL_MODE_BAR_IDS.length, 14);
   assert.ok(ALL_MODE_ITEM_IDS.length >= 50);
   assert.equal(countLayoutCustomizations(cfg), 0);
   assert.equal(countModeCustomizations(cfg), 0);
+  assert.equal(MODE_LAYOUT_BAR_META['paint-top-left']?.workspace, 'pintar');
+  assert.equal(MODE_LAYOUT_BAR_META['paint-top-left']?.hideable, true);
 
   for (const barId of ALL_MODE_BAR_IDS) {
     assert.ok(cfg.modeBars[barId], `missing modeBar ${barId}`);
@@ -700,7 +702,9 @@ test('updateModeBarConfig enforces allowedAnchors, hideable guard, bounds clampi
   cfg = updateModeBarConfig(cfg, 'sculpt-brush-bar', { anchor: 'right' });
   assert.equal(cfg.modeBars['sculpt-brush-bar'].orientation, 'vertical');
 
-  // Hideable widgets (paint-uv-card, ik-view-gizmo, anim-top-left) can be hidden
+  // Hideable widgets (paint-top-left, paint-uv-card, ik-view-gizmo, anim-top-left) can be hidden
+  cfg = updateModeBarConfig(cfg, 'paint-top-left', { hidden: true });
+  assert.equal(cfg.modeBars['paint-top-left'].hidden, true);
   cfg = updateModeBarConfig(cfg, 'paint-uv-card', { hidden: true });
   assert.equal(cfg.modeBars['paint-uv-card'].hidden, true);
 

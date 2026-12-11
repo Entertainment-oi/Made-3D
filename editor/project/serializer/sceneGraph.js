@@ -424,6 +424,10 @@ export function serializeStudioScene({
         : null,
     },
     textures,
+    textureGroups: Array.isArray(sceneStore.textureGroups)
+      ? sceneStore.textureGroups.map((g) => ({ id: String(g.id), name: String(g.name || 'Grupo') }))
+      : [{ id: 'default', name: 'General' }],
+    textureGroupCounter: sceneStore.textureGroupCounter || 1,
     materials,
     shaderLibrary: exportShaderLibraryData(),
     nodes,
@@ -724,13 +728,23 @@ export async function restoreProjectSceneData(sceneData, {
     mixer: sceneStore.mixer,
   });
 
-  // Contadores
+  // Contadores y grupos de texturas
   if (sceneData.counters) {
     sceneStore.objectCounter = sceneData.counters.objectCounter || sceneStore.userObjects.length;
     sceneStore.folderCounter = sceneData.counters.folderCounter || 0;
     sceneStore.cameraCounter = sceneData.counters.cameraCounter || 0;
     sceneStore.lightCounter = sceneData.counters.lightCounter || 0;
     sceneStore.particleCounter = sceneData.counters.particleCounter || 0;
+  }
+  if (Array.isArray(sceneData.textureGroups) && sceneData.textureGroups.length) {
+    const cleanGroups = sceneData.textureGroups
+      .filter((g) => g && g.id)
+      .map((g) => ({ id: String(g.id), name: String(g.name || 'Grupo') }));
+    if (!cleanGroups.some((g) => g.id === 'default')) {
+      cleanGroups.unshift({ id: 'default', name: 'General' });
+    }
+    sceneStore.textureGroups = cleanGroups;
+    sceneStore.textureGroupCounter = Math.max(cleanGroups.length, Number(sceneData.textureGroupCounter) || cleanGroups.length);
   }
 
   // Entorno

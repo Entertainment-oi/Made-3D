@@ -387,6 +387,7 @@ function buildCustomMeshGeometry(props) {
   } else {
     geo.computeNormals();
   }
+  geo.ensureOutwardWinding({ hadExplicitNormals: Boolean(Array.isArray(rawNormals) && rawNormals.length > 0 && geo.attributes.normal) });
   return geo;
 }
 
@@ -722,6 +723,7 @@ function buildPMeshParts(pmesh, meshRenderer, materialsById, defaultMaterial) {
       geo.setAttribute('skinWeight', new Float32Array(skinWt), 4);
     }
     geo.setIndex(indices);
+    geo.ensureOutwardWinding({ hadExplicitNormals: true });
 
     const matId = matIds[matSlot] ?? matIds[0];
     const material = (matId && materialsById.get(matId)) || defaultMaterial;

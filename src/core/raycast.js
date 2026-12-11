@@ -118,10 +118,12 @@ export function intersectGeometry(raycaster, intersects, geo, worldMatrix, objec
   const rox = r.origin.x, roy = r.origin.y, roz = r.origin.z;
   const rdx = r.direction.x, rdy = r.direction.y, rdz = r.direction.z;
 
-  const mat = object.material;
+  const mat = Array.isArray(object.material) ? (object.material.find(Boolean) || null) : object.material;
   const side = mat ? mat.side : 'front';
   let cull = side === 'double' ? 'double' : side === 'back' ? 'back' : 'front';
-  const uvAttr = geo.attributes.uv;
+  const uvAttr = (mat?.map?.texCoord === 1 && geo.attributes.uv1)
+    ? geo.attributes.uv1
+    : geo.attributes.uv;
   const we = worldMatrix.elements;
   const near = raycaster.near, far = raycaster.far;
 
@@ -207,6 +209,46 @@ export function intersectGeometry(raycaster, intersects, geo, worldMatrix, objec
   }
 
   // Ruta con vértices ya deformados en espacio mundial (SkinnedMesh).
+  let skinCull = cull;
+  if (skinCull !== 'double' && object?.isSkinnedMesh && object.skeleton?.bones?.length) {
+    const skel = object.skeleton;
+    const bm = skel.boneMatrices;
+    let bi = Number.isInteger(geo._domBoneIdx) ? geo._domBoneIdx : 0;
+    if (!Number.isInteger(geo._domBoneIdx)) {
+      const si = geo.attributes?.skinIndex?.array;
+      const sw = geo.attributes?.skinWeight?.array;
+      let bestW = -1;
+      if (si && sw && si.length >= 4 && sw.length >= 4) {
+        const vCount = Math.min((si.length / 4) | 0, (sw.length / 4) | 0);
+        const step = Math.max(1, Math.floor(vCount / 32));
+        for (let i = 0; i < vCount; i += step) {
+          const o = i * 4;
+          for (let j = 0; j < 4; j++) {
+            if (sw[o + j] > bestW) {
+              bestW = sw[o + j];
+              bi = Math.max(0, Math.round(si[o + j]) | 0);
+            }
+          }
+        }
+      }
+      geo._domBoneIdx = bi;
+    }
+    const safeBi = Math.min(skel.bones.length - 1, Math.max(0, bi));
+    const be = object.bindMatrix?.elements;
+    const bindDet = be
+      ? (be[0] * (be[5] * be[10] - be[9] * be[6]) - be[4] * (be[1] * be[10] - be[9] * be[2]) + be[8] * (be[1] * be[6] - be[5] * be[2]))
+      : 1;
+    let bDet = 1;
+    if (bm && bm.length >= (safeBi + 1) * 16) {
+      const o = safeBi * 16;
+      bDet = bm[o] * (bm[o + 5] * bm[o + 10] - bm[o + 9] * bm[o + 6])
+        - bm[o + 4] * (bm[o + 1] * bm[o + 10] - bm[o + 9] * bm[o + 2])
+        + bm[o + 8] * (bm[o + 1] * bm[o + 6] - bm[o + 5] * bm[o + 2]);
+    }
+    if ((bDet < 0 ? -1 : 1) * (bindDet < 0 ? -1 : 1) < 0) {
+      skinCull = skinCull === 'front' ? 'back' : 'front';
+    }
+  }
   for (let t = 0; t < tris; t++) {
     const t3 = t * 3;
     const ia = idx ? idx[t3] : t3, ib = idx ? idx[t3 + 1] : t3 + 1, ic = idx ? idx[t3 + 2] : t3 + 2;
@@ -215,7 +257,7 @@ export function intersectGeometry(raycaster, intersects, geo, worldMatrix, objec
     const bx = worldPositions[b3], by = worldPositions[b3 + 1], bz = worldPositions[b3 + 2];
     const cx = worldPositions[c3], cy = worldPositions[c3 + 1], cz = worldPositions[c3 + 2];
 
-    const hit = rayTriangle(rox, roy, roz, rdx, rdy, rdz, ax, ay, az, bx, by, bz, cx, cy, cz, cull);
+    const hit = rayTriangle(rox, roy, roz, rdx, rdy, rdz, ax, ay, az, bx, by, bz, cx, cy, cz, skinCull);
     if (!hit) continue;
 
     const u = hit.u, v = hit.v, w = 1 - u - v;

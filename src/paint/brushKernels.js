@@ -208,10 +208,16 @@ export function applyBucketFillImpl(painter, hit) {
     if (dr * dr + dg * dg + db * db > tolSq) continue;
 
     painter._touchTexel(st, cur);
-    data[co] = Math.round(cr + (tr - cr) * alpha);
-    data[co + 1] = Math.round(cg + (tg - cg) * alpha);
-    data[co + 2] = Math.round(cb + (tb - cb) * alpha);
-    data[co + 3] = 255;
+    const sa = data[co + 3] / 255;
+    const outA = alpha + sa * (1 - alpha);
+    if (outA > 1e-5) {
+      const wSrc = (sa * (1 - alpha)) / outA;
+      const wDst = alpha / outA;
+      data[co] = Math.min(255, Math.round(cr * wSrc + tr * wDst));
+      data[co + 1] = Math.min(255, Math.round(cg * wSrc + tg * wDst));
+      data[co + 2] = Math.min(255, Math.round(cb * wSrc + tb * wDst));
+    }
+    data[co + 3] = Math.min(255, Math.round(outA * 255));
 
     const x = cur % w;
     const y = (cur - x) / w;
@@ -420,12 +426,11 @@ export function applyTextureSegmentsImpl(painter, st, segs, segCount, localR, r2
     const minU = triUvData[uo + 7], maxU = triUvData[uo + 8];
     const minV = triUvData[uo + 9], maxV = triUvData[uo + 10];
 
-    let x0 = Math.max(0, Math.floor(minU * w) - 1);
-    let x1 = Math.min(w - 1, Math.ceil(maxU * w) + 1);
-    let y0 = Math.max(0, Math.floor(minV * h) - 1);
-    let y1 = Math.min(h - 1, Math.ceil(maxV * h) + 1);
+    let cMinU = minU, cMaxU = maxU, cMinV = minV, cMaxV = maxV;
+    const rawW = Math.max(0, Math.ceil(maxU * w) - Math.floor(minU * w) + 2);
+    const rawH = Math.max(0, Math.ceil(maxV * h) - Math.floor(minV * h) + 2);
 
-    if ((x1 - x0 + 1) * (y1 - y0 + 1) > 196) {
+    if (rawW * rawH > 196) {
       const e1x = bx - ax, e1y = by - ay, e1z = bz - az;
       const e2x = cx - ax, e2y = cy - ay, e2z = cz - az;
       const E11 = e1x * e1x + e1y * e1y + e1z * e1z;
@@ -450,149 +455,185 @@ export function applyTextureSegmentsImpl(painter, st, segs, segCount, localR, r2
 
         const padU = Math.hypot(gradUx, gradUy, gradUz) * localR + 3 * invW;
         const padV = Math.hypot(gradVx, gradVy, gradVz) * localR + 3 * invH;
-        let cMinU = Infinity, cMaxU = -Infinity, cMinV = Infinity, cMaxV = -Infinity;
+        let gMinU = Infinity, gMaxU = -Infinity, gMinV = Infinity, gMaxV = -Infinity;
         for (let ni = 0; ni < nearCount; ni++) {
           const seg = segs[nearSegIdx[ni]];
           let dxP = seg.ax - ax, dyP = seg.ay - ay, dzP = seg.az - az;
           let uP = ua + dxP * gradUx + dyP * gradUy + dzP * gradUz;
           let vP = va + dxP * gradVx + dyP * gradVy + dzP * gradVz;
-          if (uP < cMinU) cMinU = uP; if (uP > cMaxU) cMaxU = uP;
-          if (vP < cMinV) cMinV = vP; if (vP > cMaxV) cMaxV = vP;
+          if (uP < gMinU) gMinU = uP; if (uP > gMaxU) gMaxU = uP;
+          if (vP < gMinV) gMinV = vP; if (vP > gMaxV) gMaxV = vP;
           if (seg.lenSq > 1e-12) {
             dxP = seg.bx - ax; dyP = seg.by - ay; dzP = seg.bz - az;
             uP = ua + dxP * gradUx + dyP * gradUy + dzP * gradUz;
             vP = va + dxP * gradVx + dyP * gradVy + dzP * gradVz;
-            if (uP < cMinU) cMinU = uP; if (uP > cMaxU) cMaxU = uP;
-            if (vP < cMinV) cMinV = vP; if (vP > cMaxV) cMaxV = vP;
+            if (uP < gMinU) gMinU = uP; if (uP > gMaxU) gMaxU = uP;
+            if (vP < gMinV) gMinV = vP; if (vP > gMaxV) gMaxV = vP;
           }
         }
-        const cx0 = Math.floor((cMinU - padU) * w);
-        const cx1 = Math.ceil((cMaxU + padU) * w);
-        const cy0 = Math.floor((cMinV - padV) * h);
-        const cy1 = Math.ceil((cMaxV + padV) * h);
-        if (cx0 > x0) x0 = cx0;
-        if (cx1 < x1) x1 = cx1;
-        if (cy0 > y0) y0 = cy0;
-        if (cy1 < y1) y1 = cy1;
-        if (x0 > x1 || y0 > y1) return;
+        cMinU = Math.max(minU, gMinU - padU);
+        cMaxU = Math.min(maxU, gMaxU + padU);
+        cMinV = Math.max(minV, gMinV - padV);
+        cMaxV = Math.min(maxV, gMaxV + padV);
+        if (cMinU > cMaxU || cMinV > cMaxV) return;
       }
     }
 
     const triUvSpan = Math.max(1e-4, Math.max((maxU - minU) * w, (maxV - minV) * h));
     const baryPad = -Math.min(0.14, 2.25 / triUvSpan);
 
-    for (let py = y0; py <= y1; py++) {
-      const pv = (py + 0.5) * invH;
-      const dv = pv - va;
-      const rowOff = py * w;
-      for (let px = x0; px <= x1; px++) {
-        const pxIdx = rowOff + px;
-        const pu = (px + 0.5) * invW;
-        const du = pu - ua;
-        let w1 = (du * u1y - u1x * dv) * invDet;
-        let w2 = (u0x * dv - du * u0y) * invDet;
-        let w0 = 1 - w1 - w2;
-        const strictlyInside = w0 >= 0 && w1 >= 0 && w2 >= 0;
-        if (!strictlyInside) {
-          if (w0 < baryPad || w1 < baryPad || w2 < baryPad) continue;
-          if (dabStamp[pxIdx] === dabStampId) continue;
-          w0 = w0 < 0 ? 0 : w0;
-          w1 = w1 < 0 ? 0 : w1;
-          w2 = w2 < 0 ? 0 : w2;
-          const ws = w0 + w1 + w2 || 1;
-          w0 /= ws; w1 /= ws; w2 /= ws;
-        }
+    let tx0 = Math.floor(cMinU);
+    let tx1 = Math.floor(cMaxU);
+    let ty0 = Math.floor(cMinV);
+    let ty1 = Math.floor(cMaxV);
+    if (tx1 - tx0 > 6 || ty1 - ty0 > 6) {
+      const cuT = Math.floor((cMinU + cMaxU) * 0.5);
+      const cvT = Math.floor((cMinV + cMaxV) * 0.5);
+      tx0 = cuT; tx1 = cuT;
+      ty0 = cvT; ty1 = cvT;
+    }
 
-        const wx = ax * w0 + bx * w1 + cx * w2;
-        const wy = ay * w0 + by * w1 + cy * w2;
-        const wz = az * w0 + bz * w1 + cz * w2;
+    for (let ty = ty0; ty <= ty1; ty++) {
+      const vaS = va - ty;
+      const y0 = Math.max(0, Math.floor((cMinV - ty) * h) - 1);
+      const y1 = Math.min(h - 1, Math.ceil((cMaxV - ty) * h) + 1);
+      if (y0 > y1) continue;
+      for (let tx = tx0; tx <= tx1; tx++) {
+        const uaS = ua - tx;
+        const x0 = Math.max(0, Math.floor((cMinU - tx) * w) - 1);
+        const x1 = Math.min(w - 1, Math.ceil((cMaxU - tx) * w) + 1);
+        if (x0 > x1) continue;
 
-        let bestD2 = r2;
-        let bestSeg = null;
-        let bestDdx = 0, bestDdy = 0, bestDdz = 0;
+        for (let py = y0; py <= y1; py++) {
+          const pv = (py + 0.5) * invH;
+          const dv = pv - vaS;
+          const rowOff = py * w;
+          for (let px = x0; px <= x1; px++) {
+            const pxIdx = rowOff + px;
+            const pu = (px + 0.5) * invW;
+            const du = pu - uaS;
+            let w1 = (du * u1y - u1x * dv) * invDet;
+            let w2 = (u0x * dv - du * u0y) * invDet;
+            let w0 = 1 - w1 - w2;
+            const strictlyInside = w0 >= 0 && w1 >= 0 && w2 >= 0;
+            if (!strictlyInside) {
+              if (w0 < baryPad || w1 < baryPad || w2 < baryPad) continue;
+              if (dabStamp[pxIdx] === dabStampId) continue;
+              w0 = w0 < 0 ? 0 : w0;
+              w1 = w1 < 0 ? 0 : w1;
+              w2 = w2 < 0 ? 0 : w2;
+              const ws = w0 + w1 + w2 || 1;
+              w0 /= ws; w1 /= ws; w2 /= ws;
+            }
 
-        for (let ni = 0; ni < nearCount; ni++) {
-          const seg = segs[nearSegIdx[ni]];
-          const px0 = wx - seg.ax, py0 = wy - seg.ay, pz0 = wz - seg.az;
-          let stParam = seg.invLenSq > 0 ? (px0 * seg.abx + py0 * seg.aby + pz0 * seg.abz) * seg.invLenSq : 0;
-          if (stParam < 0) stParam = 0; else if (stParam > 1) stParam = 1;
-          const ddx = wx - (seg.ax + seg.abx * stParam);
-          const ddy = wy - (seg.ay + seg.aby * stParam);
-          const ddz = wz - (seg.az + seg.abz * stParam);
-          const d2 = ddx * ddx + ddy * ddy + ddz * ddz;
-          if (d2 < bestD2) {
-            bestD2 = d2;
-            bestSeg = seg;
-            bestDdx = ddx; bestDdy = ddy; bestDdz = ddz;
+            const wx = ax * w0 + bx * w1 + cx * w2;
+            const wy = ay * w0 + by * w1 + cy * w2;
+            const wz = az * w0 + bz * w1 + cz * w2;
+
+            let bestD2 = r2;
+            let bestSeg = null;
+            let bestDdx = 0, bestDdy = 0, bestDdz = 0;
+
+            for (let ni = 0; ni < nearCount; ni++) {
+              const seg = segs[nearSegIdx[ni]];
+              const px0 = wx - seg.ax, py0 = wy - seg.ay, pz0 = wz - seg.az;
+              let stParam = seg.invLenSq > 0 ? (px0 * seg.abx + py0 * seg.aby + pz0 * seg.abz) * seg.invLenSq : 0;
+              if (stParam < 0) stParam = 0; else if (stParam > 1) stParam = 1;
+              const ddx = wx - (seg.ax + seg.abx * stParam);
+              const ddy = wy - (seg.ay + seg.aby * stParam);
+              const ddz = wz - (seg.az + seg.abz * stParam);
+              const d2 = ddx * ddx + ddy * ddy + ddz * ddz;
+              if (d2 < bestD2) {
+                bestD2 = d2;
+                bestSeg = seg;
+                bestDdx = ddx; bestDdy = ddy; bestDdz = ddz;
+              }
+            }
+            if (!bestSeg) continue;
+
+            let bestF;
+            if (isSimpleCapsule) {
+              bestF = evalBrushFalloff(Math.sqrt(bestD2) * invLocalR, capHardness);
+              if (isSoftPreset) bestF = bestF * bestF * 0.72;
+            } else {
+              bestF = evalPresetFalloff(
+                preset,
+                { nx: bestSeg.nx, ny: bestSeg.ny, nz: bestSeg.nz, tx: bestSeg.tx, ty: bestSeg.ty, tz: bestSeg.tz, bx: bestSeg.bxv, by: bestSeg.byv, bz: bestSeg.bzv },
+                bestDdx, bestDdy, bestDdz, bestD2, invLocalR, hardness, painter._splatterDrops, st.dabSeed || 1
+              );
+            }
+            if (bestF <= 0) continue;
+            if (!strictlyInside && dabStamp[pxIdx] === dabStampId) continue;
+            if (strictlyInside) dabStamp[pxIdx] = dabStampId;
+
+            const po = pxIdx * 4;
+            if (touchedStamp[pxIdx] !== stampId) {
+              touchedStamp[pxIdx] = stampId;
+              touched.push(pxIdx);
+              alphaMask[pxIdx] = 0;
+              startSnap[po] = data[po];
+              startSnap[po + 1] = data[po + 1];
+              startSnap[po + 2] = data[po + 2];
+              startSnap[po + 3] = data[po + 3];
+              if (acc) {
+                acc[po] = data[po];
+                acc[po + 1] = data[po + 1];
+                acc[po + 2] = data[po + 2];
+                acc[po + 3] = data[po + 3];
+              }
+            }
+
+            if (isAirbrush) {
+              const a = Math.min(1, bestF * airFactor);
+              const sa = acc[po + 3] / 255;
+              const outA = a + sa * (1 - a);
+              if (outA > 1e-5) {
+                const wSrc = (sa * (1 - a)) / outA;
+                const wDst = a / outA;
+                acc[po] = acc[po] * wSrc + tr * wDst;
+                acc[po + 1] = acc[po + 1] * wSrc + tg * wDst;
+                acc[po + 2] = acc[po + 2] * wSrc + tb * wDst;
+              } else {
+                acc[po] = tr; acc[po + 1] = tg; acc[po + 2] = tb;
+              }
+              acc[po + 3] = outA * 255;
+              data[po] = (acc[po] + 0.5) | 0;
+              data[po + 1] = (acc[po + 1] + 0.5) | 0;
+              data[po + 2] = (acc[po + 2] + 0.5) | 0;
+              data[po + 3] = Math.min(255, (acc[po + 3] + 0.5) | 0);
+            } else if (isEraser) {
+              const nextA = Math.min(1, bestF * strength);
+              if (nextA > alphaMask[pxIdx]) alphaMask[pxIdx] = nextA;
+              if (baseSnap) {
+                const a = alphaMask[pxIdx];
+                data[po] = (startSnap[po] + (baseSnap[po] - startSnap[po]) * a + 0.5) | 0;
+                data[po + 1] = (startSnap[po + 1] + (baseSnap[po + 1] - startSnap[po + 1]) * a + 0.5) | 0;
+                data[po + 2] = (startSnap[po + 2] + (baseSnap[po + 2] - startSnap[po + 2]) * a + 0.5) | 0;
+                data[po + 3] = (startSnap[po + 3] + (baseSnap[po + 3] - startSnap[po + 3]) * a + 0.5) | 0;
+              }
+            } else {
+              const nextA = Math.min(1, bestF * strength);
+              if (nextA > alphaMask[pxIdx]) alphaMask[pxIdx] = nextA;
+              const a = alphaMask[pxIdx];
+              const sa = startSnap[po + 3] / 255;
+              const outA = a + sa * (1 - a);
+              if (outA > 1e-5) {
+                const wSrc = (sa * (1 - a)) / outA;
+                const wDst = a / outA;
+                data[po] = (startSnap[po] * wSrc + tr * wDst + 0.5) | 0;
+                data[po + 1] = (startSnap[po + 1] * wSrc + tg * wDst + 0.5) | 0;
+                data[po + 2] = (startSnap[po + 2] * wSrc + tb * wDst + 0.5) | 0;
+              } else {
+                data[po] = tr; data[po + 1] = tg; data[po + 2] = tb;
+              }
+              data[po + 3] = Math.min(255, (outA * 255 + 0.5) | 0);
+            }
+            if (px < dirtyMinX) dirtyMinX = px;
+            if (px > dirtyMaxX) dirtyMaxX = px;
+            if (py < dirtyMinY) dirtyMinY = py;
+            if (py > dirtyMaxY) dirtyMaxY = py;
           }
         }
-        if (!bestSeg) continue;
-
-        let bestF;
-        if (isSimpleCapsule) {
-          bestF = evalBrushFalloff(Math.sqrt(bestD2) * invLocalR, capHardness);
-          if (isSoftPreset) bestF = bestF * bestF * 0.72;
-        } else {
-          bestF = evalPresetFalloff(
-            preset,
-            { nx: bestSeg.nx, ny: bestSeg.ny, nz: bestSeg.nz, tx: bestSeg.tx, ty: bestSeg.ty, tz: bestSeg.tz, bx: bestSeg.bxv, by: bestSeg.byv, bz: bestSeg.bzv },
-            bestDdx, bestDdy, bestDdz, bestD2, invLocalR, hardness, painter._splatterDrops, st.dabSeed || 1
-          );
-        }
-        if (bestF <= 0) continue;
-        if (!strictlyInside && dabStamp[pxIdx] === dabStampId) continue;
-        if (strictlyInside) dabStamp[pxIdx] = dabStampId;
-
-        const po = pxIdx * 4;
-        if (touchedStamp[pxIdx] !== stampId) {
-          touchedStamp[pxIdx] = stampId;
-          touched.push(pxIdx);
-          alphaMask[pxIdx] = 0;
-          startSnap[po] = data[po];
-          startSnap[po + 1] = data[po + 1];
-          startSnap[po + 2] = data[po + 2];
-          startSnap[po + 3] = data[po + 3];
-          if (acc) {
-            acc[po] = data[po];
-            acc[po + 1] = data[po + 1];
-            acc[po + 2] = data[po + 2];
-            acc[po + 3] = data[po + 3];
-          }
-        }
-
-        if (isAirbrush) {
-          const a = Math.min(1, bestF * airFactor);
-          const nr = acc[po] + (tr - acc[po]) * a;
-          const ng = acc[po + 1] + (tg - acc[po + 1]) * a;
-          const nb = acc[po + 2] + (tb - acc[po + 2]) * a;
-          acc[po] = nr; acc[po + 1] = ng; acc[po + 2] = nb; acc[po + 3] = 255;
-          data[po] = (nr + 0.5) | 0;
-          data[po + 1] = (ng + 0.5) | 0;
-          data[po + 2] = (nb + 0.5) | 0;
-          data[po + 3] = 255;
-        } else if (isEraser) {
-          const nextA = Math.min(1, bestF * strength);
-          if (nextA > alphaMask[pxIdx]) alphaMask[pxIdx] = nextA;
-          if (baseSnap) {
-            const a = alphaMask[pxIdx];
-            data[po] = (startSnap[po] + (baseSnap[po] - startSnap[po]) * a + 0.5) | 0;
-            data[po + 1] = (startSnap[po + 1] + (baseSnap[po + 1] - startSnap[po + 1]) * a + 0.5) | 0;
-            data[po + 2] = (startSnap[po + 2] + (baseSnap[po + 2] - startSnap[po + 2]) * a + 0.5) | 0;
-            data[po + 3] = 255;
-          }
-        } else {
-          const nextA = Math.min(1, bestF * strength);
-          if (nextA > alphaMask[pxIdx]) alphaMask[pxIdx] = nextA;
-          const a = alphaMask[pxIdx];
-          data[po] = (startSnap[po] + (tr - startSnap[po]) * a + 0.5) | 0;
-          data[po + 1] = (startSnap[po + 1] + (tg - startSnap[po + 1]) * a + 0.5) | 0;
-          data[po + 2] = (startSnap[po + 2] + (tb - startSnap[po + 2]) * a + 0.5) | 0;
-          data[po + 3] = 255;
-        }
-        if (px < dirtyMinX) dirtyMinX = px;
-        if (px > dirtyMaxX) dirtyMaxX = px;
-        if (py < dirtyMinY) dirtyMinY = py;
-        if (py > dirtyMaxY) dirtyMaxY = py;
       }
     }
   };
@@ -862,12 +903,11 @@ export function applyTextureDabImpl(painter, st, symDabs, symCount, localR, r2, 
     const minU = triUvData[uo + 7], maxU = triUvData[uo + 8];
     const minV = triUvData[uo + 9], maxV = triUvData[uo + 10];
 
-    let x0 = Math.max(0, Math.floor(minU * w) - 1);
-    let x1 = Math.min(w - 1, Math.ceil(maxU * w) + 1);
-    let y0 = Math.max(0, Math.floor(minV * h) - 1);
-    let y1 = Math.min(h - 1, Math.ceil(maxV * h) + 1);
+    let cMinU = minU, cMaxU = maxU, cMinV = minV, cMaxV = maxV;
+    const rawW = Math.max(0, Math.ceil(maxU * w) - Math.floor(minU * w) + 2);
+    const rawH = Math.max(0, Math.ceil(maxV * h) - Math.floor(minV * h) + 2);
 
-    if ((x1 - x0 + 1) * (y1 - y0 + 1) > 196) {
+    if (rawW * rawH > 196) {
       const e1x = bx - ax, e1y = by - ay, e1z = bz - az;
       const e2x = cx - ax, e2y = cy - ay, e2z = cz - az;
       const E11 = e1x * e1x + e1y * e1y + e1z * e1z;
@@ -886,166 +926,204 @@ export function applyTextureDabImpl(painter, st, symDabs, symCount, localR, r2, 
         const gradVx = u0y * g1x + u1y * g2x, gradVy = u0y * g1y + u1y * g2y, gradVz = u0y * g1z + u1y * g2z;
         const padU = Math.hypot(gradUx, gradUy, gradUz) * localR + 3 * invW;
         const padV = Math.hypot(gradVx, gradVy, gradVz) * localR + 3 * invH;
-        let cMinU = Infinity, cMaxU = -Infinity, cMinV = Infinity, cMaxV = -Infinity;
+        let gMinU = Infinity, gMaxU = -Infinity, gMinV = Infinity, gMaxV = -Infinity;
         for (let ni = 0; ni < nearCount; ni++) {
           const d = symDabs[nearDabs[ni]];
           const dxP = d.cx - ax, dyP = d.cy - ay, dzP = d.cz - az;
           const uP = ua + dxP * gradUx + dyP * gradUy + dzP * gradUz;
           const vP = va + dxP * gradVx + dyP * gradVy + dzP * gradVz;
-          if (uP < cMinU) cMinU = uP; if (uP > cMaxU) cMaxU = uP;
-          if (vP < cMinV) cMinV = vP; if (vP > cMaxV) cMaxV = vP;
+          if (uP < gMinU) gMinU = uP; if (uP > gMaxU) gMaxU = uP;
+          if (vP < gMinV) gMinV = vP; if (vP > gMaxV) gMaxV = vP;
         }
-        const cx0 = Math.floor((cMinU - padU) * w);
-        const cx1 = Math.ceil((cMaxU + padU) * w);
-        const cy0 = Math.floor((cMinV - padV) * h);
-        const cy1 = Math.ceil((cMaxV + padV) * h);
-        if (cx0 > x0) x0 = cx0;
-        if (cx1 < x1) x1 = cx1;
-        if (cy0 > y0) y0 = cy0;
-        if (cy1 < y1) y1 = cy1;
-        if (x0 > x1 || y0 > y1) return;
+        cMinU = Math.max(minU, gMinU - padU);
+        cMaxU = Math.min(maxU, gMaxU + padU);
+        cMinV = Math.max(minV, gMinV - padV);
+        cMaxV = Math.min(maxV, gMaxV + padV);
+        if (cMinU > cMaxU || cMinV > cMaxV) return;
       }
     }
 
     const triUvSpan = Math.max(1e-4, Math.max((maxU - minU) * w, (maxV - minV) * h));
     const baryPad = -Math.min(0.14, 2.25 / triUvSpan);
 
-    for (let py = y0; py <= y1; py++) {
-      const pv = (py + 0.5) * invH;
-      const dv = pv - va;
-      const rowOff = py * w;
-      for (let px = x0; px <= x1; px++) {
-        const pxIdx = rowOff + px;
-        const pu = (px + 0.5) * invW;
-        const du = pu - ua;
-        let w1 = (du * u1y - u1x * dv) * invDet;
-        let w2 = (u0x * dv - du * u0y) * invDet;
-        let w0 = 1 - w1 - w2;
-        const strictlyInside = w0 >= 0 && w1 >= 0 && w2 >= 0;
-        if (!strictlyInside) {
-          if (w0 < baryPad || w1 < baryPad || w2 < baryPad) continue;
-          if (dabStamp[pxIdx] === dabStampId) continue;
-          w0 = w0 < 0 ? 0 : w0;
-          w1 = w1 < 0 ? 0 : w1;
-          w2 = w2 < 0 ? 0 : w2;
-          const ws = w0 + w1 + w2 || 1;
-          w0 /= ws; w1 /= ws; w2 /= ws;
-        }
+    let tx0 = Math.floor(cMinU);
+    let tx1 = Math.floor(cMaxU);
+    let ty0 = Math.floor(cMinV);
+    let ty1 = Math.floor(cMaxV);
+    if (tx1 - tx0 > 6 || ty1 - ty0 > 6) {
+      const cuT = Math.floor((cMinU + cMaxU) * 0.5);
+      const cvT = Math.floor((cMinV + cMaxV) * 0.5);
+      tx0 = cuT; tx1 = cuT;
+      ty0 = cvT; ty1 = cvT;
+    }
 
-        const wx = ax * w0 + bx * w1 + cx * w2;
-        const wy = ay * w0 + by * w1 + cy * w2;
-        const wz = az * w0 + bz * w1 + cz * w2;
+    for (let ty = ty0; ty <= ty1; ty++) {
+      const vaS = va - ty;
+      const y0 = Math.max(0, Math.floor((cMinV - ty) * h) - 1);
+      const y1 = Math.min(h - 1, Math.ceil((cMaxV - ty) * h) + 1);
+      if (y0 > y1) continue;
+      for (let tx = tx0; tx <= tx1; tx++) {
+        const uaS = ua - tx;
+        const x0 = Math.max(0, Math.floor((cMinU - tx) * w) - 1);
+        const x1 = Math.min(w - 1, Math.ceil((cMaxU - tx) * w) + 1);
+        if (x0 > x1) continue;
 
-        let bestF = 0;
-        for (let ni = 0; ni < nearCount; ni++) {
-          const d = symDabs[nearDabs[ni]];
-          const ddx = wx - d.cx, ddy = wy - d.cy, ddz = wz - d.cz;
-          const d2 = ddx * ddx + ddy * ddy + ddz * ddz;
-          if (d2 >= r2) continue;
-          const f = evalPresetFalloff(preset, d, ddx, ddy, ddz, d2, invLocalR, hardness, splatterDrops, dabSeed);
-          if (f > bestF) bestF = f;
-        }
-        if (bestF <= 0) continue;
-        if (!strictlyInside && dabStamp[pxIdx] === dabStampId) continue;
-        if (strictlyInside) dabStamp[pxIdx] = dabStampId;
-
-        const po = pxIdx * 4;
-        if (touchedStamp[pxIdx] !== stampId) {
-          touchedStamp[pxIdx] = stampId;
-          touched.push(pxIdx);
-          alphaMask[pxIdx] = 0;
-          startSnap[po] = data[po];
-          startSnap[po + 1] = data[po + 1];
-          startSnap[po + 2] = data[po + 2];
-          startSnap[po + 3] = data[po + 3];
-          if (acc) {
-            acc[po] = data[po];
-            acc[po + 1] = data[po + 1];
-            acc[po + 2] = data[po + 2];
-            acc[po + 3] = data[po + 3];
-          }
-        }
-
-        if (tool === 'airbrush') {
-          const a = Math.min(1, bestF * strength * 0.24 * flowScale);
-          const nr = acc[po] + (tr - acc[po]) * a;
-          const ng = acc[po + 1] + (tg - acc[po + 1]) * a;
-          const nb = acc[po + 2] + (tb - acc[po + 2]) * a;
-          acc[po] = nr; acc[po + 1] = ng; acc[po + 2] = nb; acc[po + 3] = 255;
-          data[po] = (nr + 0.5) | 0;
-          data[po + 1] = (ng + 0.5) | 0;
-          data[po + 2] = (nb + 0.5) | 0;
-          data[po + 3] = 255;
-        } else if (tool === 'blur') {
-          const a = Math.min(1, bestF * strength * 0.35 * flowScale);
-          let sr = 0, sg = 0, sb = 0, sw = 0;
-          for (let oy = -1; oy <= 1; oy++) {
-            const ny = py + oy;
-            if (ny < 0 || ny >= h) continue;
-            const wy2 = oy === 0 ? 2 : 1;
-            const nRow = ny * w;
-            for (let ox = -1; ox <= 1; ox++) {
-              const nx = px + ox;
-              if (nx < 0 || nx >= w) continue;
-              const kw = wy2 * (ox === 0 ? 2 : 1);
-              const nIdx = nRow + nx;
-              if (pixelTriOwner && pixelTriOwner[nIdx] === -1) continue;
-              const no = nIdx * 4;
-              const srcBuf = touchedStamp[nIdx] === stampId ? acc : data;
-              sr += srcBuf[no] * kw;
-              sg += srcBuf[no + 1] * kw;
-              sb += srcBuf[no + 2] * kw;
-              sw += kw;
+        for (let py = y0; py <= y1; py++) {
+          const pv = (py + 0.5) * invH;
+          const dv = pv - vaS;
+          const rowOff = py * w;
+          for (let px = x0; px <= x1; px++) {
+            const pxIdx = rowOff + px;
+            const pu = (px + 0.5) * invW;
+            const du = pu - uaS;
+            let w1 = (du * u1y - u1x * dv) * invDet;
+            let w2 = (u0x * dv - du * u0y) * invDet;
+            let w0 = 1 - w1 - w2;
+            const strictlyInside = w0 >= 0 && w1 >= 0 && w2 >= 0;
+            if (!strictlyInside) {
+              if (w0 < baryPad || w1 < baryPad || w2 < baryPad) continue;
+              if (dabStamp[pxIdx] === dabStampId) continue;
+              w0 = w0 < 0 ? 0 : w0;
+              w1 = w1 < 0 ? 0 : w1;
+              w2 = w2 < 0 ? 0 : w2;
+              const ws = w0 + w1 + w2 || 1;
+              w0 /= ws; w1 /= ws; w2 /= ws;
             }
+
+            const wx = ax * w0 + bx * w1 + cx * w2;
+            const wy = ay * w0 + by * w1 + cy * w2;
+            const wz = az * w0 + bz * w1 + cz * w2;
+
+            let bestF = 0;
+            for (let ni = 0; ni < nearCount; ni++) {
+              const d = symDabs[nearDabs[ni]];
+              const ddx = wx - d.cx, ddy = wy - d.cy, ddz = wz - d.cz;
+              const d2 = ddx * ddx + ddy * ddy + ddz * ddz;
+              if (d2 >= r2) continue;
+              const f = evalPresetFalloff(preset, d, ddx, ddy, ddz, d2, invLocalR, hardness, splatterDrops, dabSeed);
+              if (f > bestF) bestF = f;
+            }
+            if (bestF <= 0) continue;
+            if (!strictlyInside && dabStamp[pxIdx] === dabStampId) continue;
+            if (strictlyInside) dabStamp[pxIdx] = dabStampId;
+
+            const po = pxIdx * 4;
+            if (touchedStamp[pxIdx] !== stampId) {
+              touchedStamp[pxIdx] = stampId;
+              touched.push(pxIdx);
+              alphaMask[pxIdx] = 0;
+              startSnap[po] = data[po];
+              startSnap[po + 1] = data[po + 1];
+              startSnap[po + 2] = data[po + 2];
+              startSnap[po + 3] = data[po + 3];
+              if (acc) {
+                acc[po] = data[po];
+                acc[po + 1] = data[po + 1];
+                acc[po + 2] = data[po + 2];
+                acc[po + 3] = data[po + 3];
+              }
+            }
+
+            if (tool === 'airbrush') {
+              const a = Math.min(1, bestF * strength * 0.24 * flowScale);
+              const sa = acc[po + 3] / 255;
+              const outA = a + sa * (1 - a);
+              if (outA > 1e-5) {
+                const wSrc = (sa * (1 - a)) / outA;
+                const wDst = a / outA;
+                acc[po] = acc[po] * wSrc + tr * wDst;
+                acc[po + 1] = acc[po + 1] * wSrc + tg * wDst;
+                acc[po + 2] = acc[po + 2] * wSrc + tb * wDst;
+              } else {
+                acc[po] = tr; acc[po + 1] = tg; acc[po + 2] = tb;
+              }
+              acc[po + 3] = outA * 255;
+              data[po] = (acc[po] + 0.5) | 0;
+              data[po + 1] = (acc[po + 1] + 0.5) | 0;
+              data[po + 2] = (acc[po + 2] + 0.5) | 0;
+              data[po + 3] = Math.min(255, (acc[po + 3] + 0.5) | 0);
+            } else if (tool === 'blur') {
+              const a = Math.min(1, bestF * strength * 0.35 * flowScale);
+              let sr = 0, sg = 0, sb = 0, sAlpha = 0, sw = 0;
+              for (let oy = -1; oy <= 1; oy++) {
+                const ny = py + oy;
+                if (ny < 0 || ny >= h) continue;
+                const wy2 = oy === 0 ? 2 : 1;
+                const nRow = ny * w;
+                for (let ox = -1; ox <= 1; ox++) {
+                  const nx = px + ox;
+                  if (nx < 0 || nx >= w) continue;
+                  const kw = wy2 * (ox === 0 ? 2 : 1);
+                  const nIdx = nRow + nx;
+                  if (pixelTriOwner && pixelTriOwner[nIdx] === -1) continue;
+                  const no = nIdx * 4;
+                  const srcBuf = touchedStamp[nIdx] === stampId ? acc : data;
+                  sr += srcBuf[no] * kw;
+                  sg += srcBuf[no + 1] * kw;
+                  sb += srcBuf[no + 2] * kw;
+                  sAlpha += srcBuf[no + 3] * kw;
+                  sw += kw;
+                }
+              }
+              if (sw > 0) {
+                const nr = acc[po] + (sr / sw - acc[po]) * a;
+                const ng = acc[po + 1] + (sg / sw - acc[po + 1]) * a;
+                const nb = acc[po + 2] + (sb / sw - acc[po + 2]) * a;
+                const na = acc[po + 3] + (sAlpha / sw - acc[po + 3]) * a;
+                acc[po] = nr; acc[po + 1] = ng; acc[po + 2] = nb; acc[po + 3] = na;
+                data[po] = (nr + 0.5) | 0;
+                data[po + 1] = (ng + 0.5) | 0;
+                data[po + 2] = (nb + 0.5) | 0;
+                data[po + 3] = Math.min(255, (na + 0.5) | 0);
+              }
+            } else if (tool === 'smudge' && st.smudgeColor) {
+              const a = Math.min(1, bestF * strength * 0.42 * flowScale);
+              const or = acc[po], og = acc[po + 1], ob = acc[po + 2];
+              const nr = or + (st.smudgeColor[0] - or) * a;
+              const ng = og + (st.smudgeColor[1] - og) * a;
+              const nb = ob + (st.smudgeColor[2] - ob) * a;
+              acc[po] = nr; acc[po + 1] = ng; acc[po + 2] = nb; acc[po + 3] = Math.max(acc[po + 3], a * 255);
+              data[po] = (nr + 0.5) | 0;
+              data[po + 1] = (ng + 0.5) | 0;
+              data[po + 2] = (nb + 0.5) | 0;
+              data[po + 3] = Math.min(255, (acc[po + 3] + 0.5) | 0);
+              const mix = 0.03 * bestF * flowScale;
+              st.smudgeColor[0] += (or - st.smudgeColor[0]) * mix;
+              st.smudgeColor[1] += (og - st.smudgeColor[1]) * mix;
+              st.smudgeColor[2] += (ob - st.smudgeColor[2]) * mix;
+            } else if (tool === 'eraser') {
+              const nextA = Math.min(1, bestF * strength);
+              if (nextA > alphaMask[pxIdx]) alphaMask[pxIdx] = nextA;
+              if (baseSnap) {
+                const a = alphaMask[pxIdx];
+                data[po] = (startSnap[po] + (baseSnap[po] - startSnap[po]) * a + 0.5) | 0;
+                data[po + 1] = (startSnap[po + 1] + (baseSnap[po + 1] - startSnap[po + 1]) * a + 0.5) | 0;
+                data[po + 2] = (startSnap[po + 2] + (baseSnap[po + 2] - startSnap[po + 2]) * a + 0.5) | 0;
+                data[po + 3] = (startSnap[po + 3] + (baseSnap[po + 3] - startSnap[po + 3]) * a + 0.5) | 0;
+              }
+            } else {
+              const nextA = Math.min(1, bestF * strength);
+              if (nextA > alphaMask[pxIdx]) alphaMask[pxIdx] = nextA;
+              const a = alphaMask[pxIdx];
+              const sa = startSnap[po + 3] / 255;
+              const outA = a + sa * (1 - a);
+              if (outA > 1e-5) {
+                const wSrc = (sa * (1 - a)) / outA;
+                const wDst = a / outA;
+                data[po] = (startSnap[po] * wSrc + tr * wDst + 0.5) | 0;
+                data[po + 1] = (startSnap[po + 1] * wSrc + tg * wDst + 0.5) | 0;
+                data[po + 2] = (startSnap[po + 2] * wSrc + tb * wDst + 0.5) | 0;
+              } else {
+                data[po] = tr; data[po + 1] = tg; data[po + 2] = tb;
+              }
+              data[po + 3] = Math.min(255, (outA * 255 + 0.5) | 0);
+            }
+            if (px < dirtyMinX) dirtyMinX = px;
+            if (px > dirtyMaxX) dirtyMaxX = px;
+            if (py < dirtyMinY) dirtyMinY = py;
+            if (py > dirtyMaxY) dirtyMaxY = py;
           }
-          if (sw > 0) {
-            const nr = acc[po] + (sr / sw - acc[po]) * a;
-            const ng = acc[po + 1] + (sg / sw - acc[po + 1]) * a;
-            const nb = acc[po + 2] + (sb / sw - acc[po + 2]) * a;
-            acc[po] = nr; acc[po + 1] = ng; acc[po + 2] = nb; acc[po + 3] = 255;
-            data[po] = (nr + 0.5) | 0;
-            data[po + 1] = (ng + 0.5) | 0;
-            data[po + 2] = (nb + 0.5) | 0;
-            data[po + 3] = 255;
-          }
-        } else if (tool === 'smudge' && st.smudgeColor) {
-          const a = Math.min(1, bestF * strength * 0.42 * flowScale);
-          const or = acc[po], og = acc[po + 1], ob = acc[po + 2];
-          const nr = or + (st.smudgeColor[0] - or) * a;
-          const ng = og + (st.smudgeColor[1] - og) * a;
-          const nb = ob + (st.smudgeColor[2] - ob) * a;
-          acc[po] = nr; acc[po + 1] = ng; acc[po + 2] = nb; acc[po + 3] = 255;
-          data[po] = (nr + 0.5) | 0;
-          data[po + 1] = (ng + 0.5) | 0;
-          data[po + 2] = (nb + 0.5) | 0;
-          data[po + 3] = 255;
-          const mix = 0.03 * bestF * flowScale;
-          st.smudgeColor[0] += (or - st.smudgeColor[0]) * mix;
-          st.smudgeColor[1] += (og - st.smudgeColor[1]) * mix;
-          st.smudgeColor[2] += (ob - st.smudgeColor[2]) * mix;
-        } else if (tool === 'eraser') {
-          const nextA = Math.min(1, bestF * strength);
-          if (nextA > alphaMask[pxIdx]) alphaMask[pxIdx] = nextA;
-          if (baseSnap) {
-            const a = alphaMask[pxIdx];
-            data[po] = (startSnap[po] + (baseSnap[po] - startSnap[po]) * a + 0.5) | 0;
-            data[po + 1] = (startSnap[po + 1] + (baseSnap[po + 1] - startSnap[po + 1]) * a + 0.5) | 0;
-            data[po + 2] = (startSnap[po + 2] + (baseSnap[po + 2] - startSnap[po + 2]) * a + 0.5) | 0;
-            data[po + 3] = 255;
-          }
-        } else {
-          const nextA = Math.min(1, bestF * strength);
-          if (nextA > alphaMask[pxIdx]) alphaMask[pxIdx] = nextA;
-          const a = alphaMask[pxIdx];
-          data[po] = (startSnap[po] + (tr - startSnap[po]) * a + 0.5) | 0;
-          data[po + 1] = (startSnap[po + 1] + (tg - startSnap[po + 1]) * a + 0.5) | 0;
-          data[po + 2] = (startSnap[po + 2] + (tb - startSnap[po + 2]) * a + 0.5) | 0;
-          data[po + 3] = 255;
         }
-        if (px < dirtyMinX) dirtyMinX = px;
-        if (px > dirtyMaxX) dirtyMaxX = px;
-        if (py < dirtyMinY) dirtyMinY = py;
-        if (py > dirtyMaxY) dirtyMaxY = py;
       }
     }
   };

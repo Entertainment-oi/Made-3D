@@ -154,6 +154,9 @@ export function clearUserObjects({ dispose = false, keepSceneLights = false } = 
   if (!keepSceneLights) {
     sceneStore.shaders = [];
     sceneStore.shaderCounter = 0;
+    sceneStore.textureGroupCounter = 1;
+    sceneStore.textureGroups = [{ id: 'default', name: 'General' }];
+    sceneStore.paintTextures = [];
     shaderEditor.activeShaderId = null;
     shaderEditor.pendingSocket = null;
   }
@@ -899,6 +902,9 @@ export function initDefaultScene() {
   sceneStore.objectCounter = 0;
   sceneStore.folderCounter = 0;
   sceneStore.particleCounter = 0;
+  sceneStore.textureGroupCounter = 1;
+  sceneStore.textureGroups = [{ id: 'default', name: 'General' }];
+  sceneStore.paintTextures = [];
   setStatus('');
 
   if (lighting.ambientLight) {

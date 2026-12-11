@@ -1223,6 +1223,7 @@ class FBXSceneBuilder {
           for (let k = 0; k < vCount; k++) indices[k] = k;
           geo.setIndex(indices);
           if (!g.hasNor) geo.computeNormals();
+          geo.ensureOutwardWinding({ hadExplicitNormals: Boolean(g.hasNor) });
 
           let baseMat = modelMats[matIdx] || modelMats[0] || new StandardMaterial({ color: 0xcbd5e1, roughness: 0.55 });
           let mat = baseMat;

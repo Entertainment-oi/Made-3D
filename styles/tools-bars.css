@@ -124,6 +124,210 @@
   height: 18px;
 }
 
+.paint-top-left {
+  position: absolute;
+  top: 12px;
+  left: calc(12px + var(--safe-left));
+  z-index: 31;
+}
+
+.paint-manager-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  width: min(334px, calc(var(--app-vw) - 24px - var(--safe-left) - var(--safe-right)));
+  max-height: min(430px, calc(var(--app-vh) - 160px - var(--safe-bottom)));
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(16px);
+  overflow: hidden;
+  z-index: 44;
+}
+
+.paint-manager-popover[hidden],
+.paint-mgr-inline-form[hidden],
+.paint-atlas-sync-row[hidden] {
+  display: none !important;
+}
+
+.paint-mgr-group-bar {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.paint-mgr-group-select {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 2px 6px;
+  font-size: 11.5px;
+}
+
+.paint-mgr-icon-btn {
+  height: 26px;
+  padding: 0 7px;
+  border-radius: 7px;
+  border: 1px solid var(--border-strong);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.paint-mgr-icon-btn:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent-ink);
+}
+
+.paint-mgr-icon-btn.is-danger:hover {
+  background: rgba(239, 68, 68, 0.18);
+  border-color: rgba(239, 68, 68, 0.45);
+  color: #fca5a5;
+}
+
+.paint-mgr-inline-form {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  background: rgba(0, 0, 0, 0.22);
+}
+
+.paint-mgr-inline-input {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 3px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--border-strong);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.paint-mgr-inline-input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.paint-atlas-sync-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--accent-border);
+  background: var(--accent-soft);
+}
+
+.paint-atlas-sync-text {
+  font-size: 11px;
+  line-height: 1.3;
+  color: var(--accent-ink);
+  min-width: 0;
+}
+
+.paint-tex-list {
+  padding: 7px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.paint-tex-empty {
+  padding: 14px 10px;
+  text-align: center;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.paint-tex-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 7px 8px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.035);
+}
+
+.paint-tex-item.is-active {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
+
+.paint-tex-item-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.paint-tex-thumb {
+  width: 34px;
+  height: 34px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: #14171f;
+  flex-shrink: 0;
+  object-fit: cover;
+}
+
+.paint-tex-item-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.paint-tex-item-name {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.paint-tex-item-meta {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.paint-tex-item-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.paint-tex-item-group-sel {
+  height: 24px;
+  max-width: 118px;
+  padding: 1px 5px;
+  font-size: 10.5px;
+  border-radius: 6px;
+  margin-left: auto;
+}
+
 .paint-uv-card {
   position: absolute;
   top: 12px;
@@ -143,6 +347,10 @@
   overflow: hidden;
   cursor: pointer;
   transition: border-color 140ms ease, transform 140ms ease;
+}
+
+.paint-uv-card:not([data-le-bar-pos]) {
+  left: calc(58px + var(--safe-left));
 }
 
 .paint-uv-card:hover {
@@ -940,6 +1148,7 @@
 .app-shell.is-ik-setup #sculpt-params-bar,
 .app-shell.is-ik-setup #paint-brush-bar,
 .app-shell.is-ik-setup #paint-params-bar,
+.app-shell.is-ik-setup #paint-top-left,
 .app-shell.is-ik-setup #paint-uv-card,
 .app-shell.is-ik-setup #anim-top-left,
 .app-shell.is-ik-setup #anim-timeline,

@@ -1,6 +1,26 @@
 import { Painter } from '../../src/modules/paint.js';
 import { dom, setStatus, downloadBlob } from '../dom.js';
-import { paint } from '../store.js';
+import { paint, sceneStore } from '../store.js';
+
+function getPrimaryTex(mesh) {
+  const mat = Array.isArray(mesh?.material) ? mesh.material[0] : mesh?.material;
+  return mat?.map || null;
+}
+
+function getSharedAtlasSiblings(mesh) {
+  const tex = getPrimaryTex(mesh);
+  if (!tex || !tex.userData?.sharedFolderAtlas) return [];
+  const siblings = [];
+  for (const root of sceneStore.userObjects || []) {
+    root?.traverse?.((node) => {
+      if (!node || node === mesh || !node.isMesh) return;
+      if (getPrimaryTex(node) === tex) {
+        siblings.push(node);
+      }
+    });
+  }
+  return siblings;
+}
 
 let _uvRaf = 0;
 let _uvTimer = 0;
@@ -17,7 +37,7 @@ export function clearPendingUvTimerOnly() {
 }
 
 export function getMeshBaseUvSize(mesh) {
-  const tex = mesh?.material?.map;
+  const tex = getPrimaryTex(mesh);
   const fallback = Number(paint.painter.resolution) || 1024;
   const w = tex?.mipmaps?.[0]?.width || tex?.image?.width || fallback;
   const h = tex?.mipmaps?.[0]?.height || tex?.image?.height || fallback;
@@ -44,18 +64,20 @@ export function syncPaintUvExportSizeInputs(mesh) {
 }
 
 export function updatePaintUvPreview(mesh, { includeLarge = false } = {}) {
+  const siblingMeshes = getSharedAtlasSiblings(mesh);
   if (dom.paintUvMiniCanvas) {
     Painter.renderUvPreview(dom.paintUvMiniCanvas, mesh, {
       width: 128,
       height: 128,
       showWireframe: true,
       lineWidth: 0.75,
+      siblingMeshes,
     });
   }
   const modalOpen = Boolean(dom.paintUvModal && !dom.paintUvModal.hidden);
   if ((includeLarge || modalOpen) && dom.paintUvLargeCanvas) {
     const showWire = dom.paintUvWireframe ? Boolean(dom.paintUvWireframe.checked) : true;
-    const tex = mesh?.material?.map;
+    const tex = getPrimaryTex(mesh);
     const tw = tex?.mipmaps?.[0]?.width || tex?.image?.width || 512;
     const th = tex?.mipmaps?.[0]?.height || tex?.image?.height || 512;
     const maxDim = 512;
@@ -66,15 +88,21 @@ export function updatePaintUvPreview(mesh, { includeLarge = false } = {}) {
       height: largeH,
       showWireframe: showWire,
       lineWidth: 1.15,
+      siblingMeshes,
     });
     if (dom.paintUvMeta) {
       if (mesh) {
         const isPaintTex = Boolean(tex?.userData?.isPaintTexture && tex?.mipmaps?.[0]);
-        const bgTag = tex?.userData?.backgroundMode === 'uv-only' ? ' · Solo UVs' : '';
+        const bgTag = tex?.userData?.backgroundMode === 'uv-only'
+          ? ' · Solo UVs'
+          : tex?.userData?.backgroundMode === 'transparent'
+          ? ' · Transparente'
+          : '';
+        const sharedTag = tex?.userData?.sharedFolderAtlas ? ` · Atlas (${siblingMeshes.length + 1} piezas)` : '';
         const resLabel = isPaintTex
-          ? `${tex.mipmaps[0].width}×${tex.mipmaps[0].height} px${bgTag}`
+          ? `${tex.mipmaps[0].width}×${tex.mipmaps[0].height} px${bgTag}${sharedTag}`
           : tex?.image?.width
-          ? `${tex.image.width}×${tex.image.height} px${bgTag}`
+          ? `${tex.image.width}×${tex.image.height} px${bgTag}${sharedTag}`
           : 'Sin textura aún';
         const geo = mesh.geometry;
         const triCount = geo?.index
@@ -158,16 +186,18 @@ export function bindPaintUvControls(getPrimaryMesh) {
     const height = Math.max(64, Math.min(8192, Math.round(Number(dom.paintUvHeight?.value) || base.height)));
     if (dom.paintUvWidth) dom.paintUvWidth.value = String(width);
     if (dom.paintUvHeight) dom.paintUvHeight.value = String(height);
+    const siblingMeshes = getSharedAtlasSiblings(mesh);
     const blob = await Painter.exportUvTextureBlob(mesh, {
       width,
       height,
       includeWireframe: Boolean(dom.paintUvWireframe?.checked),
+      siblingMeshes,
     });
     if (!blob) {
       setStatus('No se pudo exportar la imagen de textura UV.', true);
       return;
     }
-    const safeName = (mesh.name || 'textura_uv').replace(/\s+/g, '_');
+    const safeName = (getPrimaryTex(mesh)?.userData?.customName || getPrimaryTex(mesh)?.name || mesh.name || 'textura_uv').replace(/\s+/g, '_');
     const filename = `${safeName}_uv_${width}x${height}.png`;
     downloadBlob(blob, filename);
     setStatus(`Textura UV descargada: ${filename} (${width}×${height} px)`);

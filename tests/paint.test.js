@@ -7,6 +7,8 @@ import {
   CylinderGeometry,
   PyramidGeometry,
   StandardMaterial,
+  Texture,
+  Object3D,
   Mesh,
   PerspectiveCamera,
   Scene,
@@ -28,6 +30,8 @@ import {
   hasOverlappingOrMissingUVs,
   unwrapBoxAtlas,
   unwrapSmartAtlas,
+  packSharedFolderUvAtlas,
+  syncNewMeshesIntoSharedAtlas,
   rgbToHex,
   rgbToHsv,
   hsvToRgb,
@@ -898,6 +902,238 @@ test('pintura en modelo low-poly auto-genera atlas limpio y cubre aristas/costur
   }
   assert.ok(paintedTriangles >= 3, `El trazo sobre la esquina del cubo low-poly debe cubrir al menos 3 triángulos sin cortes en la costura, cubrió ${paintedTriangles}`);
 });
+
+test('Mallas con escala -1 y geometrías invertidas conservan orientación exterior para render y picking', () => {
+  const scene = new Scene();
+  const cam = createFrontCamera();
+
+  // 1) Malla con scale(-1, 1, 1) como al exportar/importar espejos de Prisma 3D
+  const mirroredCube = new Mesh(new BoxGeometry(1.5, 1.5, 1.5), new StandardMaterial({ color: 0xffffff }));
+  mirroredCube.scale.set(-1, 1, 1);
+  scene.add(mirroredCube);
+  mirroredCube.updateMatrixWorld(true);
+
+  const painter = new Painter({ tool: 'brush', color: '#22c55e', radius: 0.4, resolution: 128 });
+  const mirrorHit = painter.pickSurface(cam, 0, 0, [mirroredCube]);
+  assert.ok(mirrorHit, 'Raycasting y Painter deben impactar caras delanteras aunque scale.x === -1');
+
+  // 2) Geometría con índices invertidos (producto de hornear escala -1) se corrige con ensureOutwardWinding
+  const invertedGeo = new BoxGeometry(1, 1, 1);
+  const idx = invertedGeo.index.array;
+  for (let t = 0; t < idx.length; t += 3) {
+    const tmp = idx[t + 1];
+    idx[t + 1] = idx[t + 2];
+    idx[t + 2] = tmp;
+  }
+  invertedGeo.computeNormals();
+  const normalCube = new Mesh(invertedGeo, new StandardMaterial({ color: 0xffffff }));
+  scene.add(normalCube);
+  normalCube.updateMatrixWorld(true);
+
+  assert.equal(painter.pickSurface(cam, 0, 0, [normalCube]), null, 'Antes de reparar, la cara delantera invertida apunta hacia atrás');
+  const fixed = invertedGeo.ensureOutwardWinding({ hadExplicitNormals: false });
+  assert.equal(fixed, true);
+  assert.ok(painter.pickSurface(cam, 0, 0, [normalCube]), 'Tras ensureOutwardWinding, la cara exterior vuelve a apuntar hacia afuera');
+});
+
+test('Modelo importado con 2 texturas (uv1, material array, UVs > 1), fondo transparente y exportTextureBlob', async () => {
+  const scene = new Scene();
+  const cam = createFrontCamera();
+
+  const makeSolidTex = (r, g, b, texCoord = 0) => {
+    const w = 64, h = 64;
+    const data = new Uint8Array(w * h * 4);
+    for (let i = 0; i < w * h; i++) {
+      const o = i * 4;
+      data[o] = r; data[o + 1] = g; data[o + 2] = b; data[o + 3] = 255;
+    }
+    return new Texture(null, {
+      mipmaps: [{ data, width: w, height: h }],
+      width: w,
+      height: h,
+      texCoord,
+      wrapS: 'repeat',
+      wrapT: 'repeat',
+      flipY: false,
+      colorSpace: 'srgb',
+    });
+  };
+
+  // Parte 1: textura propia 1 con UVs fuera de [0, 1] y repeat
+  const tex1 = makeSolidTex(40, 120, 220, 0);
+  tex1.repeat.set(2, 2);
+  const geo1 = new BoxGeometry(1, 1, 1);
+  const uv1Attr = geo1.attributes.uv.array;
+  for (let i = 0; i < uv1Attr.length; i++) uv1Attr[i] += 1.25;
+  const part1 = new Mesh(geo1, new StandardMaterial({ map: tex1 }));
+  part1.position.set(-0.7, 0, 0);
+
+  // Parte 2: material array + segunda textura usando uv1 (texCoord = 1)
+  const tex2 = makeSolidTex(230, 180, 40, 1);
+  const geo2 = new BoxGeometry(1, 1, 1);
+  geo2.setAttribute('uv1', new Float32Array(geo2.attributes.uv.array), 2);
+  const part2 = new Mesh(geo2, [new StandardMaterial({ map: tex2 })]);
+  part2.position.set(0.7, 0, 0);
+
+  const model = new Object3D();
+  model.name = 'ModeloDosTexturas';
+  model.add(part1);
+  model.add(part2);
+  scene.add(model);
+  model.updateMatrixWorld(true);
+
+  const painter = new Painter({
+    tool: 'brush',
+    color: '#ef4444',
+    radius: 0.35,
+    strength: 1.0,
+    hardness: 0.9,
+  });
+
+  // Pintar en parte 1 (UV > 1)
+  const hit1 = painter.pickSurface(cam, -0.22, 0, [part1, part2]);
+  assert.ok(hit1 && hit1.mesh === part1);
+  assert.equal(painter.beginStroke(part1, hit1, cam, { scene }), true);
+  const res1 = painter.commitStroke();
+  assert.ok(res1 && res1.diff && res1.diff.indices.length > 5);
+  assert.equal(part1.material.map, tex1, 'Debe pintar directamente sobre la primera textura existente');
+
+  // Pintar en parte 2 (material array + uv1)
+  const hit2 = painter.pickSurface(cam, 0.22, 0, [part1, part2]);
+  assert.ok(hit2 && hit2.mesh === part2);
+  assert.equal(painter.beginStroke(part2, hit2, cam, { scene }), true);
+  const res2 = painter.commitStroke();
+  assert.ok(res2 && res2.diff && res2.diff.indices.length > 5);
+  assert.equal(part2.material[0].map, tex2, 'Debe permitir pintar la segunda textura del modelo sin bloquearse');
+
+  // Verificar que parte 2 realmente recibió rojo en algún texel
+  const d2 = tex2.mipmaps[0].data;
+  let redCount = 0;
+  for (let i = 0; i < d2.length; i += 4) {
+    if (d2[i] > 210 && d2[i + 1] < 100 && d2[i + 2] < 100) redCount++;
+  }
+  assert.ok(redCount > 10, 'La segunda textura del modelo debe acumular píxeles rojos pintados');
+
+  // Modo transparente + borrador conserva alpha 0 fuera y restaura alpha 0 al borrar
+  const transCube = new Mesh(new BoxGeometry(1.5, 1.5, 1.5), new StandardMaterial({ color: 0xffffff }));
+  scene.add(transCube);
+  transCube.updateMatrixWorld(true);
+  const transTex = Painter.ensurePaintTexture(transCube, { width: 128, height: 128, backgroundMode: 'transparent', scene });
+  assert.equal(transTex.mipmaps[0].data[3], 0);
+  const tHit = painter.pickSurface(cam, 0, 0, [transCube]);
+  assert.ok(tHit);
+  painter.beginStroke(transCube, tHit, cam, { scene });
+  painter.commitStroke();
+  const paintedPx = readTexelAtUV(transTex, tHit.uv);
+  assert.equal(paintedPx[3], 255);
+  painter.tool = 'eraser';
+  painter.beginStroke(transCube, tHit, cam, { scene });
+  painter.commitStroke();
+  const erasedPx = readTexelAtUV(transTex, tHit.uv);
+  assert.equal(erasedPx[3], 0, 'El borrador sobre fondo transparente debe devolver alpha 0');
+
+  // exportTextureBlob devuelve PNG Blob con dimensiones de la textura
+  const prevDoc = globalThis.document;
+  const noop = () => {};
+  globalThis.document = {
+    createElement: () => ({
+      width: 0,
+      height: 0,
+      getContext: () => ({
+        createImageData: (w, h) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }),
+        putImageData: noop,
+      }),
+      toBlob(cb, mime) { cb({ type: mime, width: this.width, height: this.height }); },
+    }),
+  };
+  try {
+    const exported = await Painter.exportTextureBlob(transTex);
+    assert.ok(exported && exported.type === 'image/png' && exported.width === 128 && exported.height === 128);
+  } finally {
+    globalThis.document = prevDoc;
+  }
+});
+
+test('packSharedFolderUvAtlas unifica toda una carpeta en 1 textura sin solapar UVs y syncNewMeshesIntoSharedAtlas agrega piezas nuevas sin perder trazos', () => {
+  const scene = new Scene();
+  const cam = createFrontCamera();
+
+  const folder = new Object3D();
+  folder.name = 'RobotPrisma';
+
+  const cube1 = new Mesh(new BoxGeometry(1.2, 1.2, 1.2), new StandardMaterial({ color: 0x3b82f6 }));
+  cube1.name = 'Cabeza';
+  cube1.position.set(-0.8, 0, 0);
+
+  const cube2 = new Mesh(new BoxGeometry(1.2, 1.2, 1.2), new StandardMaterial({ color: 0x22c55e }));
+  cube2.name = 'Torso';
+  cube2.position.set(0.8, 0, 0);
+
+  folder.add(cube1);
+  folder.add(cube2);
+  scene.add(folder);
+  folder.updateMatrixWorld(true);
+
+  const sharedTex = packSharedFolderUvAtlas([cube1, cube2], {
+    width: 256,
+    height: 256,
+    backgroundMode: 'solid',
+    preserveExisting: true,
+    folderName: folder.name,
+    name: 'Atlas Robot',
+    groupId: 'grp_robot',
+    scene,
+  });
+
+  assert.ok(sharedTex);
+  assert.equal(cube1.material.map, sharedTex);
+  assert.equal(cube2.material.map, sharedTex);
+  assert.equal(sharedTex.userData.customName, 'Atlas Robot');
+  assert.equal(sharedTex.userData.paintGroupId, 'grp_robot');
+  const rects = sharedTex.userData.sharedFolderAtlas?.rects || [];
+  assert.equal(rects.length, 2);
+
+  // Las regiones UV asignadas a cube1 y cube2 no se superponen
+  const r1 = rects[0];
+  const r2 = rects[1];
+  const overlapsX = r1.x0 < r2.x1 && r1.x1 > r2.x0;
+  const overlapsY = r1.y0 < r2.y1 && r1.y1 > r2.y0;
+  assert.equal(overlapsX && overlapsY, false, 'Las regiones UV de dos piezas no deben superponerse');
+
+  // Colores previos conservados en cada pieza tras empacar
+  const hit1 = new Painter().pickSurface(cam, -0.25, 0, [cube1]);
+  const hit2 = new Painter().pickSurface(cam, 0.25, 0, [cube2]);
+  assert.ok(hit1 && hit2);
+  const pxBlue = readTexelAtUV(sharedTex, hit1.uv);
+  const pxGreen = readTexelAtUV(sharedTex, hit2.uv);
+  assert.ok(pxBlue[2] > 200 && pxBlue[0] < 90, `Pieza 1 debía conservar azul (#3b82f6), obtenido ${pxBlue}`);
+  assert.ok(pxGreen[1] > 160 && pxGreen[0] < 90, `Pieza 2 debía conservar verde (#22c55e), obtenido ${pxGreen}`);
+
+  // Pintar rojo encima de cube1
+  const painter = new Painter({ tool: 'brush', color: '#ef4444', radius: 0.35, strength: 1.0, hardness: 0.9 });
+  painter.beginStroke(cube1, hit1, cam, { scene });
+  painter.commitStroke();
+  const paintedRed = readTexelAtUV(sharedTex, hit1.uv);
+  assert.ok(paintedRed[0] > 200 && paintedRed[2] < 90);
+
+  // Agregar una pieza nueva a la carpeta y sincronizarla incrementalmente
+  const cube3 = new Mesh(new BoxGeometry(1, 1, 1), new StandardMaterial({ color: 0xf59e0b }));
+  cube3.name = 'BrazoNuevo';
+  cube3.position.set(0, 1.3, 0);
+  folder.add(cube3);
+  folder.updateMatrixWorld(true);
+
+  syncNewMeshesIntoSharedAtlas(sharedTex, [cube1, cube2, cube3], { scene, preserveExisting: true });
+  assert.equal(cube3.material.map, sharedTex);
+  assert.equal(sharedTex.userData.sharedFolderAtlas.rects.length, 3);
+
+  // Verificar que el trazo rojo en cube1 sobrevivió al reempaque incremental
+  const postSyncHit1 = painter.pickSurface(cam, -0.25, 0, [cube1]);
+  assert.ok(postSyncHit1);
+  const survivedRed = readTexelAtUV(sharedTex, postSyncHit1.uv);
+  assert.ok(survivedRed[0] > 200 && survivedRed[2] < 90, `El trazo previo debía sobrevivir tras sincronizar pieza nueva, obtenido ${survivedRed}`);
+});
+
 
 
 

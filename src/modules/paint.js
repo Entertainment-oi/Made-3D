@@ -18,4 +18,6 @@ export {
   hasOverlappingOrMissingUVs,
   unwrapBoxAtlas,
   unwrapSmartAtlas,
+  packSharedFolderUvAtlas,
+  syncNewMeshesIntoSharedAtlas,
 } from '../paint/Painter.js';

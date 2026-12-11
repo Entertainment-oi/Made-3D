@@ -230,6 +230,11 @@ html.is-mobile-landscape-90 .tool-cube-btn svg {
   height: 20px;
 }
 
+html.is-mobile-landscape-90 .paint-top-left {
+  top: 8px;
+  left: calc(8px + var(--safe-left));
+}
+
 html.is-mobile-landscape-90 .paint-uv-card {
   top: 8px;
   left: calc(8px + var(--safe-left));
@@ -237,6 +242,10 @@ html.is-mobile-landscape-90 .paint-uv-card {
   height: 58px;
   padding: 3px;
   border-radius: 10px;
+}
+
+html.is-mobile-landscape-90 .paint-uv-card:not([data-le-bar-pos]) {
+  left: calc(52px + var(--safe-left));
 }
 
 html.is-mobile-landscape-90 .paint-uv-mini-canvas {
@@ -343,7 +352,8 @@ html.is-mobile-landscape-90 .viewport-wrap.is-anim-mode .gizmo-readout {
   bottom: calc(54px + var(--anim-tl-height, 90px) + 10px + var(--safe-bottom));
 }
 
-html.is-mobile-landscape-90 .anim-manager-popover {
+html.is-mobile-landscape-90 .anim-manager-popover,
+html.is-mobile-landscape-90 .paint-manager-popover {
   max-height: calc(var(--app-vh) - var(--topbar-h) - var(--safe-bar-top) - var(--safe-bottom) - 82px);
 }
 

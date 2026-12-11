@@ -524,6 +524,55 @@
             ver cámara
           </button>
 
+          <!-- ========================== MODO PINTAR: HAMBURGUESA SUPERIOR IZQUIERDA (GESTOR DE TEXTURAS) ========================== -->
+          <div id="paint-top-left" class="paint-top-left" hidden>
+            <button
+              type="button"
+              id="btn-paint-menu"
+              class="anim-hamburger-btn"
+              title="Gestionar texturas y grupos de texturas"
+              aria-label="Menú de texturas"
+              aria-expanded="false"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M4 6h16M4 12h16M4 18h16" />
+              </svg>
+            </button>
+
+            <div id="paint-manager-popover" class="paint-manager-popover" hidden>
+              <div class="anim-mgr-head">
+                <div class="anim-mgr-title-wrap">
+                  <span class="anim-mgr-title">Texturas</span>
+                  <span id="paint-mgr-owner" class="anim-mgr-owner">Sin selección</span>
+                </div>
+                <div class="anim-mgr-head-actions">
+                  <button type="button" id="btn-paint-mgr-new-tex" class="mini-accent-btn">+ Nueva</button>
+                  <button type="button" id="btn-paint-mgr-close" class="xyz-panel-close" aria-label="Cerrar menú de texturas">×</button>
+                </div>
+              </div>
+
+              <div class="paint-mgr-group-bar">
+                <select id="paint-group-filter" class="input-select paint-mgr-group-select" aria-label="Grupo de texturas"></select>
+                <button type="button" id="btn-paint-group-add" class="mini-accent-btn" title="Crear grupo de texturas">+ Grupo</button>
+                <button type="button" id="btn-paint-group-rename" class="paint-mgr-icon-btn" title="Renombrar grupo">Ren.</button>
+                <button type="button" id="btn-paint-group-del" class="paint-mgr-icon-btn is-danger" title="Eliminar grupo">×</button>
+              </div>
+
+              <div id="paint-mgr-inline-form" class="paint-mgr-inline-form" hidden>
+                <input type="text" id="paint-mgr-inline-input" class="paint-mgr-inline-input" maxlength="64" placeholder="Nombre..." />
+                <button type="button" id="btn-paint-mgr-inline-ok" class="mini-accent-btn">OK</button>
+                <button type="button" id="btn-paint-mgr-inline-cancel" class="xyz-panel-close" aria-label="Cancelar">×</button>
+              </div>
+
+              <div id="paint-atlas-sync-row" class="paint-atlas-sync-row" hidden>
+                <span id="paint-atlas-sync-text" class="paint-atlas-sync-text">Hay piezas nuevas en esta carpeta sin integrar al atlas.</span>
+                <button type="button" id="btn-paint-atlas-sync" class="mini-accent-btn">Integrar piezas</button>
+              </div>
+
+              <div id="paint-tex-list" class="paint-tex-list"></div>
+            </div>
+          </div>
+
           <!-- ========================== MODO PINTAR: VISTA PREVIA UV SUPERIOR IZQUIERDA ========================== -->
           <button
             type="button"
@@ -2341,15 +2390,52 @@
             </div>
           </div>
 
-          <!-- Modal de Configuración Inicial de Textura (si el modelo aún no tiene textura) -->
+          <!-- Modal de Configuración Inicial de Textura (si el modelo aún no tiene textura o al crear una nueva) -->
           <div id="paint-tex-setup-modal" class="studio-modal" role="dialog" aria-modal="true" aria-labelledby="paint-tex-setup-title" hidden>
             <div class="studio-modal-card paint-tex-setup-card">
               <div class="studio-modal-head">
                 <div>
-                  <h2 id="paint-tex-setup-title" class="group-title">Crear textura del modelo</h2>
-                  <p id="paint-tex-setup-mesh" class="paint-tex-setup-sub">Este modelo aún no tiene textura asignada.</p>
+                  <h2 id="paint-tex-setup-title" class="group-title">Crear textura</h2>
+                  <p id="paint-tex-setup-mesh" class="paint-tex-setup-sub">Configura cómo deseas crear la textura.</p>
                 </div>
                 <button type="button" id="btn-paint-tex-setup-x" class="xyz-panel-close" aria-label="Cancelar creación de textura">×</button>
+              </div>
+
+              <div class="export-opt-section">
+                <div class="field-row">
+                  <label class="field-label" for="paint-tex-name-input">Nombre</label>
+                  <input type="text" id="paint-tex-name-input" class="input-text" maxlength="64" placeholder="Ej. Piel_modelo" />
+                </div>
+                <div class="field-row">
+                  <label class="field-label" for="paint-tex-group-select">Grupo</label>
+                  <div class="paint-tex-group-row">
+                    <select id="paint-tex-group-select" class="input-select"></select>
+                    <button type="button" id="btn-paint-tex-new-group" class="mini-accent-btn" title="Crear nuevo grupo">+ Grupo</button>
+                  </div>
+                </div>
+                <div id="paint-tex-new-group-row" class="paint-mgr-inline-form" hidden>
+                  <input type="text" id="paint-tex-new-group-input" class="paint-mgr-inline-input" maxlength="48" placeholder="Nombre del grupo..." />
+                  <button type="button" id="btn-paint-tex-new-group-ok" class="mini-accent-btn">Añadir</button>
+                </div>
+              </div>
+
+              <div id="paint-tex-scope-row" class="export-opt-section" hidden>
+                <div class="export-opt-subtitle">¿Para qué deseas crear esta textura?</div>
+                <p id="paint-tex-scope-desc" class="paint-tex-setup-sub">Este objeto está dentro de una carpeta con varias piezas.</p>
+                <label class="tex-bg-choice">
+                  <input type="radio" name="paint-tex-scope" id="paint-tex-scope-folder" value="folder" checked />
+                  <div class="tex-bg-choice-text">
+                    <strong>Todo el modelo / carpeta (1 textura compartida)</strong>
+                    <small>Reacomoda todas las piezas sin superponerse en un solo atlas y mantiene editable lo ya pintado.</small>
+                  </div>
+                </label>
+                <label class="tex-bg-choice">
+                  <input type="radio" name="paint-tex-scope" id="paint-tex-scope-single" value="single" />
+                  <div class="tex-bg-choice-text">
+                    <strong>Solo el objeto seleccionado</strong>
+                    <small>Crea una textura individual únicamente para esta pieza.</small>
+                  </div>
+                </label>
               </div>
 
               <div class="export-opt-section">
@@ -2373,7 +2459,8 @@
               <div class="export-opt-section">
                 <div class="export-opt-subtitle">Fondo y color base</div>
                 <div class="paint-tex-setup-base-row">
-                  <span id="paint-tex-setup-swatch" class="paint-tex-setup-swatch" aria-hidden="true"></span>
+                  <input type="color" id="paint-tex-bg-color" class="paint-tex-bg-color-input" value="#ffffff" aria-label="Color base de textura" />
+                  <span id="paint-tex-setup-swatch" class="paint-tex-setup-swatch" hidden aria-hidden="true"></span>
                   <span id="paint-tex-setup-base-label" class="paint-tex-setup-base-label">Color base del modelo</span>
                 </div>
                 <label class="tex-bg-choice">
@@ -2387,8 +2474,19 @@
                   <input type="radio" name="paint-tex-bg-mode" id="paint-tex-bg-solid" value="solid" />
                   <div class="tex-bg-choice-text">
                     <strong>Todo el fondo con el color base</strong>
-                    <small>Mapea las UVs y rellena toda la textura con el color base actual del modelo.</small>
+                    <small>Mapea las UVs y rellena toda la textura con el color base elegido.</small>
                   </div>
+                </label>
+                <label class="tex-bg-choice">
+                  <input type="radio" name="paint-tex-bg-mode" id="paint-tex-bg-transparent" value="transparent" />
+                  <div class="tex-bg-choice-text">
+                    <strong>Lienzo 100% transparente (PNG vacío)</strong>
+                    <small>Deja toda la textura transparente para pintar solo encima (ideal para detalles o calcomanías).</small>
+                  </div>
+                </label>
+                <label id="paint-tex-preserve-row" class="check-row" hidden>
+                  <input type="checkbox" id="paint-tex-preserve-check" checked />
+                  <span>Conservar textura / colores actuales para seguir editando</span>
                 </label>
               </div>
 

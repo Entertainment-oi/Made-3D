@@ -234,6 +234,11 @@ export function serializeTexturePool(pool, texMap, tex) {
 
   const presetId = tex.userData?.presetId || null;
   const dataUrl = presetId ? null : textureImageToDataUrl(tex);
+  let cleanUserData = {};
+  if (tex.userData) {
+    cleanUserData = { ...tex.userData };
+    delete cleanUserData.basePixels;
+  }
   pool.push({
     name: tex.name || '',
     presetId,
@@ -251,7 +256,7 @@ export function serializeTexturePool(pool, texMap, tex) {
     repeat: [tex.repeat?.x ?? 1, tex.repeat?.y ?? 1],
     offset: [tex.offset?.x ?? 0, tex.offset?.y ?? 0],
     center: [tex.center?.x ?? 0, tex.center?.y ?? 0],
-    userData: tex.userData ? { ...tex.userData } : {},
+    userData: cleanUserData,
   });
   return idx;
 }

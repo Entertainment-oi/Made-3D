@@ -624,6 +624,7 @@ export class HistoryManager extends EventEmitter {
               cmd.tex.mipmaps = [{ data: new Uint8Array(cmd.beforeTexData), width: cmd.beforeTexW, height: cmd.beforeTexH }];
               cmd.tex.width = cmd.beforeTexW;
               cmd.tex.height = cmd.beforeTexH;
+              cmd.tex.flipY = false;
               if (cmd.tex.userData) {
                 if (cmd.beforeBasePixels) cmd.tex.userData.basePixels = new Uint8Array(cmd.beforeBasePixels);
                 else delete cmd.tex.userData.basePixels;
@@ -833,6 +834,7 @@ export class HistoryManager extends EventEmitter {
             cmd.tex.mipmaps = [{ data: new Uint8Array(cmd.afterTexData), width: cmd.afterTexW, height: cmd.afterTexH }];
             cmd.tex.width = cmd.afterTexW;
             cmd.tex.height = cmd.afterTexH;
+            cmd.tex.flipY = false;
             if (cmd.tex.userData && cmd.afterBasePixels) {
               cmd.tex.userData.basePixels = new Uint8Array(cmd.afterBasePixels);
             }

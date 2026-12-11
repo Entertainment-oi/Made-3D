@@ -868,9 +868,11 @@ async function handleModelFilesInternal(files) {
       if (!geo?.attributes?.position || geo.attributes.position.count === 0) {
         throw new Error('El archivo .drc no contiene geometría válida.');
       }
-      if (!geo.attributes.normal) {
+      const hadNor = Boolean(geo.attributes.normal);
+      if (!hadNor) {
         geo.computeNormals();
       }
+      geo.ensureOutwardWinding({ hadExplicitNormals: hadNor });
       const mesh = new Mesh(geo, new StandardMaterial({ color: 0xcbd5e1, roughness: 0.55 }));
       mesh.name = mainModel.name.replace(/\.drc$/i, '') || 'Modelo Draco';
       root = mesh;

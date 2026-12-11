@@ -24,6 +24,7 @@ import {
   markFilePickerOpen,
   isFileImportOrPickerActive,
 } from '../editor/ui/pwa.js';
+import { initZoomGuard } from '../editor/ui/zoomGuard.js';
 import { ensureInitialStoragePrompt } from '../editor/ui/storagePrompt.js';
 import { initProjectsTutorials } from '../editor/ui/tutorial.js';
 import {
@@ -258,6 +259,7 @@ function bindEvents() {
 const syncInitialPrompts = bindEvents();
 const _preload = isPreloadMode();
 if (!_preload) {
+  initZoomGuard();
   initPWA();
 }
 await refreshProjects();

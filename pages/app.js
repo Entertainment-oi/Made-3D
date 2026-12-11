@@ -96,6 +96,7 @@ import {
 } from '../editor/ui/studioPreferences.js';
 import { syncCameraRenderPreferencesUI } from '../editor/ui/inspector/lightCamera.js';
 import { initPWA, isFileImportOrPickerActive } from '../editor/ui/pwa.js';
+import { initZoomGuard } from '../editor/ui/zoomGuard.js';
 import { ensureInitialStoragePrompt } from '../editor/ui/storagePrompt.js';
 import { initStudioTutorials } from '../editor/ui/tutorial.js';
 import { closeAllPopovers, syncAppModeUI } from '../editor/ui/popovers.js';
@@ -324,6 +325,7 @@ scheduler.register('rigOverlay', (_dt, ctx) => {
 
 const _preload = isPreloadMode();
 if (!_preload) {
+  initZoomGuard();
   initPWA();
 }
 const _layoutEditorMode = !_preload ? getLayoutEditorMode() : '';

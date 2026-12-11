@@ -111,6 +111,7 @@ function detectStandalone() {
   if (typeof window === 'undefined') return false;
   return (
     Boolean(window.matchMedia?.('(display-mode: standalone)').matches) ||
+    Boolean(window.matchMedia?.('(display-mode: fullscreen)').matches) ||
     window.navigator?.standalone === true
   );
 }
@@ -120,6 +121,67 @@ function detectIOS() {
   const ua = String(navigator.userAgent || '').toLowerCase();
   const isTouchMac = ua.includes('macintosh') && Number(navigator.maxTouchPoints || 0) > 1;
   return /iphone|ipad|ipod/.test(ua) || isTouchMac;
+}
+
+function detectAndroidMobile() {
+  if (typeof navigator === 'undefined') return false;
+  const ua = String(navigator.userAgent || '').toLowerCase();
+  if (!ua.includes('android')) return false;
+  if (typeof navigator.userAgentData?.mobile === 'boolean') {
+    return navigator.userAgentData.mobile;
+  }
+  return ua.includes('mobile') || (typeof window !== 'undefined' && Number(window.screen?.width || 0) < 900);
+}
+
+export async function requestImmersiveFullscreen() {
+  if (typeof document === 'undefined') return false;
+  const root = document.documentElement;
+  if (!root || typeof root.requestFullscreen !== 'function') return false;
+  if (document.fullscreenElement) return true;
+  if (document.fullscreenEnabled === false) return false;
+  try {
+    await root.requestFullscreen({ navigationUI: 'hide' });
+    return true;
+  } catch (_) {
+    try {
+      await root.requestFullscreen();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+}
+
+let _immersiveFullscreenBound = false;
+function bindAndroidImmersiveFullscreen() {
+  if (_immersiveFullscreenBound || typeof window === 'undefined' || typeof document === 'undefined') return;
+  if (_isIOS || !detectAndroidMobile()) return;
+  try {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('made3d_preload') === '1') return;
+  } catch (_) {}
+
+  _immersiveFullscreenBound = true;
+  const shouldKeepHidden = () => _isInstalled || detectStandalone();
+  const tryEnter = (target = null) => {
+    if (!shouldKeepHidden()) return;
+    if (document.fullscreenElement || document.visibilityState === 'hidden') return;
+    if (isFileImportOrPickerActive()) return;
+    if (target?.closest?.('input, select, textarea, [contenteditable], .m3d-select, .m3d-select-trigger, [type="file"], label')) {
+      return;
+    }
+    void requestImmersiveFullscreen();
+  };
+
+  if (shouldKeepHidden()) {
+    void requestImmersiveFullscreen();
+  }
+
+  document.addEventListener('pointerdown', (e) => tryEnter(e.target), { capture: true, passive: true });
+  document.addEventListener('click', (e) => tryEnter(e.target), { capture: true, passive: true });
+  window.addEventListener('appinstalled', () => {
+    setTimeout(() => tryEnter(null), 150);
+  });
 }
 
 function syncInstallButtons() {
@@ -441,4 +503,5 @@ export function initPWA({ onInstalled } = {}) {
 
   syncInstallButtons();
   syncOfflineBanner();
+  bindAndroidImmersiveFullscreen();
 }

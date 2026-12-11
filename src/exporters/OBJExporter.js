@@ -174,12 +174,19 @@ export class OBJExporter {
         return `${v}`;
       };
 
+      const det3 = e[0] * (e[5] * e[10] - e[9] * e[6])
+        - e[4] * (e[1] * e[10] - e[9] * e[2])
+        + e[8] * (e[1] * e[6] - e[5] * e[2]);
+      const flipWinding = det3 < 0;
+
       const totalIdx = idx ? idx.length : pCount;
       for (let i = 0; i + 2 < totalIdx; i += 3) {
         const a = idx ? idx[i] : i;
         const b = idx ? idx[i + 1] : i + 1;
         const c = idx ? idx[i + 2] : i + 2;
-        lines.push(`f ${fmtVertex(a)} ${fmtVertex(b)} ${fmtVertex(c)}`);
+        lines.push(flipWinding
+          ? `f ${fmtVertex(a)} ${fmtVertex(c)} ${fmtVertex(b)}`
+          : `f ${fmtVertex(a)} ${fmtVertex(b)} ${fmtVertex(c)}`);
       }
 
       vOffset += pCount;
@@ -221,11 +228,12 @@ export class OBJExporter {
       }
 
       let hasNormals = false;
+      let posedNormals = null;
       if (nor) {
         hasNormals = true;
-        const nArr = new Float32Array(pCount * 3);
+        posedNormals = new Float32Array(pCount * 3);
         if (typeof obj.computeSkinnedWorldNormals === 'function') {
-          obj.computeSkinnedWorldNormals(nArr, pCount);
+          obj.computeSkinnedWorldNormals(posedNormals, pCount);
         } else {
           const totalIdx = idx ? idx.length : pCount;
           for (let t = 0; t + 2 < totalIdx; t += 3) {
@@ -238,17 +246,36 @@ export class OBJExporter {
             const nx = e1y * e2z - e1z * e2y;
             const ny = e1z * e2x - e1x * e2z;
             const nz = e1x * e2y - e1y * e2x;
-            nArr[a * 3] += nx; nArr[a * 3 + 1] += ny; nArr[a * 3 + 2] += nz;
-            nArr[b * 3] += nx; nArr[b * 3 + 1] += ny; nArr[b * 3 + 2] += nz;
-            nArr[c * 3] += nx; nArr[c * 3 + 1] += ny; nArr[c * 3 + 2] += nz;
+            posedNormals[a * 3] += nx; posedNormals[a * 3 + 1] += ny; posedNormals[a * 3 + 2] += nz;
+            posedNormals[b * 3] += nx; posedNormals[b * 3 + 1] += ny; posedNormals[b * 3 + 2] += nz;
+            posedNormals[c * 3] += nx; posedNormals[c * 3 + 1] += ny; posedNormals[c * 3 + 2] += nz;
           }
         }
         for (let i = 0; i < pCount; i++) {
           const o = i * 3;
-          const l = Math.hypot(nArr[o], nArr[o + 1], nArr[o + 2]) || 1;
-          lines.push(`vn ${(nArr[o] / l).toFixed(6)} ${(nArr[o + 1] / l).toFixed(6)} ${(nArr[o + 2] / l).toFixed(6)}`);
+          const l = Math.hypot(posedNormals[o], posedNormals[o + 1], posedNormals[o + 2]) || 1;
+          lines.push(`vn ${(posedNormals[o] / l).toFixed(6)} ${(posedNormals[o + 1] / l).toFixed(6)} ${(posedNormals[o + 2] / l).toFixed(6)}`);
         }
       }
+
+      const be = obj.bindMatrix?.elements;
+      const bindDet = be
+        ? (be[0] * (be[5] * be[10] - be[9] * be[6]) - be[4] * (be[1] * be[10] - be[9] * be[2]) + be[8] * (be[1] * be[6] - be[5] * be[2]))
+        : 1;
+      const bm = sk?.boneMatrices;
+      let skinDet = bindDet;
+      if (bm && bm.length >= 16) {
+        const bDet = bm[0] * (bm[5] * bm[10] - bm[9] * bm[6])
+          - bm[4] * (bm[1] * bm[10] - bm[9] * bm[2])
+          + bm[8] * (bm[1] * bm[6] - bm[5] * bm[2]);
+        skinDet *= bDet;
+      } else if (obj.matrixWorld?.elements) {
+        const we = obj.matrixWorld.elements;
+        skinDet = we[0] * (we[5] * we[10] - we[9] * we[6])
+          - we[4] * (we[1] * we[10] - we[9] * we[2])
+          + we[8] * (we[1] * we[6] - we[5] * we[2]);
+      }
+      const fallbackFlip = skinDet < 0;
 
       const fmtVertex = (vi) => {
         const v = vOffset + vi + 1;
@@ -263,7 +290,23 @@ export class OBJExporter {
         const a = idx ? idx[i] : i;
         const b = idx ? idx[i + 1] : i + 1;
         const c = idx ? idx[i + 2] : i + 2;
-        lines.push(`f ${fmtVertex(a)} ${fmtVertex(b)} ${fmtVertex(c)}`);
+        let flipTri = fallbackFlip;
+        if (posedNormals) {
+          const ax = posedPos[a * 3], ay = posedPos[a * 3 + 1], az = posedPos[a * 3 + 2];
+          const e1x = posedPos[b * 3] - ax, e1y = posedPos[b * 3 + 1] - ay, e1z = posedPos[b * 3 + 2] - az;
+          const e2x = posedPos[c * 3] - ax, e2y = posedPos[c * 3 + 1] - ay, e2z = posedPos[c * 3 + 2] - az;
+          const gx = e1y * e2z - e1z * e2y;
+          const gy = e1z * e2x - e1x * e2z;
+          const gz = e1x * e2y - e1y * e2x;
+          const nx = posedNormals[a * 3] + posedNormals[b * 3] + posedNormals[c * 3];
+          const ny = posedNormals[a * 3 + 1] + posedNormals[b * 3 + 1] + posedNormals[c * 3 + 1];
+          const nz = posedNormals[a * 3 + 2] + posedNormals[b * 3 + 2] + posedNormals[c * 3 + 2];
+          const dot = gx * nx + gy * ny + gz * nz;
+          if (Math.abs(dot) > 1e-12) flipTri = dot < 0;
+        }
+        lines.push(flipTri
+          ? `f ${fmtVertex(a)} ${fmtVertex(c)} ${fmtVertex(b)}`
+          : `f ${fmtVertex(a)} ${fmtVertex(b)} ${fmtVertex(c)}`);
       }
 
       vOffset += pCount;

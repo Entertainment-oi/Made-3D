@@ -213,7 +213,8 @@ export function bindGizmoControls() {
         o.rotation[axes[idx]] = val * DEG2RAD;
       } else if (mode === 'scale') {
         if (o.isCamera) return;
-        o.scale[axes[idx]] = Math.max(0.05, val);
+        const safeScale = Math.abs(val) < 1e-4 ? (val < 0 ? -1e-4 : 1e-4) : val;
+        o.scale[axes[idx]] = safeScale;
       }
       o.updateMatrixWorld();
       if (cameraView.activeSceneCam === o && !cameraView.camViewLocked) {

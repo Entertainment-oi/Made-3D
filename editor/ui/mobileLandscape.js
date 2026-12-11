@@ -156,7 +156,11 @@ export function createMobileLandscapeController({
     if (fromUserClick) {
       try {
         if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
-          await document.documentElement.requestFullscreen();
+          try {
+            await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+          } catch (_) {
+            await document.documentElement.requestFullscreen();
+          }
         }
       } catch (_) {}
       try {

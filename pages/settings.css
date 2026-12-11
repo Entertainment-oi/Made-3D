@@ -123,6 +123,7 @@ body {
   font-family: var(--font);
   font-size: 13.5px;
   line-height: 1.45;
+  touch-action: pan-x pan-y;
 }
 
 html.is-mobile-landscape-90,
@@ -145,6 +146,7 @@ button {
   border: none;
   padding: 0;
   cursor: pointer;
+  touch-action: manipulation;
 }
 
 button:focus-visible,
@@ -348,6 +350,7 @@ html.is-mobile-landscape-90 .settings-shell {
   gap: 8px;
   overflow-y: auto;
   overflow-x: hidden;
+  touch-action: pan-y;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
   scrollbar-width: thin;
@@ -420,6 +423,7 @@ html.is-mobile-landscape-90 .settings-shell {
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
+  touch-action: pan-y;
   padding: 22px calc(26px + var(--safe-right)) calc(38px + var(--safe-bottom)) 26px;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;

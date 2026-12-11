@@ -144,11 +144,8 @@ export function intersectGeometry(raycaster, intersects, geo, worldMatrix, objec
       return;
     }
 
-    // Si la escala tiene determinante negativo (espejo), se invierte el culling local.
-    if (cull !== 'double') {
-      const det3 = we[0] * (we[5] * we[10] - we[9] * we[6]) - we[4] * (we[1] * we[10] - we[9] * we[2]) + we[8] * (we[1] * we[6] - we[5] * we[2]);
-      if (det3 < 0) cull = cull === 'front' ? 'back' : 'front';
-    }
+    // En espacio local la geometría conserva su giro original aunque worldMatrix tenga escala negativa
+    // (el rayo ya fue transformado por inv(worldMatrix) y el renderer invierte el culling en mundo para coincidir).
 
     for (let t = 0; t < tris; t++) {
       const t3 = t * 3;
@@ -210,7 +207,8 @@ export function intersectGeometry(raycaster, intersects, geo, worldMatrix, objec
 
   // Ruta con vértices ya deformados en espacio mundial (SkinnedMesh).
   let skinCull = cull;
-  if (skinCull !== 'double' && object?.isSkinnedMesh && object.skeleton?.bones?.length) {
+  let skinMirrorSign = 1;
+  if (object?.isSkinnedMesh && object.skeleton?.bones?.length) {
     const skel = object.skeleton;
     const bm = skel.boneMatrices;
     let bi = Number.isInteger(geo._domBoneIdx) ? geo._domBoneIdx : 0;
@@ -245,7 +243,8 @@ export function intersectGeometry(raycaster, intersects, geo, worldMatrix, objec
         - bm[o + 4] * (bm[o + 1] * bm[o + 10] - bm[o + 9] * bm[o + 2])
         + bm[o + 8] * (bm[o + 1] * bm[o + 6] - bm[o + 5] * bm[o + 2]);
     }
-    if ((bDet < 0 ? -1 : 1) * (bindDet < 0 ? -1 : 1) < 0) {
+    skinMirrorSign = (bDet < 0 ? -1 : 1) * (bindDet < 0 ? -1 : 1);
+    if (skinMirrorSign < 0 && skinCull !== 'double') {
       skinCull = skinCull === 'front' ? 'back' : 'front';
     }
   }
@@ -268,6 +267,9 @@ export function intersectGeometry(raycaster, intersects, geo, worldMatrix, objec
     const e1x = bx - ax, e1y = by - ay, e1z = bz - az;
     const e2x = cx - ax, e2y = cy - ay, e2z = cz - az;
     let wnx = e1y * e2z - e1z * e2y, wny = e1z * e2x - e1x * e2z, wnz = e1x * e2y - e1y * e2x;
+    if (skinMirrorSign < 0) {
+      wnx = -wnx; wny = -wny; wnz = -wnz;
+    }
     const wnl = Math.hypot(wnx, wny, wnz) || 1;
     wnx /= wnl; wny /= wnl; wnz /= wnl;
 

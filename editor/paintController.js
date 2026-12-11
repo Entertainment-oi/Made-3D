@@ -364,8 +364,12 @@ function applyTextureToMesh(mesh, tex) {
   if (tex.userData?.isPaintTexture && mat.color && typeof mat.color.setHex === 'function') {
     mat.color.setHex(0xffffff);
   }
-  if (tex.userData?.backgroundMode && tex.userData.backgroundMode !== 'solid') {
-    mat.transparent = true;
+  if (tex.userData?.backgroundMode) {
+    if (tex.userData.backgroundMode !== 'solid') {
+      mat.transparent = true;
+    } else if (tex.userData?.isPaintTexture && !(typeof mat.opacity === 'number' && mat.opacity < 1)) {
+      mat.transparent = false;
+    }
   }
   if (typeof mat.invalidate === 'function') mat.invalidate();
   mat.needsUpdate = true;
@@ -879,7 +883,7 @@ function confirmPaintTextureSetup() {
       folderName: folderCtx.folder?.name || '',
       scene: viewport.scene,
     });
-    tex = packRes?.texture || null;
+    tex = packRes?.isTexture ? packRes : (packRes?.texture || null);
     if (tex) {
       for (const m of folderCtx.meshes) _declinedSetupMeshes.delete(m);
     }
@@ -1602,6 +1606,9 @@ export function bindPaintControls() {
   // Modal de configuración de textura
   dom.paintTexBgColor?.addEventListener('input', (e) => {
     const hex = String(e.target.value || '#ffffff').toUpperCase();
+    if (dom.paintTexSetupSwatch) {
+      dom.paintTexSetupSwatch.style.background = hex;
+    }
     if (dom.paintTexSetupBaseLabel) {
       dom.paintTexSetupBaseLabel.textContent = `Color base: ${hex}`;
     }

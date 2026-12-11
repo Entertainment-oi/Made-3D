@@ -410,6 +410,8 @@ export class Painter {
     mat.map = tex;
     if (backgroundMode !== 'solid') {
       mat.transparent = true;
+    } else if (!(typeof mat.opacity === 'number' && mat.opacity < 1)) {
+      mat.transparent = false;
     }
     if (typeof mat.invalidate === 'function') mat.invalidate();
     return tex;

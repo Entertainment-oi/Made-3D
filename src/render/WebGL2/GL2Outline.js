@@ -1,5 +1,6 @@
 import { Program } from './GL2Program.js';
 import { buildSource } from '../../shaders/GLSL/prelude.js';
+import { resolveEffectiveSide } from '../rendererHelpers.js';
 
 const _gpu = new WeakMap();
 
@@ -227,11 +228,10 @@ export class GL2Outline {
       else if (p.uModel !== null) gl.uniformMatrix4fv(p.uModel, false, mesh.matrixWorld.elements);
 
       const mode = mesh.drawMode || (mesh.material && mesh.material.wireframe ? 'wireframe' : 'triangles');
+      const rawSide = mesh.material && mesh.material.side ? mesh.material.side : 'front';
       const desiredCull = mode !== 'triangles'
         ? 'double'
-        : (mesh.material && mesh.material.side === 'double'
-          ? 'double'
-          : (mesh.material && mesh.material.side === 'back' ? 'back' : 'front'));
+        : resolveEffectiveSide(rawSide, mesh, instanced, skin);
       if (desiredCull !== state.cull) {
         state.cull = desiredCull;
         if (desiredCull === 'double') gl.disable(gl.CULL_FACE);

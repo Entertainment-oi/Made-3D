@@ -129,6 +129,7 @@ body {
   font-size: 13px;
   line-height: 1.35;
   user-select: none;
+  touch-action: pan-x pan-y;
 }
 
 button,
@@ -144,6 +145,7 @@ button {
   border: none;
   padding: 0;
   cursor: pointer;
+  touch-action: manipulation;
 }
 
 button:focus-visible,

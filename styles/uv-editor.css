@@ -89,8 +89,14 @@
   cursor: col-resize;
   touch-action: none;
   user-select: none;
-  z-index: 14;
+  z-index: 24;
   transition: background 120ms ease;
+}
+
+.uv-split-resizer::before {
+  content: '';
+  position: absolute;
+  inset: -6px;
 }
 
 .uv-split-resizer[hidden] {

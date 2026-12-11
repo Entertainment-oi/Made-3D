@@ -37,6 +37,12 @@ export function buildCutContextImpl(editor, camera, x0, y0, x1, y1) {
     worldVerts[i] = new Vec3(v.x, v.y, v.z).applyMatrix4(mesh.matrixWorld);
   }
 
+  const me = mesh.matrixWorld.elements;
+  const det3 = me[0] * (me[5] * me[10] - me[9] * me[6])
+    - me[4] * (me[1] * me[10] - me[9] * me[2])
+    + me[8] * (me[1] * me[6] - me[5] * me[2]);
+  const sign = det3 < 0 ? -1 : 1;
+
   const faceFrontMask = new Uint8Array(base.faces.length);
   for (let fi = 0; fi < base.faces.length; fi++) {
     if (allowBackfaces) {
@@ -55,6 +61,7 @@ export function buildCutContextImpl(editor, camera, x0, y0, x1, y1) {
       ny += (a.z - b.z) * (a.x + b.x);
       nz += (a.x - b.x) * (a.y + b.y);
     }
+    nx *= sign; ny *= sign; nz *= sign;
     cx /= f.length; cy /= f.length; cz /= f.length;
     if (camera.fov) {
       const tx = camPosW.x - cx, ty = camPosW.y - cy, tz = camPosW.z - cz;

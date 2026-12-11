@@ -17,6 +17,7 @@ import {
 } from '../editor/ui/safeArea.js';
 import { applyThemeToDocument } from '../editor/ui/themePreferences.js';
 import { initPWA } from '../editor/ui/pwa.js';
+import { initZoomGuard } from '../editor/ui/zoomGuard.js';
 import {
   showToast,
   settingsRuntime,
@@ -159,6 +160,7 @@ if (_preload) {
     orientState: mobileOrientCtrl.getDeviceState(),
   });
 } else {
+  initZoomGuard();
   initPWA({
     onInstalled: () => showToast('Made3D Studio Beta instalada correctamente.'),
   });

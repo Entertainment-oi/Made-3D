@@ -49,6 +49,36 @@ let _2dDrag = null;
 let _2dPointers = new Map();
 let _2dPinch = null;
 let _checkerPatternCanvas = null;
+const _checkerPatCache = new WeakMap();
+let _uvDrawRaf = 0;
+let _transformRaf = 0;
+let _pendingTransform = null;
+let _resizerRaf = 0;
+let _pendingResizeCommit = false;
+
+function scheduleUvCanvasDraw() {
+  if (_uvDrawRaf) return;
+  if (typeof requestAnimationFrame === 'function') {
+    _uvDrawRaf = requestAnimationFrame(() => {
+      _uvDrawRaf = 0;
+      drawUvEditorCanvas();
+    });
+  } else {
+    drawUvEditorCanvas();
+  }
+}
+
+function flushOrCancelUvRafs() {
+  if (_transformRaf && typeof cancelAnimationFrame === 'function') {
+    cancelAnimationFrame(_transformRaf);
+  }
+  _transformRaf = 0;
+  _pendingTransform = null;
+  if (_uvDrawRaf && typeof cancelAnimationFrame === 'function') {
+    cancelAnimationFrame(_uvDrawRaf);
+  }
+  _uvDrawRaf = 0;
+}
 
 function getWorkspaceEl() {
   return dom.uvEditorPanel?.parentElement || document.querySelector('.workspace');
@@ -253,7 +283,7 @@ export function drawUvEditorCanvas() {
   ctx.clearRect(0, 0, cssW, cssH);
 
   const metrics = getUvViewportMetrics(cssW, cssH);
-  const { sq, x0, y0, uvToCanvas } = metrics;
+  const { sq, cx, cy, x0, y0 } = metrics;
 
   // Fondo sutil exterior
   ctx.fillStyle = '#0e1017';
@@ -266,7 +296,11 @@ export function drawUvEditorCanvas() {
   ctx.clip();
   const checker = getCheckerCanvas();
   if (checker) {
-    const pat = ctx.createPattern(checker, 'repeat');
+    let pat = _checkerPatCache.get(ctx);
+    if (!pat) {
+      pat = ctx.createPattern(checker, 'repeat');
+      if (pat) _checkerPatCache.set(ctx, pat);
+    }
     if (pat) {
       ctx.fillStyle = pat;
       ctx.fillRect(x0, y0, sq, sq);
@@ -316,12 +350,9 @@ export function drawUvEditorCanvas() {
       const ia = (idx ? idx[t3] : t3) * 2;
       const ib = (idx ? idx[t3 + 1] : t3 + 1) * 2;
       const ic = (idx ? idx[t3 + 2] : t3 + 2) * 2;
-      const [ax, ay] = uvToCanvas(uvArr[ia], uvArr[ia + 1]);
-      const [bx, by] = uvToCanvas(uvArr[ib], uvArr[ib + 1]);
-      const [cx, cy] = uvToCanvas(uvArr[ic], uvArr[ic + 1]);
-      ctx.moveTo(ax, ay);
-      ctx.lineTo(bx, by);
-      ctx.lineTo(cx, cy);
+      ctx.moveTo(cx + (uvArr[ia] - 0.5) * sq, cy + (0.5 - uvArr[ia + 1]) * sq);
+      ctx.lineTo(cx + (uvArr[ib] - 0.5) * sq, cy + (0.5 - uvArr[ib + 1]) * sq);
+      ctx.lineTo(cx + (uvArr[ic] - 0.5) * sq, cy + (0.5 - uvArr[ic + 1]) * sq);
       ctx.closePath();
     }
     ctx.fill();
@@ -336,12 +367,9 @@ export function drawUvEditorCanvas() {
       const ia = (idx ? idx[t3] : t3) * 2;
       const ib = (idx ? idx[t3 + 1] : t3 + 1) * 2;
       const ic = (idx ? idx[t3 + 2] : t3 + 2) * 2;
-      const [ax, ay] = uvToCanvas(uvArr[ia], uvArr[ia + 1]);
-      const [bx, by] = uvToCanvas(uvArr[ib], uvArr[ib + 1]);
-      const [cx, cy] = uvToCanvas(uvArr[ic], uvArr[ic + 1]);
-      ctx.moveTo(ax, ay);
-      ctx.lineTo(bx, by);
-      ctx.lineTo(cx, cy);
+      ctx.moveTo(cx + (uvArr[ia] - 0.5) * sq, cy + (0.5 - uvArr[ia + 1]) * sq);
+      ctx.lineTo(cx + (uvArr[ib] - 0.5) * sq, cy + (0.5 - uvArr[ib + 1]) * sq);
+      ctx.lineTo(cx + (uvArr[ic] - 0.5) * sq, cy + (0.5 - uvArr[ic + 1]) * sq);
       ctx.closePath();
     }
     ctx.stroke();
@@ -356,12 +384,9 @@ export function drawUvEditorCanvas() {
       const ia = (idx ? idx[t3] : t3) * 2;
       const ib = (idx ? idx[t3 + 1] : t3 + 1) * 2;
       const ic = (idx ? idx[t3 + 2] : t3 + 2) * 2;
-      const [ax, ay] = uvToCanvas(uvArr[ia], uvArr[ia + 1]);
-      const [bx, by] = uvToCanvas(uvArr[ib], uvArr[ib + 1]);
-      const [cx, cy] = uvToCanvas(uvArr[ic], uvArr[ic + 1]);
-      ctx.moveTo(ax, ay);
-      ctx.lineTo(bx, by);
-      ctx.lineTo(cx, cy);
+      ctx.moveTo(cx + (uvArr[ia] - 0.5) * sq, cy + (0.5 - uvArr[ia + 1]) * sq);
+      ctx.lineTo(cx + (uvArr[ib] - 0.5) * sq, cy + (0.5 - uvArr[ib + 1]) * sq);
+      ctx.lineTo(cx + (uvArr[ic] - 0.5) * sq, cy + (0.5 - uvArr[ic + 1]) * sq);
       ctx.closePath();
     }
     ctx.stroke();
@@ -476,29 +501,34 @@ export function renderUvEditor3dOverlay(camera) {
   const halfW = cssW * 0.5;
   const halfH = cssH * 0.5;
 
-  const projectLocalVert = (vi) => {
-    const o = vi * 3;
-    _worldTmp.set(posArr[o], posArr[o + 1], posArr[o + 2]).applyMatrix4(_matTmp);
-    _projTmp.copy(_worldTmp).project(camera);
-    if (!Number.isFinite(_projTmp.x) || !Number.isFinite(_projTmp.y) || _projTmp.z < -1.05 || _projTmp.z > 1.05) {
-      return null;
-    }
-    return [( _projTmp.x + 1 ) * halfW, ( 1 - _projTmp.y ) * halfH];
-  };
-
   for (let t = 0; t < session.triCount; t++) {
     if (!session.selectedTris[t]) continue;
     const t3 = t * 3;
-    const ia = idx ? idx[t3] : t3;
-    const ib = idx ? idx[t3 + 1] : t3 + 1;
-    const ic = idx ? idx[t3 + 2] : t3 + 2;
-    const pa = projectLocalVert(ia);
-    const pb = projectLocalVert(ib);
-    const pc = projectLocalVert(ic);
-    if (!pa || !pb || !pc) continue;
-    ctx.moveTo(pa[0], pa[1]);
-    ctx.lineTo(pb[0], pb[1]);
-    ctx.lineTo(pc[0], pc[1]);
+    const ia = (idx ? idx[t3] : t3) * 3;
+    const ib = (idx ? idx[t3 + 1] : t3 + 1) * 3;
+    const ic = (idx ? idx[t3 + 2] : t3 + 2) * 3;
+
+    _worldTmp.set(posArr[ia], posArr[ia + 1], posArr[ia + 2]).applyMatrix4(_matTmp);
+    _projTmp.copy(_worldTmp).project(camera);
+    if (!Number.isFinite(_projTmp.x) || !Number.isFinite(_projTmp.y) || _projTmp.z < -1.05 || _projTmp.z > 1.05) continue;
+    const ax = (_projTmp.x + 1) * halfW;
+    const ay = (1 - _projTmp.y) * halfH;
+
+    _worldTmp.set(posArr[ib], posArr[ib + 1], posArr[ib + 2]).applyMatrix4(_matTmp);
+    _projTmp.copy(_worldTmp).project(camera);
+    if (!Number.isFinite(_projTmp.x) || !Number.isFinite(_projTmp.y) || _projTmp.z < -1.05 || _projTmp.z > 1.05) continue;
+    const bx = (_projTmp.x + 1) * halfW;
+    const by = (1 - _projTmp.y) * halfH;
+
+    _worldTmp.set(posArr[ic], posArr[ic + 1], posArr[ic + 2]).applyMatrix4(_matTmp);
+    _projTmp.copy(_worldTmp).project(camera);
+    if (!Number.isFinite(_projTmp.x) || !Number.isFinite(_projTmp.y) || _projTmp.z < -1.05 || _projTmp.z > 1.05) continue;
+    const cx2 = (_projTmp.x + 1) * halfW;
+    const cy2 = (1 - _projTmp.y) * halfH;
+
+    ctx.moveTo(ax, ay);
+    ctx.lineTo(bx, by);
+    ctx.lineTo(cx2, cy2);
     ctx.closePath();
   }
 
@@ -509,7 +539,7 @@ export function renderUvEditor3dOverlay(camera) {
 
 function attach3dUvPicker() {
   _detach3d?.();
-  const targetEl = dom.glCanvas;
+  const targetEl = dom.canvas || dom.glCanvas;
   if (!targetEl) return;
 
   const activePointers = new Set();
@@ -661,6 +691,7 @@ function bind2dUvCanvasInteractions() {
   const getLocal = (e) => clientToLocalPoint(canvas, e);
 
   const commitDragEnd = () => {
+    flushOrCancelUvRafs();
     if (!_2dDrag) return;
     if (_2dDrag.type === 'transform' && _2dDrag.didMove && _2dDrag.snapshot) {
       applyUvTransformFromSnapshot(uvEditor.session, _2dDrag.snapshot, {
@@ -846,11 +877,19 @@ function bind2dUvCanvasInteractions() {
       const dist = Math.max(10, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
       const midX = (pts[0].x + pts[1].x) * 0.5;
       const midY = (pts[0].y + pts[1].y) * 0.5;
-      _view.zoom = Math.max(0.45, Math.min(6, _2dPinch.startZoom * (dist / _2dPinch.startDist)));
-      _view.panX = _2dPinch.startPanX + (midX - _2dPinch.midX);
-      _view.panY = _2dPinch.startPanY + (midY - _2dPinch.midY);
-      syncUvToolbarUI();
-      drawUvEditorCanvas();
+      const cssW = Math.max(1, canvas.clientWidth || dom.uvStageWrap?.clientWidth || 320);
+      const cssH = Math.max(1, canvas.clientHeight || dom.uvStageWrap?.clientHeight || 320);
+      const nextZoom = Math.max(0.45, Math.min(6, _2dPinch.startZoom * (dist / _2dPinch.startDist)));
+      const ratio = nextZoom / _2dPinch.startZoom;
+      const cxOld = cssW * 0.5 + _2dPinch.startPanX;
+      const cyOld = cssH * 0.5 + _2dPinch.startPanY;
+      const cxNew = midX - (_2dPinch.midX - cxOld) * ratio;
+      const cyNew = midY - (_2dPinch.midY - cyOld) * ratio;
+      _view.zoom = nextZoom;
+      _view.panX = cxNew - cssW * 0.5;
+      _view.panY = cyNew - cssH * 0.5;
+      if (dom.btnUvFit) dom.btnUvFit.textContent = `${Math.round(_view.zoom * 100)}%`;
+      scheduleUvCanvasDraw();
       return;
     }
 
@@ -858,7 +897,7 @@ function bind2dUvCanvasInteractions() {
     if (_2dDrag.type === 'pan') {
       _view.panX = _2dDrag.startPanX + (sx - _2dDrag.startX);
       _view.panY = _2dDrag.startPanY + (sy - _2dDrag.startY);
-      drawUvEditorCanvas();
+      scheduleUvCanvasDraw();
       return;
     }
 
@@ -886,28 +925,60 @@ function bind2dUvCanvasInteractions() {
       }
 
       _2dDrag.lastParams = params;
-      applyUvTransformFromSnapshot(uvEditor.session, snap, {
-        ...params,
+      _pendingTransform = {
+        session: uvEditor.session,
+        snapshot: snap,
+        params,
         carryPaint: Boolean(uvEditor.carryPaint),
-        previewOnly: true,
-      });
-      _3dOverlaySig = '';
-      drawUvEditorCanvas();
+      };
+      if (!_transformRaf) {
+        const flushTransform = () => {
+          _transformRaf = 0;
+          const job = _pendingTransform;
+          _pendingTransform = null;
+          if (!job || !uvEditor.active || !job.session) return;
+          applyUvTransformFromSnapshot(job.session, job.snapshot, {
+            ...job.params,
+            carryPaint: job.carryPaint,
+            previewOnly: true,
+          });
+          _3dOverlaySig = '';
+          drawUvEditorCanvas();
+        };
+        if (typeof requestAnimationFrame === 'function') {
+          _transformRaf = requestAnimationFrame(flushTransform);
+        } else {
+          flushTransform();
+        }
+      }
     }
   });
 
   const onUpOrCancel = (e) => {
-    _2dPointers.delete(e.pointerId);
+    if (e.pointerId !== undefined && _2dPointers.has(e.pointerId)) {
+      _2dPointers.delete(e.pointerId);
+    }
     if (_2dPointers.size < 2) _2dPinch = null;
     try {
-      if (canvas.hasPointerCapture?.(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
+      if (e.pointerId !== undefined && canvas.hasPointerCapture?.(e.pointerId)) {
+        canvas.releasePointerCapture(e.pointerId);
+      }
     } catch (_) {}
-    if (e.type === 'pointerup' || e.type === 'pointercancel') {
+    if (_2dDrag && (e.type === 'pointerup' || e.type === 'pointercancel')) {
       commitDragEnd();
     }
   };
   canvas.addEventListener('pointerup', onUpOrCancel);
   canvas.addEventListener('pointercancel', onUpOrCancel);
+  if (typeof window !== 'undefined') {
+    window.addEventListener('pointerup', onUpOrCancel, true);
+    window.addEventListener('pointercancel', onUpOrCancel, true);
+    window.addEventListener('blur', () => {
+      _2dPointers.clear();
+      _2dPinch = null;
+      if (_2dDrag) commitDragEnd();
+    });
+  }
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
   canvas.addEventListener(
@@ -915,10 +986,25 @@ function bind2dUvCanvasInteractions() {
     (e) => {
       if (!uvEditor.active) return;
       e.preventDefault();
-      const factor = e.deltaY < 0 ? 1.12 : 0.89;
-      _view.zoom = Math.max(0.45, Math.min(6, _view.zoom * factor));
-      syncUvToolbarUI();
-      drawUvEditorCanvas();
+      const modeScale = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 120 : 1;
+      const dy = Math.max(-180, Math.min(180, e.deltaY * modeScale));
+      if (Math.abs(dy) < 1e-4) return;
+      const factor = Math.exp(-dy * 0.0022);
+      const nextZoom = Math.max(0.45, Math.min(6, _view.zoom * factor));
+      if (Math.abs(nextZoom - _view.zoom) < 1e-5) return;
+      const [sx, sy] = getLocal(e);
+      const cssW = Math.max(1, canvas.clientWidth || dom.uvStageWrap?.clientWidth || 320);
+      const cssH = Math.max(1, canvas.clientHeight || dom.uvStageWrap?.clientHeight || 320);
+      const ratio = nextZoom / _view.zoom;
+      const cxOld = cssW * 0.5 + _view.panX;
+      const cyOld = cssH * 0.5 + _view.panY;
+      const cxNew = sx - (sx - cxOld) * ratio;
+      const cyNew = sy - (sy - cyOld) * ratio;
+      _view.panX = cxNew - cssW * 0.5;
+      _view.panY = cyNew - cssH * 0.5;
+      _view.zoom = nextZoom;
+      if (dom.btnUvFit) dom.btnUvFit.textContent = `${Math.round(_view.zoom * 100)}%`;
+      scheduleUvCanvasDraw();
     },
     { passive: false }
   );
@@ -930,48 +1016,100 @@ function bindUvSplitResizer() {
   if (!resizer || !ws || resizer._uvBound) return;
   resizer._uvBound = true;
 
-  let dragging = false;
+  let splitDrag = null;
 
-  const updateRatio = (clientX, clientY) => {
-    const isPortrait = isPortraitSplitLayout();
-    const [lx, ly] = clientToLocalPoint(ws, clientX, clientY);
-    const total = isPortrait ? Math.max(1, ws.clientHeight) : Math.max(1, ws.clientWidth);
-    const pos = isPortrait ? ly : lx;
-    const raw = uvEditor.swapSides ? 1 - pos / total : pos / total;
-    uvEditor.splitRatio = clampSplitRatio(raw);
-    ws.style.setProperty('--uv-preview-basis', `${(uvEditor.splitRatio * 100).toFixed(2)}%`);
+  const flushResizerFrame = () => {
+    _resizerRaf = 0;
+    if (!uvEditor.active) return;
     resizeRenderer();
     drawUvEditorCanvas();
+    if (_pendingResizeCommit) {
+      _pendingResizeCommit = false;
+      _3dOverlaySig = '';
+    }
+  };
+
+  const scheduleResizerFrame = (commit = false) => {
+    if (commit) _pendingResizeCommit = true;
+    if (_resizerRaf) return;
+    if (typeof requestAnimationFrame === 'function') {
+      _resizerRaf = requestAnimationFrame(flushResizerFrame);
+    } else {
+      flushResizerFrame();
+    }
+  };
+
+  const updateRatio = (e) => {
+    const w = Math.max(1, ws.clientWidth || 1);
+    const h = Math.max(1, ws.clientHeight || 1);
+    const [lx, ly] = clientToLocalPoint(ws, e, w, h);
+    const isCol = typeof getComputedStyle === 'function'
+      ? getComputedStyle(ws).flexDirection.startsWith('column')
+      : isPortraitSplitLayout();
+    const rawFrac = isCol ? ly / h : lx / w;
+    if (!Number.isFinite(rawFrac)) return;
+    const raw = uvEditor.swapSides ? 1 - rawFrac : rawFrac;
+    uvEditor.splitRatio = clampSplitRatio(raw);
+    ws.style.setProperty('--uv-preview-basis', `${(uvEditor.splitRatio * 100).toFixed(2)}%`);
+    scheduleResizerFrame(false);
   };
 
   resizer.addEventListener('pointerdown', (e) => {
     if (!uvEditor.active) return;
-    dragging = true;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    splitDrag = { pointerId: e.pointerId };
     ws.classList.add('is-resizing');
     try {
-      resizer.setPointerCapture(e.pointerId);
+      resizer.setPointerCapture?.(e.pointerId);
     } catch (_) {}
-    updateRatio(e.clientX, e.clientY);
+    updateRatio(e);
   });
 
-  window.addEventListener('pointermove', (e) => {
-    if (!dragging) return;
-    updateRatio(e.clientX, e.clientY);
-  });
+  const onMove = (e) => {
+    if (!splitDrag || !uvEditor.active) return;
+    if (splitDrag.pointerId !== undefined && e.pointerId !== splitDrag.pointerId) return;
+    if (e.cancelable) e.preventDefault();
+    updateRatio(e);
+  };
 
   const endResize = (e) => {
-    if (!dragging) return;
-    dragging = false;
+    if (!splitDrag) return;
+    if (e?.pointerId !== undefined && splitDrag.pointerId !== undefined && e.pointerId !== splitDrag.pointerId) {
+      return;
+    }
+    const pid = splitDrag.pointerId;
+    splitDrag = null;
     ws.classList.remove('is-resizing');
     try {
-      if (e?.pointerId !== undefined && resizer.hasPointerCapture?.(e.pointerId)) {
-        resizer.releasePointerCapture(e.pointerId);
+      if (pid !== undefined && resizer.hasPointerCapture?.(pid)) {
+        resizer.releasePointerCapture(pid);
       }
     } catch (_) {}
-    scheduleLayoutRefresh();
+    if (uvEditor.active) {
+      scheduleResizerFrame(true);
+    }
   };
-  window.addEventListener('pointerup', endResize);
-  window.addEventListener('pointercancel', endResize);
+
+  resizer.addEventListener('pointermove', onMove);
+  resizer.addEventListener('pointerup', endResize);
+  resizer.addEventListener('pointercancel', endResize);
+  if (typeof window !== 'undefined') {
+    window.addEventListener('pointermove', onMove, { passive: false, capture: true });
+    window.addEventListener('pointerup', endResize, true);
+    window.addEventListener('pointercancel', endResize, true);
+    window.addEventListener('blur', () => endResize(null));
+  }
+
+  dom.viewportWrap?.addEventListener('transitionend', (e) => {
+    if (!uvEditor.active || e.target !== dom.viewportWrap) return;
+    if (e.propertyName === 'flex-basis' || e.propertyName === 'width' || e.propertyName === 'height') {
+      resizeRenderer();
+      drawUvEditorCanvas();
+      _3dOverlaySig = '';
+    }
+  });
 }
 
 export function initUvEditorUI() {
@@ -1023,6 +1161,7 @@ export function initUvEditorUI() {
     if (!uvEditor.session) return;
     autoRepackUvSession(uvEditor.session, { preservePaint: true });
     _3dOverlaySig = '';
+    syncUvToolbarUI();
     drawUvEditorCanvas();
     updatePaintUvPreview(uvEditor.session.mesh, { force: true });
     setStatus('UVs reubicadas automáticamente conservando la pintura.');
@@ -1032,6 +1171,7 @@ export function initUvEditorUI() {
     if (!uvEditor.session) return;
     autoRepackUvSession(uvEditor.session, { preservePaint: false });
     _3dOverlaySig = '';
+    syncUvToolbarUI();
     drawUvEditorCanvas();
     updatePaintUvPreview(uvEditor.session.mesh, { force: true });
     setStatus('UVs reubicadas automáticamente con textura nueva limpia.');
@@ -1203,6 +1343,13 @@ export function enterUvEditor(mesh, mode = 'island') {
 
 export function exitUvEditor({ commit = true, silent = false } = {}) {
   if (!uvEditor.active) return false;
+  flushOrCancelUvRafs();
+  if (_resizerRaf && typeof cancelAnimationFrame === 'function') {
+    cancelAnimationFrame(_resizerRaf);
+    _resizerRaf = 0;
+  }
+  _pendingResizeCommit = false;
+  getWorkspaceEl()?.classList.remove('is-resizing');
   const session = uvEditor.session;
   const mesh = session?.mesh || uvEditor.mesh;
 

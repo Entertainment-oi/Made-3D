@@ -2,7 +2,10 @@
 <html lang="es">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
     <title>Made3D Studio Beta — Proyectos</title>
     <meta
       name="description"
@@ -253,7 +256,6 @@
             <span id="hub-subtitle" class="hub-subtitle">Gestor de proyectos</span>
           </div>
         </div>
-
         <div class="hub-header-actions">
           <button
             type="button"
@@ -277,14 +279,12 @@
             </svg>
             <span>Importar</span>
           </button>
-
           <button type="button" id="btn-new-project" class="hub-btn is-primary">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
               <path d="M12 5v14M5 12h14" />
             </svg>
             <span>Nuevo proyecto</span>
           </button>
-
           <button
             type="button"
             id="btn-hub-tutorial"
@@ -298,7 +298,6 @@
               <line x1="12" y1="17" x2="12.01" y2="17" />
             </svg>
           </button>
-
           <a
             href="./settings.html"
             id="btn-hub-settings"
@@ -311,7 +310,6 @@
               <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.02 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
             </svg>
           </a>
-
           <input
             type="file"
             id="project-import-input"
@@ -321,7 +319,6 @@
           />
         </div>
       </header>
-
       <div class="hub-scroll">
         <main class="hub-main">
         <div class="hub-toolbar">
@@ -339,19 +336,15 @@
                 aria-label="Buscar proyectos"
               />
             </div>
-
             <select id="project-sort" class="hub-select" aria-label="Ordenar proyectos">
               <option value="recent">Más recientes</option>
               <option value="name">Nombre (A–Z)</option>
               <option value="size">Mayor tamaño</option>
             </select>
           </div>
-
           <div id="hub-stats" class="hub-stats">Cargando proyectos...</div>
         </div>
-
         <section id="projects-grid" class="projects-grid" aria-label="Lista de proyectos"></section>
-
         <section id="hub-empty" class="hub-empty" hidden>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
             <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
@@ -370,7 +363,6 @@
       </main>
       </div>
     </div>
-
     <!-- Overlay arrastrar y soltar -->
     <div id="drop-overlay" class="drop-overlay" hidden>
       <div class="drop-card">
@@ -378,7 +370,6 @@
         <p id="drop-card-desc">Acepta modelos 3D (.glb, .gltf, .fbx, .prisma, .drc, .obj, .zip) y proyectos (.made3d, .json).</p>
       </div>
     </div>
-
     <!-- Modal: Nuevo proyecto -->
     <div id="modal-new-project" class="hub-modal" role="dialog" aria-modal="true" aria-labelledby="modal-new-title" hidden>
       <form id="form-new-project" class="hub-modal-card">
@@ -386,7 +377,6 @@
           <h2 id="modal-new-title">Nuevo proyecto</h2>
           <button type="button" class="modal-close-btn" data-close-modal="modal-new-project" aria-label="Cerrar">&times;</button>
         </div>
-
         <div class="modal-field">
           <label class="modal-label" for="new-project-name">Nombre del proyecto</label>
           <input
@@ -397,7 +387,6 @@
             maxlength="80"
           />
         </div>
-
         <div class="modal-field">
           <span class="modal-label">Plantilla inicial</span>
           <div class="template-grid" id="template-grid">
@@ -423,19 +412,16 @@
             </button>
           </div>
         </div>
-
         <label class="check-inline">
           <input type="checkbox" id="new-project-open-now" checked />
           <span id="new-open-now-label">Abrir en el estudio al crear</span>
         </label>
-
         <div class="hub-modal-foot">
           <button type="button" class="hub-btn" data-close-modal="modal-new-project">Cancelar</button>
           <button type="submit" id="btn-confirm-new-project" class="hub-btn is-primary">Crear proyecto</button>
         </div>
       </form>
     </div>
-
     <!-- Modal: Renombrar proyecto -->
     <div id="modal-rename-project" class="hub-modal" role="dialog" aria-modal="true" aria-labelledby="modal-rename-title" hidden>
       <form id="form-rename-project" class="hub-modal-card">
@@ -443,7 +429,6 @@
           <h2 id="modal-rename-title">Renombrar proyecto</h2>
           <button type="button" class="modal-close-btn" data-close-modal="modal-rename-project" aria-label="Cerrar">&times;</button>
         </div>
-
         <div class="modal-field">
           <label class="modal-label" for="rename-project-input">Nuevo nombre</label>
           <input
@@ -454,14 +439,12 @@
             required
           />
         </div>
-
         <div class="hub-modal-foot">
           <button type="button" class="hub-btn" data-close-modal="modal-rename-project">Cancelar</button>
           <button type="submit" id="btn-confirm-rename" class="hub-btn is-primary">Guardar nombre</button>
         </div>
       </form>
     </div>
-
     <!-- Modal: Exportar proyecto -->
     <div id="modal-export-project" class="hub-modal" role="dialog" aria-modal="true" aria-labelledby="modal-export-title" hidden>
       <div class="hub-modal-card">
@@ -469,9 +452,7 @@
           <h2 id="modal-export-title">Exportar proyecto</h2>
           <button type="button" class="modal-close-btn" data-close-modal="modal-export-project" aria-label="Cerrar">&times;</button>
         </div>
-
         <div id="export-project-subtitle" class="modal-label">Elige el formato de exportación</div>
-
         <div class="export-choice-list">
           <button type="button" id="btn-export-made3d" class="export-choice-btn">
             <div>
@@ -480,7 +461,6 @@
             </div>
             <span id="export-made3d-ext" class="export-ext-tag">.made3d</span>
           </button>
-
           <button type="button" id="btn-export-glb" class="export-choice-btn">
             <div>
               <strong>Escena 3D binaria (GLB)</strong>
@@ -488,7 +468,6 @@
             </div>
             <span class="export-ext-tag">.glb</span>
           </button>
-
           <button type="button" id="btn-export-gltf" class="export-choice-btn">
             <div>
               <strong>Escena 3D JSON (glTF)</strong>
@@ -497,13 +476,11 @@
             <span class="export-ext-tag">.gltf</span>
           </button>
         </div>
-
         <div class="hub-modal-foot">
           <button type="button" class="hub-btn" data-close-modal="modal-export-project">Cerrar</button>
         </div>
       </div>
     </div>
-
     <!-- Modal: Eliminar proyecto -->
     <div id="modal-delete-project" class="hub-modal" role="dialog" aria-modal="true" aria-labelledby="modal-delete-title" hidden>
       <div class="hub-modal-card">
@@ -511,7 +488,6 @@
           <h2 id="modal-delete-title">Eliminar proyecto</h2>
           <button type="button" class="modal-close-btn" data-close-modal="modal-delete-project" aria-label="Cerrar">&times;</button>
         </div>
-
         <div class="delete-preview-row">
           <img id="delete-preview-thumb" class="delete-preview-thumb" alt="" hidden />
           <div>
@@ -519,20 +495,16 @@
             <div id="delete-preview-meta" class="project-meta"></div>
           </div>
         </div>
-
         <p style="margin: 0; color: var(--text-dim); font-size: 12.5px;">
           Esta acción eliminará el proyecto y su escena guardada en este navegador de forma permanente.
         </p>
-
         <div class="hub-modal-foot">
           <button type="button" class="hub-btn" data-close-modal="modal-delete-project">Cancelar</button>
           <button type="button" id="btn-confirm-delete" class="hub-btn is-danger">Eliminar</button>
         </div>
       </div>
     </div>
-
     <div id="hub-toast" class="hub-toast" role="status" aria-live="polite" hidden></div>
-
     <script type="module" src="./pages/projects.js"></script>
   </body>
 </html>

@@ -17,64 +17,7 @@ import {
   packGlobalUniforms,
   runComputeSculptBrushTask,
 } from './GPUBackendHelpers.js';
-
-function mat4Det3Sign(e) {
-  if (!e) return 1;
-  const det = e[0] * (e[5] * e[10] - e[9] * e[6])
-    - e[4] * (e[1] * e[10] - e[9] * e[2])
-    + e[8] * (e[1] * e[6] - e[5] * e[2]);
-  return det < 0 ? -1 : 1;
-}
-
-function getSkinnedDominantBoneIndex(mesh) {
-  const geo = mesh?.geometry;
-  if (!geo) return 0;
-  if (Number.isInteger(geo._domBoneIdx)) return geo._domBoneIdx;
-  const si = geo.attributes?.skinIndex?.array;
-  const sw = geo.attributes?.skinWeight?.array;
-  let best = 0;
-  if (si && sw && si.length >= 4 && sw.length >= 4) {
-    let bestW = -1;
-    const vCount = Math.min((si.length / 4) | 0, (sw.length / 4) | 0);
-    const step = Math.max(1, Math.floor(vCount / 32));
-    for (let i = 0; i < vCount; i += step) {
-      const o = i * 4;
-      for (let j = 0; j < 4; j++) {
-        const w = sw[o + j];
-        if (w > bestW) {
-          bestW = w;
-          best = Math.max(0, Math.round(si[o + j]) | 0);
-        }
-      }
-    }
-  }
-  geo._domBoneIdx = best;
-  return best;
-}
-
-function resolveEffectiveSide(side, mesh, instanced, skinned) {
-  if (instanced || (side !== 'front' && side !== 'back') || !mesh) return side;
-  let sign = 1;
-  if (mesh.isSkinnedMesh && mesh.skeleton?.bones?.length) {
-    const skel = mesh.skeleton;
-    const bm = skel.boneMatrices;
-    const bi = Math.min(skel.bones.length - 1, Math.max(0, getSkinnedDominantBoneIndex(mesh)));
-    const bindDet = mat4Det3Sign(mesh.bindMatrix?.elements);
-    if (bm && bm.length >= (bi + 1) * 16) {
-      const o = bi * 16;
-      const bDet = bm[o] * (bm[o + 5] * bm[o + 10] - bm[o + 9] * bm[o + 6])
-        - bm[o + 4] * (bm[o + 1] * bm[o + 10] - bm[o + 9] * bm[o + 2])
-        + bm[o + 8] * (bm[o + 1] * bm[o + 6] - bm[o + 5] * bm[o + 2]);
-      sign = (bDet < 0 ? -1 : 1) * bindDet;
-    } else {
-      sign = mat4Det3Sign(mesh.matrixWorld?.elements);
-    }
-  } else if (mesh.matrixWorld?.elements) {
-    sign = mat4Det3Sign(mesh.matrixWorld.elements);
-  }
-  if (sign < 0) return side === 'front' ? 'back' : 'front';
-  return side;
-}
+import { resolveEffectiveSide } from '../rendererHelpers.js';
 
 export class GPUBackend {
   constructor(renderer, gpuCtx, opts = {}) {

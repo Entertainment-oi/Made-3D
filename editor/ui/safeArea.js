@@ -84,7 +84,11 @@ function isStandaloneDisplayMode(
 ) {
   try {
     if (nav?.standalone === true) return true;
-    return Boolean(typeof win?.matchMedia === 'function' && win.matchMedia('(display-mode: standalone)')?.matches);
+    return Boolean(
+      typeof win?.matchMedia === 'function' &&
+        (win.matchMedia('(display-mode: standalone)')?.matches ||
+          win.matchMedia('(display-mode: fullscreen)')?.matches)
+    );
   } catch (_) {
     return false;
   }

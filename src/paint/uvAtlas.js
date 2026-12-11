@@ -2173,7 +2173,11 @@ export function packSharedFolderUvAtlas(meshes, opts = {}) {
     if (!mat) continue;
     mat.map = sharedTex;
     if (mat.color && typeof mat.color.setHex === 'function') mat.color.setHex(0xffffff);
-    if (hasTransparentPixels) mat.transparent = true;
+    if (hasTransparentPixels) {
+      mat.transparent = true;
+    } else if (!(typeof mat.opacity === 'number' && mat.opacity < 1)) {
+      mat.transparent = false;
+    }
     mat.needsUpdate = true;
     if (typeof mat.invalidate === 'function') mat.invalidate();
   }

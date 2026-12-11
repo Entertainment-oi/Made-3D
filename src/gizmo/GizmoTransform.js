@@ -446,7 +446,11 @@ export function updateDrag(gizmo, d, ray, x, y) {
     const sn = gizmo._snap('scale');
     snapped = !!sn;
     if (sn) f = Math.round(f / sn) * sn;
-    f = Math.max(0.001, f);
+    if (d.A) {
+      if (Math.abs(f) < 1e-4) f = f < 0 ? -1e-4 : 1e-4;
+    } else {
+      f = Math.max(0.001, f);
+    }
     const axes = d.axis ? [d.axis] : d.axes || ['x', 'y', 'z'];
     for (let i = 0; i < st.length; i++) {
       const s = st[i];
@@ -454,7 +458,9 @@ export function updateDrag(gizmo, d, ray, x, y) {
       const sc = s.o.scale.copy(s.l.s);
       for (let ai = 0; ai < axes.length; ai++) {
         const k = axes[ai];
-        sc[k] = Math.max(0.001, sc[k] * f);
+        const raw = sc[k] * f;
+        const sign = raw < 0 || (raw === 0 && sc[k] < 0) ? -1 : 1;
+        sc[k] = Math.abs(raw) < 1e-4 ? sign * 1e-4 : raw;
       }
     }
     text = `×${f2(f)}`;

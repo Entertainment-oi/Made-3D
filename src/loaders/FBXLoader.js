@@ -1206,11 +1206,62 @@ class FBXSceneBuilder {
           }
         };
 
+        const mProps = this.modelProps.get(modelId) || {};
+        const geoTrans = toVec3Array(mProps['GeometricTranslation'], [0, 0, 0]);
+        const geoRot = toVec3Array(mProps['GeometricRotation'], [0, 0, 0]);
+        const geoScale = toVec3Array(mProps['GeometricScaling'], [1, 1, 1]);
+        const hasGeoPivot =
+          geoTrans[0] !== 0 || geoTrans[1] !== 0 || geoTrans[2] !== 0 ||
+          geoRot[0] !== 0 || geoRot[1] !== 0 || geoRot[2] !== 0 ||
+          geoScale[0] !== 1 || geoScale[1] !== 1 || geoScale[2] !== 1;
+        let geoMat = null;
+        let geoNm = null;
+        let geoDet3 = 1;
+        if (hasGeoPivot) {
+          geoMat = new Mat4().compose(
+            new Vec3(geoTrans[0], geoTrans[1], geoTrans[2]),
+            quatFromFbxEulerDeg(geoRot[0], geoRot[1], geoRot[2], 0),
+            new Vec3(
+              geoScale[0] === 0 ? 1 : geoScale[0],
+              geoScale[1] === 0 ? 1 : geoScale[1],
+              geoScale[2] === 0 ? 1 : geoScale[2]
+            )
+          );
+          const ge = geoMat.elements;
+          geoDet3 = ge[0] * (ge[5] * ge[10] - ge[9] * ge[6])
+            - ge[4] * (ge[1] * ge[10] - ge[9] * ge[2])
+            + ge[8] * (ge[1] * ge[6] - ge[5] * ge[2]);
+          geoNm = new Float32Array(9);
+          geoMat.normalMatrix(geoNm);
+        }
+
         for (let si = 0; si < slotKeys.length; si++) {
           const matIdx = slotKeys[si];
           const g = groups.get(matIdx);
           const vCount = (g.pos.length / 3) | 0;
           if (!vCount) continue;
+
+          if (geoMat) {
+            const ge = geoMat.elements;
+            for (let i = 0; i < g.pos.length; i += 3) {
+              const x = g.pos[i], y = g.pos[i + 1], z = g.pos[i + 2];
+              g.pos[i] = ge[0] * x + ge[4] * y + ge[8] * z + ge[12];
+              g.pos[i + 1] = ge[1] * x + ge[5] * y + ge[9] * z + ge[13];
+              g.pos[i + 2] = ge[2] * x + ge[6] * y + ge[10] * z + ge[14];
+            }
+            if (g.hasNor) {
+              for (let i = 0; i < g.nor.length; i += 3) {
+                const x = g.nor[i], y = g.nor[i + 1], z = g.nor[i + 2];
+                let nx = geoNm[0] * x + geoNm[3] * y + geoNm[6] * z;
+                let ny = geoNm[1] * x + geoNm[4] * y + geoNm[7] * z;
+                let nz = geoNm[2] * x + geoNm[5] * y + geoNm[8] * z;
+                const l = Math.hypot(nx, ny, nz) || 1;
+                g.nor[i] = nx / l;
+                g.nor[i + 1] = ny / l;
+                g.nor[i + 2] = nz / l;
+              }
+            }
+          }
 
           const geo = new Geometry();
           geo.setAttribute('position', new Float32Array(g.pos), 3);
@@ -1220,7 +1271,15 @@ class FBXSceneBuilder {
           if (g.hasCol) geo.setAttribute('color', new Float32Array(g.col), 4);
 
           const indices = vCount <= 65535 ? new Uint16Array(vCount) : new Uint32Array(vCount);
-          for (let k = 0; k < vCount; k++) indices[k] = k;
+          if (geoDet3 < 0) {
+            for (let k = 0; k + 2 < vCount; k += 3) {
+              indices[k] = k;
+              indices[k + 1] = k + 2;
+              indices[k + 2] = k + 1;
+            }
+          } else {
+            for (let k = 0; k < vCount; k++) indices[k] = k;
+          }
           geo.setIndex(indices);
           if (!g.hasNor) geo.computeNormals();
           geo.ensureOutwardWinding({ hadExplicitNormals: Boolean(g.hasNor) });

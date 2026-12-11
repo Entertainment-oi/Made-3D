@@ -1080,20 +1080,22 @@ export function bindShaderController() {
   if (dom.shaderSplitResizer) {
     let splitDrag = null;
     dom.shaderSplitResizer.addEventListener('pointerdown', (e) => {
-      if (e.button && e.button !== 0) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
       const ws = getWorkspaceEl();
       if (!ws || !shaderEditor.active) return;
       e.preventDefault();
       e.stopPropagation();
       ws.classList.add('is-resizing');
       splitDrag = { pointerId: e.pointerId };
-      try { dom.shaderSplitResizer.setPointerCapture(e.pointerId); } catch (_) {}
+      try { dom.shaderSplitResizer.setPointerCapture?.(e.pointerId); } catch (_) {}
     });
 
-    dom.shaderSplitResizer.addEventListener('pointermove', (e) => {
-      if (!splitDrag || splitDrag.pointerId !== e.pointerId) return;
+    const onSplitMove = (e) => {
+      if (!splitDrag || !shaderEditor.active) return;
+      if (splitDrag.pointerId !== undefined && e.pointerId !== splitDrag.pointerId) return;
       const ws = getWorkspaceEl();
       if (!ws) return;
+      if (e.cancelable) e.preventDefault();
       const w = ws.clientWidth || 1;
       const h = ws.clientHeight || 1;
       const [lx, ly] = clientToLocalPoint(ws, e, w, h);
@@ -1107,17 +1109,34 @@ export function bindShaderController() {
       ws.style.setProperty('--shader-preview-basis', `${(shaderEditor.splitRatio * 100).toFixed(2)}%`);
       resizeRenderer();
       _canvas?._renderWires();
-    });
+    };
 
     const endSplitDrag = (e) => {
-      if (!splitDrag || splitDrag.pointerId !== e.pointerId) return;
+      if (!splitDrag) return;
+      if (e?.pointerId !== undefined && splitDrag.pointerId !== undefined && e.pointerId !== splitDrag.pointerId) {
+        return;
+      }
+      const pid = splitDrag.pointerId;
       splitDrag = null;
       getWorkspaceEl()?.classList.remove('is-resizing');
-      try { dom.shaderSplitResizer.releasePointerCapture(e.pointerId); } catch (_) {}
-      scheduleLayoutRefresh({ fit: false });
+      try {
+        if (pid !== undefined && dom.shaderSplitResizer.hasPointerCapture?.(pid)) {
+          dom.shaderSplitResizer.releasePointerCapture(pid);
+        }
+      } catch (_) {}
+      if (shaderEditor.active) {
+        scheduleLayoutRefresh({ fit: false });
+      }
     };
+    dom.shaderSplitResizer.addEventListener('pointermove', onSplitMove);
     dom.shaderSplitResizer.addEventListener('pointerup', endSplitDrag);
     dom.shaderSplitResizer.addEventListener('pointercancel', endSplitDrag);
+    if (typeof window !== 'undefined') {
+      window.addEventListener('pointermove', onSplitMove, { passive: false, capture: true });
+      window.addEventListener('pointerup', endSplitDrag, true);
+      window.addEventListener('pointercancel', endSplitDrag, true);
+      window.addEventListener('blur', () => endSplitDrag(null));
+    }
   }
 
   dom.viewportWrap?.addEventListener('transitionend', (e) => {

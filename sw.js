@@ -1,4 +1,4 @@
-const CACHE_NAME = 'made3d-studio-static-v22';
+const CACHE_NAME = 'made3d-studio-static-v23';
 
 const CORE_PRECACHE_ASSETS = [
   './',
@@ -115,6 +115,7 @@ const CORE_PRECACHE_ASSETS = [
   './editor/ui/viewportMenu.js',
   './editor/ui/virtualKeyboard.js',
   './editor/ui/webControls.js',
+  './editor/ui/zoomGuard.js',
   './editor/viewport.js',
   './src/animation/AnimationClip.js',
   './src/animation/AnimationMixer.js',

@@ -3,8 +3,6 @@ import { getMeshPrimaryMaterial, getMeshUvAttribute } from './uvAtlas.js';
 
 const _uvWireCache = new WeakMap();
 const _uvCheckerCache = new Map();
-let _uvScratchCanvas = null;
-let _uvScratchImgData = null;
 
 function drawMeshUvWireframe(ctx, mesh, w, h, wireColor, lineWidth) {
   const geo = mesh?.geometry;
@@ -117,6 +115,8 @@ function drawMeshUvWireframe(ctx, mesh, w, h, wireColor, lineWidth) {
   }
 }
 
+const _texCanvasCache = new WeakMap();
+
 export function drawTextureToCanvas(ctx, tex, w, h, smooth = true) {
   if (!ctx || !tex) return false;
   const hasMip = Boolean(!tex.compressed && Array.isArray(tex.mipmaps) && tex.mipmaps[0]?.data);
@@ -125,60 +125,73 @@ export function drawTextureToCanvas(ctx, tex, w, h, smooth = true) {
     const mw = mip.width;
     const mh = mip.height;
     const data = mip.data;
-    if (mw > 0 && mh > 0 && data && data.length >= mw * mh * 4) {
-      const dw = Math.min(w, mw);
-      const dh = Math.min(h, mh);
-      if (!_uvScratchCanvas && typeof document !== 'undefined') {
-        _uvScratchCanvas = document.createElement('canvas');
-      }
-      if (_uvScratchCanvas) {
-        if (_uvScratchCanvas.width !== dw) _uvScratchCanvas.width = dw;
-        if (_uvScratchCanvas.height !== dh) _uvScratchCanvas.height = dh;
-        const sctx = _uvScratchCanvas.getContext('2d');
-        if (sctx) {
-          if (!_uvScratchImgData || _uvScratchImgData.width !== dw || _uvScratchImgData.height !== dh) {
-            _uvScratchImgData = sctx.createImageData(dw, dh);
-          }
-          const dst = _uvScratchImgData.data;
-          const flip = tex.flipY === false;
-          if (dw === mw && dh === mh) {
-            const rowBytes = mw * 4;
-            if (flip) {
-              for (let row = 0; row < mh; row++) {
-                const srcOff = (mh - 1 - row) * rowBytes;
-                dst.set(data.subarray(srcOff, srcOff + rowBytes), row * rowBytes);
-              }
-            } else {
-              dst.set(data.subarray(0, mw * mh * 4));
+    if (mw > 0 && mh > 0 && data && data.length >= mw * mh * 4 && typeof document !== 'undefined') {
+      const ver = tex.version ?? 0;
+      const flip = tex.flipY === false;
+      const maxDim = 2048;
+      const cw = mw > maxDim ? maxDim : mw;
+      const ch = mh > maxDim ? maxDim : mh;
+      let entry = _texCanvasCache.get(tex);
+      if (
+        !entry ||
+        entry.ver !== ver ||
+        entry.mw !== mw ||
+        entry.mh !== mh ||
+        entry.cw !== cw ||
+        entry.ch !== ch ||
+        entry.flip !== flip
+      ) {
+        const canvas = entry?.canvas || document.createElement('canvas');
+        if (canvas.width !== cw) canvas.width = cw;
+        if (canvas.height !== ch) canvas.height = ch;
+        const sctx = canvas.getContext('2d');
+        if (!sctx || typeof sctx.createImageData !== 'function' || typeof sctx.putImageData !== 'function') {
+          return false;
+        }
+        let imgData = entry?.imgData;
+        if (!imgData || imgData.width !== cw || imgData.height !== ch) {
+          imgData = sctx.createImageData(cw, ch);
+        }
+        const dst = imgData.data;
+        if (cw === mw && ch === mh) {
+          const rowBytes = mw * 4;
+          if (flip) {
+            for (let row = 0; row < mh; row++) {
+              const srcOff = (mh - 1 - row) * rowBytes;
+              dst.set(data.subarray(srcOff, srcOff + rowBytes), row * rowBytes);
             }
           } else {
-            const scaleX = mw / dw;
-            const scaleY = mh / dh;
-            for (let y = 0; y < dh; y++) {
-              const sy = flip
-                ? Math.max(0, Math.min(mh - 1, mh - 1 - Math.floor((y + 0.5) * scaleY)))
-                : Math.max(0, Math.min(mh - 1, Math.floor((y + 0.5) * scaleY)));
-              const srcRow = sy * mw;
-              const dstRow = y * dw;
-              for (let x = 0; x < dw; x++) {
-                const sx = Math.max(0, Math.min(mw - 1, Math.floor((x + 0.5) * scaleX)));
-                const so = (srcRow + sx) * 4;
-                const doff = (dstRow + x) * 4;
-                dst[doff] = data[so];
-                dst[doff + 1] = data[so + 1];
-                dst[doff + 2] = data[so + 2];
-                dst[doff + 3] = data[so + 3];
-              }
+            dst.set(data.subarray(0, mw * mh * 4));
+          }
+        } else {
+          const scaleX = mw / cw;
+          const scaleY = mh / ch;
+          for (let y = 0; y < ch; y++) {
+            const sy = flip
+              ? Math.max(0, Math.min(mh - 1, mh - 1 - Math.floor((y + 0.5) * scaleY)))
+              : Math.max(0, Math.min(mh - 1, Math.floor((y + 0.5) * scaleY)));
+            const srcRow = sy * mw;
+            const dstRow = y * cw;
+            for (let x = 0; x < cw; x++) {
+              const sx = Math.max(0, Math.min(mw - 1, Math.floor((x + 0.5) * scaleX)));
+              const so = (srcRow + sx) * 4;
+              const doff = (dstRow + x) * 4;
+              dst[doff] = data[so];
+              dst[doff + 1] = data[so + 1];
+              dst[doff + 2] = data[so + 2];
+              dst[doff + 3] = data[so + 3];
             }
           }
-          sctx.putImageData(_uvScratchImgData, 0, 0);
-          ctx.save();
-          ctx.imageSmoothingEnabled = smooth !== false;
-          ctx.drawImage(_uvScratchCanvas, 0, 0, w, h);
-          ctx.restore();
-          return true;
         }
+        sctx.putImageData(imgData, 0, 0);
+        entry = { canvas, sctx, imgData, ver, mw, mh, cw, ch, flip };
+        _texCanvasCache.set(tex, entry);
       }
+      ctx.save();
+      ctx.imageSmoothingEnabled = smooth !== false;
+      ctx.drawImage(entry.canvas, 0, 0, w, h);
+      ctx.restore();
+      return true;
     }
   } else if (tex?.image) {
     const img = tex.image;

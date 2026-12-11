@@ -465,6 +465,8 @@ export function attachPainterEvents(painter, opts = {}) {
   domElement.addEventListener('pointercancel', finishPointer);
   domElement.addEventListener('pointerleave', onPointerLeave);
   if (typeof window !== 'undefined') {
+    window.addEventListener('pointerup', finishPointer);
+    window.addEventListener('pointercancel', finishPointer);
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('blur', onBlur);
   }
@@ -477,6 +479,8 @@ export function attachPainterEvents(painter, opts = {}) {
     domElement.removeEventListener('pointercancel', finishPointer);
     domElement.removeEventListener('pointerleave', onPointerLeave);
     if (typeof window !== 'undefined') {
+      window.removeEventListener('pointerup', finishPointer);
+      window.removeEventListener('pointercancel', finishPointer);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('blur', onBlur);
     }

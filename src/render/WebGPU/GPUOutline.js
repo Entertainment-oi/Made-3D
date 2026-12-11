@@ -4,6 +4,7 @@ import {
   OUTLINE_HORIZ_COMPUTE_WGSL,
   OUTLINE_VERT_COMPOSITE_WGSL,
 } from '../../shaders/WGSL/compute.js';
+import { resolveEffectiveSide } from '../rendererHelpers.js';
 
 const _gpu = new WeakMap();
 const _viewDepth = new Float32Array(16);
@@ -208,7 +209,8 @@ export class GPUOutline {
       const d = drawList[i];
       const mode = d.mesh.drawMode || (d.mesh.material && d.mesh.material.wireframe ? 'wireframe' : 'triangles');
       const topology = backend._mapTopology(mode);
-      const side = mode !== 'triangles' ? 'double' : (d.mesh.material?.side || 'front');
+      const rawSide = d.mesh.material?.side || 'front';
+      const side = mode !== 'triangles' ? 'double' : resolveEffectiveSide(rawSide, d.mesh, d.instanced, d.skin);
       const cullMode = side === 'double' ? 'none' : (side === 'back' ? 'front' : 'back');
 
       const defs = {};

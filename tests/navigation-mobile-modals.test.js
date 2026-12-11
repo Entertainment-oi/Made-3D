@@ -1727,4 +1727,176 @@ test('menús horizontales móviles compactos y creación interactiva de textura 
   assert.match(objInspJs, /export function resetObjectInspectorShellScroll/);
 });
 
+test('inline <head> boot scripts request immersive fullscreen immediately on Android standalone or restored session and skip preload iframes', async () => {
+  const pages = ['index.html', 'studio.html', 'settings.html'];
+
+  for (const page of pages) {
+    const html = readRoot(page);
+    const match = html.match(/<head>[\s\S]*?<script>([\s\S]*?)<\/script>/);
+    assert.ok(match, `Missing <head> boot script in ${page}`);
+    const scriptCode = match[1];
+
+    // Standalone / restored fullscreen calls requestFullscreen({ navigationUI: 'hide' }) synchronously in <head>
+    for (const scenario of ['standalone', 'session']) {
+      const props = {};
+      const classes = new Set();
+      const fsCalls = [];
+      const sess = new Map(scenario === 'session' ? [['made3d_was_fullscreen', '1']] : []);
+      const ls = new Map();
+      let fsElement = null;
+      const winCtx = {
+        innerWidth: 390,
+        innerHeight: 844,
+        screen: { width: 390, height: 844 },
+        location: { search: '' },
+        matchMedia: (q) => ({
+          matches:
+            q.includes('display-mode: standalone')
+              ? scenario === 'standalone'
+              : q.includes('pointer: coarse'),
+        }),
+      };
+      const docEl = {
+        dataset: {},
+        classList: {
+          add: (c) => classes.add(c),
+          remove: (c) => classes.delete(c),
+          contains: (c) => classes.has(c),
+        },
+        style: {
+          setProperty: (k, v) => {
+            props[k] = v;
+          },
+        },
+        requestFullscreen: async (opts) => {
+          fsCalls.push(opts);
+          fsElement = docEl;
+          winCtx.innerHeight = 915;
+        },
+      };
+      const docCtx = {
+        documentElement: docEl,
+        visibilityState: 'visible',
+        get fullscreenElement() {
+          return fsElement;
+        },
+        addEventListener: () => {},
+      };
+
+      vm.runInNewContext(scriptCode, {
+        document: docCtx,
+        navigator: {
+          userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) Mobile Safari/537.36',
+          maxTouchPoints: 5,
+        },
+        window: winCtx,
+        localStorage: {
+          getItem: (k) => (ls.has(k) ? ls.get(k) : null),
+          setItem: (k, v) => ls.set(k, String(v)),
+          removeItem: (k) => ls.delete(k),
+        },
+        sessionStorage: {
+          getItem: (k) => (sess.has(k) ? sess.get(k) : null),
+          setItem: (k, v) => sess.set(k, String(v)),
+          removeItem: (k) => sess.delete(k),
+        },
+      });
+
+      assert.equal(fsCalls.length, 1, `${page} (${scenario}) must call requestFullscreen synchronously in <head>`);
+      assert.equal(fsCalls[0]?.navigationUI, 'hide');
+      assert.ok(winCtx.__made3dEarlyFsPromise, `${page} (${scenario}) must store early fullscreen promise`);
+      await winCtx.__made3dEarlyFsPromise;
+      assert.equal(props['--app-vh'], '915px', `${page} (${scenario}) must sync --app-vh once fullscreen settles`);
+      assert.equal(sess.get('made3d_was_fullscreen'), '1');
+    }
+
+    // Preload iframe must never request fullscreen
+    const preloadFsCalls = [];
+    vm.runInNewContext(scriptCode, {
+      document: {
+        documentElement: {
+          dataset: {},
+          classList: { add: () => {}, remove: () => {}, contains: () => false },
+          style: { setProperty: () => {} },
+          requestFullscreen: async () => {
+            preloadFsCalls.push(true);
+          },
+        },
+        addEventListener: () => {},
+      },
+      navigator: {
+        userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) Mobile Safari/537.36',
+        maxTouchPoints: 5,
+      },
+      window: {
+        innerWidth: 390,
+        innerHeight: 844,
+        screen: { width: 390, height: 844 },
+        location: { search: '?made3d_preload=1' },
+        matchMedia: () => ({ matches: true }),
+      },
+      localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+      sessionStorage: { getItem: () => '1', setItem: () => {}, removeItem: () => {} },
+    });
+    assert.equal(preloadFsCalls.length, 0, `${page} preload iframe must never request fullscreen`);
+  }
+});
+
+test('settleFullscreenBeforeBoot waits for early fullscreen and syncs viewport before boot reveal, and navigateWithPreload preserves fullscreen state', async () => {
+  const env = installBrowserEnv({
+    innerWidth: 390,
+    innerHeight: 844,
+  });
+  const styleProps = new Map();
+  env.htmlEl.style.setProperty = (k, v) => styleProps.set(k, v);
+  env.windowObj.screen = { width: 390, height: 915 };
+  env.documentObj.documentElement.requestFullscreen = async () => {
+    env.documentObj.fullscreenElement = env.htmlEl;
+    env.windowObj.innerHeight = 915;
+  };
+
+  let pageTransitionMod = null;
+  try {
+    let resolveEarly;
+    env.windowObj.__made3dEarlyFsPromise = new Promise((resolve) => {
+      resolveEarly = resolve;
+    });
+
+    pageTransitionMod = await import(`../editor/ui/pageTransition.js?fs=${Date.now()}`);
+    const settlePromise = pageTransitionMod.settleFullscreenBeforeBoot({ maxWaitMs: 300 });
+
+    env.documentObj.fullscreenElement = env.htmlEl;
+    env.windowObj.innerHeight = 915;
+    resolveEarly(true);
+
+    const entered = await settlePromise;
+    assert.equal(entered, true);
+    assert.equal(styleProps.get('--app-vh'), '915px', 'Viewport height var must update to fullscreen height before page reveals');
+
+    // navigateWithPreload must preserve made3d_was_fullscreen across page navigation
+    globalThis.sessionStorage.removeItem('made3d_was_fullscreen');
+    const navPromise = pageTransitionMod.navigateWithPreload('./settings.html', {
+      targetKind: 'settings',
+      timeoutMs: 200,
+    });
+    await new Promise((r) => setTimeout(r, 15));
+    env.windowObj.dispatch('message', {
+      source: env.createdIframes[0].contentWindow,
+      data: { type: 'made3d:preload-ready', target: 'settings' },
+    });
+    await navPromise;
+    assert.equal(globalThis.sessionStorage.getItem('made3d_was_fullscreen'), '1');
+    assert.match(env.windowObj.location.href, /\/settings\.html$/);
+  } finally {
+    pageTransitionMod?.resetNavigationState?.();
+    env.restore();
+  }
+
+  for (const pageScript of ['pages/projects.js', 'pages/settings.js', 'pages/app.js']) {
+    const code = readRoot(pageScript);
+    assert.match(code, /await settleFullscreenBeforeBoot\(\)[\s\S]*finishPageBoot\(/, `${pageScript} must settle fullscreen before revealing page`);
+  }
+});
+
+
 

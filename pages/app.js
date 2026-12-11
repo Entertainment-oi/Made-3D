@@ -79,6 +79,7 @@ import {
   notifyPreloadReady,
   finishPageBoot,
   verifyOrientationBeforeSwitch,
+  settleFullscreenBeforeBoot,
 } from '../editor/ui/pageTransition.js';
 import {
   bindSafeAreaSync,
@@ -549,6 +550,10 @@ if (await initEngine()) {
       syncSavedStudioLayout();
     }
 
+    if (await settleFullscreenBeforeBoot()) {
+      if (viewport.gizmo) viewport.gizmo._rect = null;
+      resizeRenderer();
+    }
     scheduler.start();
     syncStudioInitialPrompts();
     requestAnimationFrame(() => finishPageBoot());
@@ -556,6 +561,7 @@ if (await initEngine()) {
 } else if (_preload) {
   notifyPreloadReady('studio', { engineOk: false });
 } else {
+  await settleFullscreenBeforeBoot();
   syncStudioInitialPrompts();
   finishPageBoot();
 }

@@ -1,8 +1,10 @@
 import { isMobilePhoneDevice, getVisibleViewportSize } from '../../made3d.module.js';
 import { syncSafeAreaInsets } from './safeArea.js';
+import { requestImmersiveFullscreen } from './pwa.js';
 
 const STORAGE_KEY = 'made3d_mobile_landscape_90';
 const TRANSITION_MSG_KEY = 'made3d_transition_msg';
+const FULLSCREEN_SESSION_KEY = 'made3d_was_fullscreen';
 const PRELOAD_PARAM = 'made3d_preload';
 const READY_EVENT_TYPE = 'made3d:preload-ready';
 
@@ -11,8 +13,54 @@ let _bootHideTimer = 0;
 let _navResetTimer = 0;
 let _lifecycleBound = false;
 
+function isAndroidPhoneEnv() {
+  if (typeof navigator === 'undefined') return false;
+  const ua = String(navigator.userAgent || '').toLowerCase();
+  if (!ua.includes('android') || /iphone|ipad|ipod/.test(ua)) return false;
+  if (typeof navigator.userAgentData?.mobile === 'boolean') {
+    return navigator.userAgentData.mobile;
+  }
+  return ua.includes('mobile') || isMobilePhoneDevice();
+}
+
+function shouldAutoRestoreImmersive() {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return false;
+  if (isPreloadMode() || !isAndroidPhoneEnv()) return false;
+  const isStandalone =
+    Boolean(window.matchMedia?.('(display-mode: standalone)')?.matches) ||
+    Boolean(window.matchMedia?.('(display-mode: fullscreen)')?.matches) ||
+    window.navigator?.standalone === true;
+  let wasFs = false;
+  try {
+    wasFs = typeof sessionStorage !== 'undefined' && sessionStorage.getItem(FULLSCREEN_SESSION_KEY) === '1';
+  } catch (_) {
+    wasFs = false;
+  }
+  let landscapeEnabled = false;
+  try {
+    landscapeEnabled = typeof localStorage !== 'undefined' && localStorage.getItem(STORAGE_KEY) === '1';
+  } catch (_) {
+    landscapeEnabled = false;
+  }
+  return isStandalone || wasFs || landscapeEnabled;
+}
+
+function preserveFullscreenBeforeUnload() {
+  if (typeof window !== 'undefined') {
+    window.__made3dNavigating = true;
+  }
+  try {
+    if (typeof sessionStorage !== 'undefined' && typeof document !== 'undefined' && document.fullscreenElement) {
+      sessionStorage.setItem(FULLSCREEN_SESSION_KEY, '1');
+    }
+  } catch (_) {}
+}
+
 export function resetNavigationState() {
   _navigating = false;
+  if (typeof window !== 'undefined') {
+    window.__made3dNavigating = false;
+  }
   if (_navResetTimer) {
     clearTimeout(_navResetTimer);
     _navResetTimer = 0;
@@ -65,6 +113,49 @@ export function verifyOrientationBeforeSwitch() {
   }
   syncSafeAreaInsets({ isPhoneOverride: isPhone });
   return { isPhone, landscapeEnabled: !forceVertical && (landscapeEnabled || forcePreview), shouldRotate };
+}
+
+export async function settleFullscreenBeforeBoot({ maxWaitMs = 260 } = {}) {
+  if (typeof window === 'undefined' || typeof document === 'undefined' || isPreloadMode()) {
+    return false;
+  }
+  if (!isAndroidPhoneEnv()) {
+    return Boolean(document.fullscreenElement);
+  }
+
+  let fsPromise = window.__made3dEarlyFsPromise || null;
+  if (!document.fullscreenElement && !fsPromise && shouldAutoRestoreImmersive()) {
+    fsPromise = requestImmersiveFullscreen();
+  }
+
+  let entered = Boolean(document.fullscreenElement);
+  if (!entered && fsPromise && typeof fsPromise.then === 'function') {
+    let settleTimer = 0;
+    try {
+      entered = await Promise.race([
+        fsPromise.then((ok) => Boolean(ok || (typeof document !== 'undefined' && document.fullscreenElement))).catch(() => false),
+        new Promise((resolve) => {
+          settleTimer = setTimeout(() => {
+            settleTimer = 0;
+            resolve(Boolean(typeof document !== 'undefined' && document.fullscreenElement));
+          }, maxWaitMs);
+        }),
+      ]);
+    } finally {
+      if (settleTimer) {
+        clearTimeout(settleTimer);
+        settleTimer = 0;
+      }
+    }
+  }
+
+  if (entered || (typeof document !== 'undefined' && document.fullscreenElement)) {
+    if (typeof requestAnimationFrame === 'function') {
+      await new Promise((resolve) => requestAnimationFrame(() => resolve()));
+    }
+    verifyOrientationBeforeSwitch();
+  }
+  return Boolean(entered || document.fullscreenElement);
 }
 
 export function showBootLoader(message = 'Cargando...') {
@@ -125,11 +216,18 @@ function bindPageLifecycle() {
   };
 
   window.addEventListener('pagehide', () => {
-    resetNavigationState();
+    _navigating = false;
+    if (_navResetTimer) {
+      clearTimeout(_navResetTimer);
+      _navResetTimer = 0;
+    }
   });
 
   window.addEventListener('pageshow', (event) => {
     resetNavigationState();
+    if (shouldAutoRestoreImmersive() && typeof document !== 'undefined' && !document.fullscreenElement) {
+      void requestImmersiveFullscreen().then(() => resyncWithSettle());
+    }
     resyncWithSettle();
     if (event && event.persisted) {
       finishPageBoot({ immediate: true });
@@ -197,6 +295,10 @@ export async function navigateWithPreload(
   }
 
   try {
+    preserveFullscreenBeforeUnload();
+    if (shouldAutoRestoreImmersive() && typeof document !== 'undefined' && !document.fullscreenElement) {
+      void requestImmersiveFullscreen();
+    }
     verifyOrientationBeforeSwitch();
     showBootLoader(message);
 
@@ -268,6 +370,7 @@ export async function navigateWithPreload(
       document.body.appendChild(iframe);
     });
 
+    preserveFullscreenBeforeUnload();
     _navResetTimer = setTimeout(() => {
       resetNavigationState();
       finishPageBoot({ immediate: true });

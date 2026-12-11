@@ -8,6 +8,7 @@ import {
   finishPageBoot,
   navigateWithPreload,
   verifyOrientationBeforeSwitch,
+  settleFullscreenBeforeBoot,
 } from '../editor/ui/pageTransition.js';
 import {
   bindSafeAreaSync,
@@ -67,6 +68,12 @@ window.addEventListener('resize', () => {
 
 const _preload = isPreloadMode();
 verifyOrientationBeforeSwitch();
+if (!_preload) {
+  initZoomGuard();
+  initPWA({
+    onInstalled: () => showToast('Made3D Studio Beta instalada correctamente.'),
+  });
+}
 initStorageSection();
 initThemeSection();
 initEditorSection();
@@ -160,10 +167,9 @@ if (_preload) {
     orientState: mobileOrientCtrl.getDeviceState(),
   });
 } else {
-  initZoomGuard();
-  initPWA({
-    onInstalled: () => showToast('Made3D Studio Beta instalada correctamente.'),
-  });
+  await settleFullscreenBeforeBoot();
+  settingsRuntime.syncScrollbars();
+  if (settingsRuntime.activeSection === 'tema') settingsRuntime.renderThemeWheel();
   ensureScreenCornersPrompt({
     onChange: () => {
       screenCornersCtrl.syncUI();

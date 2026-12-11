@@ -101,6 +101,84 @@
               doc.style.setProperty('--app-vw', (isCssRot ? vpH : vpW) + 'px');
               doc.style.setProperty('--app-vh', (isCssRot ? vpW : vpH) + 'px');
             }
+            var isPreloadBoot = String(window.location && window.location.search || '').indexOf('made3d_preload=1') !== -1;
+            var isAndroidMobile = /android/i.test(ua) && !/iphone|ipad|ipod/i.test(ua) && (isPhone || /mobile/i.test(ua) || shortSide < 900);
+            var isStandaloneBoot = Boolean((typeof window.matchMedia === 'function' && (window.matchMedia('(display-mode: standalone)').matches || window.matchMedia('(display-mode: fullscreen)').matches)) || nav.standalone === true);
+            var isLandscapePrefBoot = false;
+            try { isLandscapePrefBoot = localStorage.getItem('made3d_mobile_landscape_90') === '1'; } catch (_) {}
+            var wasFsBoot = false;
+            try { wasFsBoot = typeof sessionStorage !== 'undefined' && sessionStorage.getItem('made3d_was_fullscreen') === '1'; } catch (_) {}
+            if (!isPreloadBoot && isAndroidMobile && typeof doc.requestFullscreen === 'function') {
+              var syncEarlyViewport = function () {
+                try {
+                  var eIw = Number(window.innerWidth || 0), eIh = Number(window.innerHeight || 0);
+                  var eVv = window.visualViewport;
+                  var eVvW = eVv && Number(eVv.width || 0) > 0 ? Number(eVv.width) : 0;
+                  var eVvH = eVv && Number(eVv.height || 0) > 0 ? Number(eVv.height) : 0;
+                  var eW = eVvW >= 100 && eIw >= 100 ? Math.min(eVvW, eIw) : Math.max(eVvW, eIw);
+                  var eH = eVvH >= 100 && eIh >= 100 ? Math.min(eVvH, eIh) : Math.max(eVvH, eIh);
+                  if (eW >= 100 && eH >= 100) {
+                    var ePort = eW <= eH;
+                    var eRot = doc.classList.contains('is-mobile-landscape-90') && ePort;
+                    doc.style.setProperty('--app-vw', Math.round(eRot ? eH : eW) + 'px');
+                    doc.style.setProperty('--app-vh', Math.round(eRot ? eW : eH) + 'px');
+                  }
+                } catch (_) {}
+              };
+              var triggerEarlyFs = function () {
+                if (document.fullscreenElement || document.fullscreenEnabled === false) return Promise.resolve(Boolean(document.fullscreenElement));
+                try {
+                  var p = doc.requestFullscreen({ navigationUI: 'hide' });
+                  if (p && typeof p.then === 'function') {
+                    return p.then(function () {
+                      try { if (typeof sessionStorage !== 'undefined') sessionStorage.setItem('made3d_was_fullscreen', '1'); } catch (_) {}
+                      syncEarlyViewport();
+                      return true;
+                    }, function () {
+                      try {
+                        var p2 = doc.requestFullscreen();
+                        return p2 && typeof p2.then === 'function' ? p2.then(function () {
+                          try { if (typeof sessionStorage !== 'undefined') sessionStorage.setItem('made3d_was_fullscreen', '1'); } catch (_) {}
+                          syncEarlyViewport();
+                          return true;
+                        }, function () { return false; }) : false;
+                      } catch (__) { return false; }
+                    });
+                  }
+                } catch (_) {
+                  try {
+                    var pFallback = doc.requestFullscreen();
+                    if (pFallback && typeof pFallback.then === 'function') {
+                      return pFallback.then(function () {
+                        try { if (typeof sessionStorage !== 'undefined') sessionStorage.setItem('made3d_was_fullscreen', '1'); } catch (_) {}
+                        syncEarlyViewport();
+                        return true;
+                      }, function () { return false; });
+                    }
+                  } catch (__) {}
+                }
+                return Promise.resolve(false);
+              };
+              if (isStandaloneBoot || wasFsBoot || isLandscapePrefBoot) {
+                window.__made3dEarlyFsPromise = triggerEarlyFs();
+                if (typeof document.addEventListener === 'function') {
+                  document.addEventListener('fullscreenchange', function () {
+                    if (document.fullscreenElement) {
+                      try { if (typeof sessionStorage !== 'undefined') sessionStorage.setItem('made3d_was_fullscreen', '1'); } catch (_) {}
+                    }
+                    syncEarlyViewport();
+                  });
+                  var onEarlyGesture = function (ev) {
+                    if (document.fullscreenElement || document.visibilityState === 'hidden') return;
+                    var t = ev && ev.target;
+                    if (t && typeof t.closest === 'function' && t.closest('input, select, textarea, [contenteditable], .m3d-select, .m3d-select-trigger, [type="file"], label')) return;
+                    window.__made3dEarlyFsPromise = triggerEarlyFs();
+                  };
+                  document.addEventListener('pointerdown', onEarlyGesture, { capture: true, passive: true });
+                  document.addEventListener('touchend', onEarlyGesture, { capture: true, passive: true });
+                }
+              }
+            }
             var savedCorners = localStorage.getItem('made3d_screen_corners_v1');
             if (savedCorners === 'rounded') {
               doc.classList.add('is-rounded-corners');

@@ -8,6 +8,7 @@ import {
   finishPageBoot,
   navigateWithPreload,
   verifyOrientationBeforeSwitch,
+  settleFullscreenBeforeBoot,
 } from '../editor/ui/pageTransition.js';
 import {
   bindSafeAreaSync,
@@ -266,6 +267,7 @@ await refreshProjects();
 if (_preload) {
   notifyPreloadReady('projects');
 } else {
+  await settleFullscreenBeforeBoot();
   syncInitialPrompts();
   requestAnimationFrame(() => finishPageBoot());
 }

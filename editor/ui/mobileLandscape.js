@@ -162,6 +162,9 @@ export function createMobileLandscapeController({
             await document.documentElement.requestFullscreen();
           }
         }
+        if (document.fullscreenElement && typeof sessionStorage !== 'undefined') {
+          sessionStorage.setItem('made3d_was_fullscreen', '1');
+        }
       } catch (_) {}
       try {
         if (screen.orientation && typeof screen.orientation.lock === 'function') {
@@ -188,6 +191,11 @@ export function createMobileLandscapeController({
     closeNotice();
     mobileLandscapeEnabled = false;
     writeSavedPreference(false);
+    try {
+      if (typeof sessionStorage !== 'undefined') {
+        sessionStorage.removeItem('made3d_was_fullscreen');
+      }
+    } catch (_) {}
     try {
       if (screen.orientation && typeof screen.orientation.unlock === 'function') {
         screen.orientation.unlock();

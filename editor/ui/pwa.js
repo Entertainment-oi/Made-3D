@@ -107,6 +107,34 @@ function injectPWAStyles() {
   document.head?.appendChild(style);
 }
 
+const FULLSCREEN_SESSION_KEY = 'made3d_was_fullscreen';
+const MOBILE_LANDSCAPE_STORAGE_KEY = 'made3d_mobile_landscape_90';
+let _inFlightFullscreenPromise = null;
+
+function readSessionFullscreenFlag() {
+  try {
+    return typeof sessionStorage !== 'undefined' && sessionStorage.getItem(FULLSCREEN_SESSION_KEY) === '1';
+  } catch (_) {
+    return false;
+  }
+}
+
+function writeSessionFullscreenFlag(active) {
+  try {
+    if (typeof sessionStorage === 'undefined') return;
+    if (active) sessionStorage.setItem(FULLSCREEN_SESSION_KEY, '1');
+    else sessionStorage.removeItem(FULLSCREEN_SESSION_KEY);
+  } catch (_) {}
+}
+
+function isMobileLandscapeStored() {
+  try {
+    return typeof localStorage !== 'undefined' && localStorage.getItem(MOBILE_LANDSCAPE_STORAGE_KEY) === '1';
+  } catch (_) {
+    return false;
+  }
+}
+
 function detectStandalone() {
   if (typeof window === 'undefined') return false;
   return (
@@ -137,19 +165,47 @@ export async function requestImmersiveFullscreen() {
   if (typeof document === 'undefined') return false;
   const root = document.documentElement;
   if (!root || typeof root.requestFullscreen !== 'function') return false;
-  if (document.fullscreenElement) return true;
-  if (document.fullscreenEnabled === false) return false;
-  try {
-    await root.requestFullscreen({ navigationUI: 'hide' });
+  if (document.fullscreenElement) {
+    writeSessionFullscreenFlag(true);
     return true;
-  } catch (_) {
+  }
+  if (document.fullscreenEnabled === false) return false;
+
+  const earlyPromise =
+    typeof window !== 'undefined' ? window.__made3dEarlyFsPromise : null;
+  if (earlyPromise && typeof earlyPromise.then === 'function') {
     try {
-      await root.requestFullscreen();
+      const ok = await earlyPromise;
+      if (ok || document.fullscreenElement) {
+        writeSessionFullscreenFlag(true);
+        return true;
+      }
+    } catch (_) {}
+  }
+
+  if (_inFlightFullscreenPromise) {
+    return _inFlightFullscreenPromise;
+  }
+
+  _inFlightFullscreenPromise = (async () => {
+    try {
+      await root.requestFullscreen({ navigationUI: 'hide' });
+      writeSessionFullscreenFlag(true);
       return true;
     } catch (_) {
-      return false;
+      try {
+        await root.requestFullscreen();
+        writeSessionFullscreenFlag(true);
+        return true;
+      } catch (__) {
+        return false;
+      }
+    } finally {
+      _inFlightFullscreenPromise = null;
     }
-  }
+  })();
+
+  return _inFlightFullscreenPromise;
 }
 
 let _immersiveFullscreenBound = false;
@@ -162,7 +218,8 @@ function bindAndroidImmersiveFullscreen() {
   } catch (_) {}
 
   _immersiveFullscreenBound = true;
-  const shouldKeepHidden = () => _isInstalled || detectStandalone();
+  const shouldKeepHidden = () =>
+    _isInstalled || detectStandalone() || readSessionFullscreenFlag() || isMobileLandscapeStored();
   const tryEnter = (target = null) => {
     if (!shouldKeepHidden()) return;
     if (document.fullscreenElement || document.visibilityState === 'hidden') return;
@@ -177,10 +234,30 @@ function bindAndroidImmersiveFullscreen() {
     void requestImmersiveFullscreen();
   }
 
+  document.addEventListener?.('fullscreenchange', () => {
+    if (document.fullscreenElement) {
+      writeSessionFullscreenFlag(true);
+    } else if (
+      !window.__made3dNavigating &&
+      document.visibilityState === 'visible' &&
+      !(_isInstalled || detectStandalone() || isMobileLandscapeStored())
+    ) {
+      writeSessionFullscreenFlag(false);
+    }
+  });
+
   document.addEventListener('pointerdown', (e) => tryEnter(e.target), { capture: true, passive: true });
+  document.addEventListener('touchend', (e) => tryEnter(e.target), { capture: true, passive: true });
   document.addEventListener('click', (e) => tryEnter(e.target), { capture: true, passive: true });
+  window.addEventListener('pageshow', () => tryEnter(null));
+  window.addEventListener('focus', () => tryEnter(null));
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      tryEnter(null);
+    }
+  });
   window.addEventListener('appinstalled', () => {
-    setTimeout(() => tryEnter(null), 150);
+    setTimeout(() => tryEnter(null), 50);
   });
 }
 

@@ -1214,6 +1214,7 @@ export function bindPaintControls() {
     const mesh = getPaintPrimaryMesh();
     const folderCtx = getFolderPaintContext(mesh);
     if (!folderCtx?.sharedAtlasTex) return;
+    const addedCount = folderCtx.unsyncedMeshes?.length || folderCtx.meshes.filter((m) => getPrimaryTex(m) !== folderCtx.sharedAtlasTex).length;
     const res = Painter.syncNewMeshesIntoSharedAtlas(folderCtx.sharedAtlasTex, folderCtx.meshes, {
       scene: viewport.scene,
     });
@@ -1224,7 +1225,7 @@ export function bindPaintControls() {
       updatePaintUvPreview(mesh);
       renderPaintManagerList();
       setStatus(
-        `${res.addedCount} pieza${res.addedCount === 1 ? '' : 's'} nueva${res.addedCount === 1 ? '' : 's'} integrada${res.addedCount === 1 ? '' : 's'} al atlas sin perder lo pintado.`
+        `${addedCount} pieza${addedCount === 1 ? '' : 's'} nueva${addedCount === 1 ? '' : 's'} integrada${addedCount === 1 ? '' : 's'} al atlas sin perder lo pintado.`
       );
     }
   });

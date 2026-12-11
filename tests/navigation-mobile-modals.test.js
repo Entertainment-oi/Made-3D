@@ -1701,7 +1701,7 @@ test('file picker & import guard prevents SW controllerchange reloads and premat
   assert.match(templatesCode, /WEBGL_lose_context/);
 });
 
-test('menús horizontales móviles compactos y pintura sin modal automático bloqueante', () => {
+test('menús horizontales móviles compactos y creación interactiva de textura al pintar', () => {
   const mobileCss = readRoot('styles/mobile-landscape.css');
   assert.match(mobileCss, /html\.is-mobile-landscape-90 #object-editor:not\(\[hidden\]\)\s*\{[\s\S]*?display:\s*grid;[\s\S]*?grid-template-columns:/);
   assert.match(mobileCss, /html\.is-mobile-landscape-90 #obj-parent-row:not\(\[hidden\]\)/);
@@ -1709,12 +1709,10 @@ test('menús horizontales móviles compactos y pintura sin modal automático blo
   assert.match(mobileCss, /html\.is-mobile-landscape-90 \.top-popover\.popover-wide\s*\{[\s\S]*?width:\s*min\(440px/);
 
   const paintCtrl = readRoot('editor/paintController.js');
-  assert.match(paintCtrl, /function ensureTargetPaintTexture/);
-  const setPaintModeSlice = paintCtrl.slice(paintCtrl.indexOf('export function setPaintMode'));
-  const setPaintModeEnd = setPaintModeSlice.indexOf('\nexport function ');
-  const setPaintModeBody = setPaintModeEnd > 0 ? setPaintModeSlice.slice(0, setPaintModeEnd) : setPaintModeSlice;
-  assert.doesNotMatch(setPaintModeBody, /openPaintTextureSetupModal\(/);
-  assert.doesNotMatch(paintCtrl, /beforeBeginStroke:\s*\(mesh\)\s*=>\s*\{[\s\S]{0,400}?openPaintTextureSetupModal\(/);
+  assert.doesNotMatch(paintCtrl, /function ensureTargetPaintTexture/);
+  assert.match(paintCtrl, /export function openPaintTextureSetupModal/);
+  assert.match(paintCtrl, /beforeBeginStroke:\s*\(mesh\)\s*=>\s*\{[\s\S]{0,400}?openPaintTextureSetupModal\(/);
+  assert.match(paintCtrl, /packSharedFolderUvAtlas/);
 
   const dockCss = readRoot('styles/dock-and-popovers.css');
   assert.match(dockCss, /\.top-popover\s*\{[\s\S]*?overflow:\s*clip;/);

@@ -930,10 +930,12 @@ test('Mallas con escala -1 y geometrías invertidas conservan orientación exter
   scene.add(normalCube);
   normalCube.updateMatrixWorld(true);
 
-  assert.equal(painter.pickSurface(cam, 0, 0, [normalCube]), null, 'Antes de reparar, la cara delantera invertida apunta hacia atrás');
+  const beforeHit = painter.pickSurface(cam, 0, 0, [normalCube]);
+  assert.ok(beforeHit && beforeHit.point.z < 0, 'Antes de reparar, la cara delantera invertida se descarta y se ve la cara trasera interna');
   const fixed = invertedGeo.ensureOutwardWinding({ hadExplicitNormals: false });
   assert.equal(fixed, true);
-  assert.ok(painter.pickSurface(cam, 0, 0, [normalCube]), 'Tras ensureOutwardWinding, la cara exterior vuelve a apuntar hacia afuera');
+  const afterHit = painter.pickSurface(cam, 0, 0, [normalCube]);
+  assert.ok(afterHit && afterHit.point.z > 0, 'Tras ensureOutwardWinding, la cara exterior delantera vuelve a apuntar hacia afuera');
 });
 
 test('Modelo importado con 2 texturas (uv1, material array, UVs > 1), fondo transparente y exportTextureBlob', async () => {
@@ -996,7 +998,7 @@ test('Modelo importado con 2 texturas (uv1, material array, UVs > 1), fondo tran
   assert.equal(painter.beginStroke(part1, hit1, cam, { scene }), true);
   const res1 = painter.commitStroke();
   assert.ok(res1 && res1.diff && res1.diff.indices.length > 5);
-  assert.equal(part1.material.map, tex1, 'Debe pintar directamente sobre la primera textura existente');
+  assert.ok(part1.material.map?.userData?.isPaintTexture && part1.material.map?.userData?.hadExternalMap, 'Debe envolver y preservar la primera textura existente');
 
   // Pintar en parte 2 (material array + uv1)
   const hit2 = painter.pickSurface(cam, 0.22, 0, [part1, part2]);
@@ -1004,10 +1006,12 @@ test('Modelo importado con 2 texturas (uv1, material array, UVs > 1), fondo tran
   assert.equal(painter.beginStroke(part2, hit2, cam, { scene }), true);
   const res2 = painter.commitStroke();
   assert.ok(res2 && res2.diff && res2.diff.indices.length > 5);
-  assert.equal(part2.material[0].map, tex2, 'Debe permitir pintar la segunda textura del modelo sin bloquearse');
+  const activeTex2 = (Array.isArray(part2.material) ? part2.material[0] : part2.material)?.map;
+  assert.ok(activeTex2 && activeTex2 !== part1.material.map, 'Debe permitir pintar la segunda textura del modelo por separado sin bloquearse');
+  assert.equal(activeTex2.texCoord, 1);
 
   // Verificar que parte 2 realmente recibió rojo en algún texel
-  const d2 = tex2.mipmaps[0].data;
+  const d2 = activeTex2.mipmaps[0].data;
   let redCount = 0;
   for (let i = 0; i < d2.length; i += 4) {
     if (d2[i] > 210 && d2[i + 1] < 100 && d2[i + 2] < 100) redCount++;
@@ -1035,14 +1039,22 @@ test('Modelo importado con 2 texturas (uv1, material array, UVs > 1), fondo tran
   // exportTextureBlob devuelve PNG Blob con dimensiones de la textura
   const prevDoc = globalThis.document;
   const noop = () => {};
+  const makeFakeCtx = () => ({
+    clearRect: noop,
+    fillRect: noop,
+    drawImage: noop,
+    save: noop,
+    restore: noop,
+    translate: noop,
+    scale: noop,
+    createImageData: (w, h) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }),
+    putImageData: noop,
+  });
   globalThis.document = {
     createElement: () => ({
       width: 0,
       height: 0,
-      getContext: () => ({
-        createImageData: (w, h) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }),
-        putImageData: noop,
-      }),
+      getContext: () => makeFakeCtx(),
       toBlob(cb, mime) { cb({ type: mime, width: this.width, height: this.height }); },
     }),
   };

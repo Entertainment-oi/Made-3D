@@ -525,7 +525,7 @@ class GLTFParser {
       }
 
       if (!g.attributes.normal) g.computeNormals();  // glTF pide sombreado plano si no hay normales
-      g.ensureOutwardWinding({ hadExplicitNormals: p.attributes.NORMAL !== undefined });
+      g.ensureOutwardWinding({ hadExplicitNormals: at.NORMAL !== undefined });
       return g;
     })());
   }

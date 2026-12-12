@@ -14,6 +14,7 @@ const EDGES = ['top', 'right', 'bottom', 'left'];
 const MAX_SAFE_INSET_PX = 120;
 
 let _envProbe = null;
+let _fixedViewportProbe = null;
 let _boundCleanup = null;
 let _cornersStyleInjected = false;
 let _cornersModalEl = null;
@@ -243,6 +244,40 @@ export function measureLiveSafeAreaInsets(
   }
 }
 
+function measureFixedViewportRect(
+  doc = typeof document !== 'undefined' ? document : null,
+  win = typeof window !== 'undefined' ? window : null
+) {
+  if (!doc || !win) return null;
+  const host = doc.body || doc.documentElement;
+  if (!host || typeof host.appendChild !== 'function' || typeof doc.createElement !== 'function') {
+    return null;
+  }
+
+  try {
+    if (
+      !_fixedViewportProbe ||
+      _fixedViewportProbe.ownerDocument !== doc ||
+      !_fixedViewportProbe.isConnected
+    ) {
+      _fixedViewportProbe = doc.createElement('div');
+      _fixedViewportProbe.setAttribute?.('aria-hidden', 'true');
+      _fixedViewportProbe.style.cssText =
+        'position:fixed;top:0;right:0;bottom:0;left:0;margin:0;padding:0;border:0;' +
+        'visibility:hidden;pointer-events:none;z-index:-1;';
+      host.appendChild(_fixedViewportProbe);
+    }
+    if (typeof _fixedViewportProbe.getBoundingClientRect !== 'function') return null;
+    const rect = _fixedViewportProbe.getBoundingClientRect();
+    const width = Math.round(Number(rect?.width || 0));
+    const height = Math.round(Number(rect?.height || 0));
+    if (width < 100 || height < 100) return null;
+    return { width, height };
+  } catch (_) {
+    return null;
+  }
+}
+
 function syncClassToggle(classList, className, active) {
   if (!classList) return false;
   const had = typeof classList.contains === 'function' ? classList.contains(className) : false;
@@ -375,28 +410,45 @@ export function syncSafeAreaInsets({
     return locked.width <= Math.round(scrW) + 2 && locked.height <= Math.round(scrH) + 2;
   };
 
+  const isCssRotated = Boolean(root?.classList?.contains('is-mobile-landscape-90'));
+  if (isCssRotated) {
+    const fixedRect = measureFixedViewportRect(doc, win);
+    if (fixedRect) {
+      if (vpW >= 100) vpW = Math.min(vpW, fixedRect.width);
+      if (vpH >= 100) vpH = Math.min(vpH, fixedRect.height);
+    }
+  }
+
   if (isFullscreenNow) {
     _seenFullscreenInPage = true;
-    const savedFs = readFullscreenSessionViewport(win, storage);
-    const locked = savedFs[bucket];
-    const inFsAnimation = Date.now() - _lastFsEnterAt < 350;
-    if (!nativeTyping && isLockedWithinScreen(locked)) {
-      const dw = locked.width - vpW;
-      const dh = locked.height - vpH;
-      const smallDip =
-        bucket === 'portrait'
-          ? dw >= 0 && dh >= 0 && dh <= 180 && dw <= 96
-          : dw >= 0 && dh >= 0 && dw <= 180 && dh <= 96;
-      if ((dw > 0 || dh > 0) && smallDip && inFsAnimation) {
-        vpW = locked.width;
-        vpH = locked.height;
+    if (!isCssRotated) {
+      const savedFs = readFullscreenSessionViewport(win, storage);
+      const locked = savedFs[bucket];
+      const inFsAnimation = Date.now() - _lastFsEnterAt < 350;
+      if (!nativeTyping && isLockedWithinScreen(locked)) {
+        const dw = locked.width - vpW;
+        const dh = locked.height - vpH;
+        const smallDip =
+          bucket === 'portrait'
+            ? dw >= 0 && dh >= 0 && dh <= 180 && dw <= 96
+            : dw >= 0 && dh >= 0 && dw <= 180 && dh <= 96;
+        if ((dw > 0 || dh > 0) && smallDip && inFsAnimation) {
+          vpW = locked.width;
+          vpH = locked.height;
+        } else if (vpW >= 100 && vpH >= 100) {
+          writeFullscreenSessionViewport(bucket, vpW, vpH, win, storage);
+        }
       } else if (vpW >= 100 && vpH >= 100) {
         writeFullscreenSessionViewport(bucket, vpW, vpH, win, storage);
       }
-    } else if (vpW >= 100 && vpH >= 100) {
-      writeFullscreenSessionViewport(bucket, vpW, vpH, win, storage);
     }
-  } else if (!nativeTyping && vpW >= 100 && vpH >= 100 && (_seenFullscreenInPage || isDisplayFs)) {
+  } else if (
+    !isCssRotated &&
+    !nativeTyping &&
+    vpW >= 100 &&
+    vpH >= 100 &&
+    (_seenFullscreenInPage || isDisplayFs)
+  ) {
     const savedFs = readFullscreenSessionViewport(win, storage);
     const locked = savedFs[bucket];
     if (isLockedWithinScreen(locked)) {
@@ -473,7 +525,6 @@ export function syncSafeAreaInsets({
     }
 
     if (vpW >= 100 && vpH >= 100) {
-      const isCssRotated = Boolean(root?.classList?.contains('is-mobile-landscape-90'));
       const targetAppVw = `${isCssRotated ? Math.round(vpH) : Math.round(vpW)}px`;
       const targetAppVh = `${isCssRotated ? Math.round(vpW) : Math.round(vpH)}px`;
       const prevVw = typeof style.getPropertyValue === 'function' ? style.getPropertyValue('--app-vw') : '';

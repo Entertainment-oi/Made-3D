@@ -502,12 +502,17 @@ html.is-mobile-landscape-90 .tl-popover {
 }
 
 html.is-mobile-landscape-90 .topbar {
+  width: 100%;
+  max-width: 100%;
+  flex-shrink: 0;
+  box-sizing: border-box;
   padding: var(--safe-bar-top) calc(12px + var(--safe-right)) 0 calc(12px + var(--safe-left));
   gap: 6px;
 }
 
 html.is-mobile-landscape-90 .topbar-left,
 html.is-mobile-landscape-90 .topbar-right {
+  min-width: 0;
   gap: 5px;
 }
 

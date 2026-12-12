@@ -2286,6 +2286,114 @@ test('installed PWA display-mode detection, cutouts, and safeArea snapping work 
   }
 });
 
+test('modo horizontal 90° en pantalla completa no infla --app-vw con caché bloqueada ni excede el viewport fixed real', async () => {
+  for (const page of ['index.html', 'studio.html', 'settings.html']) {
+    const html = readRoot(page);
+    const match = html.match(/<head>[\s\S]*?<script>([\s\S]*?)<\/script>/);
+    assert.ok(match, `Missing <head> boot script in ${page}`);
+    const scriptCode = match[1];
+
+    const props = {};
+    const classList = createMockClassList();
+    const ls = new Map([
+      ['made3d_mobile_landscape_90', '1'],
+      ['made3d_pwa_fs_vp_v1', JSON.stringify({ portrait: { width: 390, height: 915 } })],
+    ]);
+    vm.runInNewContext(scriptCode, {
+      document: {
+        documentElement: {
+          dataset: {},
+          classList,
+          style: { setProperty: (k, v) => { props[k] = v; } },
+        },
+        addEventListener: () => {},
+      },
+      navigator: {
+        userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) Mobile Safari/537.36',
+        maxTouchPoints: 5,
+      },
+      window: {
+        innerWidth: 390,
+        innerHeight: 860,
+        screen: { width: 390, height: 915, availWidth: 390, availHeight: 840 },
+        location: { search: '' },
+        matchMedia: (q) => ({ matches: q.includes('display-mode: fullscreen') || q.includes('pointer: coarse') }),
+      },
+      localStorage: {
+        getItem: (k) => (ls.has(k) ? ls.get(k) : null),
+        setItem: (k, v) => ls.set(k, String(v)),
+        removeItem: (k) => ls.delete(k),
+      },
+      sessionStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    });
+
+    assert.equal(classList.contains('is-mobile-landscape-90'), true, `${page} should activate CSS 90° rotation`);
+    assert.equal(props['--app-vw'], '860px', `${page} must not inflate --app-vw past visible height`);
+    assert.equal(props['--app-vh'], '390px', `${page} must keep --app-vh matched to visible width`);
+  }
+
+  const env = installBrowserEnv({
+    innerWidth: 390,
+    innerHeight: 860,
+  });
+  const props = new Map();
+  env.htmlEl.style = {
+    setProperty: (k, v) => props.set(k, v),
+    getPropertyValue: (k) => props.get(k) || '',
+    removeProperty: (k) => props.delete(k),
+  };
+  env.htmlEl.classList.add('is-mobile-landscape-90');
+  env.windowObj.screen = { width: 390, height: 915, availWidth: 390, availHeight: 844 };
+  env.windowObj.matchMedia = (q) => ({
+    matches: q.includes('display-mode: fullscreen') || q.includes('pointer: coarse'),
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  });
+  env.documentObj.fullscreenElement = env.htmlEl;
+  globalThis.localStorage.setItem(
+    'made3d_pwa_fs_vp_v1',
+    JSON.stringify({ portrait: { width: 390, height: 915 } })
+  );
+
+  let fixedRect = { width: 390, height: 842 };
+  env.documentObj.body = {
+    appendChild: (node) => {
+      node.ownerDocument = env.documentObj;
+      node.isConnected = true;
+      node.getBoundingClientRect = () => fixedRect;
+      return node;
+    },
+  };
+  const prevCreateEl = env.documentObj.createElement;
+  env.documentObj.createElement = (tag) => {
+    const el = prevCreateEl ? prevCreateEl(tag) : { tagName: String(tag).toUpperCase(), style: {} };
+    if (!el.style) el.style = {};
+    el.setAttribute = () => {};
+    el.getBoundingClientRect = () => fixedRect;
+    return el;
+  };
+
+  try {
+    const safeMod = await import(`../editor/ui/safeArea.js?horizclamp=${Date.now()}`);
+    safeMod.syncSafeAreaInsets({ isPhoneOverride: true });
+    assert.equal(props.get('--app-vw'), '842px');
+    assert.equal(props.get('--app-vh'), '390px');
+
+    // Even if innerHeight jumps to 915 while the fixed viewport stays 842px, --app-vw stays clamped.
+    env.windowObj.innerHeight = 915;
+    safeMod.syncSafeAreaInsets({ isPhoneOverride: true });
+    assert.equal(props.get('--app-vw'), '842px');
+
+    // When the real fixed viewport grows to 860px, it still never inflates to stale locked 915px.
+    fixedRect = { width: 390, height: 860 };
+    env.windowObj.innerHeight = 860;
+    safeMod.syncSafeAreaInsets({ isPhoneOverride: true });
+    assert.equal(props.get('--app-vw'), '860px');
+  } finally {
+    env.restore();
+  }
+});
+
 test('initPWA no muestra indicador de modo sin conexión al iniciar o pasar a offline', async () => {
   const env = installBrowserEnv({
     innerWidth: 390,

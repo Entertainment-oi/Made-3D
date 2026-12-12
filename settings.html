@@ -112,8 +112,12 @@
               if (!fsVpRaw && typeof localStorage !== 'undefined') fsVpRaw = localStorage.getItem('made3d_pwa_fs_vp_v1');
               fsVpMap = fsVpRaw ? JSON.parse(fsVpRaw) : null;
             } catch (_) { fsVpMap = null; }
+            var isCssRot = localStorage.getItem('made3d_mobile_landscape_90') === '1' && vpPortrait;
+            if (isCssRot) {
+              doc.classList.add('is-mobile-landscape-90');
+            }
             var initBucket = vpPortrait ? 'portrait' : 'landscape';
-            var lockedFsInit = (isStandaloneBoot || parentFsBoot) && fsVpMap && fsVpMap[initBucket];
+            var lockedFsInit = !isCssRot && (isStandaloneBoot || parentFsBoot) && fsVpMap && fsVpMap[initBucket];
             if (lockedFsInit && lockedFsInit.width >= 100 && lockedFsInit.height >= 100) {
               var initDw = lockedFsInit.width - vpW, initDh = lockedFsInit.height - vpH;
               var initSmallDip = initBucket === 'portrait' ? (initDw >= 0 && initDh >= 0 && initDh <= 180 && initDw <= 96) : (initDw >= 0 && initDh >= 0 && initDw <= 180 && initDh <= 96);
@@ -121,10 +125,6 @@
                 vpW = Math.round(lockedFsInit.width);
                 vpH = Math.round(lockedFsInit.height);
               }
-            }
-            var isCssRot = localStorage.getItem('made3d_mobile_landscape_90') === '1' && vpPortrait;
-            if (isCssRot) {
-              doc.classList.add('is-mobile-landscape-90');
             }
             if (vpW >= 100 && vpH >= 100) {
               doc.style.setProperty('--app-vw', (isCssRot ? vpH : vpW) + 'px');
@@ -142,6 +142,7 @@
                   var eH = eVvH >= 100 && eIh >= 100 ? Math.min(eVvH, eIh) : Math.max(eVvH, eIh);
                   if (eW >= 100 && eH >= 100) {
                     var ePort = eW <= eH;
+                    var eRot = doc.classList.contains('is-mobile-landscape-90') && ePort;
                     var eBucket = ePort ? 'portrait' : 'landscape';
                     var curMap = {};
                     try {
@@ -153,24 +154,26 @@
                     if (document.fullscreenElement || nativeDisplayFsBoot) {
                       earlySeenFs = true;
                       if (!earlyFsEnterTs) earlyFsEnterTs = Date.now();
-                      var inAnim = Date.now() - earlyFsEnterTs < 350;
-                      var usedLocked = false;
-                      if (inAnim && lck && lck.width >= 100 && lck.height >= 100) {
-                        var aDw = lck.width - eW, aDh = lck.height - eH;
-                        var aDip = eBucket === 'portrait' ? (aDw >= 0 && aDh >= 0 && aDh <= 180 && aDw <= 96) : (aDw >= 0 && aDh >= 0 && aDw <= 180 && aDh <= 96);
-                        if ((aDw > 0 || aDh > 0) && aDip) {
-                          eW = lck.width;
-                          eH = lck.height;
-                          usedLocked = true;
+                      if (!eRot) {
+                        var inAnim = Date.now() - earlyFsEnterTs < 350;
+                        var usedLocked = false;
+                        if (inAnim && lck && lck.width >= 100 && lck.height >= 100) {
+                          var aDw = lck.width - eW, aDh = lck.height - eH;
+                          var aDip = eBucket === 'portrait' ? (aDw >= 0 && aDh >= 0 && aDh <= 180 && aDw <= 96) : (aDw >= 0 && aDh >= 0 && aDw <= 180 && aDh <= 96);
+                          if ((aDw > 0 || aDh > 0) && aDip) {
+                            eW = lck.width;
+                            eH = lck.height;
+                            usedLocked = true;
+                          }
+                        }
+                        if (!usedLocked) {
+                          curMap[eBucket] = { width: Math.round(eW), height: Math.round(eH) };
+                          var serializedFs = JSON.stringify(curMap);
+                          try { if (typeof sessionStorage !== 'undefined') sessionStorage.setItem('made3d_fs_vp_v1', serializedFs); } catch (_) {}
+                          try { if (typeof localStorage !== 'undefined') localStorage.setItem('made3d_pwa_fs_vp_v1', serializedFs); } catch (_) {}
                         }
                       }
-                      if (!usedLocked) {
-                        curMap[eBucket] = { width: Math.round(eW), height: Math.round(eH) };
-                        var serializedFs = JSON.stringify(curMap);
-                        try { if (typeof sessionStorage !== 'undefined') sessionStorage.setItem('made3d_fs_vp_v1', serializedFs); } catch (_) {}
-                        try { if (typeof localStorage !== 'undefined') localStorage.setItem('made3d_pwa_fs_vp_v1', serializedFs); } catch (_) {}
-                      }
-                    } else if (earlySeenFs || isStandaloneBoot) {
+                    } else if (!eRot && (earlySeenFs || isStandaloneBoot)) {
                       if (lck && lck.width >= 100 && lck.height >= 100) {
                         var dW = lck.width - eW, dH = lck.height - eH;
                         var sDip = eBucket === 'portrait' ? (dW >= 0 && dH >= 0 && dH <= 180 && dW <= 96) : (dW >= 0 && dH >= 0 && dW <= 180 && dH <= 96);
@@ -180,7 +183,6 @@
                         }
                       }
                     }
-                    var eRot = doc.classList.contains('is-mobile-landscape-90') && ePort;
                     doc.style.setProperty('--app-vw', Math.round(eRot ? eH : eW) + 'px');
                     doc.style.setProperty('--app-vh', Math.round(eRot ? eW : eH) + 'px');
                   }

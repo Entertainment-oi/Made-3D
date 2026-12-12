@@ -124,10 +124,6 @@ html.is-mobile-phone.is-display-fullscreen.is-rounded-corners:not(.is-mobile-lan
   :root {
     --app-vh: 100lvh;
   }
-
-  html.is-mobile-landscape-90 {
-    --app-vw: 100lvh;
-  }
 }
 
 html.is-booting .app-shell,
@@ -312,7 +308,7 @@ html.is-mobile-landscape-90 .app-shell {
   max-width: var(--app-vw);
   height: var(--app-vh);
   transform-origin: top left;
-  transform: translate3d(100vw, 0, 0) rotate(90deg);
+  transform: translate3d(var(--app-vh, 100vw), 0, 0) rotate(90deg);
 }
 
 .topbar {

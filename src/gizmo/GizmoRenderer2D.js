@@ -331,6 +331,73 @@ export class GizmoRenderer2D {
     return out;
   }
 
+  _collectUnselectedLooseBones(sceneRoot) {
+    if (!sceneRoot || !Array.isArray(sceneRoot.children)) return [];
+    const candidates = [];
+    const collectCandidates = (container) => {
+      const ch = container?.children;
+      if (!Array.isArray(ch)) return;
+      for (let i = 0; i < ch.length; i++) {
+        const n = ch[i];
+        if (!n || n.visible === false) continue;
+        if (typeof n.isHelper === 'function' && n.isHelper()) continue;
+        if (
+          n.isGizmo ||
+          n.isSelectionOutline ||
+          n.isSkeletonHelper ||
+          n.isCameraHelper ||
+          n.isLightOverlay ||
+          n.isCameraOverlay ||
+          n.isParticleMesh ||
+          n.isSkinnedMesh ||
+          n.isFloor
+        ) {
+          continue;
+        }
+        if (n.isBone) {
+          candidates.push(n);
+        } else if (n.isFolder) {
+          collectCandidates(n);
+        }
+      }
+    };
+    collectCandidates(sceneRoot);
+    if (!candidates.length) return candidates;
+
+    const bound = new Set();
+    const markBoneChain = (bone) => {
+      if (!bone || !bone.isBone || bound.has(bone)) return;
+      bound.add(bone);
+      let p = bone.parent;
+      while (p && p.isBone && !bound.has(p)) {
+        bound.add(p);
+        p = p.parent;
+      }
+      const stack = Array.isArray(bone.children) ? bone.children.slice() : [];
+      while (stack.length) {
+        const cur = stack.pop();
+        if (!cur || !cur.isBone || bound.has(cur)) continue;
+        bound.add(cur);
+        if (Array.isArray(cur.children)) {
+          for (let i = 0; i < cur.children.length; i++) stack.push(cur.children[i]);
+        }
+      }
+    };
+    const walkSkinned = (n) => {
+      if (!n) return;
+      if (n.isSkinnedMesh && n.skeleton && Array.isArray(n.skeleton.bones)) {
+        const bs = n.skeleton.bones;
+        for (let i = 0; i < bs.length; i++) markBoneChain(bs[i]);
+      }
+      const ch = n.children;
+      if (Array.isArray(ch)) {
+        for (let i = 0; i < ch.length; i++) walkSkinned(ch[i]);
+      }
+    };
+    walkSkinned(sceneRoot);
+    return bound.size ? candidates.filter((b) => !bound.has(b)) : candidates;
+  }
+
   draw2D(gizmo, skipOutline) {
     gizmo._layout();
     const c = gizmo.ctx;
@@ -343,9 +410,14 @@ export class GizmoRenderer2D {
     const use3DRig = gizmo._has3DSkeletonHelper();
     const rigHelper = gizmo.showRig && !use3DRig ? gizmo._getRigHelper() : null;
     const sceneRoot = gizmo.selectionRoot || gizmo._sceneRoot();
-    const standaloneBones = rigHelper ? this._collectStandaloneSceneBones(sceneRoot) : [];
+    const standaloneBones = rigHelper ? this._collectUnselectedLooseBones(sceneRoot) : [];
 
-    if (!F && !standaloneBones.length) return;
+    if (!F && !standaloneBones.length) {
+      if (rigHelper && rigHelper.target) {
+        rigHelper.setTarget(null);
+      }
+      return;
+    }
 
     if (rigHelper) {
       const objs = gizmo.objects;

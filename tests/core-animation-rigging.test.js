@@ -4225,4 +4225,99 @@ test('SkinnedMesh.raycast reutiliza vertices deformados cuando las matrices de h
   assert.equal(skinCalls, 2);
 });
 
+test('GizmoRenderer2D oculta el rigging de modelos no seleccionados y conserva visibles solo los huesos sueltos sin SkinnedMesh', async () => {
+  const { Bone, Skeleton, SkinnedMesh } = await loadRigging();
 
+  function makeSkinnedRig(name) {
+    const geo = new BoxGeometry(0.5, 0.5, 0.5);
+    const vCount = geo.attributes.position.count;
+    const si = new Float32Array(vCount * 4);
+    const sw = new Float32Array(vCount * 4);
+    for (let i = 0; i < vCount; i++) sw[i * 4] = 1;
+    geo.setAttribute('skinIndex', si, 4);
+    geo.setAttribute('skinWeight', sw, 4);
+    const rootBone = new Bone();
+    rootBone.name = `${name}_Root`;
+    const childBone = new Bone();
+    childBone.name = `${name}_Child`;
+    childBone.position.set(0, 1, 0);
+    rootBone.add(childBone);
+    const skinned = new SkinnedMesh(geo, new StandardMaterial({ color: 0xffffff }));
+    skinned.name = `${name}_Mesh`;
+    skinned.bind(new Skeleton([rootBone, childBone]));
+    return { rootBone, childBone, skinned };
+  }
+
+  const scene = new Scene();
+  const rigA = makeSkinnedRig('A');
+  const groupA = new Object3D();
+  groupA.name = 'ModelA';
+  groupA.add(rigA.skinned, rigA.rootBone);
+  scene.add(groupA);
+
+  // Modelo B con huesos como hermanos directos en escena (como al importar/fijar rig)
+  const rigB = makeSkinnedRig('B');
+  scene.add(rigB.skinned, rigB.rootBone);
+  scene.updateMatrixWorld(true, true);
+
+  const cam = new PerspectiveCamera(50, 1, 0.1, 100);
+  cam.position.set(0, 1, 6);
+  cam.lookAt(0, 0.5, 0);
+  cam.updateMatrixWorld();
+  cam.updateViewMatrix();
+  cam.updateProjection();
+
+  const noop = () => {};
+  let drawnArcs = 0;
+  const fakeCtx = {
+    setTransform: noop, clearRect: noop, save: noop, restore: noop,
+    beginPath: noop, moveTo: noop, lineTo: noop, closePath: noop,
+    fill: noop, stroke: noop, arc: () => { drawnArcs++; }, setLineDash: noop,
+    fillRect: noop, measureText: () => ({ width: 20 }), fillText: noop, roundRect: noop,
+  };
+  const fakeDom = {
+    clientWidth: 400, clientHeight: 400, style: {},
+    addEventListener: noop, removeEventListener: noop,
+    setPointerCapture: noop, releasePointerCapture: noop,
+    hasPointerCapture: () => false,
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 400, height: 400 }),
+  };
+  const fakeOverlay = { width: 400, height: 400, style: {}, getContext: () => fakeCtx };
+  const gizmo = new GizmoMade3d(cam, fakeDom, { overlay: fakeOverlay, selectionRoot: scene });
+
+  // 1) Sin selección: NO debe dibujarse ni el rigging del grupo A ni el de B
+  gizmo.detach();
+  drawnArcs = 0;
+  gizmo._draw2D(true);
+  assert.equal(drawnArcs, 0, 'sin modelo seleccionado no debe dibujarse ningún rigging');
+  assert.equal(gizmo._getRigHelper().bones.length, 0);
+
+  // 2) Seleccionando ModelA: SOLO debe dibujarse el rigging de A, no el de B
+  gizmo.attach(groupA);
+  drawnArcs = 0;
+  gizmo._draw2D(true);
+  const rigBonesA = gizmo._getRigHelper().bones;
+  assert.equal(rigBonesA.includes(rigA.rootBone), true);
+  assert.equal(rigBonesA.includes(rigA.childBone), true);
+  assert.equal(rigBonesA.includes(rigB.rootBone), false, 'el rig del modelo B no debe aparecer al seleccionar A');
+  assert.equal(rigBonesA.includes(rigB.childBone), false);
+
+  // 3) Al deseleccionar ModelA: vuelve a ocultarse por completo
+  gizmo.detach();
+  drawnArcs = 0;
+  gizmo._draw2D(true);
+  assert.equal(drawnArcs, 0, 'al deseleccionar debe ocultarse el rigging');
+  assert.equal(gizmo._getRigHelper().bones.length, 0);
+
+  // 4) Un hueso suelto real en la raíz sin SkinnedMesh asociado sigue siendo visible
+  const looseBone = new Bone();
+  looseBone.name = 'LooseBone';
+  scene.add(looseBone);
+  scene.updateMatrixWorld(true, true);
+  drawnArcs = 0;
+  gizmo._draw2D(true);
+  assert.ok(gizmo._getRigHelper().bones.includes(looseBone), 'hueso suelto real sin malla debe seguir visible');
+  assert.equal(gizmo._getRigHelper().bones.includes(rigA.rootBone), false);
+  assert.equal(gizmo._getRigHelper().bones.includes(rigB.rootBone), false);
+  gizmo.dispose();
+});

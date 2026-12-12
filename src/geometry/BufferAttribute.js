@@ -1,7 +1,8 @@
 export class BufferAttribute {
-  constructor(array, itemSize) {
+  constructor(array, itemSize, normalized = false) {
     this.array = array;
     this.itemSize = itemSize;
+    this.normalized = Boolean(normalized);
     this.version = 0;
   }
   get count() { return this.array.length / this.itemSize; }

@@ -719,7 +719,9 @@ export const dom = {
   btnExportOptCancel: el('btn-export-opt-cancel'),
   btnExportOptConfirm: el('btn-export-opt-confirm'),
 
-  // Modo móvil horizontal 90°
+  // Modo de pantalla y móvil horizontal 90°
+  btnStudioDisplayMode: el('btn-studio-display-mode'),
+  studioDisplayModeState: el('studio-display-mode-state'),
   btnMobileLandscape: el('btn-mobile-landscape'),
   mobileLandscapeState: el('mobile-landscape-state'),
   mobileRotateModal: el('mobile-rotate-modal'),

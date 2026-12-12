@@ -123,13 +123,13 @@ test('zoomGuard: blocks browser zoom outside allowed stages and allows inside 3D
   cleanup();
 });
 
-test('PWA & HTML zoom configuration: fullscreen display mode and zoom lock across pages', () => {
+test('PWA & HTML zoom configuration: standalone display mode (no Android fullscreen swipe prompt) and zoom lock across pages', () => {
   const manifest = JSON.parse(fs.readFileSync('manifest.json', 'utf8'));
-  assert.equal(manifest.display, 'fullscreen');
-  assert.ok(Array.isArray(manifest.display_override) && manifest.display_override[0] === 'fullscreen');
+  assert.equal(manifest.display, 'standalone');
+  assert.deepEqual(manifest.display_override, ['standalone']);
 
   const viteCfg = fs.readFileSync('vite.config.js', 'utf8');
-  assert.match(viteCfg, /display:\s*['"]fullscreen['"]/);
+  assert.match(viteCfg, /display:\s*['"]standalone['"]/);
 
   const swSrc = fs.readFileSync('sw.js', 'utf8');
   assert.match(swSrc, /zoomGuard\.js/);

@@ -32,7 +32,15 @@ import {
 import { syncAnimatedInspectorValues } from './objectInspector.js';
 import { syncRangeVisual } from './rangeControls.js';
 import { syncViewportContextMenu } from './viewportMenu.js';
-import { markFilePickerOpen, setFileImportBusy } from './pwa.js';
+import {
+  markFilePickerOpen,
+  setFileImportBusy,
+  DISPLAY_MODE_STORAGE_KEY,
+  readDisplayModePreference,
+  applyDisplayModePreference,
+  getShellHostDocument,
+} from './pwa.js';
+import { syncSafeAreaInsets } from './safeArea.js';
 import { updateStudioPreferences } from './studioPreferences.js';
 
 function exitNeutralModeIfNeeded() {
@@ -449,4 +457,52 @@ export function bindSettingsPanel() {
       }
     },
   });
+
+  const syncStudioDisplayModeUI = () => {
+    const pref = readDisplayModePreference();
+    const isFs = pref === 'fullscreen';
+    if (dom.btnStudioDisplayMode) {
+      dom.btnStudioDisplayMode.classList.toggle('is-active', isFs);
+      dom.btnStudioDisplayMode.setAttribute('aria-pressed', isFs ? 'true' : 'false');
+    }
+    if (dom.studioDisplayModeState) {
+      dom.studioDisplayModeState.textContent = isFs ? 'Pantalla completa' : 'Normal';
+    }
+  };
+
+  dom.btnStudioDisplayMode?.addEventListener('click', async () => {
+    const nextMode = readDisplayModePreference() === 'fullscreen' ? 'normal' : 'fullscreen';
+    const res = await applyDisplayModePreference(nextMode, { fromUserClick: true });
+    syncSafeAreaInsets();
+    syncStudioDisplayModeUI();
+    if (viewport.gizmo) viewport.gizmo._rect = null;
+    resizeRenderer();
+    if (res.mode === 'fullscreen') {
+      if (res.active) {
+        setStatus('Pantalla completa activada.');
+      } else if (!res.supported) {
+        setStatus('Este navegador no permite pantalla completa directa.', true);
+      } else {
+        setStatus('Preferencia de pantalla completa guardada.');
+      }
+    } else {
+      setStatus('Modo de pantalla normal activado.');
+    }
+  });
+
+  if (typeof document !== 'undefined') {
+    document.addEventListener('fullscreenchange', syncStudioDisplayModeUI);
+    const hostDoc = getShellHostDocument(typeof window !== 'undefined' ? window : null);
+    if (hostDoc && hostDoc !== document) {
+      hostDoc.addEventListener('fullscreenchange', syncStudioDisplayModeUI);
+    }
+  }
+  if (typeof window !== 'undefined') {
+    window.addEventListener('storage', (e) => {
+      if (!e || !e.key || e.key === DISPLAY_MODE_STORAGE_KEY) {
+        syncStudioDisplayModeUI();
+      }
+    });
+  }
+  syncStudioDisplayModeUI();
 }

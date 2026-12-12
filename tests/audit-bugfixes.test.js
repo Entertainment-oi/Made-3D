@@ -1568,3 +1568,54 @@ test('MIPMAP_BLIT_WGSL usa promedio ponderado por alpha y subidas WebGL2/WebGPU 
   assert.match(gpuResSrc, /premultiplyAlpha\s*:\s*'none'/);
 });
 
+test('EditableMesh.raycastFace soporta n-gon (>= 5 vértices) sin ReferenceError de _vD', async () => {
+  const { Mat4, Vec3 } = await import('../made3d.module.js');
+  const pentagon = new EditableMesh(
+    [
+      { x: 0, y: 1, z: 0 },
+      { x: -0.95, y: 0.31, z: 0 },
+      { x: -0.59, y: -0.81, z: 0 },
+      { x: 0.59, y: -0.81, z: 0 },
+      { x: 0.95, y: 0.31, z: 0 },
+    ],
+    [[0, 1, 2, 3, 4]]
+  );
+  const hit = pentagon.raycastFace(
+    { origin: new Vec3(0, 0, 3), direction: new Vec3(0, 0, -1) },
+    new Mat4()
+  );
+  assert.ok(hit, 'Debe impactar el pentágono frontal');
+  assert.equal(hit.faceIndex, 0);
+  assert.ok(Math.abs(hit.t - 3) < 1e-4);
+});
+
+test('Correcciones de auditoría: popovers importa setStatus, app.js usa spinObjects.size, BufferAttribute guarda normalized y no hay fullscreen forzado', async () => {
+  const { BufferAttribute } = await import('../made3d.module.js');
+  const normAttr = new BufferAttribute(new Uint8Array([255, 0, 128]), 3, true);
+  assert.equal(normAttr.normalized, true);
+  assert.equal(new BufferAttribute(new Float32Array([1, 2, 3]), 3).normalized, false);
+
+  const popoversSrc = fs.readFileSync(path.resolve('editor/ui/popovers.js'), 'utf8');
+  assert.match(popoversSrc, /import\s*\{[^}]*\bsetStatus\b[^}]*\}\s*from\s*'\.\.\/dom\.js'/);
+
+  const appSrc = fs.readFileSync(path.resolve('pages/app.js'), 'utf8');
+  assert.equal(appSrc.includes('spinObjects.length'), false);
+  assert.match(appSrc, /spinObjects\.size\s*===\s*0/);
+
+  const riggerSrc = fs.readFileSync(path.resolve('src/objects/Rigger.js'), 'utf8');
+  assert.equal(riggerSrc.includes('obj.updateMatrixWorld(true, true)'), false);
+
+  for (const rel of ['index.html', 'studio.html', 'settings.html', 'editor/ui/pageTransition.js']) {
+    const src = fs.readFileSync(path.resolve(rel), 'utf8');
+    assert.equal(src.includes('requestFullscreen'), false, `${rel} no debe invocar requestFullscreen`);
+  }
+
+  const settingsHtml = fs.readFileSync(path.resolve('settings.html'), 'utf8');
+  assert.match(settingsHtml, /id="btn-pref-display-normal"/);
+  assert.match(settingsHtml, /id="btn-pref-display-fullscreen"/);
+
+  const studioHtml = fs.readFileSync(path.resolve('studio.html'), 'utf8');
+  assert.match(studioHtml, /id="btn-studio-display-mode"/);
+});
+
+

@@ -1,5 +1,5 @@
 import { Vec3 } from "../math/Vec3.js";
-import { _vA, _rayLocalOrigin, _rayLocalDir, edgeKey, rayTriangleLocal } from "./editable/mathHelpers.js";
+import { _vA, _vD, _rayLocalOrigin, _rayLocalDir, edgeKey, rayTriangleLocal } from "./editable/mathHelpers.js";
 import { fromGeometryImpl, toGeometryImpl } from "./editable/geometryBridge.js";
 import { subdivideSelectionImpl, extrudeSelectionImpl, deleteSelectionImpl } from "./editable/subdivideExtrude.js";
 import { knifeCutImpl, computeLoopCutPlanImpl, loopCutImpl, sliceByPlaneLocalImpl } from "./editable/cutSliceOps.js";

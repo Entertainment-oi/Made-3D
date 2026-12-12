@@ -186,3 +186,120 @@ test('bindScrollbar with showRail: false and touchPanAlways: true omits rail and
   }
 });
 
+test('bindScrollbar supports independent x and y axes on the same container and settings portrait sidebar binds x-axis rail', async () => {
+  const fs = await import('node:fs');
+  const { bindScrollbar } = await import('../editor/ui/scrollbars.js');
+  const prevDoc = globalThis.document;
+  const prevWin = globalThis.window;
+  const prevRaf = globalThis.requestAnimationFrame;
+  const prevCaf = globalThis.cancelAnimationFrame;
+
+  const makeEl = () => {
+    const listeners = new Map();
+    const classes = new Set();
+    return {
+      style: {},
+      children: [],
+      isConnected: true,
+      offsetLeft: 0,
+      offsetTop: 0,
+      clientWidth: 360,
+      clientHeight: 56,
+      scrollWidth: 460,
+      scrollHeight: 56,
+      scrollTop: 0,
+      scrollLeft: 0,
+      hidden: false,
+      className: '',
+      classList: {
+        add: (...names) => names.forEach((n) => classes.add(n)),
+        remove: (...names) => names.forEach((n) => classes.delete(n)),
+        toggle: (n, force) => {
+          const on = force === undefined ? !classes.has(n) : Boolean(force);
+          if (on) classes.add(n);
+          else classes.delete(n);
+          return on;
+        },
+        contains: (n) => classes.has(n),
+      },
+      setAttribute: () => {},
+      appendChild: function (ch) {
+        this.children.push(ch);
+        ch.parentElement = this;
+        return ch;
+      },
+      remove: function () {
+        if (this.parentElement) {
+          this.parentElement.children = this.parentElement.children.filter((c) => c !== this);
+        }
+      },
+      addEventListener: (t, fn) => {
+        if (!listeners.has(t)) listeners.set(t, new Set());
+        listeners.get(t).add(fn);
+      },
+      removeEventListener: (t, fn) => listeners.get(t)?.delete(fn),
+    };
+  };
+
+  const host = makeEl();
+  const sidebar = makeEl();
+  host.appendChild(sidebar);
+
+  globalThis.document = {
+    documentElement: { classList: { contains: () => false } },
+    body: makeEl(),
+    createElement: () => makeEl(),
+  };
+  globalThis.window = {
+    getComputedStyle: () => ({ position: 'relative', display: 'flex', visibility: 'visible', transform: 'none' }),
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  };
+  globalThis.requestAnimationFrame = (fn) => {
+    fn();
+    return 1;
+  };
+  globalThis.cancelAnimationFrame = () => {};
+
+  try {
+    const hx = bindScrollbar(sidebar, { axis: 'x', edgeOffset: 2 });
+    const hy = bindScrollbar(sidebar, { axis: 'y' });
+    hx.sync();
+    hy.sync();
+
+    const xRail = host.children.find((ch) => String(ch.className).includes('is-x'));
+    const yRail = host.children.find((ch) => String(ch.className).includes('is-y'));
+    assert.ok(xRail, 'Debe crear el rail horizontal is-x');
+    assert.ok(yRail, 'Debe crear el rail vertical is-y');
+    assert.equal(xRail.hidden, false, 'En modo vertical estrecho debe mostrarse la barra horizontal');
+    assert.equal(yRail.hidden, true, 'Sin desbordamiento vertical no debe mostrarse la barra vertical');
+    assert.equal(sidebar.classList.contains('m3d-has-scrollbar-x'), true);
+
+    // Switch to vertical sidebar (e.g. desktop / landscape)
+    sidebar.clientWidth = 224;
+    sidebar.scrollWidth = 224;
+    sidebar.clientHeight = 200;
+    sidebar.scrollHeight = 420;
+    hx.sync();
+    hy.sync();
+    assert.equal(xRail.hidden, true);
+    assert.equal(yRail.hidden, false);
+    assert.equal(sidebar.classList.contains('m3d-has-scrollbar-x'), false);
+
+    hx.destroy();
+    hy.destroy();
+  } finally {
+    globalThis.document = prevDoc;
+    globalThis.window = prevWin;
+    globalThis.requestAnimationFrame = prevRaf;
+    globalThis.cancelAnimationFrame = prevCaf;
+  }
+
+  const settingsJs = fs.readFileSync('pages/settings.js', 'utf8');
+  assert.match(settingsJs, /bindScrollbars\(\['\.settings-sidebar'\],\s*\{\s*axis:\s*'x'/);
+  const settingsCss = fs.readFileSync('pages/settings.css', 'utf8');
+  assert.match(settingsCss, /settings-sidebar\.m3d-has-scrollbar\s*\{\s*touch-action:\s*pan-x;/);
+  assert.match(settingsCss, /settings-nav\s*\{[\s\S]*?width:\s*max-content;/);
+});
+
+

@@ -25,6 +25,7 @@ export const settingsRuntime = {
   syncThemeUI: () => {},
   syncScrollbars: () => {},
   syncEditorLayout: () => {},
+  syncDisplayMode: () => {},
   syncScreenCorners: () => {},
   refreshStorageStatus: () => {},
 };
@@ -45,6 +46,11 @@ export function createSettingsNavigation() {
       const isMatch = btn.dataset.settingsSection === valid;
       btn.classList.toggle('is-active', isMatch);
       btn.setAttribute('aria-selected', isMatch ? 'true' : 'false');
+      if (isMatch && typeof btn.scrollIntoView === 'function') {
+        try {
+          btn.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        } catch (_) {}
+      }
     }
     for (const panel of panelSections) {
       panel.hidden = panel.dataset.settingsPanel !== valid;

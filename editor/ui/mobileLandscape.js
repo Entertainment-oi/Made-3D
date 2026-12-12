@@ -1,6 +1,6 @@
 import { isMobilePhoneDevice, getVisibleViewportSize } from '../../made3d.module.js';
 import { syncSafeAreaInsets } from './safeArea.js';
-import { requestImmersiveFullscreen } from './pwa.js';
+import { readDisplayModePreference, requestImmersiveFullscreen } from './pwa.js';
 
 const STORAGE_KEY = 'made3d_mobile_landscape_90';
 
@@ -155,9 +155,9 @@ export function createMobileLandscapeController({
     syncButtonAvailability();
 
     if (fromUserClick) {
-      try {
+      if (readDisplayModePreference() === 'fullscreen') {
         await requestImmersiveFullscreen();
-      } catch (_) {}
+      }
       try {
         if (screen.orientation && typeof screen.orientation.lock === 'function') {
           await screen.orientation.lock('landscape');

@@ -4,7 +4,10 @@ import {
   isCssLandscape90,
 } from '../../made3d.module.js';
 
-const _boundContainers = new WeakMap();
+const _boundContainersByAxis = {
+  x: new WeakMap(),
+  y: new WeakMap(),
+};
 
 export function computeScrollbarMetrics({
   scrollOffset = 0,
@@ -110,13 +113,15 @@ export function bindScrollbar(
     return { sync: () => {}, destroy: () => {} };
   }
 
-  const existing = _boundContainers.get(container);
+  const isHorizontal = axis === 'x';
+  const axisKey = isHorizontal ? 'x' : 'y';
+  const boundMap = _boundContainersByAxis[axisKey];
+  const existing = boundMap.get(container);
   if (existing) {
     existing.sync();
     return existing;
   }
 
-  const isHorizontal = axis === 'x';
   const hasRail = showRail !== false;
   const panAlways = Boolean(touchPanAlways);
   const host = hasRail ? (container.offsetParent || container.parentElement) : null;
@@ -227,6 +232,10 @@ export function bindScrollbar(
       minThumbSize,
     });
     lastMetrics = metrics;
+
+    if (isHorizontal) {
+      container.classList.toggle('m3d-has-scrollbar-x', Boolean(metrics.visible));
+    }
 
     if (!metrics.visible) {
       rail.hidden = true;
@@ -488,8 +497,24 @@ export function bindScrollbar(
   container.addEventListener('pointerup', endContainerPan);
   container.addEventListener('pointercancel', endContainerPan);
 
+  const onContainerWheel = (e) => {
+    if (!isHorizontal || !lastMetrics || !lastMetrics.visible) return;
+    if (container.scrollHeight > container.clientHeight + 2) return;
+    const absX = Math.abs(Number(e.deltaX) || 0);
+    const absY = Math.abs(Number(e.deltaY) || 0);
+    if (absY <= absX || absY <= 0) return;
+    const next = Math.max(0, Math.min(lastMetrics.maxScroll, container.scrollLeft + e.deltaY));
+    if (next !== container.scrollLeft) {
+      container.scrollLeft = next;
+      e.preventDefault();
+    }
+  };
+
   if (rail) {
     container.addEventListener('scroll', scheduleSync, { passive: true });
+    if (isHorizontal) {
+      container.addEventListener('wheel', onContainerWheel, { passive: false });
+    }
     window.addEventListener('resize', scheduleSync);
     window.addEventListener('orientationchange', scheduleSync);
     window.addEventListener('pageshow', scheduleSync);
@@ -553,6 +578,9 @@ export function bindScrollbar(
       container.removeEventListener('pointercancel', endContainerPan);
       if (rail) {
         container.removeEventListener('scroll', scheduleSync);
+        if (isHorizontal) {
+          container.removeEventListener('wheel', onContainerWheel);
+        }
         window.removeEventListener('resize', scheduleSync);
         window.removeEventListener('orientationchange', scheduleSync);
         window.removeEventListener('pageshow', scheduleSync);
@@ -564,17 +592,23 @@ export function bindScrollbar(
       }
       resizeObs?.disconnect();
       mutationObs?.disconnect();
-      container.classList.remove(
-        'm3d-has-scrollbar',
-        'm3d-has-scrollbar-x',
-        'm3d-no-scrollbar-rail',
-        'm3d-touch-pan'
-      );
-      _boundContainers.delete(container);
+      boundMap.delete(container);
+      const stillBound =
+        _boundContainersByAxis.x.has(container) || _boundContainersByAxis.y.has(container);
+      if (isHorizontal) {
+        container.classList.remove('m3d-has-scrollbar-x');
+      }
+      if (!stillBound) {
+        container.classList.remove(
+          'm3d-has-scrollbar',
+          'm3d-no-scrollbar-rail',
+          'm3d-touch-pan'
+        );
+      }
     },
   };
 
-  _boundContainers.set(container, handle);
+  boundMap.set(container, handle);
   if (rail) scheduleSync();
   return handle;
 }

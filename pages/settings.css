@@ -2221,9 +2221,13 @@ html.is-mobile-landscape-90 .m3d-portal-layer {
     flex-shrink: 0;
     border-right: none;
     border-bottom: 1px solid var(--border);
-    padding: 8px calc(14px + var(--safe-right)) 8px calc(14px + var(--safe-left));
+    padding: 8px calc(14px + var(--safe-right)) 16px calc(14px + var(--safe-left));
     overflow-x: auto;
     overflow-y: hidden;
+    touch-action: pan-x;
+  }
+  html:not(.is-mobile-landscape-90) .settings-sidebar.m3d-has-scrollbar {
+    touch-action: pan-x;
   }
   html:not(.is-mobile-landscape-90) .settings-sidebar-label {
     display: none;
@@ -2231,6 +2235,8 @@ html.is-mobile-landscape-90 .m3d-portal-layer {
   html:not(.is-mobile-landscape-90) .settings-nav {
     flex-direction: row;
     flex-wrap: nowrap;
+    width: max-content;
+    min-width: 100%;
     gap: 6px;
   }
   html:not(.is-mobile-landscape-90) .settings-nav-item {

@@ -105,10 +105,7 @@
             var earlySeenFs = parentFsBoot || nativeDisplayFsBoot;
             var isAndroidMobile = /android/i.test(ua) && !/iphone|ipad|ipod/i.test(ua) && (isPhone || /mobile/i.test(ua) || shortSide < 900);
             var isStandaloneBoot = Boolean((typeof window.matchMedia === 'function' && (window.matchMedia('(display-mode: standalone)').matches || isDisplayFsBoot)) || nav.standalone === true);
-            var isLandscapePrefBoot = false;
-            try { isLandscapePrefBoot = localStorage.getItem('made3d_mobile_landscape_90') === '1'; } catch (_) {}
-            var wasFsBoot = false;
-            try { wasFsBoot = typeof sessionStorage !== 'undefined' && sessionStorage.getItem('made3d_was_fullscreen') === '1'; } catch (_) {}
+            try { if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem('made3d_was_fullscreen'); } catch (_) {}
             var fsVpMap = null;
             try {
               var fsVpRaw = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('made3d_fs_vp_v1') : null;
@@ -133,7 +130,7 @@
               doc.style.setProperty('--app-vw', (isCssRot ? vpH : vpW) + 'px');
               doc.style.setProperty('--app-vh', (isCssRot ? vpW : vpH) + 'px');
             }
-            if (!isPreloadBoot && !isShellChildBoot && isAndroidMobile && typeof doc.requestFullscreen === 'function') {
+            if (!isPreloadBoot && !isShellChildBoot && isAndroidMobile && typeof document.addEventListener === 'function') {
               var earlyFsEnterTs = 0;
               var syncEarlyViewport = function () {
                 try {
@@ -189,68 +186,13 @@
                   }
                 } catch (_) {}
               };
-              var triggerEarlyFs = function () {
-                if (nativeDisplayFsBoot || document.fullscreenElement || document.fullscreenEnabled === false) return Promise.resolve(Boolean(nativeDisplayFsBoot || document.fullscreenElement));
-                try {
-                  var p = doc.requestFullscreen({ navigationUI: 'hide' });
-                  if (p && typeof p.then === 'function') {
-                    return p.then(function () {
-                      earlySeenFs = true;
-                      earlyFsEnterTs = Date.now();
-                      try { if (typeof sessionStorage !== 'undefined') sessionStorage.setItem('made3d_was_fullscreen', '1'); } catch (_) {}
-                      syncEarlyViewport();
-                      return true;
-                    }, function () {
-                      try {
-                        var p2 = doc.requestFullscreen();
-                        return p2 && typeof p2.then === 'function' ? p2.then(function () {
-                          earlySeenFs = true;
-                          earlyFsEnterTs = Date.now();
-                          try { if (typeof sessionStorage !== 'undefined') sessionStorage.setItem('made3d_was_fullscreen', '1'); } catch (_) {}
-                          syncEarlyViewport();
-                          return true;
-                        }, function () { return false; }) : false;
-                      } catch (__) { return false; }
-                    });
-                  }
-                } catch (_) {
-                  try {
-                    var pFallback = doc.requestFullscreen();
-                    if (pFallback && typeof pFallback.then === 'function') {
-                      return pFallback.then(function () {
-                        earlySeenFs = true;
-                        earlyFsEnterTs = Date.now();
-                        try { if (typeof sessionStorage !== 'undefined') sessionStorage.setItem('made3d_was_fullscreen', '1'); } catch (_) {}
-                        syncEarlyViewport();
-                        return true;
-                      }, function () { return false; });
-                    }
-                  } catch (__) {}
+              document.addEventListener('fullscreenchange', function () {
+                if (document.fullscreenElement) {
+                  earlySeenFs = true;
+                  earlyFsEnterTs = Date.now();
                 }
-                return Promise.resolve(false);
-              };
-              if (!nativeDisplayFsBoot && (isStandaloneBoot || wasFsBoot || isLandscapePrefBoot)) {
-                window.__made3dEarlyFsPromise = triggerEarlyFs();
-              }
-              if (typeof document.addEventListener === 'function') {
-                document.addEventListener('fullscreenchange', function () {
-                  if (document.fullscreenElement) {
-                    earlySeenFs = true;
-                    earlyFsEnterTs = Date.now();
-                    try { if (typeof sessionStorage !== 'undefined') sessionStorage.setItem('made3d_was_fullscreen', '1'); } catch (_) {}
-                  }
-                  syncEarlyViewport();
-                });
-                var onEarlyGesture = function (ev) {
-                  if (nativeDisplayFsBoot || document.fullscreenElement || document.visibilityState === 'hidden') return;
-                  var t = ev && ev.target;
-                  if (t && typeof t.closest === 'function' && t.closest('input, select, textarea, [contenteditable], .m3d-select, .m3d-select-trigger, [type="file"], label')) return;
-                  window.__made3dEarlyFsPromise = triggerEarlyFs();
-                };
-                document.addEventListener('touchend', onEarlyGesture, { capture: true, passive: true });
-                document.addEventListener('pointerup', onEarlyGesture, { capture: true, passive: true });
-                document.addEventListener('click', onEarlyGesture, { capture: true, passive: true });
-              }
+                syncEarlyViewport();
+              });
             }
             var savedCorners = localStorage.getItem('made3d_screen_corners_v1');
             if (savedCorners === 'rounded') {
@@ -527,7 +469,7 @@
             <div class="settings-panel-head">
               <div>
                 <h1 class="settings-panel-title">Preferencias</h1>
-                <p class="settings-panel-desc">Ajustes generales de orientación y almacenamiento de Made3D.</p>
+                <p class="settings-panel-desc">Ajustes generales de pantalla, orientación y almacenamiento de Made3D.</p>
               </div>
             </div>
 
@@ -545,7 +487,7 @@
                   <rect x="6" y="3" width="12" height="18" rx="2.2" />
                   <path d="M12 17.5h.01" />
                 </svg>
-                <span>Orientación</span>
+                <span>Pantalla y orientación</span>
               </button>
 
               <button
@@ -572,6 +514,43 @@
               aria-labelledby="btn-pref-sub-orientacion"
               data-pref-pane="orientacion"
             >
+              <article class="settings-card">
+                <div class="settings-card-head">
+                  <div>
+                    <h2 class="settings-card-title">Modo de pantalla</h2>
+                    <p class="settings-card-subtitle">Elige entre vista normal del navegador o pantalla completa inmersiva.</p>
+                  </div>
+                  <span id="pref-display-state" class="settings-badge">Normal</span>
+                </div>
+
+                <div class="settings-mode-switch" role="group" aria-label="Modo de pantalla">
+                  <button type="button" id="btn-pref-display-normal" class="settings-mode-btn is-active" aria-pressed="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+                      <rect x="3" y="4" width="18" height="16" rx="2" />
+                      <path d="M3 8.5h18" />
+                    </svg>
+                    <div class="settings-mode-copy">
+                      <strong>Normal</strong>
+                      <small>Vista estándar sin el aviso de Google Chrome</small>
+                    </div>
+                  </button>
+
+                  <button type="button" id="btn-pref-display-fullscreen" class="settings-mode-btn" aria-pressed="false">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+                      <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3" />
+                    </svg>
+                    <div class="settings-mode-copy">
+                      <strong>Pantalla completa</strong>
+                      <small>Oculta la barra del navegador y ocupa toda la pantalla</small>
+                    </div>
+                  </button>
+                </div>
+
+                <p id="pref-display-hint" class="settings-hint">
+                  En modo normal no aparece el aviso de pantalla completa de Google Chrome. Si prefieres ocultar la barra del navegador, activa Pantalla completa.
+                </p>
+              </article>
+
               <article class="settings-card">
                 <div class="settings-card-head">
                   <div>
@@ -1239,7 +1218,7 @@
             <input type="checkbox" data-reset-category="displayStorage" />
             <div class="editor-reset-option-copy">
               <strong>Pantalla y carpeta de almacenamiento</strong>
-              <small>Restablece orientación móvil (90°), esquinas de pantalla y desvincula la carpeta elegida.</small>
+              <small>Restablece modo de pantalla (Normal), orientación móvil (90°), esquinas de pantalla y desvincula la carpeta elegida.</small>
             </div>
           </label>
 

@@ -303,7 +303,7 @@ scheduler.register('render', (_dt, ctx) => {
       !lighting.orbitLight &&
       !timeline.playing &&
       !sceneStore.animPlaying &&
-      sceneStore.spinObjects.length === 0;
+      sceneStore.spinObjects.size === 0;
     viewport.renderer.render(viewport.scene, ctx.activeViewportCam, {
       reuseShadowMap: Boolean(ctx.didCaptureFrame || reuseDuringPaint),
     });

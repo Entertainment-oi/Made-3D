@@ -19,6 +19,10 @@ import {
   clearSavedDirectoryHandle,
 } from '../deviceStorage.js';
 import {
+  DISPLAY_MODE_STORAGE_KEY,
+  exitImmersiveFullscreen,
+} from '../ui/pwa.js';
+import {
   clearAllProjects,
   getStorageSummary,
   formatBytes,
@@ -115,12 +119,20 @@ export async function performEditorReset(
     resetCategories.push('tutorials');
   }
 
-  // 6. Orientación, esquinas de pantalla y ubicación de almacenamiento
+  // 6. Modo de pantalla, orientación, esquinas de pantalla y ubicación de almacenamiento
   if (selection.displayStorage) {
+    removeKey(storage, DISPLAY_MODE_STORAGE_KEY);
     removeKey(storage, MOBILE_LANDSCAPE_KEY);
     removeKey(storage, SCREEN_CORNERS_STORAGE_KEY);
     removeKey(storage, SAFE_AREA_STORAGE_KEY);
     removeKey(storage, STORAGE_PREFS_KEY);
+    if (doc?.fullscreenElement) {
+      try {
+        await exitImmersiveFullscreen();
+      } catch (_) {
+        /* ignore exit fullscreen errors */
+      }
+    }
     try {
       await clearDirectoryHandleFn();
     } catch (_) {
@@ -254,6 +266,7 @@ export function initEditorResetSection({ onAfterReset = null } = {}) {
         settingsRuntime.syncEditorLayout?.();
       }
       if (result.resetCategories.includes('displayStorage')) {
+        settingsRuntime.syncDisplayMode?.();
         settingsRuntime.syncScreenCorners?.();
         settingsRuntime.refreshStorageStatus?.();
       }

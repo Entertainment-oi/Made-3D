@@ -126,6 +126,7 @@ test('performEditorReset deletes projects before clearing device folder handle w
   const storage = createMemoryStorage({
     [THEME_STORAGE_KEY]: JSON.stringify({ presetId: 'violet', customHex: '#a78bfa' }),
     [TUTORIAL_STORAGE_KEY]: JSON.stringify({ welcomeAsked: true }),
+    made3d_display_mode_v1: 'fullscreen',
     made3d_mobile_landscape_90: '1',
     [SCREEN_CORNERS_STORAGE_KEY]: 'square',
     [SAFE_AREA_STORAGE_KEY]: '{}',
@@ -177,6 +178,7 @@ test('performEditorReset deletes projects before clearing device folder handle w
 
   // Display, storage, and tutorials cleared
   assert.equal(storage.getItem(TUTORIAL_STORAGE_KEY), null);
+  assert.equal(storage.getItem('made3d_display_mode_v1'), null);
   assert.equal(storage.getItem('made3d_mobile_landscape_90'), null);
   assert.equal(storage.getItem(SCREEN_CORNERS_STORAGE_KEY), null);
   assert.equal(storage.getItem(SAFE_AREA_STORAGE_KEY), null);

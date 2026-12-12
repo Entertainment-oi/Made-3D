@@ -923,7 +923,7 @@ export class Rigger {
               parent.children.splice(at, 0, obj);
             }
             obj.parent = parent;
-            obj.updateMatrixWorld(true, true);
+            obj.updateWorldMatrix(true, true);
           }
           this._invalidateScene(opts);
         },
@@ -995,7 +995,7 @@ export class Rigger {
             parent.children.splice(at, 0, obj);
           }
           obj.parent = parent;
-          obj.updateMatrixWorld(true, true);
+          obj.updateWorldMatrix(true, true);
         }
         this._invalidateScene(opts);
       },

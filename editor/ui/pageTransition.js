@@ -1,11 +1,11 @@
 import { isMobilePhoneDevice, getVisibleViewportSize } from '../../made3d.module.js';
 import { syncSafeAreaInsets } from './safeArea.js';
 import {
-  requestImmersiveFullscreen,
   getShellHostWindow,
   getShellHostDocument,
   isShellChildWindow,
   isNativeDisplayFullscreen,
+  readDisplayModePreference,
 } from './pwa.js';
 
 const STORAGE_KEY = 'made3d_mobile_landscape_90';
@@ -27,47 +27,19 @@ let _shellListenerBound = false;
 let _shellActiveFrame = null;
 let _shellNavSeq = 0;
 
-function isAndroidPhoneEnv() {
-  if (typeof navigator === 'undefined') return false;
-  const ua = String(navigator.userAgent || '').toLowerCase();
-  if (!ua.includes('android') || /iphone|ipad|ipod/.test(ua)) return false;
-  if (typeof navigator.userAgentData?.mobile === 'boolean') {
-    return navigator.userAgentData.mobile;
-  }
-  return ua.includes('mobile') || isMobilePhoneDevice();
-}
-
-function shouldAutoRestoreImmersive() {
-  if (typeof window === 'undefined' || typeof document === 'undefined') return false;
-  if (isPreloadMode() || !isAndroidPhoneEnv()) return false;
-  if (isNativeDisplayFullscreen(getShellHostWindow(window) || window)) return false;
-  const isStandalone =
-    Boolean(window.matchMedia?.('(display-mode: standalone)')?.matches) ||
-    Boolean(window.matchMedia?.('(display-mode: fullscreen)')?.matches) ||
-    window.navigator?.standalone === true;
-  let wasFs = false;
-  try {
-    wasFs = typeof sessionStorage !== 'undefined' && sessionStorage.getItem(FULLSCREEN_SESSION_KEY) === '1';
-  } catch (_) {
-    wasFs = false;
-  }
-  let landscapeEnabled = false;
-  try {
-    landscapeEnabled = typeof localStorage !== 'undefined' && localStorage.getItem(STORAGE_KEY) === '1';
-  } catch (_) {
-    landscapeEnabled = false;
-  }
-  return isStandalone || wasFs || landscapeEnabled;
-}
-
-function preserveFullscreenBeforeUnload() {
+function syncSessionFullscreenBeforeUnload() {
   if (typeof window !== 'undefined') {
     window.__made3dNavigating = true;
   }
   try {
-    const activeFsDoc = getShellHostDocument(typeof window !== 'undefined' ? window : null) || (typeof document !== 'undefined' ? document : null);
-    if (typeof sessionStorage !== 'undefined' && activeFsDoc?.fullscreenElement) {
+    if (typeof sessionStorage === 'undefined') return;
+    const activeWin = getShellHostWindow(window) || window;
+    const activeDoc = getShellHostDocument(window) || document;
+    const isFs = Boolean(activeDoc?.fullscreenElement || isNativeDisplayFullscreen(activeWin));
+    if (readDisplayModePreference() === 'fullscreen' && isFs) {
       sessionStorage.setItem(FULLSCREEN_SESSION_KEY, '1');
+    } else {
+      sessionStorage.removeItem(FULLSCREEN_SESSION_KEY);
     }
   } catch (_) {}
 }
@@ -159,82 +131,14 @@ export function verifyOrientationBeforeSwitch() {
   };
 }
 
-export async function settleFullscreenBeforeBoot({ maxWaitMs = 260 } = {}) {
+export async function settleFullscreenBeforeBoot() {
   if (typeof window === 'undefined' || typeof document === 'undefined' || isPreloadMode()) {
     return false;
   }
-  if (!isAndroidPhoneEnv()) {
-    const activeDoc = getShellHostDocument(window) || document;
-    const activeWin = getShellHostWindow(window) || window;
-    return Boolean(activeDoc.fullscreenElement || isNativeDisplayFullscreen(activeWin));
-  }
-
-  if (isNativeDisplayFullscreen(getShellHostWindow(window) || window)) {
-    verifyOrientationBeforeSwitch();
-    return true;
-  }
-
-  if (isShellChildWindow(window)) {
-    const hostWin = getShellHostWindow(window);
-    const hostDoc = getShellHostDocument(window);
-    if (hostDoc?.fullscreenElement || isNativeDisplayFullscreen(hostWin)) {
-      verifyOrientationBeforeSwitch();
-      return true;
-    }
-    const hostPromise = hostWin?.__made3dEarlyFsPromise || null;
-    if (hostPromise && typeof hostPromise.then === 'function') {
-      let settleTimer = 0;
-      try {
-        await Promise.race([
-          hostPromise.catch(() => false),
-          new Promise((resolve) => {
-            settleTimer = setTimeout(() => {
-              settleTimer = 0;
-              resolve(false);
-            }, maxWaitMs);
-          }),
-        ]);
-      } finally {
-        if (settleTimer) clearTimeout(settleTimer);
-      }
-    }
-    verifyOrientationBeforeSwitch();
-    return Boolean(hostDoc?.fullscreenElement);
-  }
-
-  let fsPromise = window.__made3dEarlyFsPromise || null;
-  if (!document.fullscreenElement && !fsPromise && shouldAutoRestoreImmersive()) {
-    fsPromise = requestImmersiveFullscreen();
-  }
-
-  let entered = Boolean(document.fullscreenElement);
-  if (!entered && fsPromise && typeof fsPromise.then === 'function') {
-    let settleTimer = 0;
-    try {
-      entered = await Promise.race([
-        fsPromise.then((ok) => Boolean(ok || (typeof document !== 'undefined' && document.fullscreenElement))).catch(() => false),
-        new Promise((resolve) => {
-          settleTimer = setTimeout(() => {
-            settleTimer = 0;
-            resolve(Boolean(typeof document !== 'undefined' && document.fullscreenElement));
-          }, maxWaitMs);
-        }),
-      ]);
-    } finally {
-      if (settleTimer) {
-        clearTimeout(settleTimer);
-        settleTimer = 0;
-      }
-    }
-  }
-
-  if (entered || (typeof document !== 'undefined' && document.fullscreenElement)) {
-    if (typeof requestAnimationFrame === 'function') {
-      await new Promise((resolve) => requestAnimationFrame(() => resolve()));
-    }
-    verifyOrientationBeforeSwitch();
-  }
-  return Boolean(entered || document.fullscreenElement);
+  verifyOrientationBeforeSwitch();
+  const activeDoc = getShellHostDocument(window) || document;
+  const activeWin = getShellHostWindow(window) || window;
+  return Boolean(activeDoc?.fullscreenElement || isNativeDisplayFullscreen(activeWin));
 }
 
 export function showBootLoader(message = 'Cargando...') {
@@ -338,16 +242,6 @@ function bindPageLifecycle() {
 
   window.addEventListener('pageshow', (event) => {
     resetNavigationState();
-    const activeDoc = getShellHostDocument(window) || document;
-    const activeWin = getShellHostWindow(window) || window;
-    if (
-      shouldAutoRestoreImmersive() &&
-      typeof document !== 'undefined' &&
-      !activeDoc?.fullscreenElement &&
-      !isNativeDisplayFullscreen(activeWin)
-    ) {
-      void requestImmersiveFullscreen().then(() => resyncWithSettle());
-    }
     resyncWithSettle();
     if (event && event.persisted) {
       finishPageBoot({ immediate: true });
@@ -630,14 +524,7 @@ export async function navigateWithPreload(
   }
 
   try {
-    preserveFullscreenBeforeUnload();
-    if (isAndroidPhoneEnv() && !isPreloadMode()) {
-      const activeFsDoc = getShellHostDocument(window) || document;
-      const activeFsWin = getShellHostWindow(window) || window;
-      if (!activeFsDoc?.fullscreenElement && !isNativeDisplayFullscreen(activeFsWin)) {
-        void requestImmersiveFullscreen();
-      }
-    }
+    syncSessionFullscreenBeforeUnload();
 
     if (isShellChildWindow(window)) {
       verifyOrientationBeforeSwitch();
@@ -752,7 +639,7 @@ export async function navigateWithPreload(
       document.body.appendChild(iframe);
     });
 
-    preserveFullscreenBeforeUnload();
+    syncSessionFullscreenBeforeUnload();
     _navResetTimer = setTimeout(() => {
       resetNavigationState();
       finishPageBoot({ immediate: true });

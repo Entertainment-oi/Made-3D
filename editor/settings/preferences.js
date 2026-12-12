@@ -5,6 +5,15 @@ import {
   writeScreenCornersPreference,
   syncSafeAreaInsets,
 } from '../ui/safeArea.js';
+import {
+  DISPLAY_MODE_STORAGE_KEY,
+  readDisplayModePreference,
+  applyDisplayModePreference,
+  isFullscreenSupported,
+  isNativeDisplayFullscreen,
+  getShellHostWindow,
+  getShellHostDocument,
+} from '../ui/pwa.js';
 import { readLayoutProfiles } from '../ui/layoutConfig.js';
 import {
   listProjects,
@@ -46,6 +55,101 @@ export function initOrientationSection() {
     },
     onStatus: (msg) => showToast(msg),
   });
+}
+
+export function initDisplayModeSection() {
+  const stateBadge = document.getElementById('pref-display-state');
+  const btnNormal = document.getElementById('btn-pref-display-normal');
+  const btnFullscreen = document.getElementById('btn-pref-display-fullscreen');
+  const hintEl = document.getElementById('pref-display-hint');
+
+  const getIsActiveFullscreen = () => {
+    const targetWin =
+      getShellHostWindow(typeof window !== 'undefined' ? window : null) ||
+      (typeof window !== 'undefined' ? window : null);
+    const targetDoc =
+      getShellHostDocument(typeof window !== 'undefined' ? window : null) ||
+      (typeof document !== 'undefined' ? document : null);
+    return Boolean(targetDoc?.fullscreenElement || isNativeDisplayFullscreen(targetWin));
+  };
+
+  const syncUI = () => {
+    const pref = readDisplayModePreference();
+    const isFsPref = pref === 'fullscreen';
+    const supported = isFullscreenSupported();
+    const activeFs = getIsActiveFullscreen();
+
+    if (btnNormal) {
+      btnNormal.classList.toggle('is-active', !isFsPref);
+      btnNormal.setAttribute('aria-pressed', !isFsPref ? 'true' : 'false');
+    }
+    if (btnFullscreen) {
+      btnFullscreen.classList.toggle('is-active', isFsPref);
+      btnFullscreen.setAttribute('aria-pressed', isFsPref ? 'true' : 'false');
+    }
+    if (stateBadge) {
+      stateBadge.textContent = isFsPref ? 'Pantalla completa' : 'Normal';
+    }
+    if (hintEl) {
+      if (!isFsPref) {
+        hintEl.textContent =
+          'En modo normal no aparece el aviso de pantalla completa de Google Chrome. Si prefieres ocultar la barra del navegador, activa Pantalla completa.';
+      } else if (!supported && !activeFs) {
+        hintEl.textContent =
+          'Preferencia guardada en Pantalla completa, aunque este navegador no permite activarla directamente (puedes instalar la app para usarla sin barras).';
+      } else if (activeFs) {
+        hintEl.textContent =
+          'Pantalla completa activa: se oculta la barra del navegador en el Gestor, Configuración y el Estudio.';
+      } else {
+        hintEl.textContent =
+          'Preferencia en Pantalla completa: toca de nuevo "Pantalla completa" o cualquier sección para activarla ahora.';
+      }
+    }
+  };
+
+  const handleSelect = async (mode) => {
+    const res = await applyDisplayModePreference(mode, { fromUserClick: true });
+    syncSafeAreaInsets();
+    syncUI();
+    if (res.mode === 'fullscreen') {
+      if (res.active) {
+        showToast('Pantalla completa activada.');
+      } else if (!res.supported) {
+        showToast('Este navegador no permite pantalla completa directa.', true);
+      } else {
+        showToast('Preferencia guardada en Pantalla completa.');
+      }
+    } else {
+      showToast('Modo de pantalla cambiado a Normal.');
+    }
+    requestAnimationFrame(() => settingsRuntime.syncScrollbars());
+  };
+
+  btnNormal?.addEventListener('click', () => {
+    void handleSelect('normal');
+  });
+  btnFullscreen?.addEventListener('click', () => {
+    void handleSelect('fullscreen');
+  });
+
+  if (typeof document !== 'undefined') {
+    document.addEventListener('fullscreenchange', syncUI);
+    const hostDoc = getShellHostDocument(typeof window !== 'undefined' ? window : null);
+    if (hostDoc && hostDoc !== document) {
+      hostDoc.addEventListener('fullscreenchange', syncUI);
+    }
+  }
+  if (typeof window !== 'undefined') {
+    window.addEventListener('storage', (e) => {
+      if (!e || !e.key || e.key === DISPLAY_MODE_STORAGE_KEY) {
+        syncUI();
+      }
+    });
+  }
+
+  settingsRuntime.syncDisplayMode = syncUI;
+  syncUI();
+  return { syncUI };
 }
 
 export function initScreenCornersSection() {

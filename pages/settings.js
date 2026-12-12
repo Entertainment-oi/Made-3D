@@ -17,7 +17,7 @@ import {
   ensureScreenCornersPrompt,
 } from '../editor/ui/safeArea.js';
 import { applyThemeToDocument } from '../editor/ui/themePreferences.js';
-import { initPWA } from '../editor/ui/pwa.js';
+import { initPWA, DISPLAY_MODE_STORAGE_KEY } from '../editor/ui/pwa.js';
 import { initZoomGuard } from '../editor/ui/zoomGuard.js';
 import {
   showToast,
@@ -26,6 +26,7 @@ import {
 } from '../editor/settings/state.js';
 import {
   initOrientationSection,
+  initDisplayModeSection,
   initScreenCornersSection,
   initStorageSection,
 } from '../editor/settings/preferences.js';
@@ -35,6 +36,7 @@ import { initEditorResetSection } from '../editor/settings/resetEditor.js';
 import { initInfoSection } from '../editor/settings/info.js';
 
 const { setActiveSection, setActivePrefTab } = createSettingsNavigation();
+const displayModeCtrl = initDisplayModeSection();
 const mobileOrientCtrl = initOrientationSection();
 const screenCornersCtrl = initScreenCornersSection();
 
@@ -81,6 +83,7 @@ initEditorResetSection({
   onAfterReset: (res) => {
     if (res?.resetCategories?.includes('displayStorage')) {
       verifyOrientationBeforeSwitch();
+      displayModeCtrl.syncUI();
       mobileOrientCtrl.syncFromStorage?.();
       screenCornersCtrl.syncUI();
     }
@@ -91,9 +94,12 @@ bindRangeControls();
 bindWebControls();
 bindVirtualKeyboard();
 
-const _scrollbarHandles = bindScrollbars(['.settings-sidebar', '.settings-content', '.hub-modal-card'], {
-  axis: 'y',
-});
+const _scrollbarHandles = [
+  ...bindScrollbars(['.settings-sidebar'], { axis: 'x', edgeOffset: 2 }),
+  ...bindScrollbars(['.settings-sidebar', '.settings-content', '.hub-modal-card'], {
+    axis: 'y',
+  }),
+];
 settingsRuntime.syncScrollbars = () => {
   for (const h of _scrollbarHandles) h.sync();
 };
@@ -102,6 +108,7 @@ bindSafeAreaSync(() => requestAnimationFrame(() => settingsRuntime.syncScrollbar
 const resyncSettingsOnReturn = (ev) => {
   if (typeof window !== 'undefined' && window.__MADE3D_SHELL_HOST__) return;
   verifyOrientationBeforeSwitch();
+  displayModeCtrl.syncUI();
   mobileOrientCtrl.syncFromStorage?.();
   screenCornersCtrl.syncUI();
   if (!_preload) {
@@ -135,6 +142,7 @@ window.addEventListener('storage', (e) => {
   if (
     !e ||
     !e.key ||
+    e.key === DISPLAY_MODE_STORAGE_KEY ||
     e.key === 'made3d_mobile_landscape_90' ||
     e.key === SAFE_AREA_STORAGE_KEY ||
     e.key === SCREEN_CORNERS_STORAGE_KEY ||

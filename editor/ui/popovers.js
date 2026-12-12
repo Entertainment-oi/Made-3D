@@ -1,5 +1,5 @@
 import { loadZipLoader } from '../../made3d.module.js';
-import { dom } from '../dom.js';
+import { dom, setStatus } from '../dom.js';
 import { viewport, sceneStore, cameraView, sculpt, edit, rig, paint, shaderEditor } from '../store.js';
 import { history } from '../history.js';
 import { enterCameraView, addSceneCamera } from '../cameraView.js';

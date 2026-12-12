@@ -590,6 +590,7 @@ test('safeArea persists live env() insets across navigation, fullscreen exit, pr
   const env = installBrowserEnv({
     innerWidth: 390,
     innerHeight: 844,
+    initialStorage: { made3d_display_mode_v1: 'fullscreen' },
   });
 
   const styleMap = new Map();
@@ -740,6 +741,10 @@ test('CSS safe-area rounded-corner minimums protect corner buttons on all pages'
     assert.match(css, /html\.is-mobile-phone\.is-rounded-corners\s*\{[\s\S]*--safe-top:\s*max\(var\(--safe-env-top\),\s*24px\);/);
     assert.match(css, /html\.is-mobile-landscape-90\.is-rounded-corners\s*\{[\s\S]*--safe-right:\s*max\(var\(--safe-env-bottom\),\s*30px\);/);
     assert.match(css, /html\.is-mobile-phone\.is-square-corners\s*\{[\s\S]*--safe-top:\s*var\(--safe-env-top(?:,\s*0px)?\);/);
+    assert.match(
+      css,
+      /html:not\(\.is-mobile-landscape-90\):not\(\.is-display-fullscreen\)\s*\{[\s\S]*--safe-bar-top:\s*var\(--safe-env-top\);/
+    );
   }
 });
 
@@ -949,7 +954,7 @@ test('pages/app.js and pages/settings.js initialize orientation and safe-area sy
 });
 
 test('safeArea persists rounded corners and live insets across index -> studio -> settings -> index transitions even when env drops to 0px', async () => {
-  const sharedStorage = new Map();
+  const sharedStorage = new Map([['made3d_display_mode_v1', 'fullscreen']]);
   let liveInsets = { top: 28, right: 0, bottom: 20, left: 0 };
 
   for (const [step, pageUrl, envZero] of [
@@ -2312,6 +2317,93 @@ test('initPWA no muestra indicador de modo sin conexión al iniciar o pasar a of
   } finally {
     if (prevNav) Object.defineProperty(globalThis, 'navigator', prevNav);
     else delete globalThis.navigator;
+    env.restore();
+  }
+});
+
+test('normal portrait browser mode clears stale cached fullscreen top safe-area insets in boot scripts and safeArea.js', async () => {
+  const savedInsets = JSON.stringify({
+    portrait: { top: 44, right: 0, bottom: 24, left: 0 },
+    landscape: { top: 0, right: 36, bottom: 22, left: 36 },
+  });
+
+  for (const page of ['index.html', 'studio.html', 'settings.html']) {
+    const html = readRoot(page);
+    const match = html.match(/<head>[\s\S]*?<script>([\s\S]*?)<\/script>/);
+    assert.ok(match, `Missing <head> boot script in ${page}`);
+    const props = {};
+    const classes = new Set();
+    const storageMap = new Map([
+      ['made3d_display_mode_v1', 'normal'],
+      ['made3d_safe_area_insets_v1', savedInsets],
+      ['made3d_screen_corners_v1', 'rounded'],
+    ]);
+    vm.runInNewContext(match[1], {
+      document: {
+        documentElement: {
+          dataset: {},
+          classList: {
+            add: (c) => classes.add(c),
+            remove: (c) => classes.delete(c),
+            contains: (c) => classes.has(c),
+          },
+          style: {
+            setProperty: (k, v) => {
+              props[k] = v;
+            },
+          },
+        },
+      },
+      navigator: {
+        userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) Mobile Safari/537.36',
+        maxTouchPoints: 5,
+      },
+      window: {
+        innerWidth: 390,
+        innerHeight: 844,
+        screen: { width: 390, height: 844 },
+        location: { search: '' },
+        matchMedia: (q) => ({ matches: q.includes('pointer: coarse') }),
+      },
+      localStorage: {
+        getItem: (k) => (storageMap.has(k) ? storageMap.get(k) : null),
+        setItem: (k, v) => storageMap.set(k, String(v)),
+        removeItem: (k) => storageMap.delete(k),
+      },
+    });
+
+    assert.equal(classes.has('is-display-fullscreen'), false, `${page} normal mode should not set is-display-fullscreen`);
+    assert.equal(props['--safe-env-top'], undefined, `${page} normal mode must not inject stale cached top inset`);
+  }
+
+  const env = installBrowserEnv({
+    innerWidth: 390,
+    innerHeight: 844,
+    initialStorage: {
+      made3d_display_mode_v1: 'normal',
+      made3d_safe_area_insets_v1: savedInsets,
+    },
+  });
+  const styleMap = new Map([['--safe-env-top', 'max(env(safe-area-inset-top, 0px), 44px)']]);
+  env.htmlEl.style = {
+    setProperty: (k, v) => styleMap.set(k, v),
+    getPropertyValue: (k) => styleMap.get(k) || '',
+    removeProperty: (k) => styleMap.delete(k),
+  };
+  env.windowObj.getComputedStyle = () => ({
+    paddingTop: '0px',
+    paddingRight: '0px',
+    paddingBottom: '0px',
+    paddingLeft: '0px',
+  });
+
+  try {
+    const safeMod = await import(`../editor/ui/safeArea.js?normalmode=${Date.now()}`);
+    const res = safeMod.syncSafeAreaInsets();
+    assert.equal(res.insets.top, 0);
+    assert.equal(styleMap.has('--safe-env-top'), false);
+    assert.equal(env.htmlEl.classList.contains('is-display-fullscreen'), false);
+  } finally {
     env.restore();
   }
 });

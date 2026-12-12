@@ -101,6 +101,25 @@ html.is-mobile-landscape-90.is-square-corners {
   --safe-bar-top: var(--safe-env-right);
 }
 
+html:not(.is-mobile-landscape-90):not(.is-display-fullscreen) {
+  --safe-top: var(--safe-env-top);
+  --safe-right: var(--safe-env-right);
+  --safe-left: var(--safe-env-left);
+  --safe-bar-top: var(--safe-env-top);
+}
+
+html.is-mobile-phone.is-display-fullscreen:not(.is-mobile-landscape-90):not(.is-square-corners) {
+  --safe-right: max(var(--safe-env-right), 8px);
+  --safe-left: max(var(--safe-env-left), 8px);
+  --safe-bar-top: var(--safe-env-top);
+}
+
+html.is-mobile-phone.is-display-fullscreen.is-rounded-corners:not(.is-mobile-landscape-90) {
+  --safe-right: max(var(--safe-env-right), 12px);
+  --safe-left: max(var(--safe-env-left), 12px);
+  --safe-bar-top: max(var(--safe-env-top), 6px);
+}
+
 @supports (height: 100lvh) {
   :root {
     --app-vh: 100lvh;

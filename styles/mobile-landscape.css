@@ -399,90 +399,105 @@ html.is-mobile-landscape-90 .tl-popover {
   .projects-nav-label {
     display: none;
   }
-  .projects-nav-btn {
-    width: 28px;
-    padding: 0;
-  }
   html:not(.is-mobile-landscape-90) [data-pwa-install-label] {
     display: none;
   }
-  html:not(.is-mobile-landscape-90) #btn-pwa-install {
-    width: 28px;
-    padding: 0;
-  }
-}
-
-@media (max-width: 560px) {
   html:not(.is-mobile-landscape-90) {
-    --topbar-h: 36px;
+    --topbar-h: 42px;
   }
   html:not(.is-mobile-landscape-90) .topbar {
-    padding: var(--safe-bar-top) calc(4px + var(--safe-right)) 0 calc(4px + var(--safe-left));
-    gap: 4px;
+    padding: var(--safe-bar-top) calc(6px + var(--safe-right)) 0 calc(6px + var(--safe-left));
+    gap: clamp(4px, 1.1vw, 6px);
+    overflow: hidden;
   }
   html:not(.is-mobile-landscape-90) .topbar-left,
   html:not(.is-mobile-landscape-90) .topbar-right {
-    gap: 3px;
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    gap: clamp(3px, 0.9vw, 5px);
   }
   html:not(.is-mobile-landscape-90) .top-menu-btn,
   html:not(.is-mobile-landscape-90) .top-icon-btn {
-    height: 24px;
-    border-radius: 6px;
+    height: 32px;
+    border-radius: 8px;
+    min-width: 0;
   }
   html:not(.is-mobile-landscape-90) .top-menu-btn {
-    padding: 0 5px;
-    font-size: 10.5px;
-    gap: 2px;
+    flex: 1.35 1 auto;
+    padding: 0 clamp(4px, 1.4vw, 8px);
+    font-size: clamp(10.5px, 2.9vw, 12.5px);
+    gap: clamp(2px, 0.6vw, 4px);
+  }
+  html:not(.is-mobile-landscape-90) .top-menu-btn > span:not(.chev-icon) {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   html:not(.is-mobile-landscape-90) .top-icon-btn,
   html:not(.is-mobile-landscape-90) .projects-nav-btn,
   html:not(.is-mobile-landscape-90) #btn-pwa-install {
-    width: 24px;
-    padding: 0;
+    flex: 1 1 32px;
+    width: auto;
+    max-width: 48px;
+    padding: 0 2px;
   }
-  html:not(.is-mobile-landscape-90) .top-menu-btn svg,
-  html:not(.is-mobile-landscape-90) .top-icon-btn svg {
-    width: 12.5px;
-    height: 12.5px;
+  html:not(.is-mobile-landscape-90) .top-menu-btn svg:not(.chev-icon),
+  html:not(.is-mobile-landscape-90) .top-icon-btn svg:not(.chev-icon),
+  html:not(.is-mobile-landscape-90) .projects-nav-btn svg,
+  html:not(.is-mobile-landscape-90) #btn-pwa-install svg {
+    width: clamp(15px, 4.4vw, 18px);
+    height: clamp(15px, 4.4vw, 18px);
+    flex-shrink: 0;
   }
   html:not(.is-mobile-landscape-90) .chev-icon {
-    width: 9.5px;
-    height: 9.5px;
+    width: clamp(10px, 2.7vw, 12px);
+    height: clamp(10px, 2.7vw, 12px);
+    flex-shrink: 0;
   }
 }
 
 @media (max-width: 390px) {
+  html:not(.is-mobile-landscape-90) {
+    --topbar-h: 40px;
+  }
   html:not(.is-mobile-landscape-90) .topbar {
-    padding: var(--safe-bar-top) calc(2px + var(--safe-right)) 0 calc(2px + var(--safe-left));
+    padding: var(--safe-bar-top) calc(4px + var(--safe-right)) 0 calc(4px + var(--safe-left));
     gap: 3px;
   }
   html:not(.is-mobile-landscape-90) .topbar-left,
   html:not(.is-mobile-landscape-90) .topbar-right {
-    gap: 2px;
+    gap: 2.5px;
   }
   html:not(.is-mobile-landscape-90) .top-menu-btn,
   html:not(.is-mobile-landscape-90) .top-icon-btn {
-    height: 22px;
+    height: 30px;
+    border-radius: 7px;
   }
   html:not(.is-mobile-landscape-90) .top-menu-btn {
-    padding: 0 4px;
-    font-size: 9.8px;
-    gap: 1.5px;
+    padding: 0 clamp(3px, 1.1vw, 6px);
+    font-size: clamp(10px, 2.85vw, 11.5px);
+    gap: 2px;
   }
   html:not(.is-mobile-landscape-90) .top-icon-btn,
   html:not(.is-mobile-landscape-90) .projects-nav-btn,
   html:not(.is-mobile-landscape-90) #btn-pwa-install {
-    width: 22px;
-    padding: 0;
+    flex: 1 1 28px;
+    width: auto;
+    max-width: 42px;
+    padding: 0 2px;
   }
-  html:not(.is-mobile-landscape-90) .top-menu-btn svg,
-  html:not(.is-mobile-landscape-90) .top-icon-btn svg {
-    width: 12px;
-    height: 12px;
+  html:not(.is-mobile-landscape-90) .top-menu-btn svg:not(.chev-icon),
+  html:not(.is-mobile-landscape-90) .top-icon-btn svg:not(.chev-icon),
+  html:not(.is-mobile-landscape-90) .projects-nav-btn svg,
+  html:not(.is-mobile-landscape-90) #btn-pwa-install svg {
+    width: clamp(14.5px, 4.3vw, 17px);
+    height: clamp(14.5px, 4.3vw, 17px);
   }
   html:not(.is-mobile-landscape-90) .chev-icon {
-    width: 9px;
-    height: 9px;
+    width: clamp(9.5px, 2.6vw, 11px);
+    height: clamp(9.5px, 2.6vw, 11px);
   }
 }
 

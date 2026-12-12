@@ -198,7 +198,13 @@
               doc.classList.add('is-square-corners');
               doc.classList.remove('is-rounded-corners');
             }
-            var savedSafeRaw = localStorage.getItem('made3d_safe_area_insets_v1');
+            var isFsDisplayBoot = Boolean(isDisplayFsBoot || isStandaloneBoot || parentFsBoot || document.fullscreenElement);
+            if (isFsDisplayBoot) {
+              doc.classList.add('is-display-fullscreen');
+            }
+            var savedSafeRaw = (isFsDisplayBoot || localStorage.getItem('made3d_display_mode_v1') === 'fullscreen')
+              ? localStorage.getItem('made3d_safe_area_insets_v1')
+              : null;
             if (savedSafeRaw) {
               var parsedSafe = JSON.parse(savedSafeRaw);
               var safeBucket = vpPortrait ? 'portrait' : 'landscape';

@@ -1,5 +1,10 @@
 import { isMobilePhoneDevice, getVisibleViewportSize } from '../../made3d.module.js';
-import { getShellHostWindow, getShellHostDocument, isNativeDisplayFullscreen } from './pwa.js';
+import {
+  getShellHostWindow,
+  getShellHostDocument,
+  isNativeDisplayFullscreen,
+  readDisplayModePreference,
+} from './pwa.js';
 
 export const SAFE_AREA_STORAGE_KEY = 'made3d_safe_area_insets_v1';
 export const SCREEN_CORNERS_STORAGE_KEY = 'made3d_screen_corners_v1';
@@ -278,6 +283,7 @@ export function syncSafeAreaInsets({
     _fullscreenVpCache = { portrait: null, landscape: null };
     classChanged = syncClassToggle(root?.classList, 'is-rounded-corners', false) || classChanged;
     classChanged = syncClassToggle(root?.classList, 'is-square-corners', false) || classChanged;
+    classChanged = syncClassToggle(root?.classList, 'is-display-fullscreen', false) || classChanged;
     let cleared = false;
     const style = root?.style;
     if (style && typeof style.removeProperty === 'function') {
@@ -321,9 +327,23 @@ export function syncSafeAreaInsets({
   } catch (_) {
     isDisplayFs = false;
   }
+  let parentFs = false;
+  if (isShellChild && hostDoc) {
+    try {
+      parentFs = Boolean(hostDoc.fullscreenElement);
+    } catch (_) {
+      parentFs = false;
+    }
+  }
   const isNativeDisplayFs = isNativeDisplayFullscreen(activeWin);
-  const isFullscreenNow = Boolean(doc?.fullscreenElement || hostDoc?.fullscreenElement || isNativeDisplayFs);
+  const isFullscreenNow = Boolean(
+    doc?.fullscreenElement || hostDoc?.fullscreenElement || isNativeDisplayFs || parentFs
+  );
   const standaloneMode = isStandaloneDisplayMode(win, nav);
+  const displayModePref = readDisplayModePreference(storage);
+  const isDisplayFullscreen = Boolean(isFullscreenNow || standaloneMode || isDisplayFs);
+  classChanged =
+    syncClassToggle(root?.classList, 'is-display-fullscreen', isDisplayFullscreen) || classChanged;
 
   if (isFullscreenNow && !_wasFullscreenLastSync) {
     _lastFsEnterAt = Date.now();
@@ -400,8 +420,11 @@ export function syncSafeAreaInsets({
   classChanged =
     syncClassToggle(root?.classList, 'is-square-corners', cornersPref === 'square') || classChanged;
 
+  const shouldRestoreCachedInsets = Boolean(
+    isDisplayFullscreen || _seenFullscreenInPage || displayModePref === 'fullscreen'
+  );
   const saved = readSavedSafeAreaInsets(storage);
-  const currentBucket = { ...saved[bucket] };
+  const currentBucket = shouldRestoreCachedInsets ? { ...saved[bucket] } : createZeroInsets();
   const isPreload = isPreloadSearch(win);
 
   let live = !isPreload ? measureLiveSafeAreaInsets(doc, win) : null;
@@ -419,12 +442,14 @@ export function syncSafeAreaInsets({
     for (const edge of EDGES) {
       if (live[edge] > currentBucket[edge]) {
         currentBucket[edge] = live[edge];
-        storageUpdated = true;
+        if (shouldRestoreCachedInsets) {
+          storageUpdated = true;
+        }
       }
     }
   }
 
-  if (storageUpdated) {
+  if (storageUpdated && shouldRestoreCachedInsets) {
     writeSavedSafeAreaInsets({ ...saved, [bucket]: currentBucket }, storage);
   }
 

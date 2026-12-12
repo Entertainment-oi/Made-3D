@@ -641,15 +641,17 @@ test('top-right camera refresh button has a clean refresh icon, stays in place o
   }
 });
 
-test('CSS compacts topbar and [data-layout-id] topbar buttons on vertical mobile screens while preserving 90-degree landscape sizing', () => {
+test('CSS expands portrait topbar buttons/icons proportionally without overflow while preserving 90-degree landscape sizing', () => {
   const mobileCss = fs.readFileSync(path.join(ROOT_DIR, 'styles/mobile-landscape.css'), 'utf8');
-  assert.match(mobileCss, /@media\s*\(max-width:\s*560px\)[\s\S]*html:not\(\.is-mobile-landscape-90\)\s*\{\s*--topbar-h:\s*36px;/);
-  assert.match(mobileCss, /@media\s*\(max-width:\s*390px\)[\s\S]*html:not\(\.is-mobile-landscape-90\)\s+\.top-icon-btn[\s\S]*width:\s*22px;/);
+  assert.match(mobileCss, /@media\s*\(max-width:\s*680px\)[\s\S]*html:not\(\.is-mobile-landscape-90\)\s*\{\s*--topbar-h:\s*42px;/);
+  assert.match(mobileCss, /html:not\(\.is-mobile-landscape-90\)\s+\.topbar-left,\s*html:not\(\.is-mobile-landscape-90\)\s+\.topbar-right\s*\{[\s\S]*flex:\s*1 1 auto;[\s\S]*min-width:\s*0;[\s\S]*overflow:\s*hidden;/);
+  assert.match(mobileCss, /@media\s*\(max-width:\s*390px\)[\s\S]*html:not\(\.is-mobile-landscape-90\)\s+\.top-icon-btn[\s\S]*flex:\s*1 1 28px;[\s\S]*width:\s*auto;/);
   assert.match(mobileCss, /html\.is-mobile-landscape-90\s+\.top-icon-btn\s*\{\s*width:\s*30px;/);
 
   const layoutCss = fs.readFileSync(path.join(ROOT_DIR, 'styles/layout-editor.css'), 'utf8');
-  assert.match(layoutCss, /@media\s*\(max-width:\s*560px\)[\s\S]*html:not\(\.is-mobile-landscape-90\)\s+#topbar-left\s+\[data-layout-id\]/);
-  assert.match(layoutCss, /@media\s*\(max-width:\s*390px\)[\s\S]*html:not\(\.is-mobile-landscape-90\)\s+#topbar-right\s+\.top-icon-btn\[data-layout-id\]:not\(\[data-le-label="show"\]\)[\s\S]*width:\s*calc\(21px/);
+  assert.match(layoutCss, /@media\s*\(max-width:\s*680px\)[\s\S]*html:not\(\.is-mobile-landscape-90\)\s+#topbar-left,\s*html:not\(\.is-mobile-landscape-90\)\s+#topbar-right\s*\{[\s\S]*flex:\s*1 1 auto;[\s\S]*min-width:\s*0;[\s\S]*overflow:\s*hidden;/);
+  assert.match(layoutCss, /@media\s*\(max-width:\s*680px\)[\s\S]*html:not\(\.is-mobile-landscape-90\)\s+#topbar-left\s+\[data-layout-id\]/);
+  assert.match(layoutCss, /@media\s*\(max-width:\s*390px\)[\s\S]*html:not\(\.is-mobile-landscape-90\)\s+#topbar-right\s+\.top-icon-btn\[data-layout-id\]:not\(\[data-le-label="show"\]\)[\s\S]*flex:\s*1 1 calc\(28px/);
 });
 
 test('multi-mode layout defaults cover all workspaces, 14 bars/widgets, and all mode items with zero initial customizations', () => {

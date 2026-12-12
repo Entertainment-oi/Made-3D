@@ -1,6 +1,7 @@
 import { clientToLocalPoint } from '../made3d.module.js';
 import { dom, setStatus } from './dom.js';
 import { viewport, sceneStore, shaderEditor, lighting } from './store.js';
+import { ensureLazyPanel, registerLazyPanelBinder } from './ui/lazyPanels.js';
 import {
   SHADER_NODE_CATEGORIES,
   SHADER_NODE_DEFS,
@@ -712,6 +713,20 @@ export function setShaderModeLayout(active) {
       }
     }
     syncShaderUI({ fit: true });
+    if (
+      !dom.shaderEditorPanel &&
+      typeof document !== 'undefined' &&
+      typeof document.getElementById === 'function' &&
+      document.getElementById('viewport-wrap')
+    ) {
+      void ensureLazyPanel('shader').then(() => {
+        if (shaderEditor.active) {
+          syncShaderSplitLayout();
+          syncShaderUI({ fit: true });
+          scheduleLayoutRefresh({ fit: true });
+        }
+      });
+    }
     if (!lighting.neutralMode && !hasAnyActiveSceneLight() && !viewport.scene?.environment) {
       setStatus('Modo neutro apagado y sin luces: activa Modo neutro o el Sol para iluminar la escena.');
     }
@@ -954,7 +969,10 @@ function createNewShaderForSelection() {
   return created;
 }
 
-export function bindShaderController() {
+let _shaderDomBound = false;
+function bindShaderEditorDom() {
+  if (_shaderDomBound || !dom.shaderEditorPanel) return;
+  _shaderDomBound = true;
   buildAddNodeMenu('');
   buildTemplatesMenu();
   if (dom.shaderManagerList) {
@@ -1255,4 +1273,13 @@ export function bindShaderController() {
       closeShaderManagerPopover();
     }
   });
+}
+
+let _shaderControllerRegistered = false;
+export function bindShaderController() {
+  if (!_shaderControllerRegistered) {
+    _shaderControllerRegistered = true;
+    registerLazyPanelBinder('shader', bindShaderEditorDom);
+  }
+  bindShaderEditorDom();
 }

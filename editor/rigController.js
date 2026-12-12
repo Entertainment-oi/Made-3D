@@ -23,6 +23,7 @@ import { history } from './history.js';
 import { exitCameraView } from './cameraView.js';
 import { setTimelinePlaying } from './animationController.js';
 import { setSculptMode, syncSculptUI } from './sculptController.js';
+import { ensureLazyPanel, registerLazyPanelBinder } from './ui/lazyPanels.js';
 import { setEditMode, syncEditUI } from './editController.js';
 import { syncSelectedUI, syncAppModeUI, syncGizmoXyzPanel, renderObjectList } from './inspectorUI.js';
 import { syncRangeVisual } from './ui/rangeControls.js';
@@ -55,7 +56,7 @@ export function closeRigModeChoiceModal() {
   }
 }
 
-function openRigModeChoiceModal(root, hasExistingRig) {
+function showRigModeChoiceModalNow(root, hasExistingRig) {
   _pendingRigRoot = root;
   if (dom.rigModeChoiceTitle) {
     dom.rigModeChoiceTitle.textContent = hasExistingRig ? 'Editar rigging' : 'Tipo de esqueleto';
@@ -67,6 +68,18 @@ function openRigModeChoiceModal(root, hasExistingRig) {
   }
   if (dom.rigModeChoiceModal) {
     dom.rigModeChoiceModal.hidden = false;
+  }
+}
+
+function openRigModeChoiceModal(root, hasExistingRig) {
+  if (dom.rigModeChoiceModal) {
+    showRigModeChoiceModalNow(root, hasExistingRig);
+    return;
+  }
+  if (typeof document !== 'undefined' && document.getElementById('viewport-wrap')) {
+    void ensureLazyPanel('rig').then(() => {
+      showRigModeChoiceModalNow(root, hasExistingRig);
+    });
   }
 }
 
@@ -462,6 +475,10 @@ export function setRigMode(enabled, options = {}) {
   }
 
   if (options.rigKind === 'ik') {
+    if (!dom.rigIkBar && typeof document !== 'undefined' && document.getElementById('viewport-wrap')) {
+      void ensureLazyPanel('rig').then(() => enterIkSetupMode(ctx.root || null));
+      return;
+    }
     enterIkSetupMode(ctx.root || null);
     return;
   }
@@ -470,6 +487,11 @@ export function setRigMode(enabled, options = {}) {
     viewport._leRigSubmode = 'weights';
   }
   activateFkRigMode(ctx.root || null);
+  if (!dom.rigToolBar && typeof document !== 'undefined' && document.getElementById('viewport-wrap')) {
+    void ensureLazyPanel('rig').then(() => {
+      if (rig.active || viewport.isLayoutEditor) syncRigUI();
+    });
+  }
   if (options.rigKind === 'weights') {
     syncRigUI();
   }
@@ -507,6 +529,16 @@ export function bindRigControls() {
     onStatus: (msg, warn) => setStatus(msg, warn),
     onStateChange: syncRigUI,
   });
+
+  registerLazyPanelBinder('rig', bindRigModeDom);
+  bindRigModeDom();
+}
+
+let _rigDomBound = false;
+function bindRigModeDom() {
+  if (_rigDomBound || !dom.rigToolBar) return;
+  _rigDomBound = true;
+  const ed = rig.rigger;
 
   bindIkSetupEvents();
 

@@ -834,7 +834,14 @@ test('Modos Pose/Modelar renombrados a General/Esculpido en etiquetas y studio.h
   assert.equal(APP_MODE_LABELS.esqueleto, 'Esqueleto');
   assert.equal(APP_MODE_LABELS.animacion, 'Animación');
 
-  const html = fs.readFileSync(path.resolve(process.cwd(), 'studio.html'), 'utf8');
+  const html = [
+    'studio.html',
+    'editor/ui/templates/sculptModeTemplate.js',
+    'editor/ui/templates/editModeTemplate.js',
+    'editor/ui/templates/paintModeTemplate.js',
+  ]
+    .map((p) => fs.readFileSync(path.resolve(process.cwd(), p), 'utf8'))
+    .join('\n');
   assert.match(html, /id="mode-btn-label">General</);
   assert.match(html, /data-app-mode="pose">\s*<span>General<\/span>/);
   assert.match(html, /data-app-mode="modelar">\s*<span>Esculpido<\/span>/);

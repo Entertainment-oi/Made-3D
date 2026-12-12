@@ -28,6 +28,7 @@ import { closeWebOverlays } from './webControls.js';
 import { renderObjectListIfDirty } from './outliner.js';
 import { renderMyThingsList } from './myThingsUI.js';
 import { markFilePickerOpen, setFileImportBusy } from './pwa.js';
+import { ensureLazyPanel } from './lazyPanels.js';
 
 const POPOVER_IDS = ['menu-scene', 'menu-object', 'menu-mode', 'menu-settings', 'menu-outliner'];
 const POPOVER_BTNS = {
@@ -179,10 +180,20 @@ export function syncAppModeUI(mode = null) {
     dom.btnAnimMenu?.setAttribute('aria-expanded', 'false');
   }
 
+  if (isAnim && !dom.animTimeline && typeof document !== 'undefined' && document.getElementById('viewport-wrap')) {
+    void ensureLazyPanel('animation').then(() => {
+      if (viewport.appMode === 'animacion' || viewport.isLayoutEditor) {
+        if (dom.animTopLeft) dom.animTopLeft.hidden = viewport.appMode !== 'animacion';
+        if (dom.animTimeline) dom.animTimeline.hidden = viewport.appMode !== 'animacion';
+        syncAnimationUI();
+        requestAnimationFrame(() => drawTimelineCanvas());
+      }
+    });
+  }
   syncAnimationUI();
   syncGizmoXyzPanel();
   syncViewCameraQuickBtn();
-  if (isAnim) {
+  if (isAnim && dom.animTimeline) {
     requestAnimationFrame(() => drawTimelineCanvas());
   }
   if (typeof window !== 'undefined' && typeof CustomEvent === 'function') {

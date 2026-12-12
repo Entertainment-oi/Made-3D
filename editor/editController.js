@@ -19,6 +19,7 @@ import { setSculptMode } from './sculptController.js';
 import { exitCameraView } from './cameraView.js';
 import { syncSelectedUI, syncAppModeUI, syncGizmoXyzPanel, renderObjectList } from './inspectorUI.js';
 import { syncAllRanges } from './ui/rangeControls.js';
+import { ensureLazyPanel } from './ui/lazyPanels.js';
 import {
   getEditablePrimaryMesh,
   getEditableTargets,
@@ -298,6 +299,11 @@ export function setEditMode(enabled) {
     ? 'animacion'
     : 'pose';
   syncAppModeUI(nextMode);
+  if (next && !dom.editToolBar && typeof document !== 'undefined' && document.getElementById('viewport-wrap')) {
+    void ensureLazyPanel('edit').then(() => {
+      if (edit.active || viewport.isLayoutEditor) syncEditUI();
+    });
+  }
   syncEditUI();
   return true;
 }

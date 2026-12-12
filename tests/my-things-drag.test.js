@@ -541,13 +541,21 @@ test('cableado de studio.html, outliner.js, paintController.js y sw.js para Mis 
   assert.match(studioHtml, /data-scene-sec="mis-cosas"/);
   assert.match(studioHtml, /id="scene-sec-mythings"/);
   assert.match(studioHtml, /id="scene-save-drop-zone"/);
-  assert.match(studioHtml, /id="save-my-thing-modal"/);
 
-  // Confirmar que save-my-thing-modal está fuera de .app-shell junto a los demás .studio-modal
-  const firstModalIdx = studioHtml.indexOf('id="export-options-modal"');
-  const modalIdx = studioHtml.indexOf('id="save-my-thing-modal"');
-  const dropOverlayIdx = studioHtml.indexOf('id="drop-overlay"');
-  assert.ok(firstModalIdx > 0 && modalIdx > firstModalIdx && modalIdx < dropOverlayIdx);
+  const saveModalTpl = readRoot('editor/ui/templates/saveMyThingModalTemplate.js');
+  assert.match(saveModalTpl, /id="save-my-thing-modal"/);
+
+  // Confirmar que save-my-thing-modal se monta fuera de .app-shell junto a los demás .studio-modal (en document.body antes de #drop-overlay)
+  const lazyPanelsSrc = readRoot('editor/ui/lazyPanels.js');
+  assert.match(
+    lazyPanelsSrc,
+    /function getModalMountTarget\(\)[\s\S]*?getElementById\('drop-overlay'\)[\s\S]*?parent:\s*document\.body,\s*before/
+  );
+  assert.match(
+    lazyPanelsSrc,
+    /saveMyThingModal:\s*\{[\s\S]*?const modals = getModalMountTarget\(\);[\s\S]*?mod\.SAVE_MY_THING_MODAL_HTML/
+  );
+  assert.ok(studioHtml.indexOf('id="drop-overlay"') > studioHtml.indexOf('</div>\n\n          <!-- Pantalla de aviso'));
 
   const outlinerSrc = readRoot('editor/ui/outliner.js');
   assert.equal(outlinerSrc.includes('if (obj.isBone) return;'), false);

@@ -175,7 +175,14 @@ test('Espacios de textura separados por objeto y por carpeta de modelo sin mezcl
 });
 
 test('HTML/CSS mantienen menú de texturas libre de barra inferior, modal de creación limpio y controles UV completos', () => {
-  const html = fs.readFileSync(path.resolve('studio.html'), 'utf8');
+  const html = [
+    'studio.html',
+    'editor/ui/templates/paintModeTemplate.js',
+    'editor/ui/templates/uvEditorTemplate.js',
+    'editor/ui/templates/exportModalTemplate.js',
+  ]
+    .map((p) => fs.readFileSync(path.resolve(p), 'utf8'))
+    .join('\n');
   const barsCss = fs.readFileSync(path.resolve('styles/tools-bars.css'), 'utf8');
   const uvCss = fs.readFileSync(path.resolve('styles/uv-editor.css'), 'utf8');
 

@@ -58,32 +58,14 @@ import {
 import { isVirtualKeyboardOpen } from './virtualKeyboard.js';
 import { cancelIkSetupMode, isIkSetupActive } from '../rig/ikSetup.js';
 import { updateStudioPreferences } from './studioPreferences.js';
+import { registerLazyPanelBinder } from './lazyPanels.js';
 
-export function bindShortcutsAndModes() {
-  const SCULPT_FALLOFF_LABELS = { smooth: 'Suave', sphere: 'Esférica', tip: 'Punta fina' };
-  const SCULPT_SYMMETRY_LABELS = { none: 'Ninguna', x: 'Eje X', y: 'Eje Y', z: 'Eje Z' };
+let _editDomBound = false;
+let _sculptDomBound = false;
 
-  if (dom.sculptFalloff) {
-    dom.sculptFalloff.innerHTML = '';
-    SCULPT_FALLOFFS.forEach((falloff) => {
-      const opt = document.createElement('option');
-      opt.value = falloff;
-      opt.textContent = SCULPT_FALLOFF_LABELS[falloff] || falloff;
-      opt.selected = falloff === sculpt.sculptor.falloff;
-      dom.sculptFalloff.appendChild(opt);
-    });
-  }
-
-  if (dom.sculptSymmetry) {
-    dom.sculptSymmetry.innerHTML = '';
-    SCULPT_SYMMETRIES.forEach((sym) => {
-      const opt = document.createElement('option');
-      opt.value = sym;
-      opt.textContent = SCULPT_SYMMETRY_LABELS[sym] || sym;
-      opt.selected = sym === sculpt.sculptor.symmetry;
-      dom.sculptSymmetry.appendChild(opt);
-    });
-  }
+function bindEditModeDom() {
+  if (_editDomBound || !dom.editToolBar) return;
+  _editDomBound = true;
 
   // Modo Edición
   document.querySelectorAll('[data-edit-sel]').forEach((btn) => {
@@ -148,21 +130,13 @@ export function bindShortcutsAndModes() {
   dom.btnEditMergeToggle?.addEventListener('click', () => toggleEditFlyout(dom.popEditMerge));
   dom.btnEditMore?.addEventListener('click', () => toggleEditFlyout(dom.popEditMore));
 
-  document.querySelectorAll('[data-close-flyout]').forEach((btn) => {
+  dom.editToolBar.querySelectorAll('[data-close-flyout]').forEach((btn) => {
     btn.addEventListener('click', () => {
       closeEditFlyouts();
       if (dom.popSculptMore) dom.popSculptMore.hidden = true;
       dom.btnSculptMore?.classList.remove('is-active');
       closePaintFlyouts();
     });
-  });
-
-  dom.viewportWrap?.addEventListener('pointerdown', (e) => {
-    if (e.target !== dom.canvas) return;
-    closeEditFlyouts();
-    if (dom.popSculptMore) dom.popSculptMore.hidden = true;
-    dom.btnSculptMore?.classList.remove('is-active');
-    closePaintFlyouts();
   });
 
   const readWeldSolidity = () => {
@@ -263,71 +237,90 @@ export function bindShortcutsAndModes() {
     });
   }
 
-  // Alisar (Subsurf)
-  dom.btnSubsurfDec?.addEventListener('click', () => stepSelectedSubsurf(-1));
-  dom.btnSubsurfInc?.addEventListener('click', () => stepSelectedSubsurf(1));
   dom.btnEditSubsurfDec?.addEventListener('click', () => stepSelectedSubsurf(-1));
   dom.btnEditSubsurfInc?.addEventListener('click', () => stepSelectedSubsurf(1));
-  dom.btnObjEnterEdit?.addEventListener('click', () => {
-    closeAllPopovers();
-    setEditMode(true);
-  });
-  dom.btnSubsurfApply?.addEventListener('click', applySelectedSubsurf);
-  dom.objSimplifyRatio?.addEventListener('input', (e) => {
-    const pct = Math.max(10, Math.min(90, Math.round(Number(e.target.value) || 50)));
-    if (dom.objSimplifyRatioVal) dom.objSimplifyRatioVal.textContent = `${pct}%`;
-  });
-  dom.btnObjSimplify?.addEventListener('click', () => {
-    const pct = Number(dom.objSimplifyRatio?.value ?? 50);
-    simplifyObjectMesh(pct);
-  });
+  bindSubsurfSmoothnessInputs([dom.editSubsurfSmoothness, dom.editSubsurfSmoothnessNum]);
+  dom.editSubsurfCage?.addEventListener('change', (e) => setSelectedSubsurfOptions({ showCage: e.target.checked }));
+  dom.editSubsurfAlwaysCage?.addEventListener('change', (e) => setSelectedSubsurfOptions({ alwaysShowCage: e.target.checked }));
+}
 
-  {
-    let smoothBefore = null;
-    let smoothTarget = null;
-    const parseSmoothness = (rawVal) => {
-      const pct = Number(rawVal);
-      if (!Number.isFinite(pct)) return null;
-      return Math.max(1, Math.min(100, pct)) / 100;
-    };
-    const onSmoothInput = (rawVal, sourceEl) => {
-      const target = edit.active && edit.editor.mesh ? edit.editor.mesh : getEditablePrimaryMesh();
-      if (!target) return;
-      const s = parseSmoothness(rawVal);
-      if (s === null) return;
-      if (!smoothBefore || smoothTarget !== target) {
-        smoothBefore = snapshotMeshModelingState(target);
-        smoothTarget = target;
-      }
-      setSelectedSubsurfOptions({ smoothness: s }, { commitHistory: false });
-      const pctStr = String(Math.round(s * 100));
-      [dom.subsurfSmoothness, dom.subsurfSmoothnessNum, dom.editSubsurfSmoothness, dom.editSubsurfSmoothnessNum].forEach((elInput) => {
-        if (elInput && elInput !== sourceEl) elInput.value = pctStr;
-      });
-    };
-    const onSmoothCommit = (rawVal) => {
-      const target = edit.active && edit.editor.mesh ? edit.editor.mesh : getEditablePrimaryMesh();
-      const s = parseSmoothness(rawVal);
-      const before = smoothTarget === target ? smoothBefore : null;
-      smoothBefore = null;
-      smoothTarget = null;
-      if (s === null) { syncEditUI(); return; }
-      setSelectedSubsurfOptions({ smoothness: s }, { commitHistory: true, beforeState: before });
-    };
-    [dom.subsurfSmoothness, dom.subsurfSmoothnessNum, dom.editSubsurfSmoothness, dom.editSubsurfSmoothnessNum].forEach((elInput) => {
-      if (!elInput) return;
-      elInput.addEventListener('input', (e) => onSmoothInput(e.target.value, elInput));
-      elInput.addEventListener('change', (e) => onSmoothCommit(e.target.value));
+let _smoothBefore = null;
+let _smoothTarget = null;
+function parseSubsurfSmoothness(rawVal) {
+  const pct = Number(rawVal);
+  if (!Number.isFinite(pct)) return null;
+  return Math.max(1, Math.min(100, pct)) / 100;
+}
+function onSubsurfSmoothInput(rawVal, sourceEl) {
+  const target = edit.active && edit.editor.mesh ? edit.editor.mesh : getEditablePrimaryMesh();
+  if (!target) return;
+  const s = parseSubsurfSmoothness(rawVal);
+  if (s === null) return;
+  if (!_smoothBefore || _smoothTarget !== target) {
+    _smoothBefore = snapshotMeshModelingState(target);
+    _smoothTarget = target;
+  }
+  setSelectedSubsurfOptions({ smoothness: s }, { commitHistory: false });
+  const pctStr = String(Math.round(s * 100));
+  [dom.subsurfSmoothness, dom.subsurfSmoothnessNum, dom.editSubsurfSmoothness, dom.editSubsurfSmoothnessNum].forEach((elInput) => {
+    if (elInput && elInput !== sourceEl) elInput.value = pctStr;
+  });
+}
+function onSubsurfSmoothCommit(rawVal) {
+  const target = edit.active && edit.editor.mesh ? edit.editor.mesh : getEditablePrimaryMesh();
+  const s = parseSubsurfSmoothness(rawVal);
+  const before = _smoothTarget === target ? _smoothBefore : null;
+  _smoothBefore = null;
+  _smoothTarget = null;
+  if (s === null) { syncEditUI(); return; }
+  setSelectedSubsurfOptions({ smoothness: s }, { commitHistory: true, beforeState: before });
+}
+function bindSubsurfSmoothnessInputs(inputs) {
+  inputs.forEach((elInput) => {
+    if (!elInput) return;
+    elInput.addEventListener('input', (e) => onSubsurfSmoothInput(e.target.value, elInput));
+    elInput.addEventListener('change', (e) => onSubsurfSmoothCommit(e.target.value));
+  });
+}
+
+function bindSculptModeDom() {
+  if (_sculptDomBound || !dom.sculptBrushBar) return;
+  _sculptDomBound = true;
+
+  const SCULPT_FALLOFF_LABELS = { smooth: 'Suave', sphere: 'Esférica', tip: 'Punta fina' };
+  const SCULPT_SYMMETRY_LABELS = { none: 'Ninguna', x: 'Eje X', y: 'Eje Y', z: 'Eje Z' };
+
+  if (dom.sculptFalloff) {
+    dom.sculptFalloff.innerHTML = '';
+    SCULPT_FALLOFFS.forEach((falloff) => {
+      const opt = document.createElement('option');
+      opt.value = falloff;
+      opt.textContent = SCULPT_FALLOFF_LABELS[falloff] || falloff;
+      opt.selected = falloff === sculpt.sculptor.falloff;
+      dom.sculptFalloff.appendChild(opt);
     });
   }
 
-  dom.subsurfShowCage?.addEventListener('change', (e) => setSelectedSubsurfOptions({ showCage: e.target.checked }));
-  dom.editSubsurfCage?.addEventListener('change', (e) => setSelectedSubsurfOptions({ showCage: e.target.checked }));
-  dom.subsurfAlwaysCage?.addEventListener('change', (e) => setSelectedSubsurfOptions({ alwaysShowCage: e.target.checked }));
-  dom.editSubsurfAlwaysCage?.addEventListener('change', (e) => setSelectedSubsurfOptions({ alwaysShowCage: e.target.checked }));
-  dom.subsurfSmoothShading?.addEventListener('change', (e) => setSelectedSubsurfOptions({ smoothShading: e.target.checked }));
+  if (dom.sculptSymmetry) {
+    dom.sculptSymmetry.innerHTML = '';
+    SCULPT_SYMMETRIES.forEach((sym) => {
+      const opt = document.createElement('option');
+      opt.value = sym;
+      opt.textContent = SCULPT_SYMMETRY_LABELS[sym] || sym;
+      opt.selected = sym === sculpt.sculptor.symmetry;
+      dom.sculptSymmetry.appendChild(opt);
+    });
+  }
 
-  // Modo Modelar (Esculpido)
+  dom.sculptParamsBar?.querySelectorAll('[data-close-flyout]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      closeEditFlyouts();
+      if (dom.popSculptMore) dom.popSculptMore.hidden = true;
+      dom.btnSculptMore?.classList.remove('is-active');
+      closePaintFlyouts();
+    });
+  });
+
   document.querySelectorAll('[data-sculpt-tool]').forEach((btn) => {
     btn.addEventListener('click', () => {
       sculpt.sculptor.tool = btn.dataset.sculptTool;
@@ -381,6 +374,42 @@ export function bindShortcutsAndModes() {
     if (dom.popSculptMore) dom.popSculptMore.hidden = true;
     addClaySphere({ recordHistory: true, enterSculpt: true });
   });
+}
+
+export function bindShortcutsAndModes() {
+  dom.viewportWrap?.addEventListener('pointerdown', (e) => {
+    if (e.target !== dom.canvas) return;
+    closeEditFlyouts();
+    if (dom.popSculptMore) dom.popSculptMore.hidden = true;
+    dom.btnSculptMore?.classList.remove('is-active');
+    closePaintFlyouts();
+  });
+
+  // Alisar (Subsurf) en popover Objeto (siempre presente en studio.html)
+  dom.btnSubsurfDec?.addEventListener('click', () => stepSelectedSubsurf(-1));
+  dom.btnSubsurfInc?.addEventListener('click', () => stepSelectedSubsurf(1));
+  dom.btnObjEnterEdit?.addEventListener('click', () => {
+    closeAllPopovers();
+    setEditMode(true);
+  });
+  dom.btnSubsurfApply?.addEventListener('click', applySelectedSubsurf);
+  dom.objSimplifyRatio?.addEventListener('input', (e) => {
+    const pct = Math.max(10, Math.min(90, Math.round(Number(e.target.value) || 50)));
+    if (dom.objSimplifyRatioVal) dom.objSimplifyRatioVal.textContent = `${pct}%`;
+  });
+  dom.btnObjSimplify?.addEventListener('click', () => {
+    const pct = Number(dom.objSimplifyRatio?.value ?? 50);
+    simplifyObjectMesh(pct);
+  });
+  bindSubsurfSmoothnessInputs([dom.subsurfSmoothness, dom.subsurfSmoothnessNum]);
+  dom.subsurfShowCage?.addEventListener('change', (e) => setSelectedSubsurfOptions({ showCage: e.target.checked }));
+  dom.subsurfAlwaysCage?.addEventListener('change', (e) => setSelectedSubsurfOptions({ alwaysShowCage: e.target.checked }));
+  dom.subsurfSmoothShading?.addEventListener('change', (e) => setSelectedSubsurfOptions({ smoothShading: e.target.checked }));
+
+  registerLazyPanelBinder('edit', bindEditModeDom);
+  registerLazyPanelBinder('sculpt', bindSculptModeDom);
+  bindEditModeDom();
+  bindSculptModeDom();
 
   // Atajos de teclado
   window.addEventListener('keydown', (e) => {

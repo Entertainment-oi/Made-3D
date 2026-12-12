@@ -1,6 +1,7 @@
 import { clientToLocalPoint } from '../../made3d.module.js';
 import { dom } from '../dom.js';
 import { syncRangeVisual } from '../ui/rangeControls.js';
+import { ensureLazyPanel } from '../ui/lazyPanels.js';
 import {
   CHROMA_PRESETS,
   normalizeChromaConfig,
@@ -16,7 +17,7 @@ function formatClock(sec) {
   return m > 0 ? `${m}:${r}` : `${s.toFixed(1)}s`;
 }
 
-export function openMediaEditorModal({
+export async function openMediaEditorModal({
   kind = 'image',
   source,
   fileName = 'archivo',
@@ -28,6 +29,9 @@ export function openMediaEditorModal({
   initialExtractAudio = true,
   onLiveUpdate = null,
 } = {}) {
+  if (!dom.mediaEditorModal && source) {
+    await ensureLazyPanel('mediaModal');
+  }
   const modal = dom.mediaEditorModal;
   if (!modal || !source) {
     return Promise.resolve({

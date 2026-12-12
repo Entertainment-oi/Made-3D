@@ -496,7 +496,10 @@ test('ShaderNodeCanvas converts clientToLocalPoint to finite {x,y}, zooms via wh
 });
 
 test('shader editor markup and CSS prevent mobile landscape button overflow and support moving/restoring panels', () => {
-  const html = fs.readFileSync(path.resolve('studio.html'), 'utf8');
+  const html =
+    fs.readFileSync(path.resolve('studio.html'), 'utf8') +
+    '\n' +
+    fs.readFileSync(path.resolve('editor/ui/templates/shaderEditorTemplate.js'), 'utf8');
   const css = fs.readFileSync(path.resolve('styles/shader-editor.css'), 'utf8');
 
   assert.ok(html.includes('id="btn-shader-menu"'));

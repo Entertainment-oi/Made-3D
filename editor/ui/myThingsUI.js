@@ -23,6 +23,7 @@ import {
 } from './dragVisual.js';
 import { renderPaintManagerList } from '../paintController.js';
 import { syncSelectedUI } from './objectInspector.js';
+import { ensureLazyPanel, registerLazyPanelBinder } from './lazyPanels.js';
 import { renderObjectList } from './outliner.js';
 
 let _bound = false;
@@ -45,7 +46,11 @@ export function closeSaveMyThingModal() {
 }
 
 export async function openSaveMyThingModal(node) {
-  if (!node || !dom.saveMyThingModal) return false;
+  if (!node) return false;
+  if (!dom.saveMyThingModal) {
+    await ensureLazyPanel('saveMyThingModal');
+  }
+  if (!dom.saveMyThingModal) return false;
   const info = describeOutlinerNodeForMyThings(node);
   _pendingNode = node;
   _pendingPreviewUrl = null;
@@ -360,10 +365,10 @@ export async function renderMyThingsList() {
   }
 }
 
-export function bindMyThingsUI() {
-  if (_bound) return;
-  _bound = true;
-
+let _saveModalBound = false;
+function bindSaveMyThingModalDom() {
+  if (_saveModalBound || !dom.saveMyThingModal) return;
+  _saveModalBound = true;
   if (dom.saveMyThingNameInput) {
     prepareVirtualKeyboardInput(dom.saveMyThingNameInput);
     dom.saveMyThingNameInput.addEventListener('keydown', (e) => {
@@ -386,6 +391,14 @@ export function bindMyThingsUI() {
       closeSaveMyThingModal();
     }
   });
+}
+
+export function bindMyThingsUI() {
+  if (_bound) return;
+  _bound = true;
+
+  registerLazyPanelBinder('saveMyThingModal', bindSaveMyThingModalDom);
+  bindSaveMyThingModalDom();
 
   const refreshFromDeviceFolder = () => {
     void hydrateMyThingsFromDeviceFolder()

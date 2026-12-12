@@ -202,7 +202,13 @@ test('HistoryManager soporta comandos "simplify" con undo/redo, estado subsurf y
 });
 
 test('HTML, DOM bindings y Service Worker incluyen todas las integraciones esenciales WASM', () => {
-  const studioHtml = readRoot('studio.html');
+  const studioHtml = [
+    'studio.html',
+    'editor/ui/templates/exportModalTemplate.js',
+    'editor/ui/templates/sculptModeTemplate.js',
+  ]
+    .map((p) => readRoot(p))
+    .join('\n');
   assert.match(studioHtml, /id="model-file-input"[^>]*accept="[^"]*\.drc/);
   assert.match(studioHtml, /id="mat-map-file-input"[^>]*accept="[^"]*\.ktx2/);
   assert.match(studioHtml, /id="export-opt-optimize-section"/);

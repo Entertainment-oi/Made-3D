@@ -523,7 +523,7 @@ test('top-right camera refresh button has a clean refresh icon, stays in place o
   assert.ok(ALL_LAYOUT_ITEM_IDS.includes('btn-refresh-camera'));
 
   const domSrc = fs.readFileSync(path.join(ROOT_DIR, 'editor/dom.js'), 'utf8');
-  assert.match(domSrc, /btnRefreshCam:\s*el\('btn-refresh-camera'\)/);
+  assert.match(domSrc, /btnRefreshCam:\s*'btn-refresh-camera'/);
 
   const gizmoPanelSrc = fs.readFileSync(path.join(ROOT_DIR, 'editor/ui/gizmoPanel.js'), 'utf8');
   assert.match(gizmoPanelSrc, /dom\.btnRefreshCam\?\.addEventListener\('click',[\s\S]*refreshCamera\(\)/);

@@ -114,6 +114,7 @@ import {
   getLayoutEditorMode,
   initLayoutEditor,
 } from '../editor/ui/layoutEditor.js';
+import { ensureAllModePanels } from '../editor/ui/lazyPanels.js';
 import {
   bindAnimationUI,
   syncAnimationUI,
@@ -576,6 +577,7 @@ if (await initEngine()) {
     } catch (_) {}
   } else {
     if (_layoutEditorMode) {
+      await ensureAllModePanels();
       initLayoutEditor();
     } else {
       syncSavedStudioLayout();

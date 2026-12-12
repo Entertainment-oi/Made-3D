@@ -14,6 +14,7 @@ import {
   updatePaintUvPreview,
   registerUvEditorHooks,
 } from '../paintController.js';
+import { ensureLazyPanel, registerLazyPanelBinder } from '../ui/lazyPanels.js';
 import { getPaintTriData, getMeshPrimaryMaterial } from '../../src/paint/uvAtlas.js';
 import { drawTextureToCanvas } from '../../src/paint/uvPreview.js';
 import {
@@ -1123,6 +1124,15 @@ export function initUvEditorUI() {
     isUvActive: () => Boolean(uvEditor.active),
   });
 
+  registerLazyPanelBinder('uv', bindUvEditorDom);
+  bindUvEditorDom();
+}
+
+let _uvDomBound = false;
+function bindUvEditorDom() {
+  if (_uvDomBound || !dom.uvEditorPanel) return;
+  _uvDomBound = true;
+
   bindUvSplitResizer();
   bind2dUvCanvasInteractions();
 
@@ -1274,12 +1284,7 @@ export function initUvEditorUI() {
   });
 }
 
-export function openUvModeChoice(mesh) {
-  initUvEditorUI();
-  if (!mesh || !mesh.geometry?.attributes?.position) {
-    setStatus('Selecciona una malla válida para editar sus UVs.', true);
-    return;
-  }
+function showUvModeChoiceNow(mesh) {
   _pendingChoiceMesh = mesh;
   if (dom.uvModeChoiceSub) {
     const name = mesh.name || `Malla #${mesh.id ?? ''}`;
@@ -1290,6 +1295,23 @@ export function openUvModeChoice(mesh) {
   } else {
     enterUvEditor(mesh, 'island');
   }
+}
+
+export function openUvModeChoice(mesh) {
+  initUvEditorUI();
+  if (!mesh || !mesh.geometry?.attributes?.position) {
+    setStatus('Selecciona una malla válida para editar sus UVs.', true);
+    return;
+  }
+  if (dom.uvModeChoiceModal) {
+    showUvModeChoiceNow(mesh);
+    return;
+  }
+  if (typeof document !== 'undefined' && document.getElementById('viewport-wrap')) {
+    void ensureLazyPanel('uv').then(() => showUvModeChoiceNow(mesh));
+    return;
+  }
+  enterUvEditor(mesh, 'island');
 }
 
 export function enterUvEditor(mesh, mode = 'island') {

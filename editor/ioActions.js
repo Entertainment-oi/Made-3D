@@ -30,6 +30,7 @@ import {
   syncAnimationUI,
 } from './animationController.js';
 import { openMediaEditorModal } from './media/mediaModal.js';
+import { ensureLazyPanel } from './ui/lazyPanels.js';
 import {
   createImageMediaPlane,
   createVideoMediaPlane,
@@ -443,6 +444,9 @@ export async function exportSceneFormat(kind) {
     return;
   }
 
+  if (!dom.exportOptionsModal) {
+    await ensureLazyPanel('exportModal');
+  }
   const options = await promptExportOptions(kind);
   if (!options) {
     setStatus('Exportación cancelada.');

@@ -28,6 +28,7 @@ import { setEditMode } from './editController.js';
 import { syncSelectedUI, syncAppModeUI, syncGizmoXyzPanel, renderObjectList } from './inspectorUI.js';
 import { syncRangeVisual, syncAllRanges } from './ui/rangeControls.js';
 import { bindScrollbar } from './ui/scrollbars.js';
+import { ensureLazyPanel, registerLazyPanelBinder } from './ui/lazyPanels.js';
 import {
   resolveTextureSpaceOwner,
   getOrCreatePaintSpaceId,
@@ -876,7 +877,17 @@ export function openPaintTextureSetupModal(
   mesh,
   { onCreated = null, allowExisting = false, forceNew = false } = {}
 ) {
-  if (!mesh || !Painter.isPaintable(mesh) || !dom.paintTexSetupModal) return false;
+  if (!mesh || !Painter.isPaintable(mesh)) return false;
+  if (!dom.paintTexSetupModal) {
+    if (typeof document !== 'undefined' && document.getElementById('viewport-wrap')) {
+      void ensureLazyPanel('paint').then(() => {
+        if (dom.paintTexSetupModal) {
+          openPaintTextureSetupModal(mesh, { onCreated, allowExisting, forceNew });
+        }
+      });
+    }
+    return false;
+  }
   if (hasMeshTexture(mesh) && !allowExisting && !forceNew) {
     onCreated?.(getPrimaryTex(mesh), mesh);
     return false;
@@ -1367,6 +1378,11 @@ export function setPaintMode(enabled) {
     : 'pose';
 
   syncAppModeUI(nextMode);
+  if (next && !dom.paintBrushBar && typeof document !== 'undefined' && document.getElementById('viewport-wrap')) {
+    void ensureLazyPanel('paint').then(() => {
+      if (paint.active || viewport.isLayoutEditor) syncPaintUI();
+    });
+  }
   syncPaintUI();
   syncGizmoXyzPanel();
 
@@ -1441,9 +1457,10 @@ export function clearPaintTarget() {
   }
 }
 
-export function bindPaintControls() {
-  if (_bound) return;
-  _bound = true;
+let _paintDomBound = false;
+function bindPaintModeDom() {
+  if (_paintDomBound || !dom.paintBrushBar) return;
+  _paintDomBound = true;
 
   if (dom.paintSymmetry) {
     dom.paintSymmetry.innerHTML = '';
@@ -1769,6 +1786,14 @@ export function bindPaintControls() {
   dom.btnPaintTexSetupConfirm?.addEventListener('click', confirmPaintTextureSetup);
 
   bindPaintUvControls(getPaintPrimaryMesh);
+}
+
+export function bindPaintControls() {
+  if (_bound) return;
+  _bound = true;
+
+  registerLazyPanelBinder('paint', bindPaintModeDom);
+  bindPaintModeDom();
 
   paint.painter.attach({
     domElement: dom.viewportWrap,

@@ -542,18 +542,33 @@ test('HTML pages hoist all modals/overlays out of rotated shells and do not dele
   }
 
   const studioHtml = readRoot('studio.html');
-  const studioShellEnd = studioHtml.indexOf('<!-- Modal de Vista Previa de Render');
+  const studioShellEnd = studioHtml.indexOf('<!-- Pantalla de aviso: giro de 90 grados');
   assert.ok(studioShellEnd > 0);
   assert.match(studioHtml.slice(0, studioShellEnd), /<\/section>\s*<\/main>\s*<\/div>\s*$/);
   for (const id of [
-    'id="render-preview-modal"',
-    'id="paint-uv-modal"',
-    'id="export-options-modal"',
     'id="mobile-rotate-modal"',
     'id="drop-overlay"',
     'id="webgl-fallback"',
   ]) {
     assert.ok(studioHtml.indexOf(id) > studioShellEnd, `studio.html ${id} must be outside .app-shell`);
+  }
+
+  const lazyPanelsSrc = readRoot('editor/ui/lazyPanels.js');
+  assert.match(
+    lazyPanelsSrc,
+    /function getModalMountTarget\(\)[\s\S]*?parent:\s*document\.body,\s*before/
+  );
+  for (const [panelKey, tplPath, modalId] of [
+    ['renderPreviewModal', 'editor/ui/templates/renderPreviewModalTemplate.js', 'id="render-preview-modal"'],
+    ['paint', 'editor/ui/templates/paintModeTemplate.js', 'id="paint-uv-modal"'],
+    ['exportModal', 'editor/ui/templates/exportModalTemplate.js', 'id="export-options-modal"'],
+  ]) {
+    assert.match(
+      lazyPanelsSrc,
+      new RegExp(`${panelKey}:\\s*\\{[\\s\\S]*?getModalMountTarget\\(\\)`),
+      `${panelKey} must mount modals outside .app-shell via getModalMountTarget()`
+    );
+    assert.ok(readRoot(tplPath).includes(modalId), `${tplPath} must define ${modalId}`);
   }
 });
 

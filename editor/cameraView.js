@@ -23,6 +23,7 @@ import {
   closeAllPopovers,
   syncViewCameraQuickBtn,
 } from './inspectorUI.js';
+import { ensureLazyPanel, registerLazyPanelBinder } from './ui/lazyPanels.js';
 import { registerUserObject, captureSceneLightingOverrides } from './sceneActions.js';
 import {
   getMaxSceneAnimationDuration,
@@ -175,8 +176,8 @@ export function closeRenderPreview() {
   }
 }
 
-export function bindRenderPreviewModal() {
-  if (_previewState.bound) return;
+function bindRenderPreviewModalDom() {
+  if (_previewState.bound || !dom.renderPreviewModal) return;
   _previewState.bound = true;
   dom.btnRenderPreviewClose?.addEventListener('click', closeRenderPreview);
   dom.btnRenderPreviewX?.addEventListener('click', closeRenderPreview);
@@ -192,8 +193,16 @@ export function bindRenderPreviewModal() {
   });
 }
 
-export function openRenderPreview({ kind = 'image', blob, filename, title = 'Resultado del render', metaText = '' }) {
-  if (!blob) return;
+let _previewBinderRegistered = false;
+export function bindRenderPreviewModal() {
+  if (!_previewBinderRegistered) {
+    _previewBinderRegistered = true;
+    registerLazyPanelBinder('renderPreviewModal', bindRenderPreviewModalDom);
+  }
+  bindRenderPreviewModalDom();
+}
+
+function showRenderPreviewNow({ kind = 'image', blob, filename, title = 'Resultado del render', metaText = '' }) {
   bindRenderPreviewModal();
   closeRenderPreview();
   const url = URL.createObjectURL(blob);
@@ -223,6 +232,17 @@ export function openRenderPreview({ kind = 'image', blob, filename, title = 'Res
   if (!dom.renderPreviewModal) {
     downloadBlob(blob, filename);
   }
+}
+
+export function openRenderPreview(opts = {}) {
+  if (!opts?.blob) return;
+  if (dom.renderPreviewModal) {
+    showRenderPreviewNow(opts);
+    return;
+  }
+  void ensureLazyPanel('renderPreviewModal').then(() => {
+    showRenderPreviewNow(opts);
+  });
 }
 
 export function getCameraResolution(cam) {

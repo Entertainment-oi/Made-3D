@@ -20,6 +20,7 @@ import { syncSelectedUI, syncAppModeUI, syncGizmoXyzPanel, renderObjectList } fr
 import { setEditMode, syncEditUI } from './editController.js';
 import { simplifyMeshWithWasm } from './meshSimplify.js';
 import { syncRangeVisual } from './ui/rangeControls.js';
+import { ensureLazyPanel } from './ui/lazyPanels.js';
 
 function collectSculptablesFromNode(node, out, seen, { visibleOnly = true } = {}) {
   if (!node) return;
@@ -186,6 +187,11 @@ export function setSculptMode(enabled) {
     ? 'animacion'
     : 'pose';
   syncAppModeUI(nextMode);
+  if (next && !dom.sculptBrushBar && typeof document !== 'undefined' && document.getElementById('viewport-wrap')) {
+    void ensureLazyPanel('sculpt').then(() => {
+      if (sculpt.active || viewport.isLayoutEditor) syncSculptUI();
+    });
+  }
   syncSculptUI();
   syncGizmoXyzPanel();
 }

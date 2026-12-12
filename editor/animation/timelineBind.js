@@ -7,6 +7,7 @@ import {
 } from '../../made3d.module.js';
 import { dom, setStatus } from '../dom.js';
 import { viewport, sceneStore, cameraView, timeline, animState } from '../store.js';
+import { registerLazyPanelBinder } from '../ui/lazyPanels.js';
 import { history } from '../history.js';
 import {
   MIN_PX_PER_SEC,
@@ -178,11 +179,12 @@ function hitTestMediaSegment(x, y, handleTol = 11) {
 }
 
 let _bound = false;
+let _domBound = false;
 let _ro = null;
 
-export function bindAnimationUI() {
-  if (_bound) return;
-  _bound = true;
+function bindAnimationModeDom() {
+  if (_domBound || !dom.animTimeline) return;
+  _domBound = true;
 
   dom.btnAnimMenu?.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -858,4 +860,14 @@ export function bindAnimationUI() {
   if (viewport.scene && !sceneStore.mixer) {
     sceneStore.mixer = new AnimationMixer(viewport.scene);
   }
+}
+
+export function bindAnimationUI() {
+  if (_bound) return;
+  _bound = true;
+  if (viewport.scene && !sceneStore.mixer) {
+    sceneStore.mixer = new AnimationMixer(viewport.scene);
+  }
+  registerLazyPanelBinder('animation', bindAnimationModeDom);
+  bindAnimationModeDom();
 }

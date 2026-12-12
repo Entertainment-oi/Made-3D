@@ -165,6 +165,7 @@ test('Modo Edición: el cursor (select) NO crea recuadro al arrastrar, pero mant
   const cam = makeOrthoCam();
   const domEl = createMockDomElement(800, 600);
   const { editor, controls } = createEditorWithMesh(mesh, cam, domEl, 800, 600);
+  assert.equal(editor.boxSelectHoldMs, 1500);
   editor.boxSelectHoldMs = 25;
   editor.longPressMs = 5000;
 
@@ -233,6 +234,7 @@ test('Modo Escena/Objeto: pulsación sostenida selecciona múltiples objetos con
     selectionRoot: scene,
     mode: 'translate',
   });
+  assert.equal(gizmo.boxSelectHoldMs, 1500);
   gizmo.boxSelectHoldMs = 25;
   gizmo.longPressMs = 5000;
 
@@ -260,19 +262,21 @@ test('Modo Escena/Objeto: pulsación sostenida selecciona múltiples objetos con
   assert.ok(meshB.position.x > 0 + 0.2, 'CuboB debe moverse al mismo tiempo con el gizmo');
   assert.equal(meshC.position.x, 3.5, 'CuboC no seleccionado debe permanecer quieto');
 
-  // También funciona en modo Cursor ('select')
+  // También funciona en modo Cursor ('select') y basta con rozar un objeto para seleccionarlo
   gizmo.setMode('select');
-  domEl.dispatch('pointerdown', { clientX: 590, clientY: 160, pointerId: 11 });
+  // CuboC ocupa X=[2.9..4.1] => 632..728px, Y=[-0.6..0.6] => 252..348px.
+  // Recuadro que apenas roza el borde izquierdo de CuboC (615..645px, 280..320px) sin tocar la mitad ni sus esquinas:
+  domEl.dispatch('pointerdown', { clientX: 615, clientY: 280, pointerId: 11 });
   await new Promise((r) => setTimeout(r, 40));
   assert.ok(gizmo.boxDrag && gizmo.boxDrag.armed === true, 'GizmoBase debe armar boxDrag también en modo Cursor (select)');
-  domEl.dispatch('pointermove', { clientX: 760, clientY: 440, pointerId: 11 });
-  domEl.dispatch('pointerup', { clientX: 760, clientY: 440, pointerId: 11 });
-  assert.deepEqual(gizmo.objects, [meshC]);
+  domEl.dispatch('pointermove', { clientX: 645, clientY: 320, pointerId: 11 });
+  domEl.dispatch('pointerup', { clientX: 645, clientY: 320, pointerId: 11 });
+  assert.deepEqual(gizmo.objects, [meshC], 'En modo Objeto debe bastar con rozar el borde del objeto para seleccionarlo');
 
   gizmo.dispose();
 
   const menuSrc = fs.readFileSync(new URL('../editor/ui/viewportMenu.js', import.meta.url), 'utf8');
-  assert.match(menuSrc, /LONG_PRESS_MS\s*=\s*3500/, 'El menú de luces/HDRI debe abrirse tras 3.5 segundos');
+  assert.match(menuSrc, /LONG_PRESS_MS\s*=\s*2500/, 'El menú de luces/HDRI debe abrirse tras 2.5 segundos');
   const tplSrc = fs.readFileSync(new URL('../editor/ui/templates/editModeTemplate.js', import.meta.url), 'utf8');
   assert.match(tplSrc, /id="edit-snap-division"[^>]*checked/, 'Debe existir Ajustar división activado por defecto en los 3 puntos');
 });

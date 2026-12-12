@@ -13,7 +13,7 @@ import { closeAllPopovers } from './popovers.js';
 import { isIkSetupActive } from '../rig/ikSetup.js';
 import { history } from '../history.js';
 
-const LONG_PRESS_MS = 3500;
+const LONG_PRESS_MS = 2500;
 
 export function syncViewportContextMenu() {
   const neutralOn = Boolean(lighting.neutralMode);
@@ -147,8 +147,8 @@ export function bindViewportContextMenu() {
         return;
       }
 
-      // Si el dedo siguió quieto hasta los 3.5 s, revertir la vista previa de multi-sel (360 ms)
-      // o el recuadro armado (2.0 s) de esta misma pulsación para abrir el menú de luces/HDRI.
+      // Si el dedo siguió quieto hasta los 2.5 s, revertir la vista previa de multi-sel (360 ms)
+      // o el recuadro armado (1.5 s) de esta misma pulsación para abrir el menú de luces/HDRI.
       viewport.gizmo?.revertAutoMultiIfFromPress?.(snapshot.id);
       edit.editor?.revertAutoMultiIfFromPress?.(snapshot.id);
       if (viewport.gizmo?.boxDrag && !viewport.gizmo.boxDrag.started) {

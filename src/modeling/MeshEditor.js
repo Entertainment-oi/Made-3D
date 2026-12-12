@@ -70,7 +70,7 @@ export class MeshEditor {
     this.boxSelectMode = false;
     this.snapDivision = opts.snapDivision !== undefined ? Boolean(opts.snapDivision) : true;
     this.longPressMs = opts.longPressMs ?? 360;
-    this.boxSelectHoldMs = opts.boxSelectHoldMs ?? 2000;
+    this.boxSelectHoldMs = opts.boxSelectHoldMs ?? 1500;
 
     this.hoverElement = null; // { type, index }
     this.hoverGizmo = null;

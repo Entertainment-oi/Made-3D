@@ -61,7 +61,7 @@ export class GizmoBase extends Object3D {
     this.deselectOnRightClick = o.deselectOnRightClick !== false;
     this.deselectOnDoubleTap = o.deselectOnDoubleTap !== false;
     this.longPressMs = o.longPressMs ?? 360;
-    this.boxSelectHoldMs = o.boxSelectHoldMs ?? 2000;
+    this.boxSelectHoldMs = o.boxSelectHoldMs ?? 1500;
     this.multiSelectMode = false;
     this._longPressTimer = 0;
     this._boxHoldTimer = 0;
@@ -346,7 +346,41 @@ export class GizmoBase extends Object3D {
     this.camera.updateWorldMatrix(true, false);
     if (this.camera.updateViewMatrix) this.camera.updateViewMatrix();
     const isPersp = this.camera.fov !== undefined;
-    const COVERAGE_THRESHOLD = 0.5 - 1e-6;
+
+    const segHitsRect2D = (ax, ay, bx, by) => {
+      const dx = bx - ax;
+      const dy = by - ay;
+      let t0 = 0;
+      let t1 = 1;
+      const clip = (p, q) => {
+        if (Math.abs(p) < 1e-12) return q >= 0;
+        const r = q / p;
+        if (p < 0) {
+          if (r > t1) return false;
+          if (r > t0) t0 = r;
+        } else {
+          if (r < t0) return false;
+          if (r < t1) t1 = r;
+        }
+        return true;
+      };
+      return (
+        clip(-dx, ax - minX) &&
+        clip(dx, maxX - ax) &&
+        clip(-dy, ay - minY) &&
+        clip(dy, maxY - ay) &&
+        t0 <= t1
+      );
+    };
+
+    const ptInTri2D = (px, py, ax, ay, bx, by, cx, cy) => {
+      const s1 = (px - bx) * (ay - by) - (ax - bx) * (py - by);
+      const s2 = (px - cx) * (by - cy) - (bx - cx) * (py - cy);
+      const s3 = (px - ax) * (cy - ay) - (cx - ax) * (py - ay);
+      const hasNeg = s1 < -1e-6 || s2 < -1e-6 || s3 < -1e-6;
+      const hasPos = s1 > 1e-6 || s2 > 1e-6 || s3 > 1e-6;
+      return !(hasNeg && hasPos);
+    };
 
     const matched = [];
     const seen = new Set();
@@ -417,13 +451,14 @@ export class GizmoBase extends Object3D {
         const pos = o.geometry.attributes.position;
         const count = pos.count || 0;
         if (count > 0) {
-          const step = count > 256 ? Math.ceil(count / 256) : 1;
+          const step = count > 1024 ? Math.ceil(count / 1024) : 1;
           const isSkinned = Boolean(o.isSkinnedMesh && o.skeleton);
           if (isSkinned) o.skeleton.update();
           const e = o.matrixWorld.elements;
           const arr = pos.array;
+          const proj = step === 1 && count <= 2048 ? new Array(count) : null;
           let validCount = 0;
-          let insideCount = 0;
+          let touchesBox = false;
           let objMinX = Infinity;
           let objMaxX = -Infinity;
           let objMinY = Infinity;
@@ -444,23 +479,56 @@ export class GizmoBase extends Object3D {
             }
             const p = this._proj(_tmpVec);
             if (!p || (isPersp && p.w <= 0.01)) continue;
+            if (proj) proj[i] = p;
             validCount++;
             if (p.x < objMinX) objMinX = p.x;
             if (p.x > objMaxX) objMaxX = p.x;
             if (p.y < objMinY) objMinY = p.y;
             if (p.y > objMaxY) objMaxY = p.y;
-            if (p.x >= minX && p.x <= maxX && p.y >= minY && p.y <= maxY) insideCount++;
+            if (p.x >= minX && p.x <= maxX && p.y >= minY && p.y <= maxY) {
+              touchesBox = true;
+              break;
+            }
           }
-          if (validCount > 0) {
+          if (!touchesBox && validCount > 0) {
             const interW = Math.max(0, Math.min(maxX, objMaxX) - Math.max(minX, objMinX));
             const interH = Math.max(0, Math.min(maxY, objMaxY) - Math.max(minY, objMinY));
-            const objArea = Math.max(1, (objMaxX - objMinX) * (objMaxY - objMinY));
-            const vertRatio = insideCount / validCount;
-            const areaRatio = (interW * interH) / objArea;
-            if (vertRatio >= COVERAGE_THRESHOLD || areaRatio >= COVERAGE_THRESHOLD) {
-              const target = o.getPickTarget ? o.getPickTarget() : (o.userData?.pickTarget || o);
-              addTarget(target);
+            if (interW > 0 && interH > 0) {
+              if (proj) {
+                const indexArr = o.geometry.index?.array || null;
+                const triCount = indexArr ? Math.floor(indexArr.length / 3) : Math.floor(count / 3);
+                if (triCount > 0 && triCount <= 4096) {
+                  const boxMidX = (minX + maxX) * 0.5;
+                  const boxMidY = (minY + maxY) * 0.5;
+                  for (let ti = 0; ti < triCount; ti++) {
+                    const base = ti * 3;
+                    const ia = indexArr ? indexArr[base] : base;
+                    const ib = indexArr ? indexArr[base + 1] : base + 1;
+                    const ic = indexArr ? indexArr[base + 2] : base + 2;
+                    const pa = proj[ia], pb = proj[ib], pc = proj[ic];
+                    if (!pa || !pb || !pc) continue;
+                    if (
+                      segHitsRect2D(pa.x, pa.y, pb.x, pb.y) ||
+                      segHitsRect2D(pb.x, pb.y, pc.x, pc.y) ||
+                      segHitsRect2D(pc.x, pc.y, pa.x, pa.y) ||
+                      ptInTri2D(boxMidX, boxMidY, pa.x, pa.y, pb.x, pb.y, pc.x, pc.y) ||
+                      ptInTri2D(minX, minY, pa.x, pa.y, pb.x, pb.y, pc.x, pc.y)
+                    ) {
+                      touchesBox = true;
+                      break;
+                    }
+                  }
+                } else {
+                  touchesBox = true;
+                }
+              } else {
+                touchesBox = true;
+              }
             }
+          }
+          if (touchesBox) {
+            const target = o.getPickTarget ? o.getPickTarget() : (o.userData?.pickTarget || o);
+            addTarget(target);
           }
         }
       }

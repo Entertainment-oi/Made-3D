@@ -1046,6 +1046,8 @@ export const ES_TO_EN = Object.freeze({
   'Nueva': 'New',
   'Un cubo se divide en 6 caras y una esfera ("círculo") en 2 círculos (mitades). Al tocar seleccionas toda la cara o mitad completa.': 'A cube splits into 6 faces and a sphere ("circle") into 2 halves. Tapping selects the entire face or half.',
   'Suaviza la costura entre piezas con un collar de transición para evitar marcas duras o cuadradas (0% unión dura, 100% fusión orgánica)': 'Smooths the seam between parts with a transition collar to avoid harsh square marks (0% hard join, 100% organic blend)',
+  'Ajustar división': 'Snap division',
+  'Al cortar en 360°, ajusta el corte a cuartos y mitades (¼, ½, ¾); desactívalo para cortar libremente': 'When cutting 360°, snaps cut to quarters and halves (¼, ½, ¾); disable for free placement',
 });
 
 const DYNAMIC_RULES = [

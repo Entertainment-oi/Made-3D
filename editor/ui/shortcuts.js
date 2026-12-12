@@ -204,6 +204,11 @@ function bindEditModeDom() {
   dom.btnEditClearSel?.addEventListener('click', () => { edit.editor.clearSelection(); syncEditUI(); });
   dom.btnEditMultiSelect?.addEventListener('click', () => toggleEditMultiSelect());
   dom.btnEditBoxSelect?.addEventListener('click', () => toggleEditBoxSelect());
+  dom.editSnapDivision?.addEventListener('change', (e) => {
+    edit.editor.setSnapDivision(e.target.checked);
+    syncEditUI();
+    setStatus(e.target.checked ? 'Ajustar división activado (¼, ½, ¾).' : 'Ajustar división desactivado (corte libre).');
+  });
   dom.btnEditBevel?.addEventListener('click', runEditBevel);
   dom.btnEditBridgeFill?.addEventListener('click', runEditBridgeFill);
   dom.btnEditDelete?.addEventListener('click', runEditDelete);
@@ -591,7 +596,7 @@ export function bindShortcutsAndModes() {
     pointerDownTarget: () => dom.canvas,
     getCamera: () => viewport.camera,
     getControls: () => viewport.controls,
-    getControlsEnabled: () => !(cameraView.activeSceneCam && cameraView.camViewLocked),
+    getControlsEnabled: () => !(cameraView.activeSceneCam && cameraView.camViewLocked) && !(edit.active && edit.editor.cutTool === 'knife'),
     getSwitchTargets: getEditableTargets,
     onSwitchMesh: (mesh) => {
       if (!mesh || mesh === sceneStore.selected) return;

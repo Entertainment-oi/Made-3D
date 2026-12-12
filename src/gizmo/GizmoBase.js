@@ -61,8 +61,12 @@ export class GizmoBase extends Object3D {
     this.deselectOnRightClick = o.deselectOnRightClick !== false;
     this.deselectOnDoubleTap = o.deselectOnDoubleTap !== false;
     this.longPressMs = o.longPressMs ?? 360;
+    this.boxSelectHoldMs = o.boxSelectHoldMs ?? 2000;
     this.multiSelectMode = false;
     this._longPressTimer = 0;
+    this._boxHoldTimer = 0;
+    this._holdState = null;
+    this._autoMultiSnapshot = null;
     this.translationSnap = null;
     this.rotationSnap = null;
     this.scaleSnap = null;
@@ -77,6 +81,7 @@ export class GizmoBase extends Object3D {
     this.hover = null;
     this._hoverBone = null;
     this.drag = null;
+    this.boxDrag = null;
     this.history = o.history || null;
     this.trackHistory = o.trackHistory !== false;
     this.undoStack = [];
@@ -159,7 +164,10 @@ export class GizmoBase extends Object3D {
       this._lastMoveEv = null;
       this._lastUpEv = null;
       this._tap = null;
+      this._holdState = null;
+      this._autoMultiSnapshot = null;
       this._rightTap = null;
+      if (this.boxDrag) this.cancelBoxDrag();
       if (this.drag) this.cancel();
     };
     this._onVisibilityChange = () => {
@@ -296,6 +304,185 @@ export class GizmoBase extends Object3D {
       clearTimeout(this._longPressTimer);
       this._longPressTimer = 0;
     }
+    if (this._boxHoldTimer) {
+      clearTimeout(this._boxHoldTimer);
+      this._boxHoldTimer = 0;
+    }
+  }
+
+  revertAutoMultiIfFromPress(pointerId = null) {
+    const snap = this._autoMultiSnapshot;
+    if (!snap) return false;
+    if (pointerId != null && snap.id !== pointerId) return false;
+    this._autoMultiSnapshot = null;
+    this.multiSelectMode = snap.hadMulti;
+    this.attach(snap.prevObjects);
+    return true;
+  }
+
+  cancelBoxDrag() {
+    const bd = this.boxDrag;
+    if (!bd) return false;
+    this.boxDrag = null;
+    if (this.controls) this.controls.enabled = bd.ctrl;
+    try {
+      if (this.domElement.hasPointerCapture && this.domElement.hasPointerCapture(bd.id)) {
+        this.domElement.releasePointerCapture(bd.id);
+      }
+    } catch (_) { /* nada */ }
+    this._fire('boxselect-cancel');
+    this._fire('change');
+    return true;
+  }
+
+  _selectObjectsInBox(x0, y0, x1, y1, additive = false) {
+    const root = this.selectionRoot || this._sceneRoot();
+    if (!root || !this.camera) return this.objects.slice();
+    const minX = Math.min(x0, x1);
+    const maxX = Math.max(x0, x1);
+    const minY = Math.min(y0, y1);
+    const maxY = Math.max(y0, y1);
+
+    this.camera.updateWorldMatrix(true, false);
+    if (this.camera.updateViewMatrix) this.camera.updateViewMatrix();
+    const isPersp = this.camera.fov !== undefined;
+    const COVERAGE_THRESHOLD = 0.5 - 1e-6;
+
+    const matched = [];
+    const seen = new Set();
+    const addTarget = (obj) => {
+      if (!obj || seen.has(obj)) return;
+      seen.add(obj);
+      matched.push(obj);
+    };
+
+    const isAllowed = (o) => {
+      if (!o || o.visible === false) return false;
+      if (
+        o.isGizmo ||
+        o.isTransformGizmo ||
+        o.isSelectionOutline ||
+        o.isSkeletonHelper ||
+        o.isGridHelper ||
+        o.isCameraHelper ||
+        o.isLightOverlay ||
+        o.isCameraOverlay ||
+        o.isParticleMesh ||
+        o.isFloor ||
+        o.isAudio ||
+        o.userData?.audioMedia ||
+        o.isAmbientLight ||
+        o.isHemisphereLight
+      ) {
+        return false;
+      }
+      if (typeof o.isHelper === 'function' && o.isHelper()) return false;
+      if (this.picker && typeof this.picker._isPickAllowed === 'function') {
+        return this.picker._isPickAllowed(o, this.camera);
+      }
+      if (o.isPickable ? !o.isPickable() : (o.pickable === false || o.userData?.pickable === false || o.userData?.noPick === true)) {
+        return false;
+      }
+      return true;
+    };
+
+    const pointInBox = (wp) => {
+      const p = this._proj(wp);
+      if (!p || (isPersp && p.w <= 0.01)) return false;
+      return p.x >= minX && p.x <= maxX && p.y >= minY && p.y <= maxY;
+    };
+
+    const walk = (o) => {
+      if (!o || o.visible === false) return;
+      if (!isAllowed(o)) return;
+
+      if (o.isLight && (o.isPointLight || o.isDirectionalLight || o.isSpotLight)) {
+        o.updateWorldMatrix(true, false);
+        if (pointInBox(_tmpVec.setFromMatrixPosition(o.matrixWorld))) addTarget(o);
+      } else if (o.isCamera) {
+        const isSelf =
+          o === this.camera ||
+          o === this.camera.sourceCamera ||
+          (this.camera.userData && o === this.camera.userData.sourceCamera);
+        if (!isSelf) {
+          o.updateWorldMatrix(true, false);
+          if (pointInBox(_tmpVec.setFromMatrixPosition(o.matrixWorld))) addTarget(o);
+        }
+      } else if (o.isParticleEmitter) {
+        o.updateWorldMatrix(true, false);
+        if (pointInBox(_tmpVec.setFromMatrixPosition(o.matrixWorld))) addTarget(o);
+        return;
+      } else if (o.isMesh && o.geometry?.attributes?.position) {
+        o.updateWorldMatrix(true, false);
+        const pos = o.geometry.attributes.position;
+        const count = pos.count || 0;
+        if (count > 0) {
+          const step = count > 256 ? Math.ceil(count / 256) : 1;
+          const isSkinned = Boolean(o.isSkinnedMesh && o.skeleton);
+          if (isSkinned) o.skeleton.update();
+          const e = o.matrixWorld.elements;
+          const arr = pos.array;
+          let validCount = 0;
+          let insideCount = 0;
+          let objMinX = Infinity;
+          let objMaxX = -Infinity;
+          let objMinY = Infinity;
+          let objMaxY = -Infinity;
+          for (let i = 0; i < count; i += step) {
+            if (isSkinned) {
+              o.skinnedWorld(i, _tmpVec);
+            } else {
+              const idx = i * 3;
+              const vx = arr[idx];
+              const vy = arr[idx + 1];
+              const vz = arr[idx + 2];
+              _tmpVec.set(
+                e[0] * vx + e[4] * vy + e[8] * vz + e[12],
+                e[1] * vx + e[5] * vy + e[9] * vz + e[13],
+                e[2] * vx + e[6] * vy + e[10] * vz + e[14]
+              );
+            }
+            const p = this._proj(_tmpVec);
+            if (!p || (isPersp && p.w <= 0.01)) continue;
+            validCount++;
+            if (p.x < objMinX) objMinX = p.x;
+            if (p.x > objMaxX) objMaxX = p.x;
+            if (p.y < objMinY) objMinY = p.y;
+            if (p.y > objMaxY) objMaxY = p.y;
+            if (p.x >= minX && p.x <= maxX && p.y >= minY && p.y <= maxY) insideCount++;
+          }
+          if (validCount > 0) {
+            const interW = Math.max(0, Math.min(maxX, objMaxX) - Math.max(minX, objMinX));
+            const interH = Math.max(0, Math.min(maxY, objMaxY) - Math.max(minY, objMinY));
+            const objArea = Math.max(1, (objMaxX - objMinX) * (objMaxY - objMinY));
+            const vertRatio = insideCount / validCount;
+            const areaRatio = (interW * interH) / objArea;
+            if (vertRatio >= COVERAGE_THRESHOLD || areaRatio >= COVERAGE_THRESHOLD) {
+              const target = o.getPickTarget ? o.getPickTarget() : (o.userData?.pickTarget || o);
+              addTarget(target);
+            }
+          }
+        }
+      }
+
+      if (Array.isArray(o.children)) {
+        for (let i = 0; i < o.children.length; i++) walk(o.children[i]);
+      }
+    };
+
+    walk(root);
+
+    const nextList = additive ? this.objects.slice() : [];
+    for (let i = 0; i < matched.length; i++) {
+      if (!nextList.includes(matched[i])) nextList.push(matched[i]);
+    }
+    this.attach(nextList);
+    this._fire('pick', {
+      hit: nextList.length ? { type: 'box', object: nextList[nextList.length - 1], objects: nextList.slice() } : null,
+      object: this.object,
+      objects: this.objects.slice(),
+    });
+    return this.objects.slice();
   }
 
   // attach(objeto) · attach([a, b, c]) · attach(hueso) · attach(null)
@@ -429,12 +616,20 @@ export class GizmoBase extends Object3D {
     if (pointerId == null) return;
     this._pointers.delete(pointerId);
     this._pointerTypes.delete(pointerId);
-    if (this._tap && this._tap.id === pointerId) {
+    if ((this._tap && this._tap.id === pointerId) || (this._holdState && this._holdState.id === pointerId)) {
       this._clearLongPress();
       this._tap = null;
+      this._holdState = null;
+    }
+    if (this._autoMultiSnapshot && this._autoMultiSnapshot.id === pointerId) {
+      this._autoMultiSnapshot = null;
     }
     if (this._rightTap && this._rightTap.id === pointerId) {
       this._rightTap = null;
+    }
+    if (this.boxDrag && this.boxDrag.id === pointerId) {
+      this.cancelBoxDrag();
+      return;
     }
     if (this.drag && this.drag.id === pointerId) {
       this.cancel();
@@ -450,6 +645,7 @@ export class GizmoBase extends Object3D {
   dispose() {
     if (this._disposed) return;
     this._clearLongPress();
+    if (this.boxDrag) this.cancelBoxDrag();
     if (this.drag) this.cancel();
     this._disposed = true;
     this.enabled = false;
@@ -458,6 +654,8 @@ export class GizmoBase extends Object3D {
     this._lastMoveEv = null;
     this._lastUpEv = null;
     this._tap = null;
+    this._holdState = null;
+    this._autoMultiSnapshot = null;
     this._rightTap = null;
     const d = this.domElement;
     d.removeEventListener('pointerdown', this._onDown, { capture: true });
@@ -639,7 +837,10 @@ export class GizmoBase extends Object3D {
     this._clearLongPress();
     if (this._pointers.size > 1) {
       this._tap = null;
+      this._holdState = null;
+      this._autoMultiSnapshot = null;
       this._rightTap = null;
+      if (this.boxDrag) this.cancelBoxDrag();
       if (this.drag) this.cancel();
       return;
     }
@@ -647,21 +848,32 @@ export class GizmoBase extends Object3D {
       this._rightTap = { x: e.clientX, y: e.clientY, t: performance.now(), id: pid };
       return;
     }
+
+    const [x, y] = this._xy(e, true);
+    const touch = e.pointerType !== 'mouse';
+
     if ((this.boneHelper || this.autoSelect || this.pickRigBones) && (e.pointerType !== 'mouse' || e.button === 0)) {
       this._tap = { x: e.clientX, y: e.clientY, t: performance.now(), id: pid, shift: !!e.shiftKey, longPressed: false };
+      this._holdState = { id: pid, x: e.clientX, y: e.clientY, lx: x, ly: y, shift: !!e.shiftKey, touch };
+      this._autoMultiSnapshot = null;
+
       if (this.autoSelect && this.picker && this.longPressMs > 0) {
         const snapClientX = e.clientX;
         const snapClientY = e.clientY;
-        const touch = e.pointerType !== 'mouse';
         this._longPressTimer = setTimeout(() => {
           this._longPressTimer = 0;
-          if (!this._tap || this._tap.id !== pid || this.drag || this._disposed || !this.enabled) return;
+          if (!this._tap || this._tap.id !== pid || this.drag || this.boxDrag || this._disposed || !this.enabled) return;
           const root = this.selectionRoot || this._sceneRoot();
           if (!root) return;
           const hit = this.picker.pick({ clientX: snapClientX, clientY: snapClientY }, this.camera, root);
           if (!hit) return;
           const targetObj = hit.type === 'bone' ? hit.bone : hit.object;
           if (!targetObj) return;
+          this._autoMultiSnapshot = {
+            id: pid,
+            hadMulti: this.multiSelectMode,
+            prevObjects: this.objects.slice(),
+          };
           this._tap.longPressed = true;
           this._tap = null;
           if (this.controls && typeof this.controls.cancelPointer === 'function') {
@@ -679,6 +891,45 @@ export class GizmoBase extends Object3D {
           this._fire('pick', { hit, object: this.object, objects: this.objects.slice() });
         }, this.longPressMs);
       }
+
+      if (this.autoSelect && this.boxSelectHoldMs > 0) {
+        const holdPtrId = pid;
+        this._boxHoldTimer = setTimeout(() => {
+          this._boxHoldTimer = 0;
+          const hold = this._holdState;
+          if (!hold || hold.id !== holdPtrId || this.drag || this.boxDrag || this._disposed || !this.enabled) return;
+          const root = this.selectionRoot || this._sceneRoot();
+          if (!root) return;
+          this.revertAutoMultiIfFromPress(holdPtrId);
+          this._tap = null;
+          const ctrlBefore = this.controls ? this.controls.enabled : true;
+          if (this.controls && typeof this.controls.cancelPointer === 'function') {
+            this.controls.cancelPointer(holdPtrId);
+          }
+          if (this.controls) this.controls.enabled = false;
+          try { this.domElement.setPointerCapture(holdPtrId); } catch (_) { /* sin captura */ }
+          this.boxDrag = {
+            x0: hold.lx,
+            y0: hold.ly,
+            x1: hold.lx,
+            y1: hold.ly,
+            clientX0: hold.x,
+            clientY0: hold.y,
+            id: holdPtrId,
+            shift: hold.shift || this.shift,
+            additive: Boolean(hold.shift || this.shift || this.multiSelectMode),
+            touch: hold.touch,
+            armed: true,
+            started: false,
+            ctrl: ctrlBefore,
+          };
+          if (hold.touch && typeof navigator !== 'undefined' && navigator.vibrate) {
+            try { navigator.vibrate(18); } catch (_) {}
+          }
+          this._fire('boxselect-armed', { boxDrag: this.boxDrag });
+          this._fire('change');
+        }, this.boxSelectHoldMs);
+      }
     }
     if (
       !this._vis ||
@@ -690,8 +941,6 @@ export class GizmoBase extends Object3D {
       return;
     }
 
-    const [x, y] = this._xy(e, true);
-    const touch = e.pointerType !== 'mouse';
     const picked = this._pickWithFrame(x, y, touch);
     const s = picked ? picked.shape : null;
     const F = picked ? picked.frame : null;
@@ -725,6 +974,8 @@ export class GizmoBase extends Object3D {
         e.preventDefault();
         this._clearLongPress();
         this._tap = null;
+        this._holdState = null;
+        this._autoMultiSnapshot = null;
         this._rightTap = null;
         this.drag = d;
         if (this.controls) this.controls.enabled = false;
@@ -748,6 +999,8 @@ export class GizmoBase extends Object3D {
     e.preventDefault();
     this._clearLongPress();
     this._tap = null;
+    this._holdState = null;
+    this._autoMultiSnapshot = null;
     this._rightTap = null;
     this.drag = d;
     if (this.controls) this.controls.enabled = false;
@@ -759,11 +1012,26 @@ export class GizmoBase extends Object3D {
   }
 
   _move(e) {
-    if (this._tap && e.pointerId === this._tap.id) {
-      const tapTol = e.pointerType !== 'mouse' ? 14 : 6;
-      if (Math.hypot(e.clientX - this._tap.x, e.clientY - this._tap.y) > tapTol) {
+    if (this._holdState && e.pointerId === this._holdState.id) {
+      const tapTol = e.pointerType !== 'mouse' ? 10 : 5;
+      if (Math.hypot(e.clientX - this._holdState.x, e.clientY - this._holdState.y) > tapTol) {
         this._clearLongPress();
+        this._holdState = null;
       }
+    }
+    const bd = this.boxDrag;
+    if (bd && e.pointerId === bd.id) {
+      const [x, y] = this._xy(e);
+      bd.x1 = x;
+      bd.y1 = y;
+      if (!bd.started && Math.hypot(x - bd.x0, y - bd.y0) >= 4) {
+        bd.started = true;
+        this._clearLongPress();
+        this._holdState = null;
+        this._tap = null;
+      }
+      this._fire('change');
+      return;
     }
     const d = this.drag;
     if (!d) {
@@ -807,13 +1075,38 @@ export class GizmoBase extends Object3D {
     const tracked =
       this._pointers.has(pid) ||
       (this.drag && this.drag.id === pid) ||
+      (this.boxDrag && this.boxDrag.id === pid) ||
+      (this._holdState && this._holdState.id === pid) ||
       (this._tap && this._tap.id === pid) ||
       (this._rightTap && this._rightTap.id === pid);
     if (!tracked) return;
     this._pointers.delete(pid);
     this._pointerTypes.delete(pid);
     this._clearLongPress();
+    if (this._holdState && this._holdState.id === pid) this._holdState = null;
+    if (this._autoMultiSnapshot && this._autoMultiSnapshot.id === pid) this._autoMultiSnapshot = null;
     const isCancel = e.type === 'pointercancel';
+    const bd = this.boxDrag;
+    if (bd && pid === bd.id) {
+      this.boxDrag = null;
+      if (this.controls) this.controls.enabled = bd.ctrl;
+      try {
+        if (this.domElement.hasPointerCapture && this.domElement.hasPointerCapture(pid)) {
+          this.domElement.releasePointerCapture(pid);
+        }
+      } catch (_) { /* nada */ }
+      if (!isCancel && bd.started) {
+        this._tap = null;
+        const selected = this._selectObjectsInBox(bd.x0, bd.y0, bd.x1, bd.y1, bd.additive);
+        this._fire('boxselect-end', { objects: selected.slice() });
+        this._fire('change');
+        return;
+      }
+      this._tap = null;
+      this._fire('boxselect-cancel');
+      this._fire('change');
+      return;
+    }
     const onCanvas = !e.target || e.target === this.domElement;
     const rt = this._rightTap;
     if (rt && pid === rt.id) {

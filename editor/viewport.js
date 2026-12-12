@@ -219,7 +219,7 @@ export function refreshCamera() {
     controls._pinch = 0;
     controls._didInteract = false;
     if (!cameraView.activeSceneCam) {
-      controls.enabled = true;
+      controls.enabled = !(edit.active && edit.editor?.cutTool === 'knife');
       if (viewport.camera) {
         controls.camera = viewport.camera;
       }
@@ -262,7 +262,7 @@ export function resetCamera() {
     viewport.controls._ptrs?.clear?.();
     viewport.controls._pinch = 0;
     viewport.controls._didInteract = false;
-    viewport.controls.enabled = true;
+    viewport.controls.enabled = !(edit.active && edit.editor?.cutTool === 'knife');
     if (viewport.camera) {
       viewport.controls.camera = viewport.camera;
     }
@@ -437,10 +437,17 @@ export function buildGizmo(style) {
     renderObjectList();
   });
 
+  gizmo.addEventListener('boxselect-armed', () => {
+    setStatus('Recuadro activo: arrastra para seleccionar varios objetos.');
+  });
+
   gizmo.addEventListener('pick', (e) => {
     const hit = e.hit;
     if (!hit) return;
-    if (hit.type === 'bone' && hit.bone) {
+    if (hit.type === 'box') {
+      const count = Array.isArray(hit.objects) ? hit.objects.length : 0;
+      setStatus(count ? `${count} objeto(s) seleccionado(s).` : 'Sin objetos en el recuadro.');
+    } else if (hit.type === 'bone' && hit.bone) {
       const cands = hit.candidates || [hit.bone];
       const name = hit.bone.name || `Hueso #${hit.bone.id}`;
       if (cands.length > 1) {

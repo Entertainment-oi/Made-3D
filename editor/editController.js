@@ -139,6 +139,10 @@ export function syncEditUI() {
     btn.disabled = !hasMesh;
     btn.classList.toggle('is-active', cutActive && btn.dataset.editCutMode === edit.editor.cutTool);
   });
+  if (dom.editSnapDivision) {
+    dom.editSnapDivision.disabled = !hasMesh;
+    dom.editSnapDivision.checked = edit.editor.snapDivision !== false;
+  }
 
   if (dom.btnEditSubdivide) dom.btnEditSubdivide.disabled = !hasMesh;
   if (dom.btnEditDelete) dom.btnEditDelete.disabled = !active || !hasSelection;
@@ -273,7 +277,7 @@ export function setEditMode(enabled) {
   edit.editor.setEnabled(next && !viewport.isLayoutEditor);
 
   if (viewport.controls) {
-    viewport.controls.enabled = !(cameraView.activeSceneCam && cameraView.camViewLocked);
+    viewport.controls.enabled = !(cameraView.activeSceneCam && cameraView.camViewLocked) && !(next && edit.editor.cutTool === 'knife');
   }
   if (viewport.gizmo) {
     const rigHidingGizmo = rig.active && (rig.rigger.boneTool || rig.rigger.weightPaint);
@@ -319,8 +323,8 @@ export function toggleEditCutTool(mode = null) {
   if (edit.editor.cutTool) {
     setStatus(
       edit.editor.cutTool === 'loop'
-        ? 'Corte 360° activo: arrastra sobre el objeto para dividir alrededor.'
-        : 'Corte por línea activo: traza sobre las caras del modelo.'
+        ? 'Corte 360° activo: arrastra sobre el objeto para dividir (cámara libre).'
+        : 'Corte por línea activo: cámara bloqueada, traza sobre las caras del modelo.'
     );
   }
 }
@@ -332,8 +336,8 @@ export function setEditCutMode(mode) {
   syncEditUI();
   setStatus(
     mode === 'loop'
-      ? 'Modo Bucle 360° activo: arrastra horizontal o verticalmente sobre la malla.'
-      : 'Modo Línea libre activo: traza sobre las caras que quieras cortar.'
+      ? 'Modo Bucle 360° activo: arrastra sobre la malla para dividir (cámara libre).'
+      : 'Modo Línea libre activo: cámara bloqueada, traza sobre las caras.'
   );
 }
 

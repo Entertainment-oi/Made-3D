@@ -100,6 +100,109 @@ export function pickElementImpl(editor, camera, x, y, touch) {
   return best;
 }
 
+function clipSegFraction2D(ax, ay, bx, by, minX, minY, maxX, maxY) {
+  const dx = bx - ax;
+  const dy = by - ay;
+  if (dx * dx + dy * dy < 1e-4) {
+    const mx = (ax + bx) * 0.5;
+    const my = (ay + by) * 0.5;
+    return mx >= minX && mx <= maxX && my >= minY && my <= maxY ? 1 : 0;
+  }
+  let t0 = 0;
+  let t1 = 1;
+  const clip = (p, q) => {
+    if (Math.abs(p) < 1e-9) return q >= 0;
+    const r = q / p;
+    if (p < 0) {
+      if (r > t1) return false;
+      if (r > t0) t0 = r;
+    } else {
+      if (r < t0) return false;
+      if (r < t1) t1 = r;
+    }
+    return true;
+  };
+  if (
+    !clip(-dx, ax - minX) ||
+    !clip(dx, maxX - ax) ||
+    !clip(-dy, ay - minY) ||
+    !clip(dy, maxY - ay)
+  ) {
+    return 0;
+  }
+  return Math.max(0, t1 - t0);
+}
+
+function polygonArea2D(poly) {
+  if (!poly || poly.length < 3) return 0;
+  let sum = 0;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    sum += poly[j].x * poly[i].y - poly[i].x * poly[j].y;
+  }
+  return Math.abs(sum) * 0.5;
+}
+
+function clipPolyToRect2D(poly, minX, minY, maxX, maxY) {
+  const clipEdge = (pts, inside, intersect) => {
+    if (!pts.length) return [];
+    const out = [];
+    let s = pts[pts.length - 1];
+    let sIn = inside(s);
+    for (let i = 0; i < pts.length; i++) {
+      const e = pts[i];
+      const eIn = inside(e);
+      if (eIn) {
+        if (!sIn) out.push(intersect(s, e));
+        out.push(e);
+      } else if (sIn) {
+        out.push(intersect(s, e));
+      }
+      s = e;
+      sIn = eIn;
+    }
+    return out;
+  };
+
+  let res = poly;
+  res = clipEdge(
+    res,
+    (p) => p.x >= minX,
+    (a, b) => {
+      const dx = b.x - a.x;
+      const t = Math.abs(dx) < 1e-9 ? 0 : (minX - a.x) / dx;
+      return { x: minX, y: a.y + (b.y - a.y) * t };
+    }
+  );
+  res = clipEdge(
+    res,
+    (p) => p.x <= maxX,
+    (a, b) => {
+      const dx = b.x - a.x;
+      const t = Math.abs(dx) < 1e-9 ? 0 : (maxX - a.x) / dx;
+      return { x: maxX, y: a.y + (b.y - a.y) * t };
+    }
+  );
+  res = clipEdge(
+    res,
+    (p) => p.y >= minY,
+    (a, b) => {
+      const dy = b.y - a.y;
+      const t = Math.abs(dy) < 1e-9 ? 0 : (minY - a.y) / dy;
+      return { x: a.x + (b.x - a.x) * t, y: minY };
+    }
+  );
+  res = clipEdge(
+    res,
+    (p) => p.y <= maxY,
+    (a, b) => {
+      const dy = b.y - a.y;
+      const t = Math.abs(dy) < 1e-9 ? 0 : (maxY - a.y) / dy;
+      return { x: a.x + (b.x - a.x) * t, y: maxY };
+    }
+  );
+  return res;
+}
+
 export function selectElementsInBoxImpl(editor, camera, x0, y0, x1, y1, additive = false) {
   const mesh = editor.mesh;
   const base = editor.baseMesh;
@@ -114,25 +217,7 @@ export function selectElementsInBoxImpl(editor, camera, x0, y0, x1, y1, additive
   if (!additive) set.clear();
 
   const inBox = (p) => p && p.w > 0.01 && p.x >= minX && p.x <= maxX && p.y >= minY && p.y <= maxY;
-  const segHitsBox = (ax, ay, bx, by) => {
-    if (ax >= minX && ax <= maxX && ay >= minY && ay <= maxY) return true;
-    if (bx >= minX && bx <= maxX && by >= minY && by <= maxY) return true;
-    const clipEdge = (xA, yA, xB, yB, cx0, cy0, cx1, cy1) => {
-      const ddx = xB - xA, ddy = yB - yA;
-      const edx = cx1 - cx0, edy = cy1 - cy0;
-      const den = ddx * edy - ddy * edx;
-      if (Math.abs(den) < 1e-8) return false;
-      const t = ((cx0 - xA) * edy - (cy0 - yA) * edx) / den;
-      const u = ((cx0 - xA) * ddy - (cy0 - yA) * ddx) / den;
-      return t >= 0 && t <= 1 && u >= 0 && u <= 1;
-    };
-    return (
-      clipEdge(ax, ay, bx, by, minX, minY, maxX, minY) ||
-      clipEdge(ax, ay, bx, by, maxX, minY, maxX, maxY) ||
-      clipEdge(ax, ay, bx, by, maxX, maxY, minX, maxY) ||
-      clipEdge(ax, ay, bx, by, minX, maxY, minX, minY)
-    );
-  };
+  const COVERAGE_THRESHOLD = 0.5 - 1e-6;
 
   let added = 0;
   if (editor.selectionMode === 'vertex') {
@@ -148,7 +233,7 @@ export function selectElementsInBoxImpl(editor, camera, x0, y0, x1, y1, additive
       const pa = pts[edges[ei].a];
       const pb = pts[edges[ei].b];
       if (!pa || !pb || pa.w <= 0.01 || pb.w <= 0.01) continue;
-      if (segHitsBox(pa.x, pa.y, pb.x, pb.y)) {
+      if (clipSegFraction2D(pa.x, pa.y, pb.x, pb.y, minX, minY, maxX, maxY) >= COVERAGE_THRESHOLD) {
         if (!set.has(ei)) added++;
         set.add(ei);
       }
@@ -156,24 +241,49 @@ export function selectElementsInBoxImpl(editor, camera, x0, y0, x1, y1, additive
   } else {
     for (let fi = 0; fi < base.faces.length; fi++) {
       const f = base.faces[fi];
-      let cx = 0, cy = 0, ok = true, anyVertIn = false;
+      if (!f || f.length < 3) continue;
+      const poly = new Array(f.length);
+      let cx = 0;
+      let cy = 0;
+      let ok = true;
       for (let i = 0; i < f.length; i++) {
         const p = pts[f[i]];
         if (!p || p.w <= 0.01) { ok = false; break; }
-        cx += p.x; cy += p.y;
-        if (p.x >= minX && p.x <= maxX && p.y >= minY && p.y <= maxY) anyVertIn = true;
+        poly[i] = { x: p.x, y: p.y };
+        cx += p.x;
+        cy += p.y;
       }
-      if (!ok || !f.length) continue;
-      cx /= f.length; cy /= f.length;
-      const centerIn = cx >= minX && cx <= maxX && cy >= minY && cy <= maxY;
-      let edgeCross = false;
-      if (!centerIn && !anyVertIn) {
-        for (let i = 0; i < f.length; i++) {
-          const pa = pts[f[i]], pb = pts[f[(i + 1) % f.length]];
-          if (segHitsBox(pa.x, pa.y, pb.x, pb.y)) { edgeCross = true; break; }
+      if (!ok) continue;
+
+      const faceArea = polygonArea2D(poly);
+      let selected = false;
+      if (faceArea > 1.0) {
+        const clipped = clipPolyToRect2D(poly, minX, minY, maxX, maxY);
+        const overlapArea = polygonArea2D(clipped);
+        selected = overlapArea / faceArea >= COVERAGE_THRESHOLD;
+      } else {
+        // Cara casi de canto respecto a la cámara: evaluar fracción de aristas dentro del recuadro
+        let totalLen = 0;
+        let insideLen = 0;
+        for (let i = 0; i < poly.length; i++) {
+          const a = poly[i];
+          const b = poly[(i + 1) % poly.length];
+          const len = Math.hypot(b.x - a.x, b.y - a.y);
+          if (len > 1e-4) {
+            totalLen += len;
+            insideLen += len * clipSegFraction2D(a.x, a.y, b.x, b.y, minX, minY, maxX, maxY);
+          }
+        }
+        if (totalLen > 1.0) {
+          selected = insideLen / totalLen >= COVERAGE_THRESHOLD;
+        } else {
+          cx /= f.length;
+          cy /= f.length;
+          selected = cx >= minX && cx <= maxX && cy >= minY && cy <= maxY;
         }
       }
-      if (centerIn || anyVertIn || edgeCross) {
+
+      if (selected) {
         if (!set.has(fi)) added++;
         set.add(fi);
       }

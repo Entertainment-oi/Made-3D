@@ -416,6 +416,7 @@ export function computeLoopCutPlanImpl(mesh, {
   anchorFace,
   anchorLocal,
   isVerticalCut,
+  snapDivision = true,
   planeNormalLocal,
   planePointLocal,
 }) {
@@ -466,7 +467,22 @@ export function computeLoopCutPlanImpl(mesh, {
         const relY = anchorLocal.y - fc.y;
         const relZ = anchorLocal.z - fc.z;
         const u = 0.5 + (relX * dirX + relY * dirY + relZ * dirZ) / dSq;
-        startT = Math.max(0.06, Math.min(0.94, u));
+        const clampedU = Math.max(0.04, Math.min(0.96, u));
+        if (snapDivision) {
+          const snaps = [0.25, 0.5, 0.75];
+          let best = snaps[0];
+          let bestDiff = Math.abs(clampedU - best);
+          for (let i = 1; i < snaps.length; i++) {
+            const diff = Math.abs(clampedU - snaps[i]);
+            if (diff < bestDiff) {
+              bestDiff = diff;
+              best = snaps[i];
+            }
+          }
+          startT = best;
+        } else {
+          startT = clampedU;
+        }
       }
     }
 

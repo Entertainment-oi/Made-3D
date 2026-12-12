@@ -416,6 +416,9 @@ export class GizmoRenderer2D {
       if (rigHelper && rigHelper.target) {
         rigHelper.setTarget(null);
       }
+      if (gizmo.boxDrag && (gizmo.boxDrag.armed || gizmo.boxDrag.started)) {
+        this._drawBoxSelect(c, gizmo);
+      }
       return;
     }
 
@@ -450,6 +453,9 @@ export class GizmoRenderer2D {
           sceneRoot,
           hoverBone: gizmo._hoverBone,
         });
+      }
+      if (gizmo.boxDrag && (gizmo.boxDrag.armed || gizmo.boxDrag.started)) {
+        this._drawBoxSelect(c, gizmo);
       }
       return;
     }
@@ -491,7 +497,12 @@ export class GizmoRenderer2D {
       });
     }
 
-    if (!F.vis || (!gizmo.editPivot && gizmo._mode === 'select')) return;
+    if (!F.vis || (!gizmo.editPivot && gizmo._mode === 'select')) {
+      if (gizmo.boxDrag && (gizmo.boxDrag.armed || gizmo.boxDrag.started)) {
+        this._drawBoxSelect(c, gizmo);
+      }
+      return;
+    }
     const d = gizmo.drag;
     const act = d ? d.key : gizmo.hover;
     const p0 = this.project(gizmo.camera, F.P, gizmo.W, gizmo.H);
@@ -510,6 +521,50 @@ export class GizmoRenderer2D {
     c.shadowBlur = 0;
     c.globalAlpha = 1;
     if (d && d.moved) this.drawDrag(c, gizmo, d, p0);
+    if (gizmo.boxDrag && (gizmo.boxDrag.armed || gizmo.boxDrag.started)) {
+      this._drawBoxSelect(c, gizmo);
+    }
+  }
+
+  _drawBoxSelect(c, gizmo) {
+    const bd = gizmo.boxDrag;
+    if (!bd) return;
+    const isYellow = gizmo.multiSelectMode || bd.additive || bd.shift;
+    const strokeCol = isYellow ? '#facc15' : '#38bdf8';
+    const fillCol = isYellow ? 'rgba(250, 204, 21, 0.18)' : 'rgba(56, 189, 248, 0.16)';
+    c.save();
+    if (!bd.started) {
+      if (!bd.armed) { c.restore(); return; }
+      const cx = bd.x0;
+      const cy = bd.y0;
+      const r = 14;
+      const arm = 6;
+      c.strokeStyle = strokeCol;
+      c.fillStyle = fillCol;
+      c.lineWidth = 1.8;
+      c.fillRect(cx - r, cy - r, r * 2, r * 2);
+      c.beginPath();
+      c.moveTo(cx - r, cy - r + arm); c.lineTo(cx - r, cy - r); c.lineTo(cx - r + arm, cy - r);
+      c.moveTo(cx + r - arm, cy - r); c.lineTo(cx + r, cy - r); c.lineTo(cx + r, cy - r + arm);
+      c.moveTo(cx + r, cy + r - arm); c.lineTo(cx + r, cy + r); c.lineTo(cx + r - arm, cy + r);
+      c.moveTo(cx - r + arm, cy + r); c.lineTo(cx - r, cy + r); c.lineTo(cx - r, cy + r - arm);
+      c.stroke();
+      c.restore();
+      return;
+    }
+    const x = Math.min(bd.x0, bd.x1);
+    const y = Math.min(bd.y0, bd.y1);
+    const w = Math.abs(bd.x1 - bd.x0);
+    const h = Math.abs(bd.y1 - bd.y0);
+    if (w >= 2 || h >= 2) {
+      c.fillStyle = fillCol;
+      c.strokeStyle = strokeCol;
+      c.lineWidth = 1.6;
+      c.setLineDash([5, 4]);
+      c.fillRect(x, y, w, h);
+      c.strokeRect(x, y, w, h);
+    }
+    c.restore();
   }
 
   _drawPivotReticle(c, p0) {

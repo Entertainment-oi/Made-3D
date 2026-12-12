@@ -1,4 +1,5 @@
 import { Vec3 } from '../math/Vec3.js';
+import { Mat4 } from '../math/Mat4.js';
 import { Raycaster } from '../core/Raycaster.js';
 import { clientToLocalPoint } from '../core/viewportCoords.js';
 import { GizmoMade3d } from '../gizmo/GizmoMade3d.js';
@@ -67,7 +68,9 @@ export class MeshEditor {
 
     this.multiSelectMode = false;
     this.boxSelectMode = false;
-    this.longPressMs = 360;
+    this.snapDivision = opts.snapDivision !== undefined ? Boolean(opts.snapDivision) : true;
+    this.longPressMs = opts.longPressMs ?? 360;
+    this.boxSelectHoldMs = opts.boxSelectHoldMs ?? 2000;
 
     this.hoverElement = null; // { type, index }
     this.hoverGizmo = null;
@@ -79,10 +82,14 @@ export class MeshEditor {
 
     this._renderer2d = new GizmoRenderer2D();
     this._ray = new Raycaster();
+    this._cutInvMat = new Mat4();
     this._pointers = new Set();
     this._pointerTypes = new Map();
     this._tap = null;
+    this._holdState = null;
+    this._autoMultiSnapshot = null;
     this._longPressTimer = null;
+    this._boxHoldTimer = null;
     this._captureEl = null;
     this._attached = null;
     this._cleanup = null;
@@ -226,6 +233,7 @@ export class MeshEditor {
     this.cutTool = null;
     this.transformMode = mode;
     this.hoverGizmo = null;
+    this._syncControlsForCutTool();
     this._attached?.onModeChange?.(mode);
     return this;
   }
@@ -234,6 +242,7 @@ export class MeshEditor {
     if (!EDIT_CUT_MODES.includes(mode)) return this;
     this.cutMode = mode;
     if (this.cutTool) this.cutTool = mode;
+    this._syncControlsForCutTool();
     this._attached?.onModeChange?.(this.cutTool || this.transformMode);
     return this;
   }
@@ -254,8 +263,27 @@ export class MeshEditor {
         ? this._attached.pointerDownTarget()
         : this._attached?.pointerDownTarget;
     if (targetEl && !this.cutTool) targetEl.style.cursor = '';
+    this._syncControlsForCutTool();
     this._attached?.onModeChange?.(this.cutTool || this.transformMode);
     return this;
+  }
+
+  setSnapDivision(on) {
+    this.snapDivision = Boolean(on);
+    this._attached?.onModeChange?.(this.cutTool || this.transformMode);
+    return this;
+  }
+
+  _syncControlsForCutTool() {
+    const ctrl = this._attached?.getControls?.();
+    if (!ctrl) return;
+    if (this.enabled && this.cutTool === 'knife') {
+      ctrl.enabled = false;
+      if ('_dTheta' in ctrl) ctrl._dTheta = 0;
+      if ('_dPhi' in ctrl) ctrl._dPhi = 0;
+    } else {
+      ctrl.enabled = this._attached?.getControlsEnabled ? Boolean(this._attached.getControlsEnabled()) : true;
+    }
   }
 
   setSpace(space) {
@@ -710,9 +738,13 @@ export class MeshEditor {
     if (pointerId == null) return;
     this._pointers.delete(pointerId);
     this._pointerTypes.delete(pointerId);
-    if (this._tap && this._tap.id === pointerId) {
+    if ((this._tap && this._tap.id === pointerId) || (this._holdState && this._holdState.id === pointerId)) {
       this._clearLongPress();
       this._tap = null;
+      this._holdState = null;
+    }
+    if (this._autoMultiSnapshot && this._autoMultiSnapshot.id === pointerId) {
+      this._autoMultiSnapshot = null;
     }
     if (this.drag && this.drag.id === pointerId) this.cancelDrag();
     if (this.cutDrag && this.cutDrag.id === pointerId) this.cancelCutDrag();
@@ -725,6 +757,24 @@ export class MeshEditor {
       clearTimeout(this._longPressTimer);
       this._longPressTimer = null;
     }
+    if (this._boxHoldTimer) {
+      clearTimeout(this._boxHoldTimer);
+      this._boxHoldTimer = null;
+    }
+  }
+
+  revertAutoMultiIfFromPress(pointerId = null) {
+    const snap = this._autoMultiSnapshot;
+    if (!snap) return false;
+    if (pointerId != null && snap.id !== pointerId) return false;
+    this._autoMultiSnapshot = null;
+    this.multiSelectMode = snap.hadMulti;
+    if (this.selectionMode === snap.mode) {
+      this.setActiveSelectionSet(new Set(snap.prevSet));
+    }
+    this._attached?.onSelectionChange?.(this.getStats());
+    this._attached?.onModeChange?.(this.cutTool || this.transformMode);
+    return true;
   }
 
   _selectElementsInBox(camera, x0, y0, x1, y1, additive = false) {
@@ -737,6 +787,8 @@ export class MeshEditor {
     if (!next && this.cutDrag) this.cancelCutDrag();
     if (!next && this.boxDrag) this.cancelBoxDrag();
     this._clearLongPress();
+    this._holdState = null;
+    this._autoMultiSnapshot = null;
     this.enabled = next;
     if (!next) {
       this.cutTool = null;
@@ -749,6 +801,7 @@ export class MeshEditor {
       this.hoverElement = null;
       this.hoverGizmo = null;
     }
+    this._syncControlsForCutTool();
     return this;
   }
 
@@ -874,6 +927,8 @@ export class MeshEditor {
       if (this._pointers.size > 1) {
         this._clearLongPress();
         this._tap = null;
+        this._holdState = null;
+        this._autoMultiSnapshot = null;
         if (this.drag) this.cancelDrag();
         if (this.cutDrag) this.cancelCutDrag();
         if (this.boxDrag) this.cancelBoxDrag();
@@ -890,6 +945,16 @@ export class MeshEditor {
       const touch = e.pointerType !== 'mouse';
 
       if (this.cutTool) {
+        if (this.cutTool === 'loop') {
+          this.mesh.updateWorldMatrix(true, false);
+          const ray = screenRay(cam, this._ray, x, y, this._W, this._H);
+          this._cutInvMat.copyInverse(this.mesh.matrixWorld);
+          const hitBase = this.baseMesh ? this.baseMesh.raycastFace(ray, this._cutInvMat) : null;
+          const hitMesh = hitBase ? null : this._ray.intersectObject(this.mesh, false);
+          if (!hitBase && (!hitMesh || !hitMesh.length)) {
+            return;
+          }
+        }
         e.stopImmediatePropagation();
         e.preventDefault();
         const ctrl = resolveControls();
@@ -923,6 +988,8 @@ export class MeshEditor {
           e.preventDefault();
           this.drag = d;
           this._tap = null;
+          this._holdState = null;
+          this._autoMultiSnapshot = null;
           this._clearLongPress();
           const ctrl = resolveControls();
           if (ctrl) ctrl.enabled = false;
@@ -934,7 +1001,7 @@ export class MeshEditor {
         }
       }
 
-      const useBoxDrag = this.boxSelectMode || this.transformMode === 'select';
+      const useBoxDrag = this.boxSelectMode;
       if (useBoxDrag) {
         e.stopImmediatePropagation();
         e.preventDefault();
@@ -948,7 +1015,9 @@ export class MeshEditor {
           clientY0: e.clientY,
           id: e.pointerId,
           shift: !!e.shiftKey,
+          additive: Boolean(e.shiftKey || this.multiSelectMode),
           touch,
+          armed: false,
           started: false,
           ctrl: ctrl?.enabled ?? true,
         };
@@ -958,6 +1027,8 @@ export class MeshEditor {
       }
 
       this._tap = { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId, shift: !!e.shiftKey };
+      this._holdState = { id: e.pointerId, x: e.clientX, y: e.clientY, lx: x, ly: y, shift: !!e.shiftKey, touch };
+      this._autoMultiSnapshot = null;
       this._clearLongPress();
       const pointerId = e.pointerId;
       const startClientX = e.clientX;
@@ -979,6 +1050,12 @@ export class MeshEditor {
         const hit = this._pickElement(activeCam, px, py, touch);
         if (!hit) return;
 
+        this._autoMultiSnapshot = {
+          id: pointerId,
+          hadMulti: this.multiSelectMode,
+          mode: this.selectionMode,
+          prevSet: new Set(this.getActiveSelectionSet()),
+        };
         this.multiSelectMode = true;
         this._tap = null;
         if (this.boxDrag && this.boxDrag.id === pointerId && !this.boxDrag.started) {
@@ -994,6 +1071,44 @@ export class MeshEditor {
         this._attached?.onModeChange?.(this.cutTool || this.transformMode);
         this._attached?.onReadoutChange?.('Selección múltiple activa (amarillo) · Toca más elementos');
       }, this.longPressMs);
+
+      if (!useBoxDrag && this.boxSelectHoldMs > 0) {
+        this._boxHoldTimer = setTimeout(() => {
+          this._boxHoldTimer = null;
+          if (!this.enabled || this.drag || this.cutDrag || this.boxDrag) return;
+          const hold = this._holdState;
+          if (!hold || hold.id !== pointerId) return;
+          this.revertAutoMultiIfFromPress(pointerId);
+          this._tap = null;
+          const ctrl = resolveControls();
+          const ctrlEnabledBefore = resolveControlsEnabled();
+          if (ctrl && typeof ctrl.cancelPointer === 'function') {
+            ctrl.cancelPointer(pointerId);
+          }
+          if (ctrl) ctrl.enabled = false;
+          this._captureEl = targetEl || domElement;
+          try { this._captureEl.setPointerCapture(pointerId); } catch (_) {}
+          this.boxDrag = {
+            x0: hold.lx,
+            y0: hold.ly,
+            x1: hold.lx,
+            y1: hold.ly,
+            clientX0: hold.x,
+            clientY0: hold.y,
+            id: pointerId,
+            shift: hold.shift || this.shift,
+            additive: Boolean(hold.shift || this.shift || this.multiSelectMode),
+            touch: hold.touch,
+            armed: true,
+            started: false,
+            ctrl: ctrlEnabledBefore,
+          };
+          if (hold.touch && typeof navigator !== 'undefined' && navigator.vibrate) {
+            try { navigator.vibrate(18); } catch (_) {}
+          }
+          this._attached?.onReadoutChange?.('Recuadro activo · Arrastra para seleccionar');
+        }, this.boxSelectHoldMs);
+      }
     };
 
     const onPointerMove = (e) => {
@@ -1003,10 +1118,11 @@ export class MeshEditor {
       if (!cam || !this.mesh) return;
       const [x, y] = toXY(e);
 
-      if (this._tap && e.pointerId === this._tap.id) {
+      if (this._holdState && e.pointerId === this._holdState.id) {
         const moveTol = e.pointerType !== 'mouse' ? 10 : 5;
-        if (Math.hypot(e.clientX - this._tap.x, e.clientY - this._tap.y) > moveTol) {
+        if (Math.hypot(e.clientX - this._holdState.x, e.clientY - this._holdState.y) > moveTol) {
           this._clearLongPress();
+          this._holdState = null;
         }
       }
 
@@ -1042,9 +1158,11 @@ export class MeshEditor {
         this.boxDrag.x1 = x;
         this.boxDrag.y1 = y;
         const dist = Math.hypot(x - this.boxDrag.x0, y - this.boxDrag.y0);
-        if (!this.boxDrag.started && dist >= 6) {
+        const startTol = this.boxDrag.armed ? 4 : 6;
+        if (!this.boxDrag.started && dist >= startTol) {
           this.boxDrag.started = true;
           this._clearLongPress();
+          this._holdState = null;
           this._tap = null;
         }
         if (this.boxDrag.started) {
@@ -1103,11 +1221,14 @@ export class MeshEditor {
         (this.drag && this.drag.id === pid) ||
         (this.cutDrag && this.cutDrag.id === pid) ||
         (this.boxDrag && this.boxDrag.id === pid) ||
+        (this._holdState && this._holdState.id === pid) ||
         (this._tap && this._tap.id === pid);
       if (!tracked) return;
       this._pointers.delete(pid);
       this._pointerTypes.delete(pid);
       this._clearLongPress();
+      if (this._holdState && this._holdState.id === pid) this._holdState = null;
+      if (this._autoMultiSnapshot && this._autoMultiSnapshot.id === pid) this._autoMultiSnapshot = null;
       if (!this.enabled) return;
       const isCancel = e.type === 'pointercancel';
       if (isCancel) {
@@ -1130,8 +1251,12 @@ export class MeshEditor {
           this._tap = null;
           const cam = resolveCamera();
           if (cam && this.mesh && this.baseMesh) {
-            this._selectElementsInBox(cam, bd.x0, bd.y0, bd.x1, bd.y1, this.multiSelectMode || bd.shift);
+            this._selectElementsInBox(cam, bd.x0, bd.y0, bd.x1, bd.y1, bd.additive ?? (this.multiSelectMode || bd.shift));
           }
+          return;
+        }
+        if (bd.armed) {
+          this._tap = null;
           return;
         }
       }
@@ -1315,6 +1440,8 @@ export class MeshEditor {
       this._pointers.clear();
       this._pointerTypes.clear();
       this._tap = null;
+      this._holdState = null;
+      this._autoMultiSnapshot = null;
       if (this.boxDrag) this.cancelBoxDrag();
       if (this.cutDrag) this.cancelCutDrag();
       if (this.drag) this.cancelDrag();
@@ -1323,27 +1450,32 @@ export class MeshEditor {
       if (typeof document !== 'undefined' && document.hidden) onBlur();
     };
 
+    const moveUpHost = typeof window !== 'undefined' ? window : domElement;
     domElement.addEventListener('pointerdown', onPointerDown, { capture: true });
-    window.addEventListener('pointermove', onPointerMove);
-    window.addEventListener('pointerup', onPointerUp);
-    window.addEventListener('pointercancel', onPointerUp);
+    moveUpHost.addEventListener('pointermove', onPointerMove);
+    moveUpHost.addEventListener('pointerup', onPointerUp);
+    moveUpHost.addEventListener('pointercancel', onPointerUp);
     domElement.addEventListener('pointerleave', onPointerLeave);
-    window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('keyup', onKeyUp);
-    window.addEventListener('blur', onBlur);
+    if (typeof window !== 'undefined') {
+      window.addEventListener('keydown', onKeyDown);
+      window.addEventListener('keyup', onKeyUp);
+      window.addEventListener('blur', onBlur);
+    }
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', onVisibilityChange);
     }
 
     this._cleanup = () => {
       domElement.removeEventListener('pointerdown', onPointerDown, { capture: true });
-      window.removeEventListener('pointermove', onPointerMove);
-      window.removeEventListener('pointerup', onPointerUp);
-      window.removeEventListener('pointercancel', onPointerUp);
+      moveUpHost.removeEventListener('pointermove', onPointerMove);
+      moveUpHost.removeEventListener('pointerup', onPointerUp);
+      moveUpHost.removeEventListener('pointercancel', onPointerUp);
       domElement.removeEventListener('pointerleave', onPointerLeave);
-      window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('keyup', onKeyUp);
-      window.removeEventListener('blur', onBlur);
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('keydown', onKeyDown);
+        window.removeEventListener('keyup', onKeyUp);
+        window.removeEventListener('blur', onBlur);
+      }
       if (typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', onVisibilityChange);
       }
@@ -1361,6 +1493,8 @@ export class MeshEditor {
     this._pointers.clear();
     this._pointerTypes.clear();
     this._tap = null;
+    this._holdState = null;
+    this._autoMultiSnapshot = null;
     if (this._cleanup) {
       this._cleanup();
       this._cleanup = null;

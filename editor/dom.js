@@ -365,6 +365,7 @@ const DOM_IDS = {
   editCreaseRange: 'edit-crease-range',
   editCreaseVal: 'edit-crease-val',
   btnEditCutToggle: 'btn-edit-cut-toggle',
+  editSnapDivision: 'edit-snap-division',
   btnEditSubdivide: 'btn-edit-subdivide',
   editSubdivideCuts: 'edit-subdivide-cuts',
   btnEditDelete: 'btn-edit-delete',

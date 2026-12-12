@@ -13,7 +13,7 @@ import { closeAllPopovers } from './popovers.js';
 import { isIkSetupActive } from '../rig/ikSetup.js';
 import { history } from '../history.js';
 
-const LONG_PRESS_MS = 450;
+const LONG_PRESS_MS = 3500;
 
 export function syncViewportContextMenu() {
   const neutralOn = Boolean(lighting.neutralMode);
@@ -128,10 +128,6 @@ export function bindViewportContextMenu() {
       clientX: e.clientX,
       clientY: e.clientY,
       isTouch: e.pointerType !== 'mouse',
-      hadGizmoTap: Boolean(viewport.gizmo?._tap),
-      hadGizmoMulti: Boolean(viewport.gizmo?.multiSelectMode),
-      hadEditTap: Boolean(edit.active && edit.editor?._tap),
-      hadEditMulti: Boolean(edit.active && edit.editor?.multiSelectMode),
     };
     press = snapshot;
 
@@ -140,6 +136,7 @@ export function bindViewportContextMenu() {
       if (!press || press.id !== snapshot.id || activePointers.size !== 1) return;
       if (
         viewport.gizmo?.drag ||
+        viewport.gizmo?.boxDrag?.started ||
         sculpt.sculptor?.isStroking ||
         paint.painter?.isStroking ||
         edit.editor?.drag ||
@@ -150,30 +147,15 @@ export function bindViewportContextMenu() {
         return;
       }
 
-      if (
-        !edit.active &&
-        !sculpt.active &&
-        !paint.active &&
-        !(rig.active && (rig.rigger.boneTool || rig.rigger.weightPaint)) &&
-        viewport.gizmo?.enabled
-      ) {
-        const gizmoConsumedLongPress =
-          (snapshot.hadGizmoTap && !viewport.gizmo._tap) ||
-          viewport.gizmo.multiSelectMode !== snapshot.hadGizmoMulti;
-        if (gizmoConsumedLongPress) {
-          clearPress();
-          return;
-        }
+      // Si el dedo siguió quieto hasta los 3.5 s, revertir la vista previa de multi-sel (360 ms)
+      // o el recuadro armado (2.0 s) de esta misma pulsación para abrir el menú de luces/HDRI.
+      viewport.gizmo?.revertAutoMultiIfFromPress?.(snapshot.id);
+      edit.editor?.revertAutoMultiIfFromPress?.(snapshot.id);
+      if (viewport.gizmo?.boxDrag && !viewport.gizmo.boxDrag.started) {
+        viewport.gizmo.cancelBoxDrag?.();
       }
-
-      if (edit.active && edit.editor?.enabled) {
-        const editConsumedLongPress =
-          (snapshot.hadEditTap && !edit.editor._tap) ||
-          edit.editor.multiSelectMode !== snapshot.hadEditMulti;
-        if (editConsumedLongPress) {
-          clearPress();
-          return;
-        }
+      if (edit.editor?.boxDrag && !edit.editor.boxDrag.started) {
+        edit.editor.cancelBoxDrag?.();
       }
 
       clearPress();
@@ -181,9 +163,6 @@ export function bindViewportContextMenu() {
       viewport.controls?.cancelPointer?.(snapshot.id);
       viewport.gizmo?.cancelPointer?.(snapshot.id);
       edit.editor?.cancelPointer?.(snapshot.id);
-      if (edit.editor?.boxDrag && !edit.editor.boxDrag.started) {
-        edit.editor.cancelBoxDrag?.();
-      }
 
       if (snapshot.isTouch && typeof navigator !== 'undefined' && navigator.vibrate) {
         try { navigator.vibrate(16); } catch (_) {}
@@ -194,7 +173,11 @@ export function bindViewportContextMenu() {
 
   const onMove = (e) => {
     if (!press || (e.pointerId ?? 1) !== press.id) return;
-    const tol = press.isTouch ? 8 : 5;
+    if (viewport.gizmo?.boxDrag?.started || edit.editor?.boxDrag?.started) {
+      clearPress();
+      return;
+    }
+    const tol = press.isTouch ? 10 : 5;
     if (Math.hypot(e.clientX - press.clientX, e.clientY - press.clientY) > tol) {
       clearPress();
     }

@@ -15,15 +15,37 @@ export function projectBaseVertsImpl(editor, camera, mesh, base, W, H) {
 }
 
 export function drawBoxSelectRectImpl(editor, ctx, bd) {
+  const isYellow = editor.multiSelectMode || bd.additive || bd.shift;
+  const strokeCol = isYellow ? '#facc15' : '#38bdf8';
+  const fillCol = isYellow ? 'rgba(250, 204, 21, 0.18)' : 'rgba(56, 189, 248, 0.16)';
+  if (!bd.started) {
+    if (!bd.armed) return;
+    const cx = bd.x0;
+    const cy = bd.y0;
+    const r = 14;
+    const arm = 6;
+    ctx.save();
+    ctx.strokeStyle = strokeCol;
+    ctx.fillStyle = fillCol;
+    ctx.lineWidth = 1.8;
+    ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+    ctx.beginPath();
+    ctx.moveTo(cx - r, cy - r + arm); ctx.lineTo(cx - r, cy - r); ctx.lineTo(cx - r + arm, cy - r);
+    ctx.moveTo(cx + r - arm, cy - r); ctx.lineTo(cx + r, cy - r); ctx.lineTo(cx + r, cy - r + arm);
+    ctx.moveTo(cx + r, cy + r - arm); ctx.lineTo(cx + r, cy + r); ctx.lineTo(cx + r - arm, cy + r);
+    ctx.moveTo(cx - r + arm, cy + r); ctx.lineTo(cx - r, cy + r); ctx.lineTo(cx - r, cy + r - arm);
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
   const x = Math.min(bd.x0, bd.x1);
   const y = Math.min(bd.y0, bd.y1);
   const w = Math.abs(bd.x1 - bd.x0);
   const h = Math.abs(bd.y1 - bd.y0);
   if (w < 2 && h < 2) return;
-  const isYellow = editor.multiSelectMode || bd.shift;
   ctx.save();
-  ctx.fillStyle = isYellow ? 'rgba(250, 204, 21, 0.18)' : 'rgba(56, 189, 248, 0.16)';
-  ctx.strokeStyle = isYellow ? '#facc15' : '#38bdf8';
+  ctx.fillStyle = fillCol;
+  ctx.strokeStyle = strokeCol;
   ctx.lineWidth = 1.6;
   ctx.setLineDash([5, 4]);
   ctx.fillRect(x, y, w, h);
@@ -286,7 +308,7 @@ export function drawMeshEditorOverlayImpl(editor, canvas, camera, cageMeshes = [
 
   if (editor.enabled && editor.mesh && editor.baseMesh) {
     drawActiveEditMeshImpl(editor, ctx, camera, editor.mesh, editor.baseMesh, cssW, cssH);
-    if (editor.boxDrag && editor.boxDrag.started) {
+    if (editor.boxDrag && (editor.boxDrag.started || editor.boxDrag.armed)) {
       drawBoxSelectRectImpl(editor, ctx, editor.boxDrag);
     }
     if (editor.cutDrag) {

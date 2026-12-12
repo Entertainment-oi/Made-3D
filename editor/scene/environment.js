@@ -39,7 +39,7 @@ export function applyEnvironmentPreset(preset = 'none', opts = {}) {
     }
   } else {
     lighting.lastEnvPreset = preset;
-    const tex = createProceduralEnvironment(preset, 128, 64);
+    const tex = createProceduralEnvironment(preset, 512, 256);
     scene.environment = tex;
     scene.environmentPreset = preset;
     scene.environmentIntensity =

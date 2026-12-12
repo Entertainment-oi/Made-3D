@@ -1017,39 +1017,7 @@ export class Renderer {
     };
   }
 
-  renderToCanvas(scene, camera, width = 1920, height = 1080, opts = {}) {
-    if (!scene || !camera || this.isContextLost()) return null;
-
-    const tilePlan = this._computeTiledCapturePlan(width, height, opts);
-    if (tilePlan) {
-      const session = this._beginTiledCaptureSession(scene, camera, tilePlan, opts);
-      if (!session) return null;
-      try {
-        for (let i = 0; i < tilePlan.tiles.length; i++) {
-          const tile = tilePlan.tiles[i];
-          const cv = this.renderToCanvas(
-            scene,
-            camera,
-            tile.w,
-            tile.h,
-            this._buildTileRenderOpts(tilePlan, tile, session, opts)
-          );
-          if (cv && session.outCtx) {
-            session.outCtx.drawImage(cv, 0, 0, tile.w, tile.h, tile.x, tile.y, tile.w, tile.h);
-          }
-          if (typeof opts.onProgress === 'function') {
-            opts.onProgress(i + 1, tilePlan.tiles.length);
-          }
-        }
-        if (typeof opts.onFrameReady === 'function') {
-          opts.onFrameReady(session.out, tilePlan.fullW, tilePlan.fullH);
-        }
-        return session.out;
-      } finally {
-        this._finishTiledCaptureSession(scene, camera, session, opts);
-      }
-    }
-
+  _prepareSingleCapture(scene, camera, width = 1920, height = 1080, opts = {}) {
     const clamped = this.clampRenderSize(
       width || this._w || 1920,
       height || this._h || 1080,
@@ -1092,8 +1060,42 @@ export class Renderer {
       });
     }
 
-    let usedOffscreen = false;
-    let restoreCapture = null;
+    const ctx = {
+      scene,
+      camera,
+      opts,
+      w,
+      h,
+      out,
+      hidden,
+      usedOffscreen: false,
+      restoreCapture: null,
+      baseProj: null,
+      effectiveSsaa: 1,
+      jitters: [[0, 0]],
+      captureTime: 0,
+      hasNeutralOverride,
+      prevNeutralLighting,
+      hasDetailOverride,
+      prevDetailMaps,
+      hasShadowScaleOverride,
+      prevShadowScale,
+      prevW,
+      prevH,
+      prevStyle,
+      prevStyled,
+      prevPR,
+      prevAdaptive,
+      prevRt,
+      prevLast,
+      prevAspect,
+      prevLeft,
+      prevRight,
+      prevTop,
+      prevBottom,
+      prevProj,
+    };
+
     this._lastRenderToCanvasRenderedViewport = false;
     try {
       this._rt = null;
@@ -1113,7 +1115,7 @@ export class Renderer {
       }
       if (typeof opts.onBeforeCapture === 'function') {
         const res = opts.onBeforeCapture(scene, camera);
-        if (typeof res === 'function') restoreCapture = res;
+        if (typeof res === 'function') ctx.restoreCapture = res;
       }
 
       const wantSsaa = Math.max(1, Math.min(16, Math.round(opts.supersample || 1)));
@@ -1125,13 +1127,13 @@ export class Renderer {
         this.backend.supportsOffscreenCapture &&
         typeof this.backend.beginOffscreenCapture === 'function'
       ) {
-        usedOffscreen = this.backend.beginOffscreenCapture(w, h, {
+        ctx.usedOffscreen = this.backend.beginOffscreenCapture(w, h, {
           pixelReadback: Boolean(opts.pixelReadback),
           supersample: requestedSsaa,
           offscreenMsaa: Boolean(opts.offscreenMsaa),
         });
       }
-      if (!usedOffscreen) {
+      if (!ctx.usedOffscreen) {
         if (this.domElement.width !== w) this.domElement.width = w;
         if (this.domElement.height !== h) this.domElement.height = h;
         const gl = this.backend && this.backend.gl;
@@ -1145,7 +1147,7 @@ export class Renderer {
           typeof this.backend.beginOffscreenCapture === 'function' &&
           (requestedSsaa > 1 || opts.offscreenMsaa || dbMismatch)
         ) {
-          usedOffscreen = this.backend.beginOffscreenCapture(w, h, {
+          ctx.usedOffscreen = this.backend.beginOffscreenCapture(w, h, {
             supersample: requestedSsaa,
             offscreenMsaa: Boolean(opts.offscreenMsaa),
             forceResolveRead: Boolean(opts.offscreenMsaa || requestedSsaa > 1 || dbMismatch),
@@ -1180,112 +1182,172 @@ export class Renderer {
         }
       }
 
-      const baseProj = camera.projectionMatrix ? new Float32Array(camera.projectionMatrix.elements) : null;
-      const effectiveSsaa = (usedOffscreen && requestedSsaa > 1 && typeof this.backend?.beginSsaaPass === 'function')
+      ctx.baseProj = camera.projectionMatrix ? new Float32Array(camera.projectionMatrix.elements) : null;
+      ctx.effectiveSsaa = (ctx.usedOffscreen && requestedSsaa > 1 && typeof this.backend?.beginSsaaPass === 'function')
         ? requestedSsaa
         : 1;
-      const jitters = getSsaaJitterSamples(effectiveSsaa);
-      const captureTime = typeof opts.time === 'number' && Number.isFinite(opts.time)
+      ctx.jitters = getSsaaJitterSamples(ctx.effectiveSsaa);
+      ctx.captureTime = typeof opts.time === 'number' && Number.isFinite(opts.time)
         ? opts.time
         : (performance.now() - this._t0) / 1000;
+      return ctx;
+    } catch (err) {
+      this._cleanupSingleCapture(ctx);
+      throw err;
+    }
+  }
 
-      for (let p = 0; p < effectiveSsaa; p++) {
-        if (effectiveSsaa > 1) {
-          this.backend.beginSsaaPass(p, effectiveSsaa);
-        }
-        if (baseProj && camera.projectionMatrix) {
-          camera.projectionMatrix.elements.set(baseProj);
-          const [jx, jy] = jitters[p];
-          if (effectiveSsaa > 1 && (jx !== 0 || jy !== 0)) {
-            const pe = camera.projectionMatrix.elements;
-            const ox = (2 * jx) / w;
-            const oy = (2 * jy) / h;
-            pe[0] += ox * pe[3];
-            pe[4] += ox * pe[7];
-            pe[8] += ox * pe[11];
-            pe[12] += ox * pe[15];
-            pe[1] += oy * pe[3];
-            pe[5] += oy * pe[7];
-            pe[9] += oy * pe[11];
-            pe[13] += oy * pe[15];
+  _runSingleCapturePass(ctx, p) {
+    const { scene, camera, opts, w, h, baseProj, effectiveSsaa, jitters, captureTime, hasDetailOverride } = ctx;
+    if (effectiveSsaa > 1) {
+      this.backend.beginSsaaPass(p, effectiveSsaa);
+    }
+    if (baseProj && camera.projectionMatrix) {
+      camera.projectionMatrix.elements.set(baseProj);
+      const [jx, jy] = jitters[p];
+      if (effectiveSsaa > 1 && (jx !== 0 || jy !== 0)) {
+        const pe = camera.projectionMatrix.elements;
+        const ox = (2 * jx) / w;
+        const oy = (2 * jy) / h;
+        pe[0] += ox * pe[3];
+        pe[4] += ox * pe[7];
+        pe[8] += ox * pe[11];
+        pe[12] += ox * pe[15];
+        pe[1] += oy * pe[3];
+        pe[5] += oy * pe[7];
+        pe[9] += oy * pe[11];
+        pe[13] += oy * pe[15];
+      }
+    }
+    this.render(scene, camera, {
+      skipAdapt: true,
+      time: captureTime,
+      ...(hasDetailOverride ? { detailMapsEnabled: opts.detailMapsEnabled } : {}),
+      reuseShadowMap: p > 0,
+    });
+  }
+
+  _completeSingleCapture(ctx) {
+    const { opts, usedOffscreen, out, w, h } = ctx;
+    if (usedOffscreen && opts.pixelReadback) {
+      return out;
+    }
+    if (typeof opts.onFrameReady === 'function') {
+      const capSrc = usedOffscreen && typeof this.backend.getCaptureCanvas === 'function'
+        ? this.backend.getCaptureCanvas()
+        : this.domElement;
+      opts.onFrameReady(capSrc, w, h);
+    } else {
+      this.backend.copyCanvasTo2D(out, w, h, { opaque: opts.opaque });
+    }
+    return out;
+  }
+
+  _cleanupSingleCapture(ctx) {
+    if (!ctx) return;
+    const { scene, camera, opts, hidden } = ctx;
+    if (typeof opts.onAfterCapture === 'function') {
+      try { opts.onAfterCapture(scene, camera); } catch (_) { /* ignore */ }
+    }
+    if (typeof ctx.restoreCapture === 'function') {
+      try { ctx.restoreCapture(); } catch (_) { /* ignore */ }
+    }
+    if (ctx.hasNeutralOverride) {
+      this.neutralLighting = ctx.prevNeutralLighting;
+    }
+    if (ctx.hasDetailOverride) {
+      this.detailMapsEnabled = ctx.prevDetailMaps;
+    }
+    if (ctx.hasShadowScaleOverride) {
+      this.shadowScale = ctx.prevShadowScale;
+    }
+    if (ctx.usedOffscreen && typeof this.backend.endOffscreenCapture === 'function') {
+      this.backend.endOffscreenCapture();
+    }
+    for (let i = 0; i < hidden.length; i++) {
+      const [o, vis, isGizmo, prevOutline] = hidden[i];
+      if (isGizmo) {
+        o._vis = vis;
+        if (prevOutline !== undefined) o.outline = prevOutline;
+      } else {
+        o.visible = vis;
+      }
+    }
+    if (camera.fov !== undefined) {
+      camera.aspect = ctx.prevAspect;
+      if (camera.updateProjection) camera.updateProjection();
+    } else if (camera.left !== undefined) {
+      camera.left = ctx.prevLeft;
+      camera.right = ctx.prevRight;
+      camera.top = ctx.prevTop;
+      camera.bottom = ctx.prevBottom;
+      if (camera.updateProjection) camera.updateProjection();
+    }
+    if (ctx.prevProj && camera.projectionMatrix) {
+      camera.projectionMatrix.elements.set(ctx.prevProj);
+    }
+    this._rt = ctx.prevRt;
+    this.adaptive = ctx.prevAdaptive;
+    this.pixelRatio = ctx.prevPR;
+    this._style = ctx.prevStyle;
+    this._styled = ctx.prevStyled;
+    this._w = ctx.prevW;
+    this._h = ctx.prevH;
+    this._last = ctx.prevLast;
+    if (!ctx.usedOffscreen && !this._lockedCaptureSize) {
+      this._resize();
+    }
+    if (opts.viewportCamera && !opts.deferViewportRender) {
+      this.render(scene, opts.viewportCamera, { skipAdapt: true, reuseShadowMap: true, time: opts.time });
+      this._lastRenderToCanvasRenderedViewport = true;
+    }
+  }
+
+  renderToCanvas(scene, camera, width = 1920, height = 1080, opts = {}) {
+    if (!scene || !camera || this.isContextLost()) return null;
+
+    const tilePlan = this._computeTiledCapturePlan(width, height, opts);
+    if (tilePlan) {
+      const session = this._beginTiledCaptureSession(scene, camera, tilePlan, opts);
+      if (!session) return null;
+      try {
+        for (let i = 0; i < tilePlan.tiles.length; i++) {
+          const tile = tilePlan.tiles[i];
+          const cv = this.renderToCanvas(
+            scene,
+            camera,
+            tile.w,
+            tile.h,
+            this._buildTileRenderOpts(tilePlan, tile, session, opts)
+          );
+          if (cv && session.outCtx) {
+            session.outCtx.drawImage(cv, 0, 0, tile.w, tile.h, tile.x, tile.y, tile.w, tile.h);
+          }
+          if (typeof opts.onProgress === 'function') {
+            opts.onProgress(i + 1, tilePlan.tiles.length);
           }
         }
-        this.render(scene, camera, {
-          skipAdapt: true,
-          time: captureTime,
-          ...(hasDetailOverride ? { detailMapsEnabled: opts.detailMapsEnabled } : {}),
-          reuseShadowMap: p > 0,
-        });
+        if (typeof opts.onFrameReady === 'function') {
+          opts.onFrameReady(session.out, tilePlan.fullW, tilePlan.fullH);
+        }
+        return session.out;
+      } finally {
+        this._finishTiledCaptureSession(scene, camera, session, opts);
       }
+    }
 
-      if (usedOffscreen && opts.pixelReadback) {
-        return out;
-      }
-      if (typeof opts.onFrameReady === 'function') {
-        const capSrc = usedOffscreen && typeof this.backend.getCaptureCanvas === 'function'
-          ? this.backend.getCaptureCanvas()
-          : this.domElement;
-        opts.onFrameReady(capSrc, w, h);
-      } else {
-        this.backend.copyCanvasTo2D(out, w, h, { opaque: opts.opaque });
-      }
-      return out;
-    } finally {
-      if (typeof opts.onAfterCapture === 'function') {
-        try { opts.onAfterCapture(scene, camera); } catch (_) { /* ignore */ }
-      }
-      if (typeof restoreCapture === 'function') {
-        try { restoreCapture(); } catch (_) { /* ignore */ }
-      }
-      if (hasNeutralOverride) {
-        this.neutralLighting = prevNeutralLighting;
-      }
-      if (hasDetailOverride) {
-        this.detailMapsEnabled = prevDetailMaps;
-      }
-      if (hasShadowScaleOverride) {
-        this.shadowScale = prevShadowScale;
-      }
-      if (usedOffscreen && typeof this.backend.endOffscreenCapture === 'function') {
-        this.backend.endOffscreenCapture();
-      }
-      for (let i = 0; i < hidden.length; i++) {
-        const [o, vis, isGizmo, prevOutline] = hidden[i];
-        if (isGizmo) {
-          o._vis = vis;
-          if (prevOutline !== undefined) o.outline = prevOutline;
-        } else {
-          o.visible = vis;
+    const ctx = this._prepareSingleCapture(scene, camera, width, height, opts);
+    if (!ctx) return null;
+    try {
+      for (let p = 0; p < ctx.effectiveSsaa; p++) {
+        this._runSingleCapturePass(ctx, p);
+        if (!opts._isTile && typeof opts.onProgress === 'function') {
+          opts.onProgress(p + 1, ctx.effectiveSsaa);
         }
       }
-      if (camera.fov !== undefined) {
-        camera.aspect = prevAspect;
-        if (camera.updateProjection) camera.updateProjection();
-      } else if (camera.left !== undefined) {
-        camera.left = prevLeft;
-        camera.right = prevRight;
-        camera.top = prevTop;
-        camera.bottom = prevBottom;
-        if (camera.updateProjection) camera.updateProjection();
-      }
-      if (prevProj && camera.projectionMatrix) {
-        camera.projectionMatrix.elements.set(prevProj);
-      }
-      this._rt = prevRt;
-      this.adaptive = prevAdaptive;
-      this.pixelRatio = prevPR;
-      this._style = prevStyle;
-      this._styled = prevStyled;
-      this._w = prevW;
-      this._h = prevH;
-      this._last = prevLast;
-      if (!usedOffscreen && !this._lockedCaptureSize) {
-        this._resize();
-      }
-      if (opts.viewportCamera && !opts.deferViewportRender) {
-        this.render(scene, opts.viewportCamera, { skipAdapt: true, reuseShadowMap: true, time: opts.time });
-        this._lastRenderToCanvasRenderedViewport = true;
-      }
+      return this._completeSingleCapture(ctx);
+    } finally {
+      this._cleanupSingleCapture(ctx);
     }
   }
 
@@ -1293,27 +1355,77 @@ export class Renderer {
     if (!scene || !camera || this.isContextLost()) return null;
     const tilePlan = this._computeTiledCapturePlan(width, height, opts);
     if (!tilePlan) {
-      return this.renderToCanvas(scene, camera, width, height, opts);
+      const ctx = this._prepareSingleCapture(scene, camera, width, height, opts);
+      if (!ctx) return null;
+      try {
+        if (!opts._isTile && typeof opts.onStepProgress === 'function') {
+          opts.onStepProgress({ fraction: 0, mode: 'pass', pass: 0, passes: ctx.effectiveSsaa });
+        }
+        for (let p = 0; p < ctx.effectiveSsaa; p++) {
+          this._runSingleCapturePass(ctx, p);
+          if (!opts._isTile && typeof opts.onProgress === 'function') {
+            opts.onProgress(p + 1, ctx.effectiveSsaa);
+          }
+          if (!opts._isTile && typeof opts.onStepProgress === 'function') {
+            opts.onStepProgress({
+              fraction: (p + 1) / ctx.effectiveSsaa,
+              mode: 'pass',
+              pass: p + 1,
+              passes: ctx.effectiveSsaa,
+            });
+          }
+          if (p + 1 < ctx.effectiveSsaa) {
+            await new Promise((r) => setTimeout(r, 0));
+          }
+        }
+        return this._completeSingleCapture(ctx);
+      } finally {
+        this._cleanupSingleCapture(ctx);
+      }
     }
+
     const session = this._beginTiledCaptureSession(scene, camera, tilePlan, opts);
     if (!session) return null;
     try {
-      for (let i = 0; i < tilePlan.tiles.length; i++) {
+      const totalTiles = tilePlan.tiles.length;
+      if (typeof opts.onStepProgress === 'function') {
+        opts.onStepProgress({ fraction: 0, mode: 'tile', tile: 0, tiles: totalTiles, pass: 0, passes: 1 });
+      }
+      for (let i = 0; i < totalTiles; i++) {
         const tile = tilePlan.tiles[i];
-        const cv = this.renderToCanvas(
-          scene,
-          camera,
-          tile.w,
-          tile.h,
-          this._buildTileRenderOpts(tilePlan, tile, session, opts)
-        );
+        const tileOpts = this._buildTileRenderOpts(tilePlan, tile, session, opts);
+        const tileCtx = this._prepareSingleCapture(scene, camera, tile.w, tile.h, tileOpts);
+        let cv = null;
+        if (tileCtx) {
+          try {
+            for (let p = 0; p < tileCtx.effectiveSsaa; p++) {
+              this._runSingleCapturePass(tileCtx, p);
+              if (typeof opts.onStepProgress === 'function') {
+                opts.onStepProgress({
+                  fraction: (i + (p + 1) / tileCtx.effectiveSsaa) / totalTiles,
+                  mode: 'tile',
+                  tile: i + 1,
+                  tiles: totalTiles,
+                  pass: p + 1,
+                  passes: tileCtx.effectiveSsaa,
+                });
+              }
+              if (p + 1 < tileCtx.effectiveSsaa) {
+                await new Promise((r) => setTimeout(r, 0));
+              }
+            }
+            cv = this._completeSingleCapture(tileCtx);
+          } finally {
+            this._cleanupSingleCapture(tileCtx);
+          }
+        }
         if (cv && session.outCtx) {
           session.outCtx.drawImage(cv, 0, 0, tile.w, tile.h, tile.x, tile.y, tile.w, tile.h);
         }
         if (typeof opts.onProgress === 'function') {
-          opts.onProgress(i + 1, tilePlan.tiles.length);
+          opts.onProgress(i + 1, totalTiles);
         }
-        if (i + 1 < tilePlan.tiles.length) {
+        if (i + 1 < totalTiles) {
           await new Promise((r) => setTimeout(r, 0));
         }
       }
@@ -1340,6 +1452,9 @@ export class Renderer {
     };
     const cv = await this.renderToCanvasAsync(scene, camera, width, height, capOpts);
     if (!cv) return null;
+    if (typeof capOpts.onStepProgress === 'function') {
+      capOpts.onStepProgress({ fraction: 1, mode: 'encode' });
+    }
     const mime = capOpts.mimeType || 'image/png';
     const quality = capOpts.quality ?? 0.95;
     return await new Promise((resolve) => {

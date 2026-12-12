@@ -13,6 +13,16 @@ import {
 
 export { DynamicUniformArena, ShadowTextureGPU };
 
+function flipRowsRgba16(src, w, h) {
+  const rowShorts = w * 4;
+  const out = new Uint16Array(src.length);
+  for (let y = 0; y < h; y++) {
+    const srcOff = (h - 1 - y) * rowShorts;
+    out.set(src.subarray(srcOff, srcOff + rowShorts), y * rowShorts);
+  }
+  return out;
+}
+
 export class GPUResources {
   constructor(backend) {
     this.b = backend;
@@ -853,11 +863,18 @@ export class GPUResources {
       const wantMips = !isCompressed && activeMipmaps.length === 1 && tex.minFilter === 'linear-mipmap'
         ? (Math.floor(Math.log2(Math.max(w, h))) + 1)
         : activeMipmaps.length;
+      const isHalfFloat = !isCompressed &&
+        !srgb &&
+        !t._fallbackMip0 &&
+        wantMips === activeMipmaps.length &&
+        activeMipmaps.every((m) => m.halfData instanceof Uint16Array);
+      if (isHalfFloat) fmt = 'rgba16float';
 
       const dirty = tex._dirtyRect;
       if (
         dirty &&
         !isCompressed &&
+        !isHalfFloat &&
         !tex.flipY &&
         activeMipmaps.length === 1 &&
         !t._fallbackMip0 &&
@@ -893,7 +910,7 @@ export class GPUResources {
       }
 
       if (t.gpuTex) t.gpuTex.destroy();
-      const usage = isCompressed
+      const usage = (isCompressed || isHalfFloat)
         ? (GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST)
         : (GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT);
 
@@ -910,6 +927,14 @@ export class GPUResources {
             mip.data,
             { bytesPerRow: bw * blockBytes, rowsPerImage: bh },
             [Math.max(4, bw * 4), Math.max(4, bh * 4), 1]
+          );
+        } else if (isHalfFloat) {
+          const srcData = tex.flipY ? flipRowsRgba16(mip.halfData, mip.width, mip.height) : mip.halfData;
+          this.device.queue.writeTexture(
+            { texture: t.gpuTex, mipLevel: level },
+            srcData,
+            { bytesPerRow: mip.width * 8, rowsPerImage: mip.height },
+            [mip.width, mip.height, 1]
           );
         } else {
           const srcData = tex.flipY ? flipRowsRgba(mip.data, mip.width, mip.height) : mip.data;

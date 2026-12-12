@@ -741,6 +741,7 @@ export class GL2Resources {
       !tex.flipY &&
       tex.mipmaps &&
       tex.mipmaps.length === 1 &&
+      !(tex.mipmaps[0].halfData instanceof Uint16Array) &&
       t.mipLen === 1 &&
       t.w === tex.mipmaps[0].width &&
       t.h === tex.mipmaps[0].height
@@ -807,6 +808,11 @@ export class GL2Resources {
         for (let level = 0; level < tex.mipmaps.length; level++) {
           const mip = tex.mipmaps[level];
           gl.compressedTexImage2D(T, level, fmt, mip.width, mip.height, 0, mip.data);
+        }
+      } else if (!srgb && tex.mipmaps.every((m) => m.halfData instanceof Uint16Array)) {
+        for (let level = 0; level < tex.mipmaps.length; level++) {
+          const mip = tex.mipmaps[level];
+          gl.texImage2D(T, level, gl.RGBA16F, mip.width, mip.height, 0, gl.RGBA, gl.HALF_FLOAT, mip.halfData);
         }
       } else {
         const fmt = srgb ? gl.SRGB8_ALPHA8 : gl.RGBA8;

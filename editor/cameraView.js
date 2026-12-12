@@ -481,18 +481,56 @@ export function exitCameraView({ restoreSnapshot = true } = {}) {
   renderObjectList();
 }
 
+let _imageRenderActive = false;
+
+function updateImageRenderProgressUI({ visible, pct = 0, label = '', sub = '' } = {}) {
+  if (dom.renderProgress) {
+    dom.renderProgress.hidden = !visible;
+  }
+  const clampedPct = Math.max(0, Math.min(100, Math.round(pct)));
+  if (dom.renderProgressPct) {
+    dom.renderProgressPct.textContent = `${clampedPct}%`;
+  }
+  if (dom.renderProgressFill) {
+    dom.renderProgressFill.style.width = `${clampedPct}%`;
+  }
+  if (label && dom.renderProgressLabel) {
+    dom.renderProgressLabel.textContent = label;
+  }
+  if (dom.renderProgressSub) {
+    dom.renderProgressSub.textContent = sub;
+  }
+}
+
 export async function renderCameraSnapshot(cam) {
-  if (!cam || !cam.isCamera || !viewport.renderer) return;
+  if (!cam || !cam.isCamera || !viewport.renderer || _imageRenderActive) return;
+  _imageRenderActive = true;
   const prefs = readStudioPreferences();
   const { w, h } = getCameraResolution(cam);
   const mime = dom.sceneCamFormat ? dom.sceneCamFormat.value : prefs.cameraImageFormat;
   const ext = mime === 'image/jpeg' ? 'jpg' : mime === 'image/webp' ? 'webp' : 'png';
   const includeGrid = Boolean(getCameraMeta(cam).includeGrid);
-  const prevLabel = dom.btnCamRender ? dom.btnCamRender.textContent : '';
+  const prevCamLabel = dom.btnCamRender ? dom.btnCamRender.textContent : '';
+  const prevVfLabel = dom.btnVfRender ? dom.btnVfRender.textContent : '';
+  const wasSchedulerRunning = Boolean(viewport.scheduler && viewport.scheduler.running);
+  if (wasSchedulerRunning) {
+    viewport.scheduler.stop();
+  }
+
   if (dom.btnCamRender) {
     dom.btnCamRender.disabled = true;
     dom.btnCamRender.textContent = `Renderizando ${w}×${h}...`;
   }
+  if (dom.btnVfRender) {
+    dom.btnVfRender.disabled = true;
+    dom.btnVfRender.textContent = 'Renderizando...';
+  }
+  updateImageRenderProgressUI({
+    visible: true,
+    pct: 0,
+    label: 'Renderizando imagen...',
+    sub: `${w}×${h} · Preparando...`,
+  });
   setStatus(`Renderizando captura de "${cam.name || 'Cámara'}" a ${w}×${h}...`);
 
   try {
@@ -509,9 +547,30 @@ export async function renderCameraSnapshot(cam) {
       offscreenMsaa: true,
       onBeforeCapture: captureSceneLightingOverrides,
       viewportCamera: cameraView.activeSceneCam ? cameraView.viewCam : viewport.camera,
-      onProgress: (done, total) => {
-        if (dom.btnCamRender) dom.btnCamRender.textContent = `Renderizando ${done}/${total}...`;
-        setStatus(`Renderizando ${w}×${h} (mosaico ${done}/${total})...`);
+      onStepProgress: (step) => {
+        const pct = Math.max(0, Math.min(100, Math.round((step?.fraction || 0) * 100)));
+        if (step?.mode === 'encode') {
+          updateImageRenderProgressUI({
+            visible: true,
+            pct: 100,
+            label: 'Generando archivo...',
+            sub: `${w}×${h} · ${ext.toUpperCase()}`,
+          });
+          if (dom.btnCamRender) dom.btnCamRender.textContent = 'Guardando 100%...';
+          if (dom.btnVfRender) dom.btnVfRender.textContent = '100%';
+          return;
+        }
+        const subText = step?.mode === 'tile'
+          ? `${w}×${h} · Bloque ${step.tile}/${step.tiles}`
+          : `${w}×${h} · Pasada ${step?.pass || 0}/${step?.passes || 1}`;
+        updateImageRenderProgressUI({
+          visible: true,
+          pct,
+          label: 'Renderizando imagen...',
+          sub: subText,
+        });
+        if (dom.btnCamRender) dom.btnCamRender.textContent = `Renderizando ${pct}%`;
+        if (dom.btnVfRender) dom.btnVfRender.textContent = `${pct}%`;
       },
     });
     if (!blob) throw new Error('No se pudo generar la imagen.');
@@ -529,9 +588,20 @@ export async function renderCameraSnapshot(cam) {
   } catch (err) {
     setStatus(`Error al renderizar: ${err.message}`, true);
   } finally {
+    _imageRenderActive = false;
+    updateImageRenderProgressUI({ visible: false, pct: 0, sub: '' });
+    const recBusy = Boolean(recorder.instance?.recording || recorder.stopping);
     if (dom.btnCamRender) {
-      dom.btnCamRender.disabled = Boolean(recorder.instance?.recording || recorder.stopping);
-      dom.btnCamRender.textContent = prevLabel || 'Renderizar';
+      dom.btnCamRender.disabled = recBusy;
+      dom.btnCamRender.textContent = prevCamLabel || 'Renderizar';
+    }
+    if (dom.btnVfRender) {
+      dom.btnVfRender.disabled = recBusy;
+      dom.btnVfRender.textContent = prevVfLabel || 'Renderizar';
+    }
+    const previewOpen = Boolean(dom.renderPreviewModal && !dom.renderPreviewModal.hidden);
+    if (wasSchedulerRunning && !previewOpen && !(recorder.instance && recorder.mode === 'fixed')) {
+      resumeSchedulerAfterFixed();
     }
   }
 }

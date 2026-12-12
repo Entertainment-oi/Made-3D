@@ -55,6 +55,11 @@ vec3 linToSrgb(vec3 c) {
 void main() {
   vec4 c = texelFetch(uAccum, ivec2(gl_FragCoord.xy), 0);
   vec3 rgb = uIsSrgb > 0.5 ? linToSrgb(c.rgb) : clamp(c.rgb, 0.0, 1.0);
+  if (uIsSrgb > 0.5) {
+    float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    vec3 dither = ((ign - 0.5) / 255.0) * step(vec3(1e-4), rgb);
+    rgb = clamp(rgb + dither, 0.0, 1.0);
+  }
   fragColor = vec4(rgb, clamp(c.a, 0.0, 1.0));
 }
 `;

@@ -710,7 +710,9 @@ void main() {
   float py = uProjection[1][1];
   float safePx = px >= 0.0 ? max(px, 1e-4) : min(px, -1e-4);
   float safePy = py >= 0.0 ? max(py, 1e-4) : min(py, -1e-4);
-  vec3 perspRay = vec3(vNdc.x / safePx, vNdc.y / safePy, -1.0);
+  float cx = uProjection[2][0];
+  float cy = uProjection[2][1];
+  vec3 perspRay = vec3((vNdc.x + cx) / safePx, (vNdc.y + cy) / safePy, -1.0);
   vec3 orthoRay = vec3(vNdc.x * 0.16, vNdc.y * 0.16, -1.0);
   vec3 viewDir = normalize(mix(perspRay, orthoRay, isOrtho));
   vec3 dir = normalize(vec3(
@@ -757,6 +759,9 @@ void main() {
     col = mix(groundCol, skyCol, skyFactor);
   }
 
-  fragColor = vec4(m3dOutput(col), 1.0);
+  vec3 outCol = m3dOutput(col);
+  float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  vec3 dither = ((ign - 0.5) / 255.0) * step(vec3(1e-4), outCol);
+  fragColor = vec4(clamp(outCol + dither, 0.0, 1.0), 1.0);
 }`;
 

@@ -301,7 +301,10 @@ fn linToSrgb(c: vec3<f32>) -> vec3<f32> {
 fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
   let c = textureLoad(uAccum, vec2<i32>(pos.xy), 0);
   let clamped = clamp(c.rgb, vec3<f32>(0.0), vec3<f32>(1.0));
-  let rgb = select(clamped, linToSrgb(clamped), uParams.isSrgb > 0.5);
+  var rgb = select(clamped, linToSrgb(clamped), uParams.isSrgb > 0.5);
+  let ign = fract(52.9829189 * fract(dot(pos.xy, vec2<f32>(0.06711056, 0.00583715))));
+  let dither = ((ign - 0.5) / 255.0) * step(vec3<f32>(1e-4), rgb) * select(0.0, 1.0, uParams.isSrgb > 0.5);
+  rgb = clamp(rgb + dither, vec3<f32>(0.0), vec3<f32>(1.0));
   return vec4<f32>(rgb, clamp(c.a, 0.0, 1.0));
 }
 `;

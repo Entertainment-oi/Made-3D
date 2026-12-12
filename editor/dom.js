@@ -622,6 +622,11 @@ const DOM_IDS = {
   btnVfExit: 'btn-vf-exit',
   recIndicator: 'rec-indicator',
   recIndicatorText: 'rec-indicator-text',
+  renderProgress: 'render-progress',
+  renderProgressLabel: 'render-progress-label',
+  renderProgressPct: 'render-progress-pct',
+  renderProgressFill: 'render-progress-fill',
+  renderProgressSub: 'render-progress-sub',
 
   cameraGroup: 'camera-group',
   btnCamEnter: 'btn-cam-enter',

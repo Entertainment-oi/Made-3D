@@ -6,6 +6,30 @@ const TAU = Math.PI * 2;
 const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
 const s2l = (v) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
 
+const _f32Scratch = new Float32Array(1);
+const _u32Scratch = new Uint32Array(_f32Scratch.buffer);
+
+function floatToHalf(val) {
+  _f32Scratch[0] = Number.isFinite(val) ? val : 0;
+  const x = _u32Scratch[0];
+  const sign = (x >> 16) & 0x8000;
+  const exp = (x >> 23) & 0xff;
+  let mant = x & 0x7fffff;
+  if (exp === 0xff) return sign | 0x7c00 | (mant ? 0x0200 : 0);
+  const newExp = exp - 127 + 15;
+  if (newExp >= 31) return sign | 0x7c00;
+  if (newExp <= 0) {
+    if (newExp < -10) return sign;
+    mant = (mant | 0x800000) >> (1 - newExp);
+    return sign | ((mant + 0x1000) >> 13);
+  }
+  const rounded = mant + 0x1000;
+  if (rounded & 0x800000) {
+    return (newExp + 1 >= 31) ? (sign | 0x7c00) : (sign | ((newExp + 1) << 10));
+  }
+  return sign | (newExp << 10) | (rounded >> 13);
+}
+
 function toUint8Array(input) {
   if (input instanceof Uint8Array) return input;
   if (input instanceof ArrayBuffer) return new Uint8Array(input);
@@ -114,16 +138,22 @@ function buildMipmapsFromFloat(rgbaFloat, width, height) {
 
   while (true) {
     const u8 = new Uint8Array(w * h * 4);
+    const f16 = new Uint16Array(w * h * 4);
     for (let i = 0; i < w * h; i++) {
       const o = i * 4;
-      // Compresión perceptual suave sRGB-gamma-libre sobre gain lineal: encode x^(1/2.2) o lineal directo
-      // Se almacena lineal escalado por invGain para compatibilidad idéntica en WebGL2 y WebGPU
-      u8[o + 0] = Math.round(clamp01(curFloat[o + 0] * invGain) * 255);
-      u8[o + 1] = Math.round(clamp01(curFloat[o + 1] * invGain) * 255);
-      u8[o + 2] = Math.round(clamp01(curFloat[o + 2] * invGain) * 255);
+      const lr = Math.max(0, curFloat[o + 0] * invGain);
+      const lg = Math.max(0, curFloat[o + 1] * invGain);
+      const lb = Math.max(0, curFloat[o + 2] * invGain);
+      u8[o + 0] = Math.round(clamp01(lr) * 255);
+      u8[o + 1] = Math.round(clamp01(lg) * 255);
+      u8[o + 2] = Math.round(clamp01(lb) * 255);
       u8[o + 3] = 255;
+      f16[o + 0] = floatToHalf(lr);
+      f16[o + 1] = floatToHalf(lg);
+      f16[o + 2] = floatToHalf(lb);
+      f16[o + 3] = 0x3c00;
     }
-    mipmaps.push({ data: u8, width: w, height: h });
+    mipmaps.push({ data: u8, halfData: f16, width: w, height: h });
 
     if (w === 1 && h === 1) break;
     const nw = Math.max(1, w >> 1);
@@ -353,7 +383,7 @@ function normVec(v) {
  * Genera un entorno HDRI procedural equirectangular listo para PBR/IBL.
  * Presets disponibles: 'studio', 'sunset', 'overcast', 'night', 'outdoor', 'warehouse'.
  */
-export function createProceduralEnvironment(preset = 'studio', width = 256, height = 128) {
+export function createProceduralEnvironment(preset = 'studio', width = 512, height = 256) {
   const mode = String(preset || 'studio').toLowerCase();
   const rgbaFloat = new Float32Array(width * height * 4);
 

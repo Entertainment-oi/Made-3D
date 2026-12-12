@@ -248,15 +248,99 @@ test('Renderer.captureBlob renderiza 8K por mosaicos con sub-frustum exacto, pro
   }
 });
 
-test('studio.html y diccionario i18n incluyen el preset 8K UHD (7680×4320)', () => {
+test('studio.html y diccionario i18n incluyen el preset 8K UHD (7680×4320) y barra de progreso de imagen', () => {
   const studioHtml = fs.readFileSync(path.join(rootDir, 'studio.html'), 'utf8');
   assert.ok(
     studioHtml.includes('<option value="7680x4320">8K UHD (7680×4320)</option>'),
     'studio.html debe incluir la opción 8K UHD (7680×4320)'
   );
+  assert.ok(
+    studioHtml.includes('id="render-progress"') && studioHtml.includes('id="render-progress-fill"'),
+    'studio.html debe incluir la barra de progreso #render-progress'
+  );
+  const css = fs.readFileSync(path.join(rootDir, 'styles/base.css'), 'utf8');
+  assert.ok(css.includes('.render-progress') && css.includes('.render-progress-fill'));
+  const domSrc = fs.readFileSync(path.join(rootDir, 'editor/dom.js'), 'utf8');
+  assert.ok(domSrc.includes("renderProgress: 'render-progress'"));
   const dictSource = fs.readFileSync(path.join(rootDir, 'editor/ui/i18nDictionary.js'), 'utf8');
   assert.ok(
     dictSource.includes("'8K UHD (7680×4320)'"),
     'i18nDictionary.js debe incluir 8K UHD (7680×4320)'
   );
+  assert.ok(dictSource.includes("'Renderizando imagen...'"));
 });
+
+test('EnvironmentLoader genera halfData float16 sin bandas 8-bit y shaders de cielo aplican crop + dithering', async () => {
+  const { createProceduralEnvironment } = await import('../src/modules/environment.js');
+  const { SKY_WGSL } = await import('../src/shaders/WGSL/builtin.js');
+  const { SKY_FRAG } = await import('../src/shaders/GLSL/builtin.js');
+  const { SSAA_RESOLVE_WGSL } = await import('../src/shaders/WGSL/compute.js');
+
+  for (const preset of ['night', 'sunset', 'studio']) {
+    const tex = createProceduralEnvironment(preset, 64, 32);
+    for (const mip of tex.mipmaps) {
+      assert.ok(mip.data instanceof Uint8Array);
+      assert.ok(mip.halfData instanceof Uint16Array);
+      assert.equal(mip.halfData.length, mip.width * mip.height * 4);
+    }
+    // Night sky has very low linear values (0.002..0.036); float16 keeps hundreds of unique codes instead of <=10 Uint8 codes
+    const nightBlueF16 = new Set();
+    const mip0 = tex.mipmaps[0];
+    for (let i = 0; i < mip0.width * mip0.height; i++) {
+      nightBlueF16.add(mip0.halfData[i * 4 + 2]);
+    }
+    assert.ok(nightBlueF16.size > 40, `${preset} debe tener gradiente suave float16 (valores únicos=${nightBlueF16.size})`);
+  }
+
+  assert.ok(SKY_WGSL.includes('uGlobals.projection[2][0]') && SKY_WGSL.includes('uGlobals.projection[2][1]'));
+  assert.ok(SKY_FRAG.includes('uProjection[2][0]') && SKY_FRAG.includes('uProjection[2][1]'));
+  assert.ok(SKY_WGSL.includes('0.06711056'), 'SKY_WGSL debe incluir dithering IGN');
+  assert.ok(SKY_FRAG.includes('0.06711056'), 'SKY_FRAG debe incluir dithering IGN');
+  assert.ok(SSAA_RESOLVE_WGSL.includes('0.06711056'), 'SSAA_RESOLVE_WGSL debe incluir dithering IGN');
+});
+
+test('Renderer.captureBlob reporta onStepProgress tanto en capturas de un paso (1080p) como en mosaicos (8K)', async () => {
+  const r = new Renderer({
+    _deferBackend: true,
+    canvas: { width: 640, height: 360, clientWidth: 640, clientHeight: 360, style: {} },
+  });
+  const tracker = {};
+  r.backend = createMockBackend(r, 4096, tracker);
+
+  const scene = new Scene();
+  const cam = new PerspectiveCamera(50, 16 / 9, 0.1, 100);
+  const outCanvas = {
+    width: 0,
+    height: 0,
+    toBlob(cb) { cb({ size: 512, type: 'image/png' }); },
+  };
+
+  const singleSteps = [];
+  await r.captureBlob(scene, cam, 1920, 1080, {
+    targetCanvas: outCanvas,
+    onStepProgress(step) {
+      singleSteps.push(step);
+    },
+  });
+  // Initial 0 + 4 SSAA passes + 1 encode
+  assert.equal(singleSteps[0].mode, 'pass');
+  assert.equal(singleSteps[0].fraction, 0);
+  assert.deepEqual(
+    singleSteps.filter((s) => s.mode === 'pass' && s.pass > 0).map((s) => [s.pass, s.passes]),
+    [[1, 4], [2, 4], [3, 4], [4, 4]]
+  );
+  assert.equal(singleSteps[singleSteps.length - 1].mode, 'encode');
+  assert.equal(singleSteps[singleSteps.length - 1].fraction, 1);
+
+  const tiledSteps = [];
+  await r.captureBlob(scene, cam, 7680, 4320, {
+    targetCanvas: outCanvas,
+    onStepProgress(step) {
+      tiledSteps.push(step);
+    },
+  });
+  const tileRenderSteps = tiledSteps.filter((s) => s.mode === 'tile' && s.pass > 0);
+  assert.equal(tileRenderSteps.length, 16); // 4 tiles x 4 SSAA
+  assert.equal(tiledSteps[tiledSteps.length - 1].mode, 'encode');
+});
+

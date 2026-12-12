@@ -589,7 +589,9 @@ fn fs_main(fin: SkyOut) -> @location(0) vec4<f32> {
   let py = uGlobals.projection[1][1];
   let safePx = select(min(px, -1e-4), max(px, 1e-4), px >= 0.0);
   let safePy = select(min(py, -1e-4), max(py, 1e-4), py >= 0.0);
-  let perspRay = vec3<f32>(fin.ndc.x / safePx, fin.ndc.y / safePy, -1.0);
+  let cx = uGlobals.projection[2][0];
+  let cy = uGlobals.projection[2][1];
+  let perspRay = vec3<f32>((fin.ndc.x + cx) / safePx, (fin.ndc.y + cy) / safePy, -1.0);
   let orthoRay = vec3<f32>(fin.ndc.x * 0.16, fin.ndc.y * 0.16, -1.0);
   let viewDir = normalize(mix(perspRay, orthoRay, isOrtho));
   let dir = normalize(vec3<f32>(
@@ -638,7 +640,10 @@ fn fs_main(fin: SkyOut) -> @location(0) vec4<f32> {
     col = mix(groundCol, skyCol, skyFactor);
   }
 
-  return vec4<f32>(m3dOutput(col), 1.0);
+  let outCol = m3dOutput(col);
+  let ign = fract(52.9829189 * fract(dot(fin.clipPos.xy, vec2<f32>(0.06711056, 0.00583715))));
+  let dither = ((ign - 0.5) / 255.0) * step(vec3<f32>(1e-4), outCol);
+  return vec4<f32>(clamp(outCol + dither, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
 }
 `;
 

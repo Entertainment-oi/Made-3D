@@ -78,7 +78,7 @@ export class PerspectiveCamera extends Camera {
     const maxSize = opts.maxSize ?? 7680;
     const rawW = Math.max(minSize, Math.min(maxSize, Math.round((opts.width ?? this.renderWidth) || 1920)));
     const rawH = Math.max(minSize, Math.min(maxSize, Math.round((opts.height ?? this.renderHeight) || 1080)));
-    if (renderer && typeof renderer.clampRenderSize === 'function') {
+    if (opts.allowTiled === false && renderer && typeof renderer.clampRenderSize === 'function') {
       return renderer.clampRenderSize(rawW, rawH, {
         minSize,
         maxSize,

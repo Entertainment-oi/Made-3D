@@ -884,8 +884,172 @@ export class Renderer {
     disposeRenderObject(root);
   }
 
+  _computeTiledCapturePlan(width, height, opts = {}) {
+    const reqW = Math.max(1, Math.round(Number(width) || this._w || 1920));
+    const reqH = Math.max(1, Math.round(Number(height) || this._h || 1080));
+    const maxOpt = opts.maxSize > 0 ? opts.maxSize : 8192;
+    const fullW = Math.min(maxOpt, reqW);
+    const fullH = Math.min(maxOpt, reqH);
+    const caps = this.getCapabilities();
+    const gpuCapW = Math.max(256, Math.min(caps.maxTextureSize || 4096, caps.maxRenderbufferSize || 4096, caps.maxViewportWidth || 4096));
+    const gpuCapH = Math.max(256, Math.min(caps.maxTextureSize || 4096, caps.maxRenderbufferSize || 4096, caps.maxViewportHeight || 4096));
+    const needsTile =
+      !opts._isTile &&
+      !opts.pixelReadback &&
+      !opts.disableTiling &&
+      (fullW > gpuCapW || fullH > gpuCapH || fullW > 4096 || fullH > 4096);
+    if (!needsTile) return null;
+
+    const safeMemCap = this.isMobile ? 2048 : 3840;
+    const tileMaxW = Math.max(256, Math.min(gpuCapW, safeMemCap));
+    const tileMaxH = Math.max(256, Math.min(gpuCapH, safeMemCap));
+    const cols = Math.max(1, Math.ceil(fullW / tileMaxW));
+    const rows = Math.max(1, Math.ceil(fullH / tileMaxH));
+    const tiles = [];
+    for (let r = 0; r < rows; r++) {
+      const y0 = Math.floor((r * fullH) / rows);
+      const y1 = Math.floor(((r + 1) * fullH) / rows);
+      const th = Math.max(1, y1 - y0);
+      for (let c = 0; c < cols; c++) {
+        const x0 = Math.floor((c * fullW) / cols);
+        const x1 = Math.floor(((c + 1) * fullW) / cols);
+        const tw = Math.max(1, x1 - x0);
+        tiles.push({ x: x0, y: y0, w: tw, h: th });
+      }
+    }
+    return { fullW, fullH, cols, rows, tiles };
+  }
+
+  _beginTiledCaptureSession(scene, camera, plan, opts = {}) {
+    const { fullW, fullH } = plan;
+    const out = opts.targetCanvas || (typeof document !== 'undefined' ? document.createElement('canvas') : null);
+    if (!out) return null;
+    if (out.width !== fullW) out.width = fullW;
+    if (out.height !== fullH) out.height = fullH;
+    const opaque = opts.opaque !== false;
+    const outCtx = typeof out.getContext === 'function'
+      ? (out._m3dCtx2d || (out._m3dCtx2d = (out.getContext('2d', opaque ? { alpha: false } : undefined) || out.getContext('2d'))))
+      : null;
+    if (outCtx && !opaque) outCtx.clearRect(0, 0, fullW, fullH);
+
+    const tileCanvas = typeof document !== 'undefined'
+      ? document.createElement('canvas')
+      : { width: 0, height: 0 };
+
+    const hideHelpers = opts.hideHelpers !== false;
+    const includeGrid = opts.includeGrid === true;
+    const hidden = [];
+    if (hideHelpers && scene.traverse) {
+      scene.traverse((o) => {
+        if (!o) return;
+        if (o.isGizmo || o.isTransformGizmo) {
+          hidden.push([o, o._vis, true, o.outline]);
+          o._vis = false;
+          o.outline = false;
+        } else if (o.isSkeletonHelper || o.isCameraHelper || (o.isGridHelper && !includeGrid)) {
+          hidden.push([o, o.visible, false, undefined]);
+          o.visible = false;
+        }
+      });
+    }
+
+    let restoreCapture = null;
+    if (typeof opts.onBeforeCapture === 'function') {
+      const res = opts.onBeforeCapture(scene, camera);
+      if (typeof res === 'function') restoreCapture = res;
+    }
+
+    const captureTime = typeof opts.time === 'number' && Number.isFinite(opts.time)
+      ? opts.time
+      : (performance.now() - this._t0) / 1000;
+
+    return {
+      out,
+      outCtx,
+      tileCanvas,
+      hidden,
+      restoreCapture,
+      captureTime,
+    };
+  }
+
+  _finishTiledCaptureSession(scene, camera, session, opts = {}) {
+    if (typeof opts.onAfterCapture === 'function') {
+      try { opts.onAfterCapture(scene, camera); } catch (_) { /* ignore */ }
+    }
+    if (typeof session.restoreCapture === 'function') {
+      try { session.restoreCapture(); } catch (_) { /* ignore */ }
+    }
+    for (let i = 0; i < session.hidden.length; i++) {
+      const [o, vis, isGizmo, prevOutline] = session.hidden[i];
+      if (isGizmo) {
+        o._vis = vis;
+        if (prevOutline !== undefined) o.outline = prevOutline;
+      } else {
+        o.visible = vis;
+      }
+    }
+    if (opts.viewportCamera && !opts.deferViewportRender) {
+      this.render(scene, opts.viewportCamera, { skipAdapt: true, reuseShadowMap: true, time: session.captureTime });
+      this._lastRenderToCanvasRenderedViewport = true;
+    }
+  }
+
+  _buildTileRenderOpts(plan, tile, session, opts = {}) {
+    return {
+      ...opts,
+      _isTile: true,
+      targetCanvas: session.tileCanvas,
+      time: session.captureTime,
+      hideHelpers: false,
+      onBeforeCapture: null,
+      onAfterCapture: null,
+      onFrameReady: null,
+      deferViewportRender: true,
+      projectionCrop: {
+        fullW: plan.fullW,
+        fullH: plan.fullH,
+        tileX: tile.x,
+        tileY: tile.y,
+        tileW: tile.w,
+        tileH: tile.h,
+      },
+    };
+  }
+
   renderToCanvas(scene, camera, width = 1920, height = 1080, opts = {}) {
     if (!scene || !camera || this.isContextLost()) return null;
+
+    const tilePlan = this._computeTiledCapturePlan(width, height, opts);
+    if (tilePlan) {
+      const session = this._beginTiledCaptureSession(scene, camera, tilePlan, opts);
+      if (!session) return null;
+      try {
+        for (let i = 0; i < tilePlan.tiles.length; i++) {
+          const tile = tilePlan.tiles[i];
+          const cv = this.renderToCanvas(
+            scene,
+            camera,
+            tile.w,
+            tile.h,
+            this._buildTileRenderOpts(tilePlan, tile, session, opts)
+          );
+          if (cv && session.outCtx) {
+            session.outCtx.drawImage(cv, 0, 0, tile.w, tile.h, tile.x, tile.y, tile.w, tile.h);
+          }
+          if (typeof opts.onProgress === 'function') {
+            opts.onProgress(i + 1, tilePlan.tiles.length);
+          }
+        }
+        if (typeof opts.onFrameReady === 'function') {
+          opts.onFrameReady(session.out, tilePlan.fullW, tilePlan.fullH);
+        }
+        return session.out;
+      } finally {
+        this._finishTiledCaptureSession(scene, camera, session, opts);
+      }
+    }
+
     const clamped = this.clampRenderSize(
       width || this._w || 1920,
       height || this._h || 1080,
@@ -989,16 +1153,31 @@ export class Renderer {
         }
       }
 
+      const projCrop = opts.projectionCrop;
+      const targetAspect = projCrop ? (projCrop.fullW / Math.max(1, projCrop.fullH)) : (w / h);
       if (camera.fov !== undefined) {
-        camera.aspect = w / h;
+        camera.aspect = targetAspect;
         if (camera.updateProjection) camera.updateProjection();
       } else if (camera.left !== undefined) {
         const cx = (prevLeft + prevRight) * 0.5;
         const hh = Math.abs(prevTop - prevBottom) * 0.5 || 1;
-        const hw = hh * (w / h);
+        const hw = hh * targetAspect;
         camera.left = cx - hw;
         camera.right = cx + hw;
         if (camera.updateProjection) camera.updateProjection();
+      }
+
+      if (projCrop && camera.projectionMatrix) {
+        const sx = projCrop.fullW / projCrop.tileW;
+        const sy = projCrop.fullH / projCrop.tileH;
+        const tx = (projCrop.fullW - 2 * projCrop.tileX - projCrop.tileW) / projCrop.tileW;
+        const ty = (2 * projCrop.tileY + projCrop.tileH - projCrop.fullH) / projCrop.tileH;
+        const pe = camera.projectionMatrix.elements;
+        for (let col = 0; col < 4; col++) {
+          const c = col * 4;
+          pe[c] = sx * pe[c] + tx * pe[c + 3];
+          pe[c + 1] = sy * pe[c + 1] + ty * pe[c + 3];
+        }
       }
 
       const baseProj = camera.projectionMatrix ? new Float32Array(camera.projectionMatrix.elements) : null;
@@ -1110,22 +1289,60 @@ export class Renderer {
     }
   }
 
-  captureBlob(scene, camera, width = 1920, height = 1080, opts = {}) {
+  async renderToCanvasAsync(scene, camera, width = 1920, height = 1080, opts = {}) {
+    if (!scene || !camera || this.isContextLost()) return null;
+    const tilePlan = this._computeTiledCapturePlan(width, height, opts);
+    if (!tilePlan) {
+      return this.renderToCanvas(scene, camera, width, height, opts);
+    }
+    const session = this._beginTiledCaptureSession(scene, camera, tilePlan, opts);
+    if (!session) return null;
+    try {
+      for (let i = 0; i < tilePlan.tiles.length; i++) {
+        const tile = tilePlan.tiles[i];
+        const cv = this.renderToCanvas(
+          scene,
+          camera,
+          tile.w,
+          tile.h,
+          this._buildTileRenderOpts(tilePlan, tile, session, opts)
+        );
+        if (cv && session.outCtx) {
+          session.outCtx.drawImage(cv, 0, 0, tile.w, tile.h, tile.x, tile.y, tile.w, tile.h);
+        }
+        if (typeof opts.onProgress === 'function') {
+          opts.onProgress(i + 1, tilePlan.tiles.length);
+        }
+        if (i + 1 < tilePlan.tiles.length) {
+          await new Promise((r) => setTimeout(r, 0));
+        }
+      }
+      if (typeof opts.onFrameReady === 'function') {
+        opts.onFrameReady(session.out, tilePlan.fullW, tilePlan.fullH);
+      }
+      return session.out;
+    } finally {
+      this._finishTiledCaptureSession(scene, camera, session, opts);
+    }
+  }
+
+  async captureBlob(scene, camera, width = 1920, height = 1080, opts = {}) {
     const rw = Math.round(Number(width) || 1920);
     const rh = Math.round(Number(height) || 1080);
     const isHiRes = rw >= 2560 || rh >= 1440;
+    const isUltraRes = rw > 4096 || rh > 4096;
     const capOpts = {
       ...opts,
       detailMapsEnabled: opts.detailMapsEnabled !== undefined ? opts.detailMapsEnabled : true,
       shadowScale: opts.shadowScale !== undefined ? opts.shadowScale : Math.max(this.shadowScale || 1, isHiRes ? 2 : 1.5),
-      supersample: opts.supersample !== undefined ? opts.supersample : (isHiRes ? 8 : 4),
+      supersample: opts.supersample !== undefined ? opts.supersample : (isUltraRes ? 4 : isHiRes ? 8 : 4),
       offscreenMsaa: opts.offscreenMsaa !== undefined ? opts.offscreenMsaa : true,
     };
-    const cv = this.renderToCanvas(scene, camera, width, height, capOpts);
-    if (!cv) return Promise.resolve(null);
+    const cv = await this.renderToCanvasAsync(scene, camera, width, height, capOpts);
+    if (!cv) return null;
     const mime = capOpts.mimeType || 'image/png';
     const quality = capOpts.quality ?? 0.95;
-    return new Promise((resolve) => {
+    return await new Promise((resolve) => {
       if (cv.toBlob) cv.toBlob((blob) => resolve(blob), mime, quality);
       else resolve(null);
     });

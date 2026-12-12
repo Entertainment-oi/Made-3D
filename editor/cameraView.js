@@ -245,17 +245,18 @@ export function openRenderPreview(opts = {}) {
   });
 }
 
-export function getCameraResolution(cam) {
+export function getCameraResolution(cam, opts = {}) {
+  const allowTiled = opts.allowTiled !== false;
   const reqW = Math.max(64, Math.min(7680, Math.round(Number(cam?.renderWidth) || 1920)));
   const reqH = Math.max(64, Math.min(7680, Math.round(Number(cam?.renderHeight) || 1080)));
   const safe =
     cam && typeof cam.getSafeRenderSize === 'function'
-      ? cam.getSafeRenderSize(viewport.renderer)
-      : viewport.renderer?.clampRenderSize(reqW, reqH, {
+      ? cam.getSafeRenderSize(viewport.renderer, { allowTiled })
+      : (!allowTiled && viewport.renderer?.clampRenderSize(reqW, reqH, {
           minSize: 64,
           maxSize: 7680,
           preserveAspect: true,
-        }) || { width: reqW, height: reqH, clamped: false, maxWidth: 7680, maxHeight: 7680 };
+        })) || { width: reqW, height: reqH, clamped: false, maxWidth: 7680, maxHeight: 7680 };
   return {
     w: safe.width,
     h: safe.height,
@@ -496,6 +497,7 @@ export async function renderCameraSnapshot(cam) {
 
   try {
     const isHiRes = w >= 2560 || h >= 1440;
+    const isUltraRes = w > 4096 || h > 4096;
     const blob = await viewport.renderer.captureBlob(viewport.scene, cam, w, h, {
       mimeType: mime,
       quality: 0.94,
@@ -503,10 +505,14 @@ export async function renderCameraSnapshot(cam) {
       neutralLighting: false,
       detailMapsEnabled: true,
       shadowScale: Math.max(viewport.renderer.shadowScale || 1, isHiRes ? 2 : 1.5),
-      supersample: isHiRes ? 8 : 4,
+      supersample: isUltraRes ? 4 : isHiRes ? 8 : 4,
       offscreenMsaa: true,
       onBeforeCapture: captureSceneLightingOverrides,
       viewportCamera: cameraView.activeSceneCam ? cameraView.viewCam : viewport.camera,
+      onProgress: (done, total) => {
+        if (dom.btnCamRender) dom.btnCamRender.textContent = `Renderizando ${done}/${total}...`;
+        setStatus(`Renderizando ${w}×${h} (mosaico ${done}/${total})...`);
+      },
     });
     if (!blob) throw new Error('No se pudo generar la imagen.');
     const safeName = (cam.name || 'render_made3d').replace(/[^\w\-]+/g, '_');
@@ -726,7 +732,7 @@ export async function startCameraVideo(cam) {
   if (recorder.starting) return;
 
   const prefs = readStudioPreferences();
-  const { w, h } = getCameraResolution(cam);
+  const { w, h } = getCameraResolution(cam, { allowTiled: false });
   const fps = Math.max(12, Math.min(60, Number(dom.sceneCamFps?.value ?? prefs.cameraVideoFps ?? 30)));
   const duration = Math.max(0, Number(dom.sceneCamDuration?.value ?? prefs.cameraVideoDuration ?? 0));
   const format = dom.sceneCamVideoFormat?.value || prefs.cameraVideoFormat || 'auto';

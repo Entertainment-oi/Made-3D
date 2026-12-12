@@ -392,6 +392,7 @@ export const ES_TO_EN = Object.freeze({
   'HD (1280×720)': 'HD (1280×720)',
   '2K QHD (2560×1440)': '2K QHD (2560×1440)',
   '4K UHD (3840×2160)': '4K UHD (3840×2160)',
+  '8K UHD (7680×4320)': '8K UHD (7680×4320)',
   'Auto (WebGPU/WebGL2)': 'Auto (WebGPU/WebGL2)',
   'Cargar escena demo (Showcase)': 'Load demo scene (Showcase)',
   'Importar modelo / imagen / video / audio': 'Import model / image / video / audio',

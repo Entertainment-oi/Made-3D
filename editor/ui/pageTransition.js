@@ -415,7 +415,7 @@ function removeOriginalHostViews() {
   if (typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') return;
   try {
     const staleNodes = document.querySelectorAll(
-      '.hub-shell, .app-shell, .settings-shell, .hub-modal, .studio-modal, .m3d-corners-modal, .m3d-storage-modal, .pwa-offline-pill, .drop-overlay'
+      '.hub-shell, .app-shell, .settings-shell, .hub-modal, .studio-modal, .m3d-corners-modal, .m3d-storage-modal, .drop-overlay'
     );
     for (const node of staleNodes) {
       node?.remove?.();

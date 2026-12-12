@@ -3,7 +3,6 @@ let _deferredPrompt = null;
 let _isInstalled = false;
 let _isIOS = false;
 let _iosModalEl = null;
-let _offlineEl = null;
 let _styleInjected = false;
 
 function injectPWAStyles() {
@@ -12,42 +11,6 @@ function injectPWAStyles() {
   const style = document.createElement('style');
   style.id = 'made3d-pwa-styles';
   style.textContent = `
-    .pwa-offline-pill {
-      position: fixed;
-      left: calc(14px + var(--safe-left, 0px));
-      bottom: calc(14px + var(--safe-bottom, 0px));
-      max-width: calc(100vw - 28px - var(--safe-left, 0px) - var(--safe-right, 0px));
-      z-index: 120;
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      padding: 7px 12px;
-      border-radius: 999px;
-      border: 1px solid var(--accent-border, rgba(255, 255, 255, 0.22));
-      background: var(--panel-solid, #16181f);
-      color: var(--text, #eef0f4);
-      font-family: var(--font, sans-serif);
-      font-size: 12px;
-      font-weight: 600;
-      box-shadow: var(--shadow, 0 12px 28px rgba(0, 0, 0, 0.55));
-      pointer-events: none;
-    }
-    html.is-mobile-landscape-90 .pwa-offline-pill {
-      left: calc(14px + var(--safe-left, 24px));
-      bottom: calc(14px + var(--safe-bottom, 20px));
-      max-width: calc(100vw - 28px - var(--safe-left, 24px) - var(--safe-right, 24px));
-    }
-    .pwa-offline-dot {
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      background: var(--accent, #f59e0b);
-      animation: pwaPulse 1.6s ease-in-out infinite;
-    }
-    @keyframes pwaPulse {
-      0%, 100% { opacity: 1; transform: scale(1); }
-      50% { opacity: 0.45; transform: scale(0.82); }
-    }
     .pwa-ios-backdrop {
       position: fixed;
       inset: 0;
@@ -384,30 +347,6 @@ function showIOSInstallModal() {
   _iosModalEl.hidden = false;
 }
 
-function syncOfflineBanner() {
-  if (typeof document === 'undefined' || typeof navigator === 'undefined') return;
-  const online = navigator.onLine !== false;
-  if (online) {
-    if (_offlineEl) _offlineEl.hidden = true;
-    return;
-  }
-  injectPWAStyles();
-  if (!_offlineEl) {
-    const pill = document.createElement('div');
-    pill.id = 'pwa-offline-indicator';
-    pill.className = 'pwa-offline-pill';
-    pill.setAttribute('role', 'status');
-    pill.setAttribute('aria-live', 'polite');
-    pill.innerHTML = `
-      <span class="pwa-offline-dot" aria-hidden="true"></span>
-      <span>Modo sin conexión · Caché local activa</span>
-    `;
-    document.body.appendChild(pill);
-    _offlineEl = pill;
-  }
-  _offlineEl.hidden = false;
-}
-
 export async function triggerPWAInstall({ onInstalled } = {}) {
   if (_isInstalled) return false;
   if (_deferredPrompt) {
@@ -508,7 +447,6 @@ export function initPWA({ onInstalled } = {}) {
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
   if (_initialized) {
     syncInstallButtons();
-    syncOfflineBanner();
     return;
   }
   _initialized = true;
@@ -656,10 +594,6 @@ export function initPWA({ onInstalled } = {}) {
     void triggerPWAInstall({ onInstalled });
   });
 
-  window.addEventListener('online', syncOfflineBanner);
-  window.addEventListener('offline', syncOfflineBanner);
-
   syncInstallButtons();
-  syncOfflineBanner();
   bindAndroidImmersiveFullscreen();
 }

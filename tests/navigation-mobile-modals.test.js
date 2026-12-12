@@ -2309,6 +2309,56 @@ test('installed PWA display-mode: fullscreen avoids redundant DOM requestFullscr
   }
 });
 
+test('initPWA no muestra indicador de modo sin conexión al iniciar o pasar a offline', async () => {
+  const env = installBrowserEnv({
+    innerWidth: 390,
+    innerHeight: 844,
+  });
+  const appended = [];
+  env.documentObj.body = {
+    appendChild: (node) => {
+      appended.push(node);
+      return node;
+    },
+  };
+  env.documentObj.head = { appendChild: () => {} };
+  env.documentObj.querySelectorAll = () => [];
+  env.windowObj.location = {
+    origin: 'https://entertainment-oi.github.io',
+    pathname: '/Made-3D/studio.html',
+    search: '',
+    href: 'https://entertainment-oi.github.io/Made-3D/studio.html',
+  };
+  const prevNav = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: {
+      userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) Mobile Safari/537.36',
+      maxTouchPoints: 5,
+      onLine: false,
+    },
+  });
+
+  try {
+    const pwaMod = await import(`../editor/ui/pwa.js?no-offline-pill=${Date.now()}`);
+    pwaMod.initPWA();
+    env.windowObj.dispatch('offline');
+    pwaMod.initPWA();
+
+    const hasOfflineBanner = appended.some(
+      (n) =>
+        n?.id === 'pwa-offline-indicator' ||
+        String(n?.className || '').includes('pwa-offline-pill') ||
+        String(n?.innerHTML || '').includes('Modo sin conexión')
+    );
+    assert.equal(hasOfflineBanner, false, 'No debe mostrarse ningún aviso persistente de modo sin conexión');
+  } finally {
+    if (prevNav) Object.defineProperty(globalThis, 'navigator', prevNav);
+    else delete globalThis.navigator;
+    env.restore();
+  }
+});
+
 
 
 

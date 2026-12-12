@@ -27,6 +27,8 @@ export const settingsRuntime = {
   syncEditorLayout: () => {},
   syncDisplayMode: () => {},
   syncScreenCorners: () => {},
+  syncLanguage: () => {},
+  openAccordionItem: () => {},
   refreshStorageStatus: () => {},
 };
 
@@ -115,4 +117,74 @@ export function createSettingsNavigation() {
   }
 
   return { setActiveSection, setActivePrefTab };
+}
+
+export function createSettingsAccordions(root = typeof document !== 'undefined' ? document : null) {
+  if (!root || typeof root.querySelectorAll !== 'function') {
+    return { setOpenItem: () => {}, closeGroup: () => {} };
+  }
+
+  const items = Array.from(root.querySelectorAll('[data-accordion-group][data-accordion-item]'));
+  const groups = new Map();
+
+  for (const item of items) {
+    const groupName = item.dataset.accordionGroup;
+    const itemName = item.dataset.accordionItem;
+    const trigger = item.querySelector('.settings-accordion-trigger');
+    const body = item.querySelector('.settings-accordion-body');
+    if (!groupName || !itemName || !trigger || !body) continue;
+
+    if (!groups.has(groupName)) groups.set(groupName, []);
+    groups.get(groupName).push({ item, itemName, trigger, body });
+  }
+
+  function applyState(entry, isOpen) {
+    entry.item.classList.toggle('is-open', isOpen);
+    entry.trigger.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+    entry.body.hidden = !isOpen;
+  }
+
+  function closeGroup(groupName) {
+    const list = groups.get(groupName);
+    if (!list) return;
+    for (const entry of list) applyState(entry, false);
+  }
+
+  function setOpenItem(groupName, itemName, { allowToggleClose = false } = {}) {
+    const list = groups.get(groupName);
+    if (!list) return;
+    const target = list.find((entry) => entry.itemName === itemName);
+    if (!target) return;
+
+    const wasOpen = target.item.classList.contains('is-open');
+    const nextOpen = allowToggleClose ? !wasOpen : true;
+
+    for (const entry of list) {
+      applyState(entry, entry === target ? nextOpen : false);
+    }
+
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => {
+        if (nextOpen && groupName === 'tema' && itemName === 'custom') {
+          settingsRuntime.renderThemeWheel();
+        }
+        settingsRuntime.syncScrollbars();
+      });
+    }
+  }
+
+  for (const [groupName, list] of groups.entries()) {
+    for (const entry of list) {
+      applyState(entry, false);
+      entry.trigger.addEventListener('click', () => {
+        setOpenItem(groupName, entry.itemName, { allowToggleClose: true });
+      });
+    }
+  }
+
+  settingsRuntime.openAccordionItem = (groupName, itemName) => {
+    setOpenItem(groupName, itemName, { allowToggleClose: false });
+  };
+
+  return { setOpenItem, closeGroup };
 }

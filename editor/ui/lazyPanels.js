@@ -6,6 +6,7 @@ import {
   readLayoutConfig,
   getEffectiveStudioLayoutMode,
 } from './layoutConfig.js';
+import { readLanguagePreference, translateSubtree } from './languagePreferences.js';
 
 const _mountedPanels = new Set();
 const _pendingPanels = new Map();
@@ -220,8 +221,12 @@ const PANEL_DEFS = {
 };
 
 function runPanelPostMount(panelName, def, roots) {
+  const activeLang = readLanguagePreference();
   for (const root of roots) {
-    if (root) syncAllRanges(root);
+    if (root) {
+      syncAllRanges(root);
+      if (activeLang === 'en') translateSubtree(root, activeLang);
+    }
   }
   if (Array.isArray(def.scrollbars)) {
     for (const sb of def.scrollbars) {

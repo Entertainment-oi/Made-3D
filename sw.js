@@ -98,6 +98,8 @@ const CORE_PRECACHE_ASSETS = [
   './editor/ui/inspector/parentSelector.js',
   './editor/ui/inspector/particles.js',
   './editor/ui/inspector/textObject.js',
+  './editor/ui/i18nDictionary.js',
+  './editor/ui/languagePreferences.js',
   './editor/ui/layoutConfig.js',
   './editor/ui/layoutEditor.js',
   './editor/ui/mobileLandscape.js',

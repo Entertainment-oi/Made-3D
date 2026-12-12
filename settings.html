@@ -353,7 +353,7 @@
           <img class="settings-logo" src="./public/icon.svg" alt="Made3D Studio Beta" />
           <div class="settings-brand-text">
             <span class="settings-title">Made3D Studio <span class="brand-beta-badge">Beta</span></span>
-            <span class="settings-subtitle">Configuración</span>
+            <span class="settings-subtitle" data-i18n="header.subtitle">Configuración</span>
           </div>
         </div>
 
@@ -370,13 +370,13 @@
               <polyline points="7 10 12 15 17 10" />
               <line x1="12" y1="15" x2="12" y2="3" />
             </svg>
-            <span data-pwa-install-label>Instalar app</span>
+            <span data-pwa-install-label data-i18n="header.install">Instalar app</span>
           </button>
           <a id="btn-settings-projects" href="./index.html" class="hub-btn">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M15 18l-6-6 6-6" />
             </svg>
-            <span>Proyectos</span>
+            <span data-i18n="header.projects">Proyectos</span>
           </a>
           <a id="btn-settings-studio" href="./studio.html" class="hub-btn is-primary">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
@@ -384,14 +384,14 @@
               <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
               <line x1="12" y1="22.08" x2="12" y2="12" />
             </svg>
-            <span class="hub-btn-label-hide-sm">Ir al estudio</span>
+            <span class="hub-btn-label-hide-sm" data-i18n="header.studio">Ir al estudio</span>
           </a>
         </div>
       </header>
 
       <div class="settings-workspace">
         <aside class="settings-sidebar" aria-label="Secciones de configuración">
-          <div class="settings-sidebar-label">Secciones</div>
+          <div class="settings-sidebar-label" data-i18n="sidebar.label">Secciones</div>
           <nav class="settings-nav" role="tablist" aria-orientation="vertical">
             <button
               type="button"
@@ -405,7 +405,7 @@
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
                 <path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6" />
               </svg>
-              <span>Preferencias</span>
+              <span data-i18n="nav.preferencias">Preferencias</span>
             </button>
 
             <button
@@ -425,7 +425,7 @@
                 <circle cx="9.2" cy="15.2" r="1.2" fill="currentColor" stroke="none" />
                 <circle cx="14.8" cy="15.2" r="1.2" fill="currentColor" stroke="none" />
               </svg>
-              <span>Tema</span>
+              <span data-i18n="nav.tema">Tema</span>
             </button>
 
             <button
@@ -441,7 +441,7 @@
                 <rect x="3" y="4" width="18" height="16" rx="2.5" />
                 <path d="M9 4v16M9 14h12" />
               </svg>
-              <span>Editor</span>
+              <span data-i18n="nav.editor">Editor</span>
             </button>
 
             <button
@@ -458,7 +458,7 @@
                 <path d="M12 16v-4" />
                 <circle cx="12" cy="8" r="1" fill="currentColor" stroke="none" />
               </svg>
-              <span>Información</span>
+              <span data-i18n="nav.informacion">Información</span>
             </button>
           </nav>
         </aside>
@@ -474,8 +474,8 @@
           >
             <div class="settings-panel-head">
               <div>
-                <h1 class="settings-panel-title">Preferencias</h1>
-                <p class="settings-panel-desc">Ajustes generales de pantalla, orientación y almacenamiento de Made3D.</p>
+                <h1 class="settings-panel-title" data-i18n="pref.title">Preferencias</h1>
+                <p class="settings-panel-desc" data-i18n="pref.desc">Ajustes generales de pantalla, orientación, almacenamiento e idioma de Made3D.</p>
               </div>
             </div>
 
@@ -493,7 +493,7 @@
                   <rect x="6" y="3" width="12" height="18" rx="2.2" />
                   <path d="M12 17.5h.01" />
                 </svg>
-                <span>Pantalla y orientación</span>
+                <span data-i18n="pref.tab.orientacion">Pantalla y orientación</span>
               </button>
 
               <button
@@ -508,7 +508,23 @@
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
                   <path d="M3 6.5A2.5 2.5 0 0 1 5.5 4h4.2l2 2.2h6.8A2.5 2.5 0 0 1 21 8.7v8.8a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z" />
                 </svg>
-                <span>Almacenamiento</span>
+                <span data-i18n="pref.tab.almacenamiento">Almacenamiento</span>
+              </button>
+
+              <button
+                type="button"
+                id="btn-pref-sub-idioma"
+                class="pref-subnav-btn"
+                role="tab"
+                aria-selected="false"
+                aria-controls="pref-pane-idioma"
+                data-pref-tab="idioma"
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+                  <circle cx="12" cy="12" r="9" />
+                  <path d="M3.6 9h16.8M3.6 15h16.8M12 3a14 14 0 0 0 0 18M12 3a14 14 0 0 1 0 18" />
+                </svg>
+                <span data-i18n="pref.tab.idioma">Idioma</span>
               </button>
             </div>
 
@@ -520,119 +536,155 @@
               aria-labelledby="btn-pref-sub-orientacion"
               data-pref-pane="orientacion"
             >
-              <article class="settings-card">
-                <div class="settings-card-head">
+              <article class="settings-card settings-accordion" data-accordion-group="pref-orientacion" data-accordion-item="display">
+                <button
+                  type="button"
+                  class="settings-card-head settings-accordion-trigger"
+                  aria-expanded="false"
+                  aria-controls="acc-pref-display"
+                >
                   <div>
-                    <h2 class="settings-card-title">Modo de pantalla</h2>
-                    <p class="settings-card-subtitle">Elige entre vista normal del navegador o pantalla completa inmersiva.</p>
+                    <h2 class="settings-card-title" data-i18n="pref.display.title">Modo de pantalla</h2>
+                    <p class="settings-card-subtitle" data-i18n="pref.display.sub">Elige entre vista normal del navegador o pantalla completa inmersiva.</p>
                   </div>
-                  <span id="pref-display-state" class="settings-badge">Normal</span>
-                </div>
-
-                <div class="settings-mode-switch" role="group" aria-label="Modo de pantalla">
-                  <button type="button" id="btn-pref-display-normal" class="settings-mode-btn is-active" aria-pressed="true">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
-                      <rect x="3" y="4" width="18" height="16" rx="2" />
-                      <path d="M3 8.5h18" />
+                  <div class="settings-accordion-meta">
+                    <span id="pref-display-state" class="settings-badge">Normal</span>
+                    <svg class="settings-accordion-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                      <polyline points="6 9 12 15 18 9" />
                     </svg>
-                    <div class="settings-mode-copy">
-                      <strong>Normal</strong>
-                      <small>Vista estándar sin el aviso de Google Chrome</small>
-                    </div>
-                  </button>
+                  </div>
+                </button>
 
-                  <button type="button" id="btn-pref-display-fullscreen" class="settings-mode-btn" aria-pressed="false">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
-                      <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3" />
-                    </svg>
-                    <div class="settings-mode-copy">
-                      <strong>Pantalla completa</strong>
-                      <small>Oculta la barra del navegador y ocupa toda la pantalla</small>
-                    </div>
-                  </button>
+                <div id="acc-pref-display" class="settings-accordion-body" hidden>
+                  <div class="settings-mode-switch" role="group" aria-label="Modo de pantalla">
+                    <button type="button" id="btn-pref-display-normal" class="settings-mode-btn is-active" aria-pressed="true">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+                        <rect x="3" y="4" width="18" height="16" rx="2" />
+                        <path d="M3 8.5h18" />
+                      </svg>
+                      <div class="settings-mode-copy">
+                        <strong data-i18n="pref.display.normal.title">Normal</strong>
+                        <small data-i18n="pref.display.normal.desc">Vista estándar sin el aviso de Google Chrome</small>
+                      </div>
+                    </button>
+
+                    <button type="button" id="btn-pref-display-fullscreen" class="settings-mode-btn" aria-pressed="false">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+                        <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3" />
+                      </svg>
+                      <div class="settings-mode-copy">
+                        <strong data-i18n="pref.display.full.title">Pantalla completa</strong>
+                        <small data-i18n="pref.display.full.desc">Oculta la barra del navegador y ocupa toda la pantalla</small>
+                      </div>
+                    </button>
+                  </div>
+
+                  <p id="pref-display-hint" class="settings-hint" data-i18n="pref.display.hint">
+                    En modo normal no aparece el aviso de pantalla completa de Google Chrome. Si prefieres ocultar la barra del navegador, activa Pantalla completa.
+                  </p>
                 </div>
-
-                <p id="pref-display-hint" class="settings-hint">
-                  En modo normal no aparece el aviso de pantalla completa de Google Chrome. Si prefieres ocultar la barra del navegador, activa Pantalla completa.
-                </p>
               </article>
 
-              <article class="settings-card">
-                <div class="settings-card-head">
+              <article class="settings-card settings-accordion" data-accordion-group="pref-orientacion" data-accordion-item="orient">
+                <button
+                  type="button"
+                  class="settings-card-head settings-accordion-trigger"
+                  aria-expanded="false"
+                  aria-controls="acc-pref-orient"
+                >
                   <div>
-                    <h2 class="settings-card-title">Orientación de la aplicación</h2>
-                    <p class="settings-card-subtitle">Cambia entre vista vertical u horizontal (90°) en teléfonos móviles.</p>
+                    <h2 class="settings-card-title" data-i18n="pref.orient.title">Orientación de la aplicación</h2>
+                    <p class="settings-card-subtitle" data-i18n="pref.orient.sub">Cambia entre vista vertical u horizontal (90°) en teléfonos móviles.</p>
                   </div>
-                  <span id="pref-orient-state" class="settings-badge">Vertical</span>
-                </div>
-
-                <div class="settings-mode-switch" role="group" aria-label="Orientación de la aplicación">
-                  <button type="button" id="btn-pref-orient-vertical" class="settings-mode-btn is-active" aria-pressed="true">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
-                      <rect x="7" y="3" width="10" height="18" rx="2" />
-                      <path d="M12 17.5h.01" />
+                  <div class="settings-accordion-meta">
+                    <span id="pref-orient-state" class="settings-badge">Vertical</span>
+                    <svg class="settings-accordion-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                      <polyline points="6 9 12 15 18 9" />
                     </svg>
-                    <div class="settings-mode-copy">
-                      <strong>Vertical</strong>
-                      <small>Vista estándar de arriba hacia abajo</small>
-                    </div>
-                  </button>
+                  </div>
+                </button>
 
-                  <button type="button" id="btn-pref-orient-horizontal" class="settings-mode-btn" aria-pressed="false">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
-                      <rect x="3" y="7" width="18" height="10" rx="2" />
-                      <path d="M17.5 12v.01" />
-                    </svg>
-                    <div class="settings-mode-copy">
-                      <strong>Horizontal (90°)</strong>
-                      <small>Gira la interfaz 90 grados en móvil</small>
-                    </div>
-                  </button>
+                <div id="acc-pref-orient" class="settings-accordion-body" hidden>
+                  <div class="settings-mode-switch" role="group" aria-label="Orientación de la aplicación">
+                    <button type="button" id="btn-pref-orient-vertical" class="settings-mode-btn is-active" aria-pressed="true">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+                        <rect x="7" y="3" width="10" height="18" rx="2" />
+                        <path d="M12 17.5h.01" />
+                      </svg>
+                      <div class="settings-mode-copy">
+                        <strong data-i18n="pref.orient.vertical.title">Vertical</strong>
+                        <small data-i18n="pref.orient.vertical.desc">Vista estándar de arriba hacia abajo</small>
+                      </div>
+                    </button>
+
+                    <button type="button" id="btn-pref-orient-horizontal" class="settings-mode-btn" aria-pressed="false">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+                        <rect x="3" y="7" width="18" height="10" rx="2" />
+                        <path d="M17.5 12v.01" />
+                      </svg>
+                      <div class="settings-mode-copy">
+                        <strong data-i18n="pref.orient.horizontal.title">Horizontal (90°)</strong>
+                        <small data-i18n="pref.orient.horizontal.desc">Gira la interfaz 90 grados en móvil</small>
+                      </div>
+                    </button>
+                  </div>
+
+                  <p id="pref-orient-hint" class="settings-hint" data-i18n="pref.orient.hint">
+                    En laptops y escritorio la vista permanece siempre en vertical. El cambio entre horizontal y vertical solo se habilita en teléfonos móviles.
+                  </p>
                 </div>
-
-                <p id="pref-orient-hint" class="settings-hint">
-                  En laptops y escritorio la vista permanece siempre en vertical. El cambio entre horizontal y vertical solo se habilita en teléfonos móviles.
-                </p>
               </article>
 
-              <article class="settings-card">
-                <div class="settings-card-head">
+              <article class="settings-card settings-accordion" data-accordion-group="pref-orientacion" data-accordion-item="corners">
+                <button
+                  type="button"
+                  class="settings-card-head settings-accordion-trigger"
+                  aria-expanded="false"
+                  aria-controls="acc-pref-corners"
+                >
                   <div>
-                    <h2 class="settings-card-title">Esquinas de la pantalla</h2>
-                    <p class="settings-card-subtitle">
+                    <h2 class="settings-card-title" data-i18n="pref.corners.title">Esquinas de la pantalla</h2>
+                    <p class="settings-card-subtitle" data-i18n="pref.corners.sub">
                       Activa márgenes de seguridad en los bordes si tu teléfono tiene esquinas redondeadas.
                     </p>
                   </div>
-                  <span id="pref-corners-state" class="settings-badge">Sin definir</span>
-                </div>
-
-                <div class="settings-mode-switch" role="group" aria-label="Tipo de esquinas de la pantalla">
-                  <button type="button" id="btn-pref-corners-rounded" class="settings-mode-btn" aria-pressed="false">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
-                      <rect x="4" y="3" width="16" height="18" rx="5" />
-                      <path d="M9 7.5h6M9 16.5h6" stroke-linecap="round" />
+                  <div class="settings-accordion-meta">
+                    <span id="pref-corners-state" class="settings-badge">Sin definir</span>
+                    <svg class="settings-accordion-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                      <polyline points="6 9 12 15 18 9" />
                     </svg>
-                    <div class="settings-mode-copy">
-                      <strong>Redondeadas</strong>
-                      <small>Margen extra para alcanzar botones en esquinas</small>
-                    </div>
-                  </button>
+                  </div>
+                </button>
 
-                  <button type="button" id="btn-pref-corners-square" class="settings-mode-btn" aria-pressed="false">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
-                      <rect x="4" y="3" width="16" height="18" rx="0.5" />
-                      <path d="M9 7.5h6M9 16.5h6" stroke-linecap="round" />
-                    </svg>
-                    <div class="settings-mode-copy">
-                      <strong>Cuadradas</strong>
-                      <small>Sin margen extra en las esquinas</small>
-                    </div>
-                  </button>
+                <div id="acc-pref-corners" class="settings-accordion-body" hidden>
+                  <div class="settings-mode-switch" role="group" aria-label="Tipo de esquinas de la pantalla">
+                    <button type="button" id="btn-pref-corners-rounded" class="settings-mode-btn" aria-pressed="false">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+                        <rect x="4" y="3" width="16" height="18" rx="5" />
+                        <path d="M9 7.5h6M9 16.5h6" stroke-linecap="round" />
+                      </svg>
+                      <div class="settings-mode-copy">
+                        <strong data-i18n="pref.corners.rounded.title">Redondeadas</strong>
+                        <small data-i18n="pref.corners.rounded.desc">Margen extra para alcanzar botones en esquinas</small>
+                      </div>
+                    </button>
+
+                    <button type="button" id="btn-pref-corners-square" class="settings-mode-btn" aria-pressed="false">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+                        <rect x="4" y="3" width="16" height="18" rx="0.5" />
+                        <path d="M9 7.5h6M9 16.5h6" stroke-linecap="round" />
+                      </svg>
+                      <div class="settings-mode-copy">
+                        <strong data-i18n="pref.corners.square.title">Cuadradas</strong>
+                        <small data-i18n="pref.corners.square.desc">Sin margen extra en las esquinas</small>
+                      </div>
+                    </button>
+                  </div>
+
+                  <p id="pref-corners-hint" class="settings-hint" data-i18n="pref.corners.hint">
+                    Esta opción se recuerda automáticamente en el Gestor, el Estudio y Configuración.
+                  </p>
                 </div>
-
-                <p id="pref-corners-hint" class="settings-hint">
-                  Esta opción se recuerda automáticamente en el Gestor, el Estudio y Configuración.
-                </p>
               </article>
             </div>
 
@@ -645,144 +697,210 @@
               data-pref-pane="almacenamiento"
               hidden
             >
+              <article class="settings-card settings-accordion" data-accordion-group="pref-almacenamiento" data-accordion-item="location">
+                <button
+                  type="button"
+                  class="settings-card-head settings-accordion-trigger"
+                  aria-expanded="false"
+                  aria-controls="acc-pref-storage-loc"
+                >
+                  <div>
+                    <h2 class="settings-card-title" data-i18n="pref.storage.title">Ubicación de almacenamiento</h2>
+                    <p class="settings-card-subtitle" data-i18n="pref.storage.sub">Elige dónde guardar proyectos, controles, exportaciones y Mis cosas.</p>
+                  </div>
+                  <div class="settings-accordion-meta">
+                    <span id="pref-storage-badge" class="settings-badge">Navegador</span>
+                    <svg class="settings-accordion-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                      <polyline points="6 9 12 15 18 9" />
+                    </svg>
+                  </div>
+                </button>
+
+                <div id="acc-pref-storage-loc" class="settings-accordion-body" hidden>
+                  <div class="settings-mode-switch" role="group" aria-label="Modo de almacenamiento">
+                    <button type="button" id="btn-storage-mode-browser" class="settings-mode-btn is-active" aria-pressed="true">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+                        <circle cx="12" cy="12" r="9" />
+                        <path d="M3.6 9h16.8M3.6 15h16.8M12 3a14 14 0 0 0 0 18M12 3a14 14 0 0 1 0 18" />
+                      </svg>
+                      <div class="settings-mode-copy">
+                        <strong data-i18n="pref.storage.browser.title">En el navegador</strong>
+                        <small data-i18n="pref.storage.browser.desc">Guarda proyectos, controles, Mis cosas y exportaciones dentro del navegador</small>
+                      </div>
+                    </button>
+
+                    <button type="button" id="btn-storage-mode-folder" class="settings-mode-btn" aria-pressed="false">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+                        <path d="M3 6.5A2.5 2.5 0 0 1 5.5 4h4.2l2 2.2h6.8A2.5 2.5 0 0 1 21 8.7v8.8a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z" />
+                      </svg>
+                      <div class="settings-mode-copy">
+                        <strong data-i18n="pref.storage.folder.title">Carpeta del dispositivo (Recomendado)</strong>
+                        <small data-i18n="pref.storage.folder.desc">Organiza todo en carpetas reales elegidas por ti</small>
+                      </div>
+                    </button>
+                  </div>
+
+                  <p id="pref-storage-hint" class="settings-hint" data-i18n="pref.storage.hint">
+                    Se recomienda elegir una carpeta del dispositivo para crear las subcarpetas proyectos/, controles/, exportaciones/ y Mis cosas/, aunque también puedes guardar todo en el navegador.
+                  </p>
+                </div>
+              </article>
+
+              <article id="pref-storage-folder-card" class="settings-card settings-accordion" data-accordion-group="pref-almacenamiento" data-accordion-item="folder" hidden>
+                <button
+                  type="button"
+                  class="settings-card-head settings-accordion-trigger"
+                  aria-expanded="false"
+                  aria-controls="acc-pref-storage-folder"
+                >
+                  <div>
+                    <h2 id="pref-storage-folder-title" class="settings-card-title">Carpeta del dispositivo</h2>
+                    <p id="pref-storage-folder-subtitle" class="settings-card-subtitle" data-i18n="pref.storage.folderCard.sub">Selecciona una carpeta donde crear y organizar los archivos de Made3D.</p>
+                  </div>
+                  <div class="settings-accordion-meta">
+                    <span id="pref-storage-perm-badge" class="settings-badge">Pendiente</span>
+                    <svg class="settings-accordion-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                      <polyline points="6 9 12 15 18 9" />
+                    </svg>
+                  </div>
+                </button>
+
+                <div id="acc-pref-storage-folder" class="settings-accordion-body" hidden>
+                  <div class="pref-storage-actions">
+                    <button type="button" id="btn-storage-pick-folder" class="hub-btn is-primary">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+                        <path d="M3 6.5A2.5 2.5 0 0 1 5.5 4h4.2l2 2.2h6.8A2.5 2.5 0 0 1 21 8.7v8.8a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z" />
+                      </svg>
+                      <span id="btn-storage-pick-label">Elegir carpeta</span>
+                    </button>
+
+                    <a
+                      id="btn-storage-open-standalone"
+                      class="hub-btn is-primary"
+                      href="./settings.html?section=preferencias&pref=almacenamiento"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      hidden
+                    >
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+                        <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+                        <polyline points="15 3 21 3 21 9" />
+                        <line x1="10" y1="14" x2="21" y2="3" />
+                      </svg>
+                      <span data-i18n="pref.storage.openStandalone">Abrir en pestaña nueva</span>
+                    </a>
+
+                    <button type="button" id="btn-storage-copy-url" class="hub-btn" hidden>
+                      <span data-i18n="pref.storage.copyUrl">Copiar enlace</span>
+                    </button>
+
+                    <button type="button" id="btn-storage-reauth" class="hub-btn" hidden>
+                      <span data-i18n="pref.storage.reauth">Autorizar acceso</span>
+                    </button>
+
+                    <button type="button" id="btn-storage-sync" class="hub-btn" hidden>
+                      <span data-i18n="pref.storage.sync">Verificar carpetas y sincronizar</span>
+                    </button>
+                  </div>
+
+                  <div class="pref-subfolder-list" aria-label="Carpetas requeridas en el dispositivo">
+                    <div class="pref-subfolder-row">
+                      <div class="pref-subfolder-info">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                          <path d="M3 6.5A2.5 2.5 0 0 1 5.5 4h4.2l2 2.2h6.8A2.5 2.5 0 0 1 21 8.7v8.8a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z" />
+                        </svg>
+                        <div>
+                          <strong>proyectos/</strong>
+                          <small>Escenas y proyectos guardados (.made3d)</small>
+                        </div>
+                      </div>
+                      <span id="pref-sub-status-proyectos" class="pref-sub-pill">Pendiente</span>
+                    </div>
+
+                    <div class="pref-subfolder-row">
+                      <div class="pref-subfolder-info">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                          <path d="M3 6.5A2.5 2.5 0 0 1 5.5 4h4.2l2 2.2h6.8A2.5 2.5 0 0 1 21 8.7v8.8a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z" />
+                        </svg>
+                        <div>
+                          <strong>controles/</strong>
+                          <small>Perfiles de controles horizontal y vertical (.json)</small>
+                        </div>
+                      </div>
+                      <span id="pref-sub-status-controles" class="pref-sub-pill">Pendiente</span>
+                    </div>
+
+                    <div class="pref-subfolder-row">
+                      <div class="pref-subfolder-info">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                          <path d="M3 6.5A2.5 2.5 0 0 1 5.5 4h4.2l2 2.2h6.8A2.5 2.5 0 0 1 21 8.7v8.8a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z" />
+                        </svg>
+                        <div>
+                          <strong>exportaciones/</strong>
+                          <small>Modelos 3D (.glb, .gltf, .obj), capturas y videos</small>
+                        </div>
+                      </div>
+                      <span id="pref-sub-status-exportaciones" class="pref-sub-pill">Pendiente</span>
+                    </div>
+
+                    <div class="pref-subfolder-row">
+                      <div class="pref-subfolder-info">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                          <path d="M3 6.5A2.5 2.5 0 0 1 5.5 4h4.2l2 2.2h6.8A2.5 2.5 0 0 1 21 8.7v8.8a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z" />
+                        </svg>
+                        <div>
+                          <strong>Mis cosas/</strong>
+                          <small>Modelos, carpetas, huesos y texturas reutilizables (.m3dthing.json)</small>
+                        </div>
+                      </div>
+                      <span id="pref-sub-status-miscosas" class="pref-sub-pill">Pendiente</span>
+                    </div>
+                  </div>
+
+                  <p id="pref-storage-sync-note" class="settings-hint" hidden></p>
+                </div>
+              </article>
+            </div>
+
+            <!-- Subsección: Idioma -->
+            <div
+              id="pref-pane-idioma"
+              class="pref-subpane"
+              role="tabpanel"
+              aria-labelledby="btn-pref-sub-idioma"
+              data-pref-pane="idioma"
+              hidden
+            >
               <article class="settings-card">
                 <div class="settings-card-head">
                   <div>
-                    <h2 class="settings-card-title">Ubicación de almacenamiento</h2>
-                    <p class="settings-card-subtitle">Elige dónde guardar proyectos, controles, exportaciones y Mis cosas.</p>
+                    <h2 class="settings-card-title" data-i18n="pref.lang.title">Idioma de la interfaz</h2>
+                    <p class="settings-card-subtitle" data-i18n="pref.lang.sub">Elige el idioma en el que quieres usar Made3D Studio Beta.</p>
                   </div>
-                  <span id="pref-storage-badge" class="settings-badge">Navegador</span>
+                  <span id="pref-lang-state" class="settings-badge" data-i18n="pref.lang.badge">Español</span>
                 </div>
 
-                <div class="settings-mode-switch" role="group" aria-label="Modo de almacenamiento">
-                  <button type="button" id="btn-storage-mode-browser" class="settings-mode-btn is-active" aria-pressed="true">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
-                      <circle cx="12" cy="12" r="9" />
-                      <path d="M3.6 9h16.8M3.6 15h16.8M12 3a14 14 0 0 0 0 18M12 3a14 14 0 0 1 0 18" />
-                    </svg>
+                <div class="settings-mode-switch" role="group" aria-label="Idioma de la interfaz">
+                  <button type="button" id="btn-pref-lang-es" class="settings-mode-btn is-active" aria-pressed="true" data-lang-option="es">
+                    <span class="settings-lang-code" aria-hidden="true">ES</span>
                     <div class="settings-mode-copy">
-                      <strong>En el navegador</strong>
-                      <small>Guarda proyectos, controles, Mis cosas y exportaciones dentro del navegador</small>
+                      <strong data-i18n="pref.lang.es.title">Español</strong>
+                      <small data-i18n="pref.lang.es.desc">Idioma original de Made3D Studio Beta</small>
                     </div>
                   </button>
 
-                  <button type="button" id="btn-storage-mode-folder" class="settings-mode-btn" aria-pressed="false">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
-                      <path d="M3 6.5A2.5 2.5 0 0 1 5.5 4h4.2l2 2.2h6.8A2.5 2.5 0 0 1 21 8.7v8.8a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z" />
-                    </svg>
+                  <button type="button" id="btn-pref-lang-en" class="settings-mode-btn" aria-pressed="false" data-lang-option="en">
+                    <span class="settings-lang-code" aria-hidden="true">EN</span>
                     <div class="settings-mode-copy">
-                      <strong>Carpeta del dispositivo (Recomendado)</strong>
-                      <small>Organiza todo en carpetas reales elegidas por ti</small>
+                      <strong data-i18n="pref.lang.en.title">Inglés</strong>
+                      <small data-i18n="pref.lang.en.desc">Interfaz en inglés (English)</small>
                     </div>
                   </button>
                 </div>
 
-                <p id="pref-storage-hint" class="settings-hint">
-                  Se recomienda elegir una carpeta del dispositivo para crear las subcarpetas proyectos/, controles/, exportaciones/ y Mis cosas/, aunque también puedes guardar todo en el navegador.
+                <p id="pref-lang-hint" class="settings-hint" data-i18n="pref.lang.hint">
+                  El idioma seleccionado se guarda automáticamente en este dispositivo. Por ahora están disponibles Español e Inglés.
                 </p>
-              </article>
-
-              <article id="pref-storage-folder-card" class="settings-card" hidden>
-                <div class="settings-card-head">
-                  <div>
-                    <h2 id="pref-storage-folder-title" class="settings-card-title">Carpeta del dispositivo</h2>
-                    <p id="pref-storage-folder-subtitle" class="settings-card-subtitle">Selecciona una carpeta donde crear y organizar los archivos de Made3D.</p>
-                  </div>
-                  <span id="pref-storage-perm-badge" class="settings-badge">Pendiente</span>
-                </div>
-
-                <div class="pref-storage-actions">
-                  <button type="button" id="btn-storage-pick-folder" class="hub-btn is-primary">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
-                      <path d="M3 6.5A2.5 2.5 0 0 1 5.5 4h4.2l2 2.2h6.8A2.5 2.5 0 0 1 21 8.7v8.8a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z" />
-                    </svg>
-                    <span id="btn-storage-pick-label">Elegir carpeta</span>
-                  </button>
-
-                  <a
-                    id="btn-storage-open-standalone"
-                    class="hub-btn is-primary"
-                    href="./settings.html?section=preferencias&pref=almacenamiento"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    hidden
-                  >
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
-                      <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
-                      <polyline points="15 3 21 3 21 9" />
-                      <line x1="10" y1="14" x2="21" y2="3" />
-                    </svg>
-                    <span>Abrir en pestaña nueva</span>
-                  </a>
-
-                  <button type="button" id="btn-storage-copy-url" class="hub-btn" hidden>
-                    <span>Copiar enlace</span>
-                  </button>
-
-                  <button type="button" id="btn-storage-reauth" class="hub-btn" hidden>
-                    <span>Autorizar acceso</span>
-                  </button>
-
-                  <button type="button" id="btn-storage-sync" class="hub-btn" hidden>
-                    <span>Verificar carpetas y sincronizar</span>
-                  </button>
-                </div>
-
-                <div class="pref-subfolder-list" aria-label="Carpetas requeridas en el dispositivo">
-                  <div class="pref-subfolder-row">
-                    <div class="pref-subfolder-info">
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-                        <path d="M3 6.5A2.5 2.5 0 0 1 5.5 4h4.2l2 2.2h6.8A2.5 2.5 0 0 1 21 8.7v8.8a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z" />
-                      </svg>
-                      <div>
-                        <strong>proyectos/</strong>
-                        <small>Escenas y proyectos guardados (.made3d)</small>
-                      </div>
-                    </div>
-                    <span id="pref-sub-status-proyectos" class="pref-sub-pill">Pendiente</span>
-                  </div>
-
-                  <div class="pref-subfolder-row">
-                    <div class="pref-subfolder-info">
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-                        <path d="M3 6.5A2.5 2.5 0 0 1 5.5 4h4.2l2 2.2h6.8A2.5 2.5 0 0 1 21 8.7v8.8a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z" />
-                      </svg>
-                      <div>
-                        <strong>controles/</strong>
-                        <small>Perfiles de controles horizontal y vertical (.json)</small>
-                      </div>
-                    </div>
-                    <span id="pref-sub-status-controles" class="pref-sub-pill">Pendiente</span>
-                  </div>
-
-                  <div class="pref-subfolder-row">
-                    <div class="pref-subfolder-info">
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-                        <path d="M3 6.5A2.5 2.5 0 0 1 5.5 4h4.2l2 2.2h6.8A2.5 2.5 0 0 1 21 8.7v8.8a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z" />
-                      </svg>
-                      <div>
-                        <strong>exportaciones/</strong>
-                        <small>Modelos 3D (.glb, .gltf, .obj), capturas y videos</small>
-                      </div>
-                    </div>
-                    <span id="pref-sub-status-exportaciones" class="pref-sub-pill">Pendiente</span>
-                  </div>
-
-                  <div class="pref-subfolder-row">
-                    <div class="pref-subfolder-info">
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-                        <path d="M3 6.5A2.5 2.5 0 0 1 5.5 4h4.2l2 2.2h6.8A2.5 2.5 0 0 1 21 8.7v8.8a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z" />
-                      </svg>
-                      <div>
-                        <strong>Mis cosas/</strong>
-                        <small>Modelos, carpetas, huesos y texturas reutilizables (.m3dthing.json)</small>
-                      </div>
-                    </div>
-                    <span id="pref-sub-status-miscosas" class="pref-sub-pill">Pendiente</span>
-                  </div>
-                </div>
-
-                <p id="pref-storage-sync-note" class="settings-hint" hidden></p>
               </article>
             </div>
           </section>
@@ -798,85 +916,110 @@
           >
             <div class="settings-panel-head">
               <div>
-                <h1 class="settings-panel-title">Tema</h1>
-                <p class="settings-panel-desc">Elige una paleta predefinida para el editor o crea tu propio color con el círculo cromático.</p>
+                <h1 class="settings-panel-title" data-i18n="theme.title">Tema</h1>
+                <p class="settings-panel-desc" data-i18n="theme.desc">Elige una paleta predefinida para el editor o crea tu propio color con el círculo cromático.</p>
               </div>
-              <button type="button" id="btn-theme-reset" class="hub-btn">Restablecer</button>
+              <button type="button" id="btn-theme-reset" class="hub-btn" data-i18n="theme.reset">Restablecer</button>
             </div>
 
-            <div class="theme-layout-grid">
-              <article class="settings-card">
-                <div class="settings-card-head">
+            <div class="settings-accordion-list">
+              <article class="settings-card settings-accordion" data-accordion-group="tema" data-accordion-item="presets">
+                <button
+                  type="button"
+                  class="settings-card-head settings-accordion-trigger"
+                  aria-expanded="false"
+                  aria-controls="acc-theme-presets"
+                >
                   <div>
-                    <h2 class="settings-card-title">Temas para el editor</h2>
-                    <p class="settings-card-subtitle">Se aplican al instante en el gestor, estudio y configuración.</p>
+                    <h2 class="settings-card-title" data-i18n="theme.presets.title">Temas para el editor</h2>
+                    <p class="settings-card-subtitle" data-i18n="theme.presets.sub">Se aplican al instante en el gestor, estudio y configuración.</p>
                   </div>
-                  <span id="theme-active-badge" class="settings-badge">Ámbar Studio</span>
-                </div>
-
-                <div id="theme-presets-grid" class="theme-presets-grid" role="radiogroup" aria-label="Temas predefinidos"></div>
-
-                <div class="theme-preview-box">
-                  <div class="theme-preview-head">
-                    <span>Vista previa rápida</span>
-                    <span id="theme-preview-hex" class="theme-hex-chip">#F59E0B</span>
+                  <div class="settings-accordion-meta">
+                    <span id="theme-active-badge" class="settings-badge">Ámbar Studio</span>
+                    <svg class="settings-accordion-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                      <polyline points="6 9 12 15 18 9" />
+                    </svg>
                   </div>
-                  <div class="theme-preview-controls">
-                    <span class="theme-preview-pill">Botón activo</span>
-                    <span class="theme-preview-tag">Selección 3D</span>
-                    <span class="theme-preview-bar"><i></i></span>
+                </button>
+
+                <div id="acc-theme-presets" class="settings-accordion-body" hidden>
+                  <div id="theme-presets-grid" class="theme-presets-grid" role="radiogroup" aria-label="Temas predefinidos"></div>
+
+                  <div class="theme-preview-box">
+                    <div class="theme-preview-head">
+                      <span data-i18n="theme.preview.title">Vista previa rápida</span>
+                      <span id="theme-preview-hex" class="theme-hex-chip">#F59E0B</span>
+                    </div>
+                    <div class="theme-preview-controls">
+                      <span class="theme-preview-pill" data-i18n="theme.preview.btn">Botón activo</span>
+                      <span class="theme-preview-tag" data-i18n="theme.preview.tag">Selección 3D</span>
+                      <span class="theme-preview-bar"><i></i></span>
+                    </div>
                   </div>
                 </div>
               </article>
 
-              <article class="settings-card theme-custom-card">
-                <div class="settings-card-head">
+              <article class="settings-card settings-accordion theme-custom-card" data-accordion-group="tema" data-accordion-item="custom">
+                <button
+                  type="button"
+                  class="settings-card-head settings-accordion-trigger"
+                  aria-expanded="false"
+                  aria-controls="acc-theme-custom"
+                >
                   <div>
-                    <h2 class="settings-card-title">Color personalizado</h2>
-                    <p class="settings-card-subtitle">Círculo cromático HSV de Made3D.</p>
+                    <h2 class="settings-card-title" data-i18n="theme.custom.title">Color personalizado</h2>
+                    <p class="settings-card-subtitle" data-i18n="theme.custom.sub">Círculo cromático HSV de Made3D.</p>
                   </div>
-                </div>
-
-                <div class="theme-wheel-stage">
-                  <div id="theme-color-wheel-wrap" class="paint-color-wheel-wrap" aria-label="Círculo cromático de color del tema">
-                    <canvas id="theme-color-wheel" class="paint-color-wheel" width="176" height="176"></canvas>
-                    <span id="theme-wheel-cursor" class="paint-wheel-cursor"></span>
+                  <div class="settings-accordion-meta">
+                    <span class="settings-badge">HSV</span>
+                    <svg class="settings-accordion-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                      <polyline points="6 9 12 15 18 9" />
+                    </svg>
                   </div>
+                </button>
 
-                  <div class="theme-wheel-controls">
-                    <div class="theme-slider-row">
-                      <div class="theme-slider-labels">
-                        <span>Brillo</span>
-                        <span id="theme-color-value-num" class="theme-mono-num">100%</span>
+                <div id="acc-theme-custom" class="settings-accordion-body" hidden>
+                  <div class="theme-wheel-stage">
+                    <div id="theme-color-wheel-wrap" class="paint-color-wheel-wrap" aria-label="Círculo cromático de color del tema">
+                      <canvas id="theme-color-wheel" class="paint-color-wheel" width="176" height="176"></canvas>
+                      <span id="theme-wheel-cursor" class="paint-wheel-cursor"></span>
+                    </div>
+
+                    <div class="theme-wheel-controls">
+                      <div class="theme-slider-row">
+                        <div class="theme-slider-labels">
+                          <span data-i18n="theme.custom.brightness">Brillo</span>
+                          <span id="theme-color-value-num" class="theme-mono-num">100%</span>
+                        </div>
+                        <input
+                          type="range"
+                          id="theme-color-value"
+                          class="paint-value-range"
+                          min="25"
+                          max="100"
+                          step="1"
+                          value="100"
+                          aria-label="Brillo del color del tema"
+                        />
                       </div>
-                      <input
-                        type="range"
-                        id="theme-color-value"
-                        class="paint-value-range"
-                        min="25"
-                        max="100"
-                        step="1"
-                        value="100"
-                        aria-label="Brillo del color del tema"
-                      />
-                    </div>
 
-                    <div class="theme-hex-row">
-                      <span id="theme-wheel-swatch" class="paint-wheel-swatch" aria-hidden="true"></span>
-                      <input
-                        type="text"
-                        id="theme-hex-input"
-                        class="modal-input theme-hex-input"
-                        value="#F59E0B"
-                        maxlength="7"
-                        spellcheck="false"
-                        data-vk-mode="hex"
-                        data-vk-label="Color del tema (HEX)"
-                        aria-label="Código HEX del tema"
-                      />
-                    </div>
+                      <div class="theme-hex-row">
+                        <span id="theme-wheel-swatch" class="paint-wheel-swatch" aria-hidden="true"></span>
+                        <input
+                          type="text"
+                          id="theme-hex-input"
+                          class="modal-input theme-hex-input"
+                          value="#F59E0B"
+                          maxlength="7"
+                          spellcheck="false"
+                          data-vk-mode="hex"
+                          data-vk-label="Color del tema (HEX)"
+                          aria-label="Código HEX del tema"
+                        />
+                      </div>
 
-                    <div id="theme-palette-grid" class="theme-swatch-row" aria-label="Colores rápidos"></div>
+                      <div id="theme-palette-grid" class="theme-swatch-row" aria-label="Colores rápidos"></div>
+                    </div>
                   </div>
                 </div>
               </article>
@@ -894,84 +1037,124 @@
           >
             <div class="settings-panel-head">
               <div>
-                <h1 class="settings-panel-title">Editor</h1>
-                <p class="settings-panel-desc">Administra el modo de distribución y los perfiles de controles del estudio.</p>
+                <h1 class="settings-panel-title" data-i18n="editor.title">Editor</h1>
+                <p class="settings-panel-desc" data-i18n="editor.desc">Administra el modo de distribución y los perfiles de controles del estudio.</p>
               </div>
             </div>
 
-            <article id="editor-studio-layout-card" class="settings-card">
-              <div class="settings-card-head">
+            <article id="editor-studio-layout-card" class="settings-card settings-accordion" data-accordion-group="editor" data-accordion-item="layout">
+              <button
+                type="button"
+                class="settings-card-head settings-accordion-trigger"
+                aria-expanded="false"
+                aria-controls="acc-editor-layout"
+              >
                 <div>
-                  <h2 class="settings-card-title">Modo del editor</h2>
-                  <p class="settings-card-subtitle">Elige la distribución del estudio que quieres abrir y personalizar.</p>
+                  <h2 class="settings-card-title" data-i18n="editor.mode.title">Modo del editor</h2>
+                  <p class="settings-card-subtitle" data-i18n="editor.mode.sub">Elige la distribución del estudio que quieres abrir y personalizar.</p>
                 </div>
-                <span id="editor-layout-state" class="settings-badge">Horizontal</span>
-              </div>
-
-              <div class="settings-mode-switch" role="group" aria-label="Modo de distribución del editor">
-                <button type="button" id="btn-editor-layout-horizontal" class="settings-mode-btn is-active" aria-pressed="true">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
-                    <rect x="3" y="7" width="18" height="10" rx="2" />
-                    <path d="M7.5 9.5v5M16.5 9.5v5" />
+                <div class="settings-accordion-meta">
+                  <span id="editor-layout-state" class="settings-badge">Horizontal</span>
+                  <svg class="settings-accordion-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <polyline points="6 9 12 15 18 9" />
                   </svg>
-                  <div class="settings-mode-copy">
-                    <strong>Modo horizontal</strong>
-                    <small>Ver controles de laptop y móvil horizontal</small>
-                  </div>
-                </button>
+                </div>
+              </button>
 
-                <button type="button" id="btn-editor-layout-vertical" class="settings-mode-btn" aria-pressed="false">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
-                    <rect x="7" y="3" width="10" height="18" rx="2" />
-                    <path d="M9.5 7.5h5M9.5 16.5h5" />
-                  </svg>
-                  <div class="settings-mode-copy">
-                    <strong>Modo vertical</strong>
-                    <small>Ver controles exclusivos de teléfonos</small>
-                  </div>
-                </button>
+              <div id="acc-editor-layout" class="settings-accordion-body" hidden>
+                <div class="settings-mode-switch" role="group" aria-label="Modo de distribución del editor">
+                  <button type="button" id="btn-editor-layout-horizontal" class="settings-mode-btn is-active" aria-pressed="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+                      <rect x="3" y="7" width="18" height="10" rx="2" />
+                      <path d="M7.5 9.5v5M16.5 9.5v5" />
+                    </svg>
+                    <div class="settings-mode-copy">
+                      <strong data-i18n="editor.mode.h.title">Modo horizontal</strong>
+                      <small data-i18n="editor.mode.h.desc">Ver controles de laptop y móvil horizontal</small>
+                    </div>
+                  </button>
+
+                  <button type="button" id="btn-editor-layout-vertical" class="settings-mode-btn" aria-pressed="false">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+                      <rect x="7" y="3" width="10" height="18" rx="2" />
+                      <path d="M9.5 7.5h5M9.5 16.5h5" />
+                    </svg>
+                    <div class="settings-mode-copy">
+                      <strong data-i18n="editor.mode.v.title">Modo vertical</strong>
+                      <small data-i18n="editor.mode.v.desc">Ver controles exclusivos de teléfonos</small>
+                    </div>
+                  </button>
+                </div>
+
+                <p id="editor-layout-hint" class="settings-hint">
+                  Tu laptop usa pantalla apaisada, así que toma la configuración Horizontal (el modo vertical es exclusivo para teléfonos). Elige un modo para ver y administrar sus controles personalizados.
+                </p>
               </div>
-
-              <p id="editor-layout-hint" class="settings-hint">
-                Tu laptop usa pantalla apaisada, así que toma la configuración Horizontal (el modo vertical es exclusivo para teléfonos). Elige un modo para ver y administrar sus controles personalizados.
-              </p>
             </article>
 
-            <article id="editor-studio-profiles-card" class="settings-card editor-profiles-card">
-              <div class="settings-card-head editor-profiles-head">
+            <article id="editor-studio-profiles-card" class="settings-card settings-accordion editor-profiles-card" data-accordion-group="editor" data-accordion-item="profiles">
+              <button
+                type="button"
+                class="settings-card-head settings-accordion-trigger"
+                aria-expanded="false"
+                aria-controls="acc-editor-profiles"
+              >
                 <div>
-                  <h2 id="editor-profiles-title" class="settings-card-title">Controles personalizados · Modo horizontal</h2>
-                  <p id="editor-profiles-subtitle" class="settings-card-subtitle">
+                  <h2 id="editor-profiles-title" class="settings-card-title" data-i18n="editor.profiles.title">Controles personalizados · Modo horizontal</h2>
+                  <p id="editor-profiles-subtitle" class="settings-card-subtitle" data-i18n="editor.profiles.sub">
                     Crea, renombra, exporta o edita visualmente los controles de este modo.
                   </p>
                 </div>
+                <div class="settings-accordion-meta">
+                  <svg class="settings-accordion-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <polyline points="6 9 12 15 18 9" />
+                  </svg>
+                </div>
+              </button>
+
+              <div id="acc-editor-profiles" class="settings-accordion-body" hidden>
                 <div class="editor-profiles-actions">
-                  <button type="button" id="btn-editor-new-profile" class="hub-btn is-primary">
+                  <button type="button" id="btn-editor-new-profile" class="hub-btn is-primary" data-i18n="editor.profiles.new">
                     + Nuevo
                   </button>
-                  <button type="button" id="btn-editor-import-profile" class="hub-btn">
+                  <button type="button" id="btn-editor-import-profile" class="hub-btn" data-i18n="editor.profiles.import">
                     Importar
                   </button>
-                  <button type="button" id="btn-editor-reset-all" class="hub-btn is-danger">
+                  <button type="button" id="btn-editor-reset-all" class="hub-btn is-danger" data-i18n="editor.profiles.resetAll">
                     Restablecer todo
                   </button>
                 </div>
-              </div>
 
-              <div id="editor-profiles-grid" class="editor-profiles-grid" role="list"></div>
+                <div id="editor-profiles-grid" class="editor-profiles-grid" role="list"></div>
+              </div>
             </article>
 
-            <article id="editor-factory-reset-card" class="settings-card editor-reset-card">
-              <div class="settings-card-head editor-reset-head">
+            <article id="editor-factory-reset-card" class="settings-card settings-accordion editor-reset-card" data-accordion-group="editor" data-accordion-item="reset">
+              <button
+                type="button"
+                class="settings-card-head settings-accordion-trigger"
+                aria-expanded="false"
+                aria-controls="acc-editor-reset"
+              >
                 <div>
-                  <h2 class="settings-card-title">Restablecer editor</h2>
-                  <p class="settings-card-subtitle">
+                  <h2 class="settings-card-title" data-i18n="editor.reset.title">Restablecer editor</h2>
+                  <p class="settings-card-subtitle" data-i18n="editor.reset.sub">
                     Elige qué datos reiniciar a valores de fábrica: preferencias del estudio, controles personalizados, tema, tutoriales, pantalla o borrar proyectos guardados.
                   </p>
                 </div>
-                <button type="button" id="btn-editor-open-reset-modal" class="hub-btn is-danger">
-                  Restablecer editor...
-                </button>
+                <div class="settings-accordion-meta">
+                  <svg class="settings-accordion-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <polyline points="6 9 12 15 18 9" />
+                  </svg>
+                </div>
+              </button>
+
+              <div id="acc-editor-reset" class="settings-accordion-body" hidden>
+                <div class="editor-reset-actions">
+                  <button type="button" id="btn-editor-open-reset-modal" class="hub-btn is-danger" data-i18n="editor.reset.btn">
+                    Restablecer editor...
+                  </button>
+                </div>
               </div>
             </article>
           </section>
@@ -987,77 +1170,109 @@
           >
             <div class="settings-panel-head">
               <div>
-                <h1 class="settings-panel-title">Información</h1>
-                <p class="settings-panel-desc">Créditos, autoría y detalles técnicos de Made3D Studio Beta.</p>
+                <h1 class="settings-panel-title" data-i18n="info.title">Información</h1>
+                <p class="settings-panel-desc" data-i18n="info.desc">Créditos, autoría y detalles técnicos de Made3D Studio Beta.</p>
               </div>
             </div>
 
-            <article class="settings-card info-hero-card">
-              <div class="info-hero-row">
-                <div class="info-brand-mark">
-                  <img src="./public/icon.svg" alt="Logo de Made3D Studio Beta" />
+            <article class="settings-card settings-accordion info-hero-card" data-accordion-group="informacion" data-accordion-item="about">
+              <button
+                type="button"
+                class="settings-card-head settings-accordion-trigger"
+                aria-expanded="false"
+                aria-controls="acc-info-about"
+              >
+                <div>
+                  <h2 class="settings-card-title" data-i18n="info.hero.title">Acerca de Made3D Studio</h2>
+                  <p class="settings-card-subtitle" data-i18n="info.hero.sub">Autoría, versión actual y repositorio oficial.</p>
                 </div>
-                <div class="info-hero-copy">
-                  <div class="info-hero-title-row">
-                    <h2 class="settings-card-title">Made3D Studio <span class="brand-beta-badge">Beta</span></h2>
-                    <span id="info-app-version" class="settings-badge">v0.1.0 Beta</span>
-                  </div>
-                  <p class="settings-card-subtitle">
-                    Creado por <strong class="info-creator-name">Entertainment-oi</strong> · Estudio 3D en tiempo real en fase Beta para WebGPU y WebGL2.
-                  </p>
+                <div class="settings-accordion-meta">
+                  <span id="info-app-version" class="settings-badge">v0.1.0 Beta</span>
+                  <svg class="settings-accordion-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <polyline points="6 9 12 15 18 9" />
+                  </svg>
                 </div>
-              </div>
+              </button>
 
-              <div class="info-creator-banner">
-                <div class="info-creator-meta">
-                  <span class="info-creator-label">Creador</span>
-                  <strong class="info-creator-handle">Entertainment-oi</strong>
-                  <span class="info-creator-repo">Repositorio: Entertainment-oi/Made-3D</span>
+              <div id="acc-info-about" class="settings-accordion-body" hidden>
+                <div class="info-hero-row">
+                  <div class="info-brand-mark">
+                    <img src="./public/icon.svg" alt="Logo de Made3D Studio Beta" />
+                  </div>
+                  <div class="info-hero-copy">
+                    <div class="info-hero-title-row">
+                      <h3 class="settings-card-title">Made3D Studio <span class="brand-beta-badge">Beta</span></h3>
+                    </div>
+                    <p class="settings-card-subtitle">
+                      Creado por <strong class="info-creator-name">Entertainment-oi</strong> · Estudio 3D en tiempo real en fase Beta para WebGPU y WebGL2.
+                    </p>
+                  </div>
                 </div>
-                <button type="button" id="btn-info-copy-creator" class="hub-btn is-sm">
-                  Copiar usuario
-                </button>
+
+                <div class="info-creator-banner">
+                  <div class="info-creator-meta">
+                    <span class="info-creator-label" data-i18n="info.creator.label">Creador</span>
+                    <strong class="info-creator-handle">Entertainment-oi</strong>
+                    <span class="info-creator-repo" data-i18n="info.creator.repo">Repositorio: Entertainment-oi/Made-3D</span>
+                  </div>
+                  <button type="button" id="btn-info-copy-creator" class="hub-btn is-sm" data-i18n="info.copyCreator">
+                    Copiar usuario
+                  </button>
+                </div>
               </div>
             </article>
 
-            <article class="settings-card">
-              <div class="settings-card-head">
+            <article class="settings-card settings-accordion" data-accordion-group="informacion" data-accordion-item="details">
+              <button
+                type="button"
+                class="settings-card-head settings-accordion-trigger"
+                aria-expanded="false"
+                aria-controls="acc-info-details"
+              >
                 <div>
-                  <h2 class="settings-card-title">Detalles del proyecto</h2>
-                  <p class="settings-card-subtitle">Resumen de arquitectura y capacidades integradas en la aplicación.</p>
+                  <h2 class="settings-card-title" data-i18n="info.details.title">Detalles del proyecto</h2>
+                  <p class="settings-card-subtitle" data-i18n="info.details.sub">Resumen de arquitectura y capacidades integradas en la aplicación.</p>
                 </div>
-              </div>
+                <div class="settings-accordion-meta">
+                  <span class="settings-badge">WebGPU · WebGL2</span>
+                  <svg class="settings-accordion-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <polyline points="6 9 12 15 18 9" />
+                  </svg>
+                </div>
+              </button>
 
-              <div class="info-meta-grid">
-                <div class="info-meta-item">
-                  <span class="info-meta-label">Creado por</span>
-                  <strong class="info-meta-value">Entertainment-oi</strong>
+              <div id="acc-info-details" class="settings-accordion-body" hidden>
+                <div class="info-meta-grid">
+                  <div class="info-meta-item">
+                    <span class="info-meta-label" data-i18n="info.meta.createdBy">Creado por</span>
+                    <strong class="info-meta-value">Entertainment-oi</strong>
+                  </div>
+                  <div class="info-meta-item">
+                    <span class="info-meta-label" data-i18n="info.meta.repo">Repositorio origen</span>
+                    <strong class="info-meta-value is-mono">Entertainment-oi/Made-3D</strong>
+                  </div>
+                  <div class="info-meta-item">
+                    <span class="info-meta-label" data-i18n="info.meta.version">Versión</span>
+                    <strong id="info-detail-version" class="info-meta-value is-mono">v0.1.0 Beta</strong>
+                  </div>
+                  <div class="info-meta-item">
+                    <span class="info-meta-label" data-i18n="info.meta.engine">Motor gráfico</span>
+                    <strong class="info-meta-value">Made3D Engine (WebGPU + WebGL2)</strong>
+                  </div>
+                  <div class="info-meta-item">
+                    <span class="info-meta-label" data-i18n="info.meta.tools">Herramientas</span>
+                    <strong class="info-meta-value" data-i18n="info.meta.toolsVal">Modelado, Esculpido, Pintura UV, Rigging y Animación</strong>
+                  </div>
+                  <div class="info-meta-item">
+                    <span class="info-meta-label" data-i18n="info.meta.platform">Plataforma</span>
+                    <strong class="info-meta-value">ES Modules · Vite · PWA multiplataforma</strong>
+                  </div>
                 </div>
-                <div class="info-meta-item">
-                  <span class="info-meta-label">Repositorio origen</span>
-                  <strong class="info-meta-value is-mono">Entertainment-oi/Made-3D</strong>
-                </div>
-                <div class="info-meta-item">
-                  <span class="info-meta-label">Versión</span>
-                  <strong id="info-detail-version" class="info-meta-value is-mono">v0.1.0 Beta</strong>
-                </div>
-                <div class="info-meta-item">
-                  <span class="info-meta-label">Motor gráfico</span>
-                  <strong class="info-meta-value">Made3D Engine (WebGPU + WebGL2)</strong>
-                </div>
-                <div class="info-meta-item">
-                  <span class="info-meta-label">Herramientas</span>
-                  <strong class="info-meta-value">Modelado, Esculpido, Pintura UV, Rigging y Animación</strong>
-                </div>
-                <div class="info-meta-item">
-                  <span class="info-meta-label">Plataforma</span>
-                  <strong class="info-meta-value">ES Modules · Vite · PWA multiplataforma</strong>
-                </div>
-              </div>
 
-              <p class="settings-hint">
-                Made3D Studio Beta ha sido creado por Entertainment-oi para diseñar, editar, texturizar y animar escenas 3D directamente desde escritorio o teléfono móvil.
-              </p>
+                <p class="settings-hint" data-i18n="info.hint">
+                  Made3D Studio Beta ha sido creado por Entertainment-oi para diseñar, editar, texturizar y animar escenas 3D directamente desde escritorio o teléfono móvil.
+                </p>
+              </div>
             </article>
           </section>
         </main>

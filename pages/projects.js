@@ -21,6 +21,10 @@ import {
   syncThemeAcrossTabs,
 } from '../editor/ui/themePreferences.js';
 import {
+  applyLanguageToDocument,
+  syncLanguageAcrossTabs,
+} from '../editor/ui/languagePreferences.js';
+import {
   initPWA,
   markFilePickerOpen,
   isFileImportOrPickerActive,
@@ -49,6 +53,8 @@ import { handleImportFiles } from '../editor/hub/importExport.js';
 
 applyThemeToDocument();
 syncThemeAcrossTabs();
+applyLanguageToDocument();
+syncLanguageAcrossTabs();
 
 function bindEvents() {
   ui.search?.addEventListener('input', () => {
@@ -193,6 +199,7 @@ function bindEvents() {
     if (ui.dropOverlay) ui.dropOverlay.hidden = true;
     verifyOrientationBeforeSwitch();
     applyThemeToDocument();
+    applyLanguageToDocument();
     if (!state.busy && !isFileImportOrPickerActive()) {
       syncInitialPrompts();
       void refreshProjects();

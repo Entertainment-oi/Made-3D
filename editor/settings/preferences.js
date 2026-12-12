@@ -35,6 +35,14 @@ import {
   pickDeviceFolderAndPrepare,
   syncAllExistingToDeviceFolder,
 } from '../deviceStorage.js';
+import {
+  readLanguagePreference,
+  writeLanguagePreference,
+  getLanguageLabel,
+  tSettings,
+  applyLanguageToDocument,
+  syncLanguageAcrossTabs,
+} from '../ui/languagePreferences.js';
 import { showToast, settingsRuntime } from './state.js';
 
 export function initOrientationSection() {
@@ -481,6 +489,7 @@ export function initStorageSection() {
     if (!capability.supported) {
       writeStoragePreferences({ mode: 'folder' });
       await refreshStorageStatus();
+      settingsRuntime.openAccordionItem?.('pref-almacenamiento', 'folder');
       showToast(
         capability.blockedByIframe && capability.hasPickerApi
           ? 'Las vistas embebidas bloquean elegir carpetas. Pulsa "Abrir en pestaña nueva".'
@@ -493,11 +502,13 @@ export function initStorageSection() {
 
     if (!_lastStatus?.hasHandle) {
       writeStoragePreferences({ mode: 'folder' });
+      settingsRuntime.openAccordionItem?.('pref-almacenamiento', 'folder');
       await pickFolderAndSync();
       return;
     }
 
     writeStoragePreferences({ mode: 'folder' });
+    settingsRuntime.openAccordionItem?.('pref-almacenamiento', 'folder');
     const granted = await getDeviceStorageStatus({ requestPermission: true });
     if (granted.permission === 'granted' && granted.handle) {
       const synced = await runSyncWithHandle(granted.handle, { requestPermission: false });
@@ -589,4 +600,46 @@ export function initStorageSection() {
   });
 
   void refreshStorageStatus();
+}
+
+export function initLanguageSection() {
+  const badgeEl = document.getElementById('pref-lang-state');
+  const btnEs = document.getElementById('btn-pref-lang-es');
+  const btnEn = document.getElementById('btn-pref-lang-en');
+
+  const syncUI = (langOverride = null) => {
+    const lang = langOverride ? applyLanguageToDocument(langOverride) : applyLanguageToDocument(readLanguagePreference());
+    const isEn = lang === 'en';
+    if (btnEs) {
+      btnEs.classList.toggle('is-active', !isEn);
+      btnEs.setAttribute('aria-pressed', !isEn ? 'true' : 'false');
+    }
+    if (btnEn) {
+      btnEn.classList.toggle('is-active', isEn);
+      btnEn.setAttribute('aria-pressed', isEn ? 'true' : 'false');
+    }
+    if (badgeEl) {
+      badgeEl.textContent = getLanguageLabel(lang);
+    }
+  };
+
+  const selectLanguage = (lang) => {
+    const saved = writeLanguagePreference(lang);
+    syncUI(saved);
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+      window.dispatchEvent(new CustomEvent('made3d:languagechange', { detail: { language: saved } }));
+    }
+    showToast(tSettings('toast.langChanged', saved));
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => settingsRuntime.syncScrollbars());
+    }
+  };
+
+  btnEs?.addEventListener('click', () => selectLanguage('es'));
+  btnEn?.addEventListener('click', () => selectLanguage('en'));
+
+  settingsRuntime.syncLanguage = () => syncUI();
+  syncLanguageAcrossTabs((next) => syncUI(next));
+  syncUI();
+  return { syncUI };
 }

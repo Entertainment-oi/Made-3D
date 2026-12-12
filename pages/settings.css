@@ -714,6 +714,112 @@ html.is-mobile-landscape-90 .settings-shell {
   display: none !important;
 }
 
+/* Acordeón exclusivo para apartados dentro de cada sección */
+.settings-accordion-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.settings-card.settings-accordion {
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+  transition: border-color 140ms ease, background 140ms ease;
+}
+
+.settings-card.settings-accordion.is-open {
+  border-color: var(--accent-border);
+}
+
+.settings-accordion-trigger {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  text-align: left;
+  cursor: pointer;
+  background: transparent;
+  transition: background 140ms ease;
+}
+
+.settings-accordion-trigger:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.settings-card.settings-accordion.is-open .settings-accordion-trigger {
+  background: color-mix(in srgb, var(--accent-soft) 38%, transparent);
+}
+
+.settings-accordion-trigger > div:first-child {
+  min-width: 0;
+  flex: 1;
+}
+
+.settings-accordion-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.settings-accordion-chevron {
+  width: 17px;
+  height: 17px;
+  color: var(--text-dim);
+  flex-shrink: 0;
+  transition: transform 180ms ease, color 140ms ease;
+}
+
+.settings-card.settings-accordion.is-open .settings-accordion-chevron {
+  transform: rotate(180deg);
+  color: var(--accent-ink);
+}
+
+.settings-accordion-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 14px 18px 16px;
+  border-top: 1px solid var(--border);
+}
+
+.settings-accordion-body[hidden] {
+  display: none !important;
+}
+
+.editor-reset-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+}
+
+.settings-lang-code {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  border: 1px solid var(--border-strong);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  flex-shrink: 0;
+}
+
+.settings-mode-btn.is-active .settings-lang-code {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
 /* Almacenamiento y subcarpetas */
 .pref-storage-actions {
   display: flex;
@@ -2341,6 +2447,21 @@ html.is-mobile-landscape-90 .settings-panel-title {
 
 html.is-mobile-landscape-90 .settings-card {
   padding: 12px 14px;
+  gap: 10px;
+}
+
+html.is-mobile-landscape-90 .settings-card.settings-accordion {
+  padding: 0;
+  gap: 0;
+}
+
+html.is-mobile-landscape-90 .settings-accordion-trigger {
+  padding: 11px 14px;
+  gap: 10px;
+}
+
+html.is-mobile-landscape-90 .settings-accordion-body {
+  padding: 11px 14px 13px;
   gap: 10px;
 }
 

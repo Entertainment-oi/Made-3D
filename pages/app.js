@@ -93,6 +93,10 @@ import {
   syncThemeAcrossTabs,
 } from '../editor/ui/themePreferences.js';
 import {
+  applyLanguageToDocument,
+  syncLanguageAcrossTabs,
+} from '../editor/ui/languagePreferences.js';
+import {
   STUDIO_PREFERENCES_STORAGE_KEY,
   readStudioPreferences,
 } from '../editor/ui/studioPreferences.js';
@@ -129,6 +133,8 @@ import {
 
 applyThemeToDocument();
 syncThemeAcrossTabs();
+applyLanguageToDocument();
+syncLanguageAcrossTabs();
 
 setAnimationHooks({
   syncTransformInputs,
@@ -474,6 +480,7 @@ const resyncStudioOnReturn = (ev) => {
   const orientRes = verifyOrientationBeforeSwitch();
   const hasRotate = document.documentElement.classList.contains('is-mobile-landscape-90');
   applyThemeToDocument();
+  applyLanguageToDocument();
   if (ev?.type === 'storage' && (!ev.key || ev.key === STUDIO_PREFERENCES_STORAGE_KEY)) {
     syncStudioPreferencesFromStorage();
   }

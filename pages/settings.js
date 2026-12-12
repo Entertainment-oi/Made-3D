@@ -17,18 +17,21 @@ import {
   ensureScreenCornersPrompt,
 } from '../editor/ui/safeArea.js';
 import { applyThemeToDocument } from '../editor/ui/themePreferences.js';
+import { LANGUAGE_STORAGE_KEY } from '../editor/ui/languagePreferences.js';
 import { initPWA, DISPLAY_MODE_STORAGE_KEY } from '../editor/ui/pwa.js';
 import { initZoomGuard } from '../editor/ui/zoomGuard.js';
 import {
   showToast,
   settingsRuntime,
   createSettingsNavigation,
+  createSettingsAccordions,
 } from '../editor/settings/state.js';
 import {
   initOrientationSection,
   initDisplayModeSection,
   initScreenCornersSection,
   initStorageSection,
+  initLanguageSection,
 } from '../editor/settings/preferences.js';
 import { initThemeSection } from '../editor/settings/theme.js';
 import { initEditorSection } from '../editor/settings/editorControls.js';
@@ -36,9 +39,11 @@ import { initEditorResetSection } from '../editor/settings/resetEditor.js';
 import { initInfoSection } from '../editor/settings/info.js';
 
 const { setActiveSection, setActivePrefTab } = createSettingsNavigation();
+createSettingsAccordions();
 const displayModeCtrl = initDisplayModeSection();
 const mobileOrientCtrl = initOrientationSection();
 const screenCornersCtrl = initScreenCornersSection();
+initLanguageSection();
 
 document.getElementById('btn-settings-projects')?.addEventListener('click', (e) => {
   if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
@@ -122,6 +127,7 @@ const resyncSettingsOnReturn = (ev) => {
   applyThemeToDocument();
   if (settingsRuntime.activeSection === 'tema') settingsRuntime.renderThemeWheel();
   settingsRuntime.syncEditorLayout();
+  settingsRuntime.syncLanguage?.();
   settingsRuntime.refreshStorageStatus();
   if (ev && ev.persisted) {
     finishPageBoot({ immediate: true });
@@ -143,6 +149,7 @@ window.addEventListener('storage', (e) => {
     !e ||
     !e.key ||
     e.key === DISPLAY_MODE_STORAGE_KEY ||
+    e.key === LANGUAGE_STORAGE_KEY ||
     e.key === 'made3d_mobile_landscape_90' ||
     e.key === SAFE_AREA_STORAGE_KEY ||
     e.key === SCREEN_CORNERS_STORAGE_KEY ||

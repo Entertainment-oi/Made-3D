@@ -56,7 +56,7 @@ void main() {
   vec4 c = texelFetch(uAccum, ivec2(gl_FragCoord.xy), 0);
   vec3 rgb = uIsSrgb > 0.5 ? linToSrgb(c.rgb) : clamp(c.rgb, 0.0, 1.0);
   if (uIsSrgb > 0.5) {
-    float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy + vec2(17.0, 31.0), vec2(0.06711056, 0.00583715))));
     vec3 dither = ((ign - 0.5) / 255.0) * step(vec3(1e-4), rgb);
     rgb = clamp(rgb + dither, 0.0, 1.0);
   }
@@ -435,6 +435,10 @@ export class GL2Backend {
     const skyPreset = String(r._skyPreset || '').toLowerCase();
     const skyNight = skyPreset === 'night' ? 1 : 0;
 
+    const gc = this._glCapture;
+    const ssaaCount = gc && gc.ssaaCount > 1 ? gc.ssaaCount : 1;
+    const ssaaPass = ssaaCount > 1 ? (gc.passIdx || 0) : 0;
+
     this._upload(p, {
       uView: r._globals.uView,
       uProjection: r._globals.uProjection,
@@ -442,6 +446,8 @@ export class GL2Backend {
       uSkyHasEnv: skyEnv ? 1 : 0,
       uSkyGain: skyGain,
       uSkyNight: skyNight,
+      uSkySsaaPass: ssaaPass,
+      uSkySsaaCount: ssaaCount,
     });
 
     res.bindVAO(this._skyVao);

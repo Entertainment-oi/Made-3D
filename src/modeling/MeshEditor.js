@@ -69,6 +69,7 @@ export class MeshEditor {
     this.multiSelectMode = false;
     this.boxSelectMode = false;
     this.snapDivision = opts.snapDivision !== undefined ? Boolean(opts.snapDivision) : true;
+    this.freeTopologyCut = opts.freeTopologyCut !== undefined ? Boolean(opts.freeTopologyCut) : false;
     this.longPressMs = opts.longPressMs ?? 360;
     this.boxSelectHoldMs = opts.boxSelectHoldMs ?? 1500;
 
@@ -272,6 +273,26 @@ export class MeshEditor {
     this.snapDivision = Boolean(on);
     this._attached?.onModeChange?.(this.cutTool || this.transformMode);
     return this;
+  }
+
+  setFreeTopologyCut(on) {
+    this.freeTopologyCut = Boolean(on);
+    this._attached?.onModeChange?.(this.cutTool || this.transformMode);
+    return this;
+  }
+
+  _vibrateBoxSelect(isTouch = false) {
+    const coarse =
+      typeof window !== 'undefined' &&
+      Boolean(window.matchMedia?.('(pointer: coarse)')?.matches);
+    if (!isTouch && !coarse) return false;
+    if (typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') return false;
+    try {
+      navigator.vibrate(45);
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   _syncControlsForCutTool() {
@@ -1019,6 +1040,7 @@ export class MeshEditor {
           touch,
           armed: false,
           started: false,
+          vibrated: false,
           ctrl: ctrl?.enabled ?? true,
         };
         if (ctrl) ctrl.enabled = false;
@@ -1101,10 +1123,11 @@ export class MeshEditor {
             touch: hold.touch,
             armed: true,
             started: false,
+            vibrated: false,
             ctrl: ctrlEnabledBefore,
           };
-          if (hold.touch && typeof navigator !== 'undefined' && navigator.vibrate) {
-            try { navigator.vibrate(18); } catch (_) {}
+          if (this._vibrateBoxSelect(hold.touch)) {
+            this.boxDrag.vibrated = true;
           }
           this._attached?.onReadoutChange?.('Recuadro activo · Arrastra para seleccionar');
         }, this.boxSelectHoldMs);
@@ -1161,6 +1184,10 @@ export class MeshEditor {
         const startTol = this.boxDrag.armed ? 4 : 6;
         if (!this.boxDrag.started && dist >= startTol) {
           this.boxDrag.started = true;
+          if (!this.boxDrag.vibrated) {
+            this._vibrateBoxSelect(this.boxDrag.touch);
+            this.boxDrag.vibrated = true;
+          }
           this._clearLongPress();
           this._holdState = null;
           this._tap = null;

@@ -1138,6 +1138,14 @@ export function getPaintPrimaryMesh() {
   return any.length ? any[0] : null;
 }
 
+function syncPaintFlyoutLayering() {
+  const colorOpen = Boolean(dom.popPaintColor && !dom.popPaintColor.hidden);
+  const moreOpen = Boolean(dom.popPaintMore && !dom.popPaintMore.hidden);
+  const mgrOpen = Boolean(dom.paintManagerPopover && !dom.paintManagerPopover.hidden);
+  dom.paintParamsBar?.classList.toggle('has-open-flyout', colorOpen || moreOpen);
+  dom.paintTopLeft?.classList.toggle('has-open-flyout', mgrOpen);
+}
+
 export function closePaintFlyouts(exceptId = null) {
   const flyouts = [dom.popPaintBrushes, dom.popPaintColor, dom.popPaintMore, dom.paintManagerPopover];
   for (const f of flyouts) {
@@ -1151,6 +1159,7 @@ export function closePaintFlyouts(exceptId = null) {
   dom.btnPaintMore?.classList.toggle('is-active', moreOpen);
   dom.btnPaintMenu?.classList.toggle('is-active', mgrOpen);
   dom.btnPaintMenu?.setAttribute('aria-expanded', mgrOpen ? 'true' : 'false');
+  syncPaintFlyoutLayering();
 }
 
 function positionPaintBrushFlyout() {
@@ -1206,6 +1215,8 @@ export function syncPaintUI() {
     closePaintFlyouts();
     closePaintUvModal();
     closeInlineForm();
+  } else {
+    syncPaintFlyoutLayering();
   }
 
   document.querySelectorAll('[data-paint-tool]').forEach((btn) => {
@@ -1505,6 +1516,7 @@ function bindPaintModeDom() {
     dom.paintManagerPopover.hidden = !willOpen;
     dom.btnPaintMenu.classList.toggle('is-active', willOpen);
     dom.btnPaintMenu.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+    syncPaintFlyoutLayering();
     if (willOpen) {
       closeInlineForm();
       renderPaintManagerList();
@@ -1653,6 +1665,7 @@ function bindPaintModeDom() {
     dom.popPaintColor.hidden = !willOpen;
     dom.btnPaintColor.classList.toggle('is-active', willOpen);
     dom.btnPaintColor.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+    syncPaintFlyoutLayering();
     if (willOpen) {
       syncAllRanges(dom.popPaintColor);
       updateColorControls(paint.painter.color);
@@ -1684,6 +1697,7 @@ function bindPaintModeDom() {
     closePaintFlyouts(willOpen ? dom.popPaintMore.id : null);
     dom.popPaintMore.hidden = !willOpen;
     dom.btnPaintMore.classList.toggle('is-active', willOpen);
+    syncPaintFlyoutLayering();
     if (willOpen) syncPaintUI();
   });
 

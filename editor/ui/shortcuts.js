@@ -135,6 +135,7 @@ function bindEditModeDom() {
       closeEditFlyouts();
       if (dom.popSculptMore) dom.popSculptMore.hidden = true;
       dom.btnSculptMore?.classList.remove('is-active');
+      dom.sculptParamsBar?.classList.remove('has-open-flyout');
       closePaintFlyouts();
     });
   });
@@ -208,6 +209,19 @@ function bindEditModeDom() {
     edit.editor.setSnapDivision(e.target.checked);
     syncEditUI();
     setStatus(e.target.checked ? 'Ajustar división activado (¼, ½, ¾).' : 'Ajustar división desactivado (corte libre).');
+  });
+  dom.editFreeTopologyCut?.addEventListener('change', (e) => {
+    edit.editor.setFreeTopologyCut(e.target.checked);
+    syncEditUI();
+    setStatus(
+      e.target.checked
+        ? 'Corte libre (sin topología) activado: corta en cualquier ángulo sin seguir anillos de caras.'
+        : 'Guía por topología activada en corte 360°.'
+    );
+  });
+  dom.btnEditMoreFreeCut?.addEventListener('click', () => {
+    closeEditFlyouts();
+    setEditCutMode('knife');
   });
   dom.btnEditBevel?.addEventListener('click', runEditBevel);
   dom.btnEditBridgeFill?.addEventListener('click', runEditBridgeFill);
@@ -322,6 +336,7 @@ function bindSculptModeDom() {
       closeEditFlyouts();
       if (dom.popSculptMore) dom.popSculptMore.hidden = true;
       dom.btnSculptMore?.classList.remove('is-active');
+      dom.sculptParamsBar?.classList.remove('has-open-flyout');
       closePaintFlyouts();
     });
   });
@@ -348,6 +363,7 @@ function bindSculptModeDom() {
     const willOpen = dom.popSculptMore.hidden;
     dom.popSculptMore.hidden = !willOpen;
     dom.btnSculptMore.classList.toggle('is-active', willOpen);
+    dom.sculptParamsBar?.classList.toggle('has-open-flyout', willOpen);
   });
   dom.btnSculptSubdivide?.addEventListener('click', subdivideSelectedMesh);
   dom.sculptSimplifyRatio?.addEventListener('input', (e) => {
@@ -387,6 +403,7 @@ export function bindShortcutsAndModes() {
     closeEditFlyouts();
     if (dom.popSculptMore) dom.popSculptMore.hidden = true;
     dom.btnSculptMore?.classList.remove('is-active');
+    dom.sculptParamsBar?.classList.remove('has-open-flyout');
     closePaintFlyouts();
   });
 

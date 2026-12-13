@@ -880,6 +880,20 @@ export class GizmoBase extends Object3D {
   _planeHit(P, n, ray) { return planeHit(P, n, ray); }
   _setWorld(o, pos, quat) { setWorldTransform(o, pos, quat); }
 
+  _vibrateBoxSelect(isTouch = false) {
+    const coarse =
+      typeof window !== 'undefined' &&
+      Boolean(window.matchMedia?.('(pointer: coarse)')?.matches);
+    if (!isTouch && !coarse) return false;
+    if (typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') return false;
+    try {
+      navigator.vibrate(45);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   // ---------- interacción ----------
   _down(e) {
     if (!this.enabled) return;
@@ -989,10 +1003,11 @@ export class GizmoBase extends Object3D {
             touch: hold.touch,
             armed: true,
             started: false,
+            vibrated: false,
             ctrl: ctrlBefore,
           };
-          if (hold.touch && typeof navigator !== 'undefined' && navigator.vibrate) {
-            try { navigator.vibrate(18); } catch (_) {}
+          if (this._vibrateBoxSelect(hold.touch)) {
+            this.boxDrag.vibrated = true;
           }
           this._fire('boxselect-armed', { boxDrag: this.boxDrag });
           this._fire('change');
@@ -1094,6 +1109,10 @@ export class GizmoBase extends Object3D {
       bd.y1 = y;
       if (!bd.started && Math.hypot(x - bd.x0, y - bd.y0) >= 4) {
         bd.started = true;
+        if (!bd.vibrated) {
+          this._vibrateBoxSelect(bd.touch);
+          bd.vibrated = true;
+        }
         this._clearLongPress();
         this._holdState = null;
         this._tap = null;

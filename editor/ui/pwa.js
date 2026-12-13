@@ -359,6 +359,22 @@ function bindAndroidImmersiveFullscreen() {
         writeSessionFullscreenFlag(true);
       }
     } else if (!_programmaticFullscreenExit && !isFileImportOrPickerActive()) {
+      if (isBrowserDownloadActive()) {
+        if (readDisplayModePreference() === 'fullscreen') {
+          _userExitedFullscreenThisSession = false;
+          setTimeout(() => {
+            void recoverFullscreenAfterDownload({ force: true });
+          }, 320);
+        }
+        try {
+          window.dispatchEvent(
+            new CustomEvent('made3d:recover-viewport-layout', {
+              detail: { restoreFullscreen: true, reason: 'download-fullscreenchange' },
+            })
+          );
+        } catch (_) {}
+        return;
+      }
       writeSessionFullscreenFlag(false);
       if (readDisplayModePreference() === 'fullscreen') {
         _userExitedFullscreenThisSession = true;
@@ -454,13 +470,14 @@ const POST_IMPORT_GRACE_MS = 5000;
 
 function getSharedImportGuard() {
   if (typeof window === 'undefined') {
-    return { busyCount: 0, pickerOpenUntil: 0, graceUntil: 0 };
+    return { busyCount: 0, pickerOpenUntil: 0, graceUntil: 0, downloadUntil: 0 };
   }
   if (!window.__made3dFileImportGuard) {
     window.__made3dFileImportGuard = {
       busyCount: 0,
       pickerOpenUntil: 0,
       graceUntil: 0,
+      downloadUntil: 0,
     };
   }
   return window.__made3dFileImportGuard;
@@ -470,6 +487,31 @@ export function markFilePickerOpen(durationMs = DEFAULT_PICKER_GUARD_MS) {
   const guard = getSharedImportGuard();
   const ms = Math.max(5000, Number(durationMs) || DEFAULT_PICKER_GUARD_MS);
   guard.pickerOpenUntil = Math.max(guard.pickerOpenUntil, Date.now() + ms);
+}
+
+export function markBrowserDownloadActive(durationMs = 4500) {
+  const guard = getSharedImportGuard();
+  const ms = Math.max(1500, Number(durationMs) || 4500);
+  guard.downloadUntil = Math.max(guard.downloadUntil || 0, Date.now() + ms);
+}
+
+export function isBrowserDownloadActive() {
+  const guard = getSharedImportGuard();
+  return Date.now() < (guard.downloadUntil || 0);
+}
+
+export async function recoverFullscreenAfterDownload({ force = false } = {}) {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return false;
+  if (readDisplayModePreference() !== 'fullscreen') return false;
+  if (isFileImportOrPickerActive()) return false;
+  if (force || isBrowserDownloadActive()) {
+    _userExitedFullscreenThisSession = false;
+  }
+  if (_userExitedFullscreenThisSession) return false;
+  const activeDoc = getShellHostDocument(window) || document;
+  const activeWin = getShellHostWindow(window) || window;
+  if (activeDoc?.fullscreenElement || isNativeDisplayFullscreen(activeWin)) return true;
+  return requestImmersiveFullscreen();
 }
 
 export function setFileImportBusy(busy) {

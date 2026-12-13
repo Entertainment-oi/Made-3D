@@ -930,7 +930,10 @@ export class Renderer {
     const outCtx = typeof out.getContext === 'function'
       ? (out._m3dCtx2d || (out._m3dCtx2d = (out.getContext('2d', opaque ? { alpha: false } : undefined) || out.getContext('2d'))))
       : null;
-    if (outCtx && !opaque) outCtx.clearRect(0, 0, fullW, fullH);
+    if (outCtx) {
+      if ('imageSmoothingEnabled' in outCtx) outCtx.imageSmoothingEnabled = false;
+      if (!opaque) outCtx.clearRect(0, 0, fullW, fullH);
+    }
 
     const tileCanvas = typeof document !== 'undefined'
       ? document.createElement('canvas')
@@ -1446,8 +1449,8 @@ export class Renderer {
     const capOpts = {
       ...opts,
       detailMapsEnabled: opts.detailMapsEnabled !== undefined ? opts.detailMapsEnabled : true,
-      shadowScale: opts.shadowScale !== undefined ? opts.shadowScale : Math.max(this.shadowScale || 1, isHiRes ? 2 : 1.5),
-      supersample: opts.supersample !== undefined ? opts.supersample : (isUltraRes ? 4 : isHiRes ? 8 : 4),
+      shadowScale: opts.shadowScale !== undefined ? opts.shadowScale : Math.max(this.shadowScale || 1, isUltraRes ? 4 : isHiRes ? 2 : 1.5),
+      supersample: opts.supersample !== undefined ? opts.supersample : (isHiRes ? 8 : 4),
       offscreenMsaa: opts.offscreenMsaa !== undefined ? opts.offscreenMsaa : true,
     };
     const cv = await this.renderToCanvasAsync(scene, camera, width, height, capOpts);

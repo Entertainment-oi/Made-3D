@@ -159,7 +159,8 @@ export function buildLoopPlanFromDragImpl(editor, camera, x0, y0, x1, y1, locked
     }
   }
 
-  const snapDivision = editor.snapDivision !== false;
+  const freeTopologyCut = Boolean(editor.freeTopologyCut);
+  const snapDivision = !freeTopologyCut && editor.snapDivision !== false;
   let fallbackPointL = anchorLocal ? anchorLocal.clone() : new Vec3(0, 0, 0);
   if (snapDivision && anchorFace >= 0 && base.faces[anchorFace]?.length !== 4) {
     fallbackPointL = base.computeFaceCenter(anchorFace, new Vec3());
@@ -190,6 +191,7 @@ export function buildLoopPlanFromDragImpl(editor, camera, x0, y0, x1, y1, locked
     anchorLocal,
     isVerticalCut,
     snapDivision,
+    freeTopologyCut,
     planePointLocal: p0L,
     planeNormalLocal,
   });

@@ -913,11 +913,23 @@ _uiHooks.syncAnimationUI = syncAnimationUI;
 _uiHooks.syncAnimationHeader = syncAnimationHeader;
 _uiHooks.drawTimelineCanvas = drawTimelineCanvas;
 
+export function syncTimelineLayering() {
+  const tlOpen = Boolean(
+    (dom.animCurvePopover && !dom.animCurvePopover.hidden) ||
+    (dom.animSettingsPopover && !dom.animSettingsPopover.hidden) ||
+    (dom.animKfMenu && !dom.animKfMenu.hidden)
+  );
+  const topOpen = Boolean(dom.animManagerPopover && !dom.animManagerPopover.hidden);
+  dom.animTimeline?.classList.toggle('has-open-flyout', tlOpen);
+  dom.animTopLeft?.classList.toggle('has-open-flyout', topOpen);
+}
+
 export function closeKeyframeContextMenu() {
   if (dom.animKfMenu) {
     dom.animKfMenu.hidden = true;
     dom.animKfMenu.innerHTML = '';
   }
+  syncTimelineLayering();
 }
 
 export function openKeyframeContextMenu({ x, y, hit, clip }) {
@@ -994,6 +1006,7 @@ export function openKeyframeContextMenu({ x, y, hit, clip }) {
   }
 
   menu.hidden = false;
+  syncTimelineLayering();
   const menuW = menu.offsetWidth || 176;
   const menuH = menu.offsetHeight || 72;
   const maxLeft = Math.max(6, wrap.clientWidth - menuW - 6);
@@ -1016,4 +1029,5 @@ export function closeTimelineSubpopovers(exceptId = null) {
   }
   dom.btnTlCurve?.classList.toggle('is-active', Boolean(dom.animCurvePopover && !dom.animCurvePopover.hidden));
   dom.btnTlMore?.classList.toggle('is-active', Boolean(dom.animSettingsPopover && !dom.animSettingsPopover.hidden));
+  syncTimelineLayering();
 }

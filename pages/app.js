@@ -84,6 +84,7 @@ import {
 } from '../editor/ui/pageTransition.js';
 import {
   bindSafeAreaSync,
+  syncSafeAreaInsets,
   SAFE_AREA_STORAGE_KEY,
   SCREEN_CORNERS_STORAGE_KEY,
   ensureScreenCornersPrompt,
@@ -101,7 +102,11 @@ import {
   readStudioPreferences,
 } from '../editor/ui/studioPreferences.js';
 import { syncCameraRenderPreferencesUI } from '../editor/ui/inspector/lightCamera.js';
-import { initPWA, isFileImportOrPickerActive } from '../editor/ui/pwa.js';
+import {
+  initPWA,
+  isFileImportOrPickerActive,
+  recoverFullscreenAfterDownload,
+} from '../editor/ui/pwa.js';
 import { initZoomGuard } from '../editor/ui/zoomGuard.js';
 import { ensureInitialStoragePrompt } from '../editor/ui/storagePrompt.js';
 import { initStudioTutorials } from '../editor/ui/tutorial.js';
@@ -467,8 +472,11 @@ let lastStudioReturnSyncAt = 0;
 const resyncStudioOnReturn = (ev) => {
   if (typeof window !== 'undefined' && window.__MADE3D_SHELL_HOST__) return;
   const now = Date.now();
+  const isRecoverEvent = ev?.type === 'made3d:recover-viewport-layout';
   const isImmediateTrigger =
     ev?.persisted ||
+    isRecoverEvent ||
+    ev?.type === 'fullscreenchange' ||
     ev?.type === 'resize' ||
     ev?.type === 'orientationchange' ||
     ev?.type === 'storage' ||
@@ -476,8 +484,13 @@ const resyncStudioOnReturn = (ev) => {
   if (!isImmediateTrigger && now - lastStudioReturnSyncAt < 180) return;
   lastStudioReturnSyncAt = now;
 
+  if (isRecoverEvent && ev?.detail?.restoreFullscreen) {
+    void recoverFullscreenAfterDownload();
+  }
+
   const hadRotate = document.documentElement.classList.contains('is-mobile-landscape-90');
   const orientRes = verifyOrientationBeforeSwitch();
+  syncSafeAreaInsets();
   const hasRotate = document.documentElement.classList.contains('is-mobile-landscape-90');
   applyThemeToDocument();
   applyLanguageToDocument();
@@ -490,13 +503,22 @@ const resyncStudioOnReturn = (ev) => {
   const shouldUpdateLayout =
     hadRotate !== hasRotate ||
     Boolean(orientRes?.viewportChanged) ||
+    isRecoverEvent ||
+    ev?.type === 'fullscreenchange' ||
+    ev?.type === 'resize' ||
+    ev?.type === 'focus' ||
+    ev?.type === 'visibilitychange' ||
     ev?.type === 'pageshow' ||
     ev?.type === 'orientationchange' ||
-    ev?.type === 'storage';
+    ev?.type === 'storage' ||
+    (typeof window !== 'undefined' && window.visualViewport && ev?.target === window.visualViewport);
   if (shouldUpdateLayout) {
     syncSavedStudioLayout();
     if (viewport.gizmo) viewport.gizmo._rect = null;
-    requestAnimationFrame(() => resizeRenderer());
+    requestAnimationFrame(() => {
+      resizeRenderer();
+      if (cameraView.activeSceneCam) updateViewfinderOverlay();
+    });
   }
   if (ev && ev.persisted) {
     finishPageBoot({ immediate: true });
@@ -511,9 +533,11 @@ if (!_preload) {
   window.visualViewport?.addEventListener?.('resize', resyncStudioOnReturn);
   window.addEventListener('pageshow', resyncStudioOnReturn);
   window.addEventListener('focus', resyncStudioOnReturn);
-  document.addEventListener('visibilitychange', () => {
+  window.addEventListener('made3d:recover-viewport-layout', resyncStudioOnReturn);
+  document.addEventListener('fullscreenchange', resyncStudioOnReturn);
+  document.addEventListener('visibilitychange', (e) => {
     if (document.visibilityState === 'visible') {
-      resyncStudioOnReturn();
+      resyncStudioOnReturn(e);
     }
   });
   window.addEventListener('storage', (e) => {

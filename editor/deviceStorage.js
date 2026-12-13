@@ -1,4 +1,5 @@
 import { ensureJsonSerializableSceneData } from './project/serializer/buffers.js';
+import { markBrowserDownloadActive } from './ui/pwa.js';
 
 export const STORAGE_PREFS_KEY = 'made3d_storage_mode_v1';
 export const REQUIRED_STORAGE_FOLDERS = Object.freeze([
@@ -803,8 +804,24 @@ export async function saveExportToDeviceFolder(filename, dataOrBlob, options = {
   }
 }
 
+function scheduleDownloadViewportRecovery() {
+  if (typeof window === 'undefined' || typeof CustomEvent !== 'function') return;
+  const emit = () => {
+    try {
+      window.dispatchEvent(
+        new CustomEvent('made3d:recover-viewport-layout', {
+          detail: { restoreFullscreen: true, reason: 'browser-download' },
+        })
+      );
+    } catch (_) {}
+  };
+  setTimeout(emit, 220);
+  setTimeout(emit, 750);
+}
+
 export function triggerBrowserDownload(blob, filename) {
   if (typeof document === 'undefined' || typeof URL === 'undefined') return false;
+  markBrowserDownloadActive(4500);
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -813,6 +830,7 @@ export function triggerBrowserDownload(blob, filename) {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 4000);
+  scheduleDownloadViewportRecovery();
   return true;
 }
 

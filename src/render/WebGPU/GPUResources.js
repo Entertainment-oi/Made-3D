@@ -229,7 +229,7 @@ export class GPUResources {
       ? 'linear'
       : (tex?.minFilter || 'linear-mipmap');
     const magF = tex?.magFilter || 'linear';
-    const aniso = (minF === 'linear-mipmap' && !this.b.renderer.isMobile) ? 4 : 1;
+    const aniso = minF === 'linear-mipmap' ? 4 : 1;
     const key = `${wrapS}|${wrapT}|${minF}|${magF}|${aniso}|${deferMips ? 1 : 0}`;
     let s = this._samplers.get(key);
     if (s) return s;

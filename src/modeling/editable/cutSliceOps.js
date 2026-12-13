@@ -417,6 +417,7 @@ export function computeLoopCutPlanImpl(mesh, {
   anchorLocal,
   isVerticalCut,
   snapDivision = true,
+  freeTopologyCut = false,
   planeNormalLocal,
   planePointLocal,
 }) {
@@ -424,7 +425,7 @@ export function computeLoopCutPlanImpl(mesh, {
   const { edges, faceEdges } = topo;
 
   // 1. Intentar anillo topológico de quads cuando la cara ancla es un cuadrilátero
-  if (anchorFace >= 0 && anchorFace < mesh.faces.length && mesh.faces[anchorFace].length === 4) {
+  if (!freeTopologyCut && anchorFace >= 0 && anchorFace < mesh.faces.length && mesh.faces[anchorFace].length === 4) {
     const f = mesh.faces[anchorFace];
     const fe = faceEdges[anchorFace];
 

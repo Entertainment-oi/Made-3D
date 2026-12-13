@@ -42,6 +42,7 @@ import {
   createRealtimeAudioStreamBundle,
 } from './media/audioExport.js';
 import { readStudioPreferences } from './ui/studioPreferences.js';
+import { markBrowserDownloadActive, recoverFullscreenAfterDownload } from './ui/pwa.js';
 
 const _camCtrlSession = {
   controls: null,
@@ -150,7 +151,24 @@ const _previewState = {
   pausedScheduler: false,
 };
 
-export function closeRenderPreview() {
+function dispatchViewportLayoutRecovery({ restoreFullscreen = false, reason = 'render-preview-close' } = {}) {
+  if (typeof window === 'undefined' || typeof CustomEvent !== 'function') return;
+  const fire = () => {
+    try {
+      window.dispatchEvent(
+        new CustomEvent('made3d:recover-viewport-layout', {
+          detail: { restoreFullscreen, reason },
+        })
+      );
+    } catch (_) {}
+  };
+  fire();
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(fire);
+  setTimeout(fire, 240);
+  if (restoreFullscreen) setTimeout(fire, 780);
+}
+
+export function closeRenderPreview({ afterDownload = false } = {}) {
   if (dom.renderPreviewVideo) {
     dom.renderPreviewVideo.pause();
     dom.renderPreviewVideo.removeAttribute('src');
@@ -174,22 +192,31 @@ export function closeRenderPreview() {
       resumeSchedulerAfterFixed();
     }
   }
+  dispatchViewportLayoutRecovery({
+    restoreFullscreen: Boolean(afterDownload),
+    reason: afterDownload ? 'render-preview-download' : 'render-preview-close',
+  });
 }
 
 function bindRenderPreviewModalDom() {
   if (_previewState.bound || !dom.renderPreviewModal) return;
   _previewState.bound = true;
-  dom.btnRenderPreviewClose?.addEventListener('click', closeRenderPreview);
-  dom.btnRenderPreviewX?.addEventListener('click', closeRenderPreview);
+  dom.btnRenderPreviewClose?.addEventListener('click', () => closeRenderPreview());
+  dom.btnRenderPreviewX?.addEventListener('click', () => closeRenderPreview());
   dom.renderPreviewModal?.addEventListener('click', (e) => {
     if (e.target === dom.renderPreviewModal) closeRenderPreview();
   });
   dom.btnRenderPreviewDownload?.addEventListener('click', () => {
-    if (_previewState.blob && _previewState.filename) {
+    const hadDownload = Boolean(_previewState.blob && _previewState.filename);
+    if (hadDownload) {
+      markBrowserDownloadActive(5000);
       downloadBlob(_previewState.blob, _previewState.filename);
       setStatus(`Descargado: ${_previewState.filename}`);
     }
-    closeRenderPreview();
+    closeRenderPreview({ afterDownload: hadDownload });
+    if (hadDownload) {
+      void recoverFullscreenAfterDownload({ force: true });
+    }
   });
 }
 
@@ -536,17 +563,25 @@ export async function renderCameraSnapshot(cam) {
   try {
     const isHiRes = w >= 2560 || h >= 1440;
     const isUltraRes = w > 4096 || h > 4096;
+    let outW = w;
+    let outH = h;
     const blob = await viewport.renderer.captureBlob(viewport.scene, cam, w, h, {
       mimeType: mime,
       quality: 0.94,
       includeGrid,
       neutralLighting: false,
       detailMapsEnabled: true,
-      shadowScale: Math.max(viewport.renderer.shadowScale || 1, isHiRes ? 2 : 1.5),
-      supersample: isUltraRes ? 4 : isHiRes ? 8 : 4,
+      shadowScale: Math.max(viewport.renderer.shadowScale || 1, isUltraRes ? 4 : isHiRes ? 2 : 1.5),
+      supersample: isHiRes ? 8 : 4,
       offscreenMsaa: true,
       onBeforeCapture: captureSceneLightingOverrides,
       viewportCamera: cameraView.activeSceneCam ? cameraView.viewCam : viewport.camera,
+      onFrameReady: (outCanvas) => {
+        if (outCanvas?.width > 0 && outCanvas?.height > 0) {
+          outW = outCanvas.width;
+          outH = outCanvas.height;
+        }
+      },
       onStepProgress: (step) => {
         const pct = Math.max(0, Math.min(100, Math.round((step?.fraction || 0) * 100)));
         if (step?.mode === 'encode') {
@@ -575,16 +610,16 @@ export async function renderCameraSnapshot(cam) {
     });
     if (!blob) throw new Error('No se pudo generar la imagen.');
     const safeName = (cam.name || 'render_made3d').replace(/[^\w\-]+/g, '_');
-    const filename = `${safeName}_${w}x${h}.${ext}`;
+    const filename = `${safeName}_${outW}x${outH}.${ext}`;
     const sizeKb = (blob.size / 1024).toFixed(1);
     openRenderPreview({
       kind: 'image',
       blob,
       filename,
       title: `Render · ${cam.name || 'Cámara'}`,
-      metaText: `${w}×${h} · ${ext.toUpperCase()} · ${sizeKb} KB`,
+      metaText: `${outW}×${outH} · ${ext.toUpperCase()} · ${sizeKb} KB`,
     });
-    setStatus(`Render listo: ${filename} (${w}×${h}, ${sizeKb} KB)`);
+    setStatus(`Render listo: ${filename} (${outW}×${outH}, ${sizeKb} KB)`);
   } catch (err) {
     setStatus(`Error al renderizar: ${err.message}`, true);
   } finally {

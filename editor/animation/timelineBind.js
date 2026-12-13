@@ -51,6 +51,7 @@ import {
   closeKeyframeContextMenu,
   openKeyframeContextMenu,
   closeTimelineSubpopovers,
+  syncTimelineLayering,
 } from './timelineCanvas.js';
 import {
   cloneVideoSegments,
@@ -194,6 +195,7 @@ function bindAnimationModeDom() {
     dom.animManagerPopover.hidden = !willOpen;
     dom.btnAnimMenu.classList.toggle('is-active', willOpen);
     dom.btnAnimMenu.setAttribute('aria-expanded', String(willOpen));
+    syncTimelineLayering();
     if (willOpen) renderAnimationManagerList();
   });
 
@@ -231,6 +233,7 @@ function bindAnimationModeDom() {
     closeTimelineSubpopovers(willOpen ? 'anim-curve-popover' : null);
     dom.animCurvePopover.hidden = !willOpen;
     dom.btnTlCurve.classList.toggle('is-active', willOpen);
+    syncTimelineLayering();
   });
 
   document.querySelectorAll('#anim-curve-popover [data-anim-interp]').forEach((btn) => {
@@ -247,6 +250,7 @@ function bindAnimationModeDom() {
     closeTimelineSubpopovers(willOpen ? 'anim-settings-popover' : null);
     dom.animSettingsPopover.hidden = !willOpen;
     dom.btnTlMore.classList.toggle('is-active', willOpen);
+    syncTimelineLayering();
   });
 
   dom.animSetSpeed?.addEventListener('input', (e) => {

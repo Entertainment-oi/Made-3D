@@ -223,7 +223,7 @@ test('Renderer.captureBlob renderiza 8K por mosaicos con sub-frustum exacto, pro
   assert.ok(Math.abs(ndc3x) < 1e-4, `bottom-right quadrant center x=${ndc3x}`);
   assert.ok(Math.abs(ndc3y) < 1e-4, `bottom-right quadrant center y=${ndc3y}`);
 
-  // Default 8K SSAA uses 4x when supersample isn't overridden
+  // Default 8K SSAA uses 8x when supersample isn't overridden
   const trackerSsaa = {};
   r.isMobile = true;
   r.backend = createMockBackend(r, 4096, trackerSsaa);
@@ -235,7 +235,7 @@ test('Renderer.captureBlob renderiza 8K por mosaicos con sub-frustum exacto, pro
     },
   });
   assert.equal(trackerSsaa.offCalls.length, 12);
-  assert.equal(trackerSsaa.offCalls[0].opts.supersample, 4);
+  assert.equal(trackerSsaa.offCalls[0].opts.supersample, 8);
   assert.equal(mobileProgress.length, 12);
   assert.deepEqual(mobileProgress[11], [12, 12]);
 
@@ -340,7 +340,7 @@ test('Renderer.captureBlob reporta onStepProgress tanto en capturas de un paso (
     },
   });
   const tileRenderSteps = tiledSteps.filter((s) => s.mode === 'tile' && s.pass > 0);
-  assert.equal(tileRenderSteps.length, 16); // 4 tiles x 4 SSAA
+  assert.equal(tileRenderSteps.length, 32); // 4 tiles x 8 SSAA
   assert.equal(tiledSteps[tiledSteps.length - 1].mode, 'encode');
 });
 

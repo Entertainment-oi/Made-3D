@@ -148,6 +148,9 @@ export function packGlobalUniforms(backend) {
   buf[173] = g.uShadowNear ?? 0.15;
   buf[174] = g.uShadowFar ?? 35;
   buf[175] = skyMode;
+  const offSsaa = backend._offscreenCapture;
+  const ssaaCount = offSsaa && offSsaa.ssaaCount > 1 ? offSsaa.ssaaCount : 1;
+  const ssaaPass = ssaaCount > 1 ? (offSsaa.passIdx || 0) : 0;
   for (let i = 0; i < 4; i++) {
     const s = i * 3;
     const pOff = 176 + i * 4;
@@ -157,7 +160,10 @@ export function packGlobalUniforms(backend) {
     const cOff = 208 + i * 4;
     buf[cOff + 0] = g.uSpotColor[s]; buf[cOff + 1] = g.uSpotColor[s + 1]; buf[cOff + 2] = g.uSpotColor[s + 2]; buf[cOff + 3] = g.uSpotCosOuter[i];
     const kOff = 224 + i * 4;
-    buf[kOff + 0] = g.uSpotCosInner[i]; buf[kOff + 1] = 0; buf[kOff + 2] = 0; buf[kOff + 3] = 0;
+    buf[kOff + 0] = g.uSpotCosInner[i];
+    buf[kOff + 1] = i === 0 ? ssaaPass : 0;
+    buf[kOff + 2] = i === 0 ? ssaaCount : 0;
+    buf[kOff + 3] = 0;
   }
 
   backend.device.queue.writeBuffer(backend.globalUniformBuf, 0, buf);

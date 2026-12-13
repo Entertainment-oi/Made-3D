@@ -641,8 +641,13 @@ fn fs_main(fin: SkyOut) -> @location(0) vec4<f32> {
   }
 
   let outCol = m3dOutput(col);
-  let ign = fract(52.9829189 * fract(dot(fin.clipPos.xy, vec2<f32>(0.06711056, 0.00583715))));
-  let dither = ((ign - 0.5) / 255.0) * step(vec3<f32>(1e-4), outCol);
+  let ssaaPass = uGlobals.spotCone[0].y;
+  let ssaaCount = uGlobals.spotCone[0].z;
+  let isSsaa = step(1.5, ssaaCount);
+  let skyCoord = fin.clipPos.xy + vec2<f32>(ssaaPass * 19.37, ssaaPass * 37.73) * isSsaa;
+  let ign = fract(52.9829189 * fract(dot(skyCoord, vec2<f32>(0.06711056, 0.00583715))));
+  let ditherAmp = mix(1.0, 0.35, isSsaa) / 255.0;
+  let dither = ((ign - 0.5) * ditherAmp) * step(vec3<f32>(1e-4), outCol);
   return vec4<f32>(clamp(outCol + dither, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
 }
 `;

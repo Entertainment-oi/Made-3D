@@ -46,6 +46,18 @@ export {
   updateEditDensityPreview,
 };
 
+function syncEditToolbarFlyoutState() {
+  const hasOpen = Boolean(
+    (dom.popEditExtrude && !dom.popEditExtrude.hidden) ||
+    (dom.popEditSubdivide && !dom.popEditSubdivide.hidden) ||
+    (dom.popEditSmooth && !dom.popEditSmooth.hidden) ||
+    (dom.popEditMerge && !dom.popEditMerge.hidden) ||
+    (dom.popEditMore && !dom.popEditMore.hidden) ||
+    (dom.editCutSubbar && !dom.editCutSubbar.hidden)
+  );
+  dom.editToolBar?.classList.toggle('has-open-flyout', hasOpen);
+}
+
 export function closeEditFlyouts(exceptId = null) {
   const flyouts = [
     dom.popEditExtrude,
@@ -60,6 +72,7 @@ export function closeEditFlyouts(exceptId = null) {
   dom.btnEditSmoothToggle?.classList.toggle('is-active', Boolean(dom.popEditSmooth && !dom.popEditSmooth.hidden));
   dom.btnEditMergeToggle?.classList.toggle('is-active', Boolean(dom.popEditMerge && !dom.popEditMerge.hidden));
   dom.btnEditMore?.classList.toggle('is-active', Boolean(dom.popEditMore && !dom.popEditMore.hidden));
+  syncEditToolbarFlyoutState();
 }
 
 export function toggleEditFlyout(flyoutEl) {
@@ -74,6 +87,7 @@ export function toggleEditFlyout(flyoutEl) {
   dom.btnEditSmoothToggle?.classList.toggle('is-active', Boolean(dom.popEditSmooth && !dom.popEditSmooth.hidden));
   dom.btnEditMergeToggle?.classList.toggle('is-active', Boolean(dom.popEditMerge && !dom.popEditMerge.hidden));
   dom.btnEditMore?.classList.toggle('is-active', Boolean(dom.popEditMore && !dom.popEditMore.hidden));
+  syncEditToolbarFlyoutState();
 }
 
 export function syncEditUI() {
@@ -135,13 +149,22 @@ export function syncEditUI() {
   if (dom.editCutSubbar) {
     dom.editCutSubbar.hidden = !cutActive;
   }
+  syncEditToolbarFlyoutState();
   document.querySelectorAll('[data-edit-cut-mode]').forEach((btn) => {
     btn.disabled = !hasMesh;
     btn.classList.toggle('is-active', cutActive && btn.dataset.editCutMode === edit.editor.cutTool);
   });
   if (dom.editSnapDivision) {
-    dom.editSnapDivision.disabled = !hasMesh;
+    dom.editSnapDivision.disabled = !hasMesh || Boolean(edit.editor.freeTopologyCut);
     dom.editSnapDivision.checked = edit.editor.snapDivision !== false;
+  }
+  if (dom.editFreeTopologyCut) {
+    dom.editFreeTopologyCut.disabled = !hasMesh;
+    dom.editFreeTopologyCut.checked = Boolean(edit.editor.freeTopologyCut);
+  }
+  if (dom.btnEditMoreFreeCut) {
+    dom.btnEditMoreFreeCut.disabled = !hasMesh;
+    dom.btnEditMoreFreeCut.classList.toggle('is-active', cutActive && edit.editor.cutTool === 'knife');
   }
 
   if (dom.btnEditSubdivide) dom.btnEditSubdivide.disabled = !hasMesh;

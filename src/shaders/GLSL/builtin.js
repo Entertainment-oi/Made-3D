@@ -703,6 +703,8 @@ uniform sampler2D uEnvMap;
 uniform float uSkyHasEnv;
 uniform float uSkyGain;
 uniform float uSkyNight;
+uniform float uSkySsaaPass;
+uniform float uSkySsaaCount;
 
 void main() {
   float isOrtho = step(0.5, uProjection[3][3]);
@@ -760,8 +762,11 @@ void main() {
   }
 
   vec3 outCol = m3dOutput(col);
-  float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-  vec3 dither = ((ign - 0.5) / 255.0) * step(vec3(1e-4), outCol);
+  float isSsaa = step(1.5, uSkySsaaCount);
+  vec2 skyCoord = gl_FragCoord.xy + vec2(uSkySsaaPass * 19.37, uSkySsaaPass * 37.73) * isSsaa;
+  float ign = fract(52.9829189 * fract(dot(skyCoord, vec2(0.06711056, 0.00583715))));
+  float ditherAmp = mix(1.0, 0.35, isSsaa) / 255.0;
+  vec3 dither = ((ign - 0.5) * ditherAmp) * step(vec3(1e-4), outCol);
   fragColor = vec4(clamp(outCol + dither, 0.0, 1.0), 1.0);
 }`;
 

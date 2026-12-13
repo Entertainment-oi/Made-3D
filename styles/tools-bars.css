@@ -5,7 +5,7 @@
   position: absolute;
   top: 12px;
   left: calc(12px + var(--safe-left));
-  z-index: 22;
+  z-index: 31;
   display: flex;
   align-items: center;
   gap: 4px;
@@ -46,7 +46,7 @@
   position: absolute;
   top: 50%;
   transform: translateY(-50%);
-  z-index: 22;
+  z-index: 32;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -57,6 +57,11 @@
   border: 1px solid var(--border-strong);
   box-shadow: var(--shadow);
   backdrop-filter: blur(12px);
+}
+
+.float-bar.has-open-flyout,
+.float-bar:has(.side-flyout:not([hidden]), .cut-subbar:not([hidden])) {
+  z-index: 44;
 }
 
 .float-bar-left {
@@ -129,6 +134,11 @@
   top: 12px;
   left: calc(12px + var(--safe-left));
   z-index: 44;
+}
+
+.paint-top-left.has-open-flyout,
+.paint-top-left:has(.paint-manager-popover:not([hidden])) {
+  z-index: 46;
 }
 
 .paint-manager-popover {
@@ -485,7 +495,7 @@
   position: absolute;
   top: 12px;
   left: calc(12px + var(--safe-left));
-  z-index: 23;
+  z-index: 33;
   width: 92px;
   height: 92px;
   padding: 4px;
@@ -604,6 +614,7 @@
   top: 50%;
   transform: translateY(-50%);
   width: 248px;
+  z-index: 44;
 }
 
 .paint-brush-presets-grid {

@@ -73,6 +73,7 @@ export function syncSculptUI() {
     dom.popSculptMore.hidden = true;
     dom.btnSculptMore?.classList.remove('is-active');
   }
+  dom.sculptParamsBar?.classList.toggle('has-open-flyout', Boolean(dom.popSculptMore && !dom.popSculptMore.hidden));
 
   document.querySelectorAll('[data-sculpt-tool]').forEach((btn) => {
     btn.classList.toggle('is-active', btn.dataset.sculptTool === sculpt.sculptor.tool);

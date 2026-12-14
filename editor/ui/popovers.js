@@ -27,6 +27,11 @@ import { syncAllRanges } from './rangeControls.js';
 import { closeWebOverlays } from './webControls.js';
 import { renderObjectListIfDirty } from './outliner.js';
 import { renderMyThingsList } from './myThingsUI.js';
+import {
+  onObjectMenuOpened,
+  getActiveShapeKeyEditSession,
+  isModeAllowedDuringShapeEdit,
+} from './inspector/shapeKeys.js';
 import { markFilePickerOpen, setFileImportBusy } from './pwa.js';
 import { ensureLazyPanel } from './lazyPanels.js';
 
@@ -78,6 +83,10 @@ export function openPopover(id, toggle = true) {
     renderObjectListIfDirty();
   } else if (id === 'menu-scene') {
     void renderMyThingsList();
+  } else if (id === 'menu-object') {
+    onObjectMenuOpened();
+  } else if (id === 'menu-mode') {
+    syncShapeModeLocks();
   }
   syncAllRanges(target);
   viewport.openPopover = id;
@@ -113,6 +122,23 @@ export function syncViewCameraQuickBtn() {
     const xyzOpen = activeMode === 'pose' && Boolean(viewport.gizmoXyzOpen) && Boolean(dom.gizmoXyzPanel && !dom.gizmoXyzPanel.hidden);
     dom.viewportWrap.classList.toggle('has-xyz-open', xyzOpen);
   }
+}
+
+export function syncShapeModeLocks() {
+  if (typeof document?.querySelectorAll !== 'function') return;
+  const shapeLocked = Boolean(getActiveShapeKeyEditSession());
+  document.querySelectorAll('#menu-mode [data-app-mode]').forEach((btn) => {
+    const mode = btn.dataset.appMode;
+    const locked = shapeLocked && !isModeAllowedDuringShapeEdit(mode);
+    btn.disabled = locked;
+    btn.classList.toggle('is-shape-locked', locked);
+    btn.setAttribute('aria-disabled', locked ? 'true' : 'false');
+    if (locked) {
+      btn.title = 'Guarda o descarta la forma primero';
+    } else {
+      btn.removeAttribute('title');
+    }
+  });
 }
 
 export function syncAppModeUI(mode = null) {
@@ -166,6 +192,7 @@ export function syncAppModeUI(mode = null) {
   document.querySelectorAll('#menu-mode [data-app-mode]').forEach((btn) => {
     btn.classList.toggle('is-active', btn.dataset.appMode === activeMode);
   });
+  syncShapeModeLocks();
 
   if (dom.viewportWrap) {
     dom.viewportWrap.classList.toggle('is-anim-mode', isAnim);
@@ -269,6 +296,10 @@ export function bindPopoverNav() {
   document.querySelectorAll('#menu-mode [data-app-mode]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const mode = btn.dataset.appMode;
+      if (getActiveShapeKeyEditSession() && !isModeAllowedDuringShapeEdit(mode)) {
+        setStatus('Guarda o descarta la forma antes de cambiar a otro modo.', true);
+        return;
+      }
       closeAllPopovers();
       if (mode === 'pose') {
         if (edit.active) setEditMode(false);

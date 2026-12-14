@@ -18,7 +18,11 @@ import { getEditablePrimaryMesh } from './mergeTargets.js';
 export function syncSubsurfUI() {
   const obj = sceneStore.selected;
   const supported = Boolean(obj && isSubsurfSupported(obj));
-  if (dom.subsurfGroup) dom.subsurfGroup.hidden = !supported;
+  const isSubsurfTabActive =
+    typeof document?.querySelector === 'function'
+      ? document.querySelector('#object-subtabs [data-obj-sub].is-active')?.dataset?.objSub === 'subsurf'
+      : false;
+  if (dom.subsurfGroup) dom.subsurfGroup.hidden = !supported || !isSubsurfTabActive;
   if (!supported) return;
 
   const mod = getMeshSubsurf(obj);

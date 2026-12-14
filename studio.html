@@ -541,6 +541,27 @@
             <span id="rec-indicator-text">REC 00:00</span>
           </div>
 
+          <div id="shape-edit-banner" class="shape-edit-banner" role="status" aria-live="polite" hidden>
+            <div id="shape-banner-main" class="shape-edit-banner-row">
+              <span class="shape-edit-banner-dot"></span>
+              <span class="shape-edit-banner-label">Forma: <strong id="shape-edit-banner-name">—</strong></span>
+              <div class="shape-edit-banner-actions">
+                <button type="button" id="btn-shape-banner-sculpt" class="shape-banner-btn" title="Ir a Esculpido">Esculpido</button>
+                <button type="button" id="btn-shape-banner-edit" class="shape-banner-btn" title="Ir a Edición">Edición</button>
+                <button type="button" id="btn-shape-banner-save" class="shape-banner-btn is-save">Guardar</button>
+                <button type="button" id="btn-shape-banner-cancel" class="shape-banner-btn is-cancel" title="Salir de edición">×</button>
+              </div>
+            </div>
+            <div id="shape-banner-confirm" class="shape-edit-banner-confirm" hidden>
+              <span class="shape-edit-banner-confirm-text">¿Guardar cambios en la forma?</span>
+              <div class="shape-edit-banner-actions">
+                <button type="button" id="btn-shape-banner-confirm-save" class="shape-banner-btn is-save">Guardar</button>
+                <button type="button" id="btn-shape-banner-confirm-discard" class="shape-banner-btn is-danger">Descartar</button>
+                <button type="button" id="btn-shape-banner-confirm-keep" class="shape-banner-btn">Seguir</button>
+              </div>
+            </div>
+          </div>
+
           <div id="render-progress" class="render-progress" role="status" aria-live="polite" hidden>
             <div class="render-progress-head">
               <span id="render-progress-label" class="render-progress-label">Renderizando imagen...</span>
@@ -861,6 +882,7 @@
               <div class="popover-subtabs" id="object-subtabs">
                 <button type="button" class="chip-tab is-active" data-obj-sub="material" id="tab-btn-obj-material">Material</button>
                 <button type="button" class="chip-tab" data-obj-sub="subsurf" id="tab-btn-obj-subsurf">Alisar</button>
+                <button type="button" class="chip-tab" data-obj-sub="shapes" id="tab-btn-obj-shapes" hidden>Formas</button>
                 <button type="button" class="chip-tab" data-obj-sub="text" id="tab-btn-obj-text" hidden>Texto 3D</button>
                 <button type="button" class="chip-tab" data-obj-sub="camera" id="tab-btn-obj-camera" hidden>Cámara</button>
                 <button type="button" class="chip-tab" data-obj-sub="light" id="tab-btn-obj-light" hidden>Luz</button>
@@ -1306,10 +1328,90 @@
                   </div>
                 </div>
 
+                <!-- Subpanel Formas (Shape Keys / Expresiones) -->
+                <div id="shapes-group" class="obj-subpanel" data-obj-panel="shapes" hidden>
+                  <div class="group-header shapes-header">
+                    <div>
+                      <span class="field-label">Formas (Shape Keys)</span>
+                      <span id="shapes-count-badge" class="meta-text shapes-count-badge">0/32</span>
+                    </div>
+                    <button type="button" id="btn-shape-add" class="mini-btn is-primary shapes-add-btn" title="Crear nueva forma">+</button>
+                  </div>
+
+                  <div id="shape-create-box" class="shape-create-box" hidden>
+                    <input type="text" id="shape-new-name" class="input-text shape-name-input" placeholder="Nombre (ej. Sonrisa, Parpadeo)" maxlength="48" />
+                    <div class="btn-row">
+                      <button type="button" id="btn-shape-create-confirm" class="action-btn is-accent">Aceptar</button>
+                      <button type="button" id="btn-shape-create-cancel" class="action-btn">Cancelar</button>
+                    </div>
+                  </div>
+
+                  <div class="shape-base-row">
+                    <span class="shape-base-name">Base</span>
+                    <span class="shape-base-tag">Neutra</span>
+                  </div>
+
+                  <div id="shapes-list" class="shapes-list"></div>
+                </div>
+
                 <div id="animation-group" class="panel-group" hidden>
                   <div class="group-title">Animaciones</div>
                   <div class="field-row"><label class="field-label" for="anim-clip-select">Clip</label><select id="anim-clip-select" class="input-select"></select></div>
                   <div class="btn-row"><button type="button" id="btn-anim-play" class="action-btn">Pausar</button><button type="button" id="btn-anim-reset" class="action-btn">Reiniciar</button></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Vista completa de Shape Key cubriendo todo el panel Objeto -->
+            <div id="shape-key-detail" class="shape-key-detail" hidden>
+              <div class="shape-detail-head">
+                <button type="button" id="btn-shape-detail-back" class="shape-detail-back-btn" title="Volver al panel de Objeto" aria-label="Volver al panel de Objeto">
+                  <span id="shape-detail-back-icon"></span>
+                </button>
+                <input type="text" id="shape-detail-name" class="shape-detail-name-input" aria-label="Nombre de la forma" maxlength="48" />
+                <span id="shape-detail-badge" class="shape-detail-badge">Vacía</span>
+              </div>
+
+              <div class="shape-detail-body">
+                <div id="shape-detail-weight-section" class="shape-detail-card">
+                  <div class="shape-detail-card-head">
+                    <span class="field-label">Intensidad (0 – 1)</span>
+                    <span id="shape-detail-weight-val" class="shape-detail-weight-val">0.00</span>
+                  </div>
+                  <input type="range" id="shape-detail-weight" class="shape-detail-range" min="0" max="1" step="0.01" value="0" />
+                  <div class="shape-detail-weight-bar" id="shape-detail-weight-presets">
+                    <button type="button" class="mini-btn" data-shape-weight="0">0</button>
+                    <button type="button" class="mini-btn" data-shape-weight="0.5">0.5</button>
+                    <button type="button" class="mini-btn" data-shape-weight="1">1</button>
+                    <button type="button" id="btn-shape-detail-keyframe" class="mini-btn shape-keyframe-btn" title="Agregar keyframe en el tiempo actual">Keyframe</button>
+                  </div>
+                </div>
+
+                <div class="shape-detail-card">
+                  <span class="field-label">Modo para moldear esta forma</span>
+                  <div class="shape-detail-mode-row">
+                    <button type="button" id="btn-shape-detail-mode-sculpt" class="action-btn">Esculpido</button>
+                    <button type="button" id="btn-shape-detail-mode-edit" class="action-btn">Edición</button>
+                  </div>
+                  <p id="shape-detail-mode-hint" class="helper-text shape-detail-hint"></p>
+                </div>
+
+                <div class="shape-detail-primary-actions">
+                  <button type="button" id="btn-shape-detail-edit" class="action-btn is-accent btn-full">Editar forma</button>
+                  <div id="shape-detail-save-row" class="btn-row" hidden>
+                    <button type="button" id="btn-shape-detail-save" class="action-btn is-accent">Guardar forma</button>
+                    <button type="button" id="btn-shape-detail-cancel" class="action-btn">Descartar</button>
+                  </div>
+                </div>
+
+                <div class="shape-detail-card">
+                  <span class="field-label">Acciones</span>
+                  <div class="shape-detail-util-grid">
+                    <button type="button" id="btn-shape-detail-dup" class="action-btn">Duplicar</button>
+                    <button type="button" id="btn-shape-detail-mirror" class="action-btn" title="Reflejar el desplazamiento en el eje X">Espejo X</button>
+                    <button type="button" id="btn-shape-detail-reset" class="action-btn" title="Devolver esta forma a Base">Resetear</button>
+                    <button type="button" id="btn-shape-detail-delete" class="action-btn is-danger">Eliminar</button>
+                  </div>
                 </div>
               </div>
             </div>

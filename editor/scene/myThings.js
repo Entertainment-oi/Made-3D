@@ -831,6 +831,25 @@ export async function serializeNodeSubtreePayload(rootNode) {
     if (node.userData?.primitiveType) {
       out.primitiveType = String(node.userData.primitiveType);
     }
+    if (
+      node.isMesh &&
+      Array.isArray(node.geometry?.morphAttributes?.position) &&
+      node.geometry.morphAttributes.position.length > 0
+    ) {
+      const mCount = node.geometry.morphAttributes.position.length;
+      const mNames = new Array(mCount);
+      for (const [k, v] of Object.entries(node.morphTargetDictionary || {})) {
+        const i = Number(v);
+        if (Number.isInteger(i) && i >= 0 && i < mCount) mNames[i] = k;
+      }
+      for (let i = 0; i < mCount; i++) {
+        if (!mNames[i]) mNames[i] = `Forma ${i + 1}`;
+      }
+      out.morphTargetNames = mNames;
+      out.morphTargetInfluences = Array.isArray(node.morphTargetInfluences)
+        ? node.morphTargetInfluences.slice(0, mCount)
+        : new Array(mCount).fill(0);
+    }
     if (node.userData && node.userData.ikRig) {
       const serIk = serializeIkRigData(node.userData.ikRig, getUid);
       if (serIk) out.ikRig = serIk;
@@ -1137,6 +1156,23 @@ async function buildNodesFromPayload(payload, { targetScene = null, registerInSc
       if (nd.primitiveType) {
         if (!obj.userData) obj.userData = {};
         obj.userData.primitiveType = String(nd.primitiveType);
+      }
+      if (
+        obj.isMesh &&
+        Array.isArray(nd.morphTargetNames) &&
+        Array.isArray(obj.geometry?.morphAttributes?.position) &&
+        obj.geometry.morphAttributes.position.length > 0
+      ) {
+        const dict = {};
+        nd.morphTargetNames.forEach((name, idx) => {
+          if (idx < obj.geometry.morphAttributes.position.length) {
+            dict[String(name || `Forma ${idx + 1}`)] = idx;
+          }
+        });
+        obj.morphTargetDictionary = dict;
+        obj.morphTargetInfluences = obj.geometry.morphAttributes.position.map((_, idx) =>
+          Number.isFinite(nd.morphTargetInfluences?.[idx]) ? nd.morphTargetInfluences[idx] : 0
+        );
       }
       if (nd.ikRig) ikRigRestores.push({ node: obj, rawIkRig: nd.ikRig });
       if (nd.imageMedia) {

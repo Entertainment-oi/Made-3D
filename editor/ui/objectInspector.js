@@ -2,7 +2,7 @@ import { dom } from '../dom.js';
 import { sceneStore, viewport } from '../store.js';
 import { syncSubsurfUI } from '../editController.js';
 import { isLightEnabled } from '../sceneActions.js';
-import { syncViewCameraQuickBtn, syncAppModeUI } from './popovers.js';
+import { syncViewCameraQuickBtn, syncAppModeUI, syncShapeModeLocks } from './popovers.js';
 import { syncGizmoXyzPanel } from './gizmoPanel.js';
 import { syncAllRanges, syncRangeVisual } from './rangeControls.js';
 import { syncParentSelectorUI, bindParentAndCommonControls } from './inspector/parentSelector.js';
@@ -25,6 +25,14 @@ import { updateAudioMediaNode, clampAudioVolume } from '../media/audioRuntime.js
 import { getVideoMediaTotalEnd } from '../media/videoSegments.js';
 import { recordAutoKeyframeIfNeeded, syncAnimationUI } from '../animationController.js';
 import { drawTimelineCanvas, syncAnimationHeader } from '../animation/timelineCanvas.js';
+import {
+  isShapeKeySupported,
+  syncShapeKeysUI,
+  syncAnimatedShapeKeyValues,
+  bindShapeKeysUI,
+  registerShapeKeyHooks,
+  closeShapeKeyDetail,
+} from './inspector/shapeKeys.js';
 
 let _activeObjSub = 'material';
 
@@ -104,6 +112,9 @@ export function syncAnimatedInspectorValues() {
   if (mat) {
     syncAnimatedMaterialControls(mat);
   }
+  if (isShapeKeySupported(o)) {
+    syncAnimatedShapeKeyValues(o);
+  }
 }
 
 export function syncSelectedUI() {
@@ -125,8 +136,10 @@ export function syncSelectedUI() {
   if (dom.btnFocusObj) dom.btnFocusObj.disabled = !hasSelection;
 
   if (!o) {
+    closeShapeKeyDetail();
     if (dom.objectEmpty) dom.objectEmpty.hidden = false;
     if (dom.objectEditor) dom.objectEditor.hidden = true;
+    syncShapeKeysUI();
     syncViewCameraQuickBtn();
     return;
   }
@@ -172,9 +185,11 @@ export function syncSelectedUI() {
   const mat = !isCam && !isLight && !isFolder && !isAudio ? o.getPrimaryMaterial?.() : null;
   const isTextMesh = Boolean(o.isMesh && o.geometry?.isTextGeometry);
   const hasSubsurf = Boolean(!isCam && !isLight && !isFolder && !isAudio && !isParticles && o.isMesh);
+  const hasShapes = isShapeKeySupported(o);
 
   const tabMat = document.getElementById('tab-btn-obj-material');
   const tabSub = document.getElementById('tab-btn-obj-subsurf');
+  const tabShapes = document.getElementById('tab-btn-obj-shapes');
   const tabTxt = document.getElementById('tab-btn-obj-text');
   const tabCam = document.getElementById('tab-btn-obj-camera');
   const tabLight = document.getElementById('tab-btn-obj-light');
@@ -185,6 +200,7 @@ export function syncSelectedUI() {
 
   if (tabMat) tabMat.hidden = !mat;
   if (tabSub) tabSub.hidden = !hasSubsurf;
+  if (tabShapes) tabShapes.hidden = !hasShapes;
   if (tabTxt) tabTxt.hidden = !isTextMesh;
   if (tabCam) tabCam.hidden = !isCam;
   if (tabLight) tabLight.hidden = !isLight;
@@ -199,6 +215,7 @@ export function syncSelectedUI() {
   if (isFolder) validSubs.push('folder');
   if (mat) validSubs.push('material');
   if (hasSubsurf) validSubs.push('subsurf');
+  if (hasShapes) validSubs.push('shapes');
   if (isTextMesh) validSubs.push('text');
   if (isCam) validSubs.push('camera');
   if (isLight) validSubs.push('light');
@@ -241,6 +258,7 @@ export function syncSelectedUI() {
   }
 
   syncSubsurfUI();
+  syncShapeKeysUI();
   syncGizmoXyzPanel();
   syncViewCameraQuickBtn();
 
@@ -277,10 +295,12 @@ export function syncSelectedUI() {
 }
 
 export function bindObjectInspector() {
+  registerShapeKeyHooks({ syncAppModeUI, syncShapeModeLocks });
   bindParentAndCommonControls();
   bindLightAndCameraControls();
   bindParticleInspectorControls();
   bindTextInspectorControls();
+  bindShapeKeysUI();
   bindMaterialInspectorControls({ onSyncSelectedUI: syncSelectedUI });
 
   [dom.menuObject, dom.objectEditor].forEach((shell) => {

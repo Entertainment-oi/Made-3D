@@ -232,6 +232,10 @@ export function bindRenderPreviewModal() {
 function showRenderPreviewNow({ kind = 'image', blob, filename, title = 'Resultado del render', metaText = '' }) {
   bindRenderPreviewModal();
   closeRenderPreview();
+  if (!dom.renderPreviewModal) {
+    downloadBlob(blob, filename);
+    return;
+  }
   const url = URL.createObjectURL(blob);
   _previewState.url = url;
   _previewState.blob = blob;
@@ -244,9 +248,7 @@ function showRenderPreviewNow({ kind = 'image', blob, filename, title = 'Resulta
 
   if (dom.renderPreviewTitle) dom.renderPreviewTitle.textContent = title;
   if (dom.renderPreviewMeta) dom.renderPreviewMeta.textContent = metaText;
-  if (dom.renderPreviewModal) {
-    dom.renderPreviewModal.hidden = false;
-  }
+  dom.renderPreviewModal.hidden = false;
   if (kind === 'video' && dom.renderPreviewVideo) {
     dom.renderPreviewVideo.preload = 'auto';
     dom.renderPreviewVideo.src = url;
@@ -256,18 +258,15 @@ function showRenderPreviewNow({ kind = 'image', blob, filename, title = 'Resulta
     dom.renderPreviewImg.src = url;
     dom.renderPreviewImg.hidden = false;
   }
-  if (!dom.renderPreviewModal) {
-    downloadBlob(blob, filename);
-  }
 }
 
 export function openRenderPreview(opts = {}) {
-  if (!opts?.blob) return;
+  if (!opts?.blob) return Promise.resolve();
   if (dom.renderPreviewModal) {
     showRenderPreviewNow(opts);
-    return;
+    return Promise.resolve();
   }
-  void ensureLazyPanel('renderPreviewModal').then(() => {
+  return ensureLazyPanel('renderPreviewModal').then(() => {
     showRenderPreviewNow(opts);
   });
 }
@@ -612,7 +611,7 @@ export async function renderCameraSnapshot(cam) {
     const safeName = (cam.name || 'render_made3d').replace(/[^\w\-]+/g, '_');
     const filename = `${safeName}_${outW}x${outH}.${ext}`;
     const sizeKb = (blob.size / 1024).toFixed(1);
-    openRenderPreview({
+    await openRenderPreview({
       kind: 'image',
       blob,
       filename,
@@ -635,8 +634,14 @@ export async function renderCameraSnapshot(cam) {
       dom.btnVfRender.textContent = prevVfLabel || 'Renderizar';
     }
     const previewOpen = Boolean(dom.renderPreviewModal && !dom.renderPreviewModal.hidden);
-    if (wasSchedulerRunning && !previewOpen && !(recorder.instance && recorder.mode === 'fixed')) {
-      resumeSchedulerAfterFixed();
+    if (wasSchedulerRunning && !(recorder.instance && recorder.mode === 'fixed')) {
+      if (previewOpen) {
+        // El preview ya está abierto (no se creó de forma diferida): el scheduler quedó detenido
+        // por este render, así que hay que marcarlo para que closeRenderPreview() lo reanude.
+        _previewState.pausedScheduler = true;
+      } else {
+        resumeSchedulerAfterFixed();
+      }
     }
   }
 }
@@ -745,7 +750,7 @@ export async function stopCameraVideo({ cancel = false } = {}) {
       const fmtTag = (res.extension || '').toUpperCase();
       const audTag = res.audioIncluded ? ' · Audio' : '';
       const mbStr = (res.blob.size / (1024 * 1024)).toFixed(2);
-      openRenderPreview({
+      await openRenderPreview({
         kind: 'video',
         blob: res.blob,
         filename,

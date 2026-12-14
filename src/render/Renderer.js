@@ -1318,6 +1318,7 @@ export class Renderer {
       out,
       hidden,
       usedOffscreen: false,
+      canvasResized: false,
       restoreCapture: null,
       baseProj: null,
       effectiveSsaa: 1,
@@ -1371,18 +1372,33 @@ export class Renderer {
       const ssaaCapable = Boolean(this.backend && this.backend.supportsNativeSsaa && typeof this.backend.beginOffscreenCapture === 'function');
       const requestedSsaa = ssaaCapable ? wantSsaa : 1;
 
-      if (
-        this.backend &&
-        this.backend.supportsOffscreenCapture &&
-        typeof this.backend.beginOffscreenCapture === 'function'
-      ) {
+      const canOffscreen = Boolean(this.backend && typeof this.backend.beginOffscreenCapture === 'function');
+      if (canOffscreen && this.backend.supportsOffscreenCapture) {
         ctx.usedOffscreen = this.backend.beginOffscreenCapture(w, h, {
           pixelReadback: Boolean(opts.pixelReadback),
           supersample: requestedSsaa,
           offscreenMsaa: Boolean(opts.offscreenMsaa),
         });
       }
+      // Con captura offscreen (SSAA/MSAA o capturas puntuales fuera de grabación directa de canvas)
+      // se renderiza en buffers internos y se lee de ahí sin tocar el lienzo visible, evitando estiramiento.
+      const wantPreResizeOffscreen =
+        requestedSsaa > 1 ||
+        Boolean(opts.offscreenMsaa) ||
+        (opts.skipTargetCopy !== true && !this._lockedCaptureSize);
+      let triedPreResizeOffscreen = false;
+      if (!ctx.usedOffscreen && canOffscreen && wantPreResizeOffscreen) {
+        triedPreResizeOffscreen = true;
+        ctx.usedOffscreen = this.backend.beginOffscreenCapture(w, h, {
+          supersample: requestedSsaa,
+          offscreenMsaa: Boolean(opts.offscreenMsaa),
+          forceResolveRead: true,
+        });
+      }
       if (!ctx.usedOffscreen) {
+        if (this.domElement.width !== w || this.domElement.height !== h) {
+          ctx.canvasResized = true;
+        }
         if (this.domElement.width !== w) this.domElement.width = w;
         if (this.domElement.height !== h) this.domElement.height = h;
         const gl = this.backend && this.backend.gl;
@@ -1392,9 +1408,8 @@ export class Renderer {
             (gl.drawingBufferHeight && gl.drawingBufferHeight !== h))
         );
         if (
-          this.backend &&
-          typeof this.backend.beginOffscreenCapture === 'function' &&
-          (requestedSsaa > 1 || opts.offscreenMsaa || dbMismatch)
+          canOffscreen &&
+          ((!triedPreResizeOffscreen && (requestedSsaa > 1 || opts.offscreenMsaa)) || dbMismatch)
         ) {
           ctx.usedOffscreen = this.backend.beginOffscreenCapture(w, h, {
             supersample: requestedSsaa,
@@ -1552,7 +1567,9 @@ export class Renderer {
     this._w = ctx.prevW;
     this._h = ctx.prevH;
     this._last = ctx.prevLast;
-    if (!ctx.usedOffscreen && !this._lockedCaptureSize) {
+    // Si el lienzo se redimensionó al tamaño del render, hay que restaurarlo siempre,
+    // aunque después se haya usado captura offscreen (p. ej. por dbMismatch); si no, queda estirado.
+    if ((!ctx.usedOffscreen || ctx.canvasResized) && !this._lockedCaptureSize) {
       this._resize();
     }
     if (opts.viewportCamera && !opts.deferViewportRender) {

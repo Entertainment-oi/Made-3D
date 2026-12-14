@@ -344,3 +344,150 @@ test('Renderer.captureBlob reporta onStepProgress tanto en capturas de un paso (
   assert.equal(tiledSteps[tiledSteps.length - 1].mode, 'encode');
 });
 
+test('Renderer WebGL2 evita redimensionar el canvas visible durante captura offscreen y restaura siempre si se redimensionó', () => {
+  const canvas = { width: 640, height: 360, clientWidth: 640, clientHeight: 360, style: {} };
+  const r = new Renderer({ _deferBackend: true, canvas });
+  r._w = 640;
+  r._h = 360;
+  r.pixelRatio = 1;
+
+  const offCalls = [];
+  const domSizesDuringMainPass = [];
+  let offscreenResult = true;
+
+  r.backend = {
+    type: 'webgl2',
+    supportsNativeSsaa: true,
+    supportsOffscreenCapture: false,
+    gl: { drawingBufferWidth: 640, drawingBufferHeight: 360 },
+    isContextLost: () => false,
+    getCapabilities: () => ({ maxTextureSize: 4096, maxRenderbufferSize: 4096, maxViewportWidth: 4096, maxViewportHeight: 4096 }),
+    getShadowMapSize: () => 1024,
+    beginOffscreenCapture(w, h, opts) {
+      offCalls.push({ w, h, opts, domW: canvas.width, domH: canvas.height });
+      return offscreenResult;
+    },
+    beginSsaaPass() {},
+    endOffscreenCapture() {},
+    beginMainPass() {
+      domSizesDuringMainPass.push([canvas.width, canvas.height]);
+    },
+    drawItem() {},
+    endMainPass() {},
+    copyCanvasTo2D() {},
+  };
+
+  const scene = new Scene();
+  const cam = new PerspectiveCamera(50, 16 / 9, 0.1, 100);
+  const outCanvas = { width: 0, height: 0 };
+
+  // 1. Con SSAA/MSAA y 1x sin skipTargetCopy: usa offscreen sin tocar canvas.width/height
+  r.renderToCanvas(scene, cam, 1080, 1920, { targetCanvas: outCanvas, supersample: 4, offscreenMsaa: true });
+  r.renderToCanvas(scene, cam, 1080, 1920, { targetCanvas: outCanvas, supersample: 1, offscreenMsaa: false });
+  assert.equal(offCalls.length, 2);
+  assert.equal(offCalls[0].opts.forceResolveRead, true);
+  assert.equal(offCalls[1].opts.forceResolveRead, true);
+  assert.deepEqual(domSizesDuringMainPass, [
+    [640, 360],
+    [640, 360],
+    [640, 360],
+    [640, 360],
+    [640, 360],
+  ]);
+  assert.equal(canvas.width, 640);
+  assert.equal(canvas.height, 360);
+
+  // 2. Con skipTargetCopy=true y dbMismatch (simula fallback tras redimensionar canvas): restaura siempre al terminar
+  offCalls.length = 0;
+  let calls = 0;
+  r.backend.beginOffscreenCapture = (w, h, opts) => {
+    calls++;
+    offCalls.push({ w, h, opts, domW: canvas.width, domH: canvas.height });
+    return true;
+  };
+  r.renderToCanvas(scene, cam, 1080, 1920, { targetCanvas: outCanvas, skipTargetCopy: true });
+  assert.equal(calls, 1);
+  assert.equal(offCalls[0].domW, 1080);
+  assert.equal(offCalls[0].domH, 1920);
+  assert.equal(canvas.width, 640);
+  assert.equal(canvas.height, 360);
+});
+
+test('renderCameraSnapshot marca pausedScheduler si el preview queda abierto y closeRenderPreview lo reanuda', async () => {
+  const { renderCameraSnapshot, closeRenderPreview } = await import('../editor/cameraView.js');
+  const { viewport } = await import('../editor/store.js');
+  const { dom } = await import('../editor/dom.js');
+
+  const prevRenderer = viewport.renderer;
+  const prevScene = viewport.scene;
+  const prevCam = viewport.camera;
+  const prevSched = viewport.scheduler;
+  const prevModal = dom.renderPreviewModal;
+  const prevImg = dom.renderPreviewImg;
+  const prevCreateUrl = URL.createObjectURL;
+  const prevRevokeUrl = URL.revokeObjectURL;
+
+  const sched = {
+    running: true,
+    starts: 0,
+    stops: 0,
+    start() {
+      this.running = true;
+      this.starts++;
+    },
+    stop() {
+      this.running = false;
+      this.stops++;
+    },
+  };
+
+  const mockModal = { hidden: true, addEventListener() {} };
+  const mockImg = {
+    hidden: true,
+    src: '',
+    removeAttribute(attr) {
+      if (attr === 'src') this.src = '';
+    },
+  };
+
+  try {
+    URL.createObjectURL = () => 'blob:mock-preview';
+    URL.revokeObjectURL = () => {};
+    dom.renderPreviewModal = mockModal;
+    dom.renderPreviewImg = mockImg;
+
+    viewport.scheduler = sched;
+    viewport.scene = new Scene();
+    viewport.camera = new PerspectiveCamera(50, 16 / 9, 0.1, 100);
+    viewport.renderer = {
+      shadowScale: 1,
+      clampRenderSize: (w, h) => ({ width: w, height: h, clamped: false, maxWidth: 7680, maxHeight: 7680 }),
+      captureBlob: async () => new Blob(['ok'], { type: 'image/png' }),
+    };
+
+    const cam = new PerspectiveCamera(50, 16 / 9, 0.1, 100);
+    cam.renderWidth = 1280;
+    cam.renderHeight = 720;
+
+    await renderCameraSnapshot(cam);
+    assert.equal(mockModal.hidden, false, 'El modal de vista previa debe quedar visible');
+    assert.equal(sched.running, false, 'El scheduler debe permanecer detenido mientras el modal está abierto');
+
+    closeRenderPreview();
+    assert.equal(mockModal.hidden, true);
+    assert.equal(sched.running, true, 'closeRenderPreview debe reanudar el scheduler tras el render de imagen');
+    assert.equal(sched.starts, 1);
+  } finally {
+    viewport.renderer = prevRenderer;
+    viewport.scene = prevScene;
+    viewport.camera = prevCam;
+    viewport.scheduler = prevSched;
+    dom.renderPreviewModal = prevModal;
+    dom.renderPreviewImg = prevImg;
+    URL.createObjectURL = prevCreateUrl;
+    URL.revokeObjectURL = prevRevokeUrl;
+  }
+});
+
+
+

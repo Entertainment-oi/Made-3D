@@ -2252,124 +2252,40 @@ input[type="range"]:disabled {
   background: rgba(239, 68, 68, 0.18);
 }
 
-/* Banner flotante discreto en visor mientras se edita una forma */
-.shape-edit-banner {
-  position: absolute;
-  top: 58px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 36;
+.shape-detail-confirm {
   display: flex;
-  align-items: center;
-  max-width: calc(100% - 24px);
-  padding: 6px 10px;
-  border-radius: 999px;
-  border: 1px solid var(--accent-border);
-  background: rgba(15, 17, 23, 0.9);
-  backdrop-filter: blur(10px);
-  color: var(--text);
-  font-size: 12px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
-}
-
-.shape-edit-banner[hidden] {
-  display: none;
-}
-
-.shape-edit-banner.is-confirming {
-  border-radius: 14px;
-  border-color: var(--accent);
-}
-
-.shape-edit-banner-row,
-.shape-edit-banner-confirm {
-  display: flex;
-  align-items: center;
+  flex-direction: column;
   gap: 8px;
-}
-
-.shape-edit-banner-row[hidden],
-.shape-edit-banner-confirm[hidden] {
-  display: none;
-}
-
-.shape-edit-banner-confirm-text {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--accent-ink);
-  white-space: nowrap;
-}
-
-.shape-edit-banner-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--accent);
+  margin: 10px 12px 0;
+  padding: 10px;
+  border-radius: 10px;
+  border: 1px solid var(--accent-border);
+  background: var(--accent-soft);
   flex-shrink: 0;
 }
 
-.shape-edit-banner-label {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 170px;
+.shape-detail-confirm[hidden] {
+  display: none;
 }
 
-.shape-edit-banner-actions {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.shape-banner-btn {
-  height: 24px;
-  padding: 0 8px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(255, 255, 255, 0.06);
-  color: var(--text);
-  font-size: 11px;
+.shape-detail-confirm-text {
+  font-size: 12px;
   font-weight: 600;
-  cursor: pointer;
-}
-
-.shape-banner-btn.is-active {
-  border-color: var(--accent);
   color: var(--accent-ink);
-  background: var(--accent-soft);
+  line-height: 1.35;
 }
 
-.shape-banner-btn.is-save {
-  background: var(--accent);
-  color: var(--accent-contrast);
-  border-color: transparent;
+.shape-detail-confirm-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
 }
 
-.shape-banner-btn.is-danger {
+.shape-detail-confirm-actions .is-danger {
   color: #fca5a5;
   border-color: rgba(239, 68, 68, 0.42);
   background: rgba(239, 68, 68, 0.16);
 }
 
-.shape-banner-btn.is-cancel {
-  width: 24px;
-  padding: 0;
-  font-size: 14px;
-  line-height: 1;
-}
-
-@media (max-width: 640px) {
-  .shape-edit-banner {
-    top: 54px;
-    border-radius: 12px;
-    padding: 6px 8px;
-  }
-
-  .shape-edit-banner-row,
-  .shape-edit-banner-confirm {
-    flex-wrap: wrap;
-    justify-content: center;
-  }
-}
 
 

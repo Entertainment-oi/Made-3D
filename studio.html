@@ -541,27 +541,6 @@
             <span id="rec-indicator-text">REC 00:00</span>
           </div>
 
-          <div id="shape-edit-banner" class="shape-edit-banner" role="status" aria-live="polite" hidden>
-            <div id="shape-banner-main" class="shape-edit-banner-row">
-              <span class="shape-edit-banner-dot"></span>
-              <span class="shape-edit-banner-label">Forma: <strong id="shape-edit-banner-name">—</strong></span>
-              <div class="shape-edit-banner-actions">
-                <button type="button" id="btn-shape-banner-sculpt" class="shape-banner-btn" title="Ir a Esculpido">Esculpido</button>
-                <button type="button" id="btn-shape-banner-edit" class="shape-banner-btn" title="Ir a Edición">Edición</button>
-                <button type="button" id="btn-shape-banner-save" class="shape-banner-btn is-save">Guardar</button>
-                <button type="button" id="btn-shape-banner-cancel" class="shape-banner-btn is-cancel" title="Salir de edición">×</button>
-              </div>
-            </div>
-            <div id="shape-banner-confirm" class="shape-edit-banner-confirm" hidden>
-              <span class="shape-edit-banner-confirm-text">¿Guardar cambios en la forma?</span>
-              <div class="shape-edit-banner-actions">
-                <button type="button" id="btn-shape-banner-confirm-save" class="shape-banner-btn is-save">Guardar</button>
-                <button type="button" id="btn-shape-banner-confirm-discard" class="shape-banner-btn is-danger">Descartar</button>
-                <button type="button" id="btn-shape-banner-confirm-keep" class="shape-banner-btn">Seguir</button>
-              </div>
-            </div>
-          </div>
-
           <div id="render-progress" class="render-progress" role="status" aria-live="polite" hidden>
             <div class="render-progress-head">
               <span id="render-progress-label" class="render-progress-label">Renderizando imagen...</span>
@@ -1370,6 +1349,15 @@
                 </button>
                 <input type="text" id="shape-detail-name" class="shape-detail-name-input" aria-label="Nombre de la forma" maxlength="48" />
                 <span id="shape-detail-badge" class="shape-detail-badge">Vacía</span>
+              </div>
+
+              <div id="shape-detail-confirm" class="shape-detail-confirm" hidden>
+                <span class="shape-detail-confirm-text">¿Guardar cambios en esta forma antes de salir?</span>
+                <div class="shape-detail-confirm-actions">
+                  <button type="button" id="btn-shape-detail-confirm-save" class="action-btn is-accent">Guardar</button>
+                  <button type="button" id="btn-shape-detail-confirm-discard" class="action-btn is-danger">Descartar</button>
+                  <button type="button" id="btn-shape-detail-confirm-keep" class="action-btn">Seguir</button>
+                </div>
               </div>
 
               <div class="shape-detail-body">

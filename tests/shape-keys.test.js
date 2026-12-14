@@ -109,11 +109,11 @@ test('studio.html incluye pestaña Formas, vista completa con flecha de retorno 
   assert.ok(html.includes('id="btn-shape-detail-mode-edit"'));
   assert.ok(!html.includes('id="btn-shape-detail-mode-pose"'), 'No debe mostrarse acceso rápido a General en el editor de formas');
   assert.ok(html.includes('id="btn-shape-detail-save"'));
-  assert.ok(html.includes('id="shape-edit-banner"'));
-  assert.ok(html.includes('id="shape-banner-confirm"'));
-  assert.ok(html.includes('id="btn-shape-banner-confirm-save"'));
-  assert.ok(html.includes('id="btn-shape-banner-confirm-discard"'));
-  assert.ok(html.includes('id="btn-shape-banner-confirm-keep"'));
+  assert.ok(!html.includes('id="shape-edit-banner"'), 'No debe existir el banner flotante externo de formas');
+  assert.ok(html.includes('id="shape-detail-confirm"'));
+  assert.ok(html.includes('id="btn-shape-detail-confirm-save"'));
+  assert.ok(html.includes('id="btn-shape-detail-confirm-discard"'));
+  assert.ok(html.includes('id="btn-shape-detail-confirm-keep"'));
 
   // Solo Esculpido y Edición permitidos durante la edición de forma
   assert.equal(isModeAllowedDuringShapeEdit('modelar'), true);

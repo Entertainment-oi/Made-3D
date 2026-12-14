@@ -18,7 +18,7 @@ let _detailIndex = null;
 let _detailMesh = null;
 let _editSession = null; // { mesh, index, name, basePos, baseNor, prevInfluences }
 let _createOpen = false;
-let _bannerConfirmOpen = false;
+let _detailConfirmOpen = false;
 let _uiHooks = {
   syncAppModeUI: null,
   syncShapeModeLocks: null,
@@ -340,7 +340,6 @@ export function startShapeKeyEdit(mesh, index) {
   if (index < 0 || index >= names.length) return false;
 
   if (_editSession && _editSession.mesh === mesh && _editSession.index === index) {
-    syncShapeEditBanner();
     return true;
   }
   if (_editSession) {
@@ -381,13 +380,12 @@ export function startShapeKeyEdit(mesh, index) {
   };
   _detailMesh = mesh;
   _detailIndex = index;
-  _bannerConfirmOpen = false;
+  _detailConfirmOpen = false;
 
   markMeshGeometryDirty(mesh);
   refreshEditModeMeshIfActive(mesh);
-  syncShapeEditBanner();
   _uiHooks.syncShapeModeLocks?.();
-  setStatus(`Editando forma "${names[index]}". Esculpe o mueve vértices y guarda cuando termines.`);
+  setStatus(`Editando forma "${names[index]}". Esculpe o mueve vértices y guarda desde el menú Objeto.`);
   return true;
 }
 
@@ -397,8 +395,7 @@ export function saveShapeKeyEdit() {
   const geo = ensureMeshMorphArrays(mesh);
   if (!geo) {
     _editSession = null;
-    _bannerConfirmOpen = false;
-    syncShapeEditBanner();
+    _detailConfirmOpen = false;
     _uiHooks.syncShapeModeLocks?.();
     return false;
   }
@@ -416,8 +413,7 @@ export function saveShapeKeyEdit() {
   const norTarget = geo.morphAttributes.normal[index];
   if (!posTarget) {
     _editSession = null;
-    _bannerConfirmOpen = false;
-    syncShapeEditBanner();
+    _detailConfirmOpen = false;
     _uiHooks.syncShapeModeLocks?.();
     return false;
   }
@@ -455,10 +451,9 @@ export function saveShapeKeyEdit() {
   }
 
   _editSession = null;
-  _bannerConfirmOpen = false;
+  _detailConfirmOpen = false;
   markMeshGeometryDirty(mesh);
   refreshEditModeMeshIfActive(mesh);
-  syncShapeEditBanner();
   _uiHooks.syncShapeModeLocks?.();
   syncShapeKeysUI();
   setStatus(`Forma "${name}" guardada correctamente.`);
@@ -481,10 +476,9 @@ export function cancelShapeKeyEdit({ silent = false } = {}) {
     }
   }
   _editSession = null;
-  _bannerConfirmOpen = false;
+  _detailConfirmOpen = false;
   markMeshGeometryDirty(mesh);
   refreshEditModeMeshIfActive(mesh);
-  syncShapeEditBanner();
   _uiHooks.syncShapeModeLocks?.();
   syncShapeKeysUI();
   if (!silent) {
@@ -507,6 +501,8 @@ export function setShapeKeyWeight(mesh, index, weight, { recordAnim = true } = {
 export function closeShapeKeyDetail() {
   _detailIndex = null;
   _detailMesh = null;
+  _detailConfirmOpen = false;
+  if (dom.shapeDetailConfirm) dom.shapeDetailConfirm.hidden = true;
   if (dom.shapeKeyDetail) dom.shapeKeyDetail.hidden = true;
   if (dom.objectEditor && sceneStore.selected) dom.objectEditor.hidden = false;
   if (dom.objectEmpty && !sceneStore.selected) dom.objectEmpty.hidden = false;
@@ -518,6 +514,7 @@ export function openShapeKeyDetail(mesh, index) {
   if (index < 0 || index >= list.length) return;
   _detailMesh = mesh;
   _detailIndex = index;
+  _detailConfirmOpen = false;
   syncShapeKeysUI();
 }
 
@@ -543,35 +540,7 @@ function switchWorkMode(mode) {
     if (rig.active) history._hooks.setRigMode?.(false);
     _uiHooks.syncAppModeUI?.('pose');
   }
-  syncShapeEditBanner();
   syncShapeKeysUI();
-}
-
-export function syncShapeEditBanner() {
-  const banner = dom.shapeEditBanner;
-  if (!banner) return;
-  if (!_editSession) {
-    _bannerConfirmOpen = false;
-    banner.hidden = true;
-    banner.classList.remove('is-confirming');
-    if (dom.shapeBannerMain) dom.shapeBannerMain.hidden = false;
-    if (dom.shapeBannerConfirm) dom.shapeBannerConfirm.hidden = true;
-    return;
-  }
-  banner.hidden = false;
-  banner.classList.toggle('is-confirming', _bannerConfirmOpen);
-  if (dom.shapeBannerMain) dom.shapeBannerMain.hidden = _bannerConfirmOpen;
-  if (dom.shapeBannerConfirm) dom.shapeBannerConfirm.hidden = !_bannerConfirmOpen;
-  if (dom.shapeEditBannerName) {
-    dom.shapeEditBannerName.textContent = _editSession.name;
-  }
-  const curMode = getWorkMode();
-  if (dom.btnShapeBannerSculpt) {
-    dom.btnShapeBannerSculpt.classList.toggle('is-active', curMode === 'modelar');
-  }
-  if (dom.btnShapeBannerEdit) {
-    dom.btnShapeBannerEdit.classList.toggle('is-active', curMode === 'edicion');
-  }
 }
 
 export function onObjectMenuOpened() {
@@ -624,7 +593,6 @@ export function syncShapeKeysUI() {
   const supported = isShapeKeySupported(sel);
   if (!supported) {
     if (dom.shapeKeyDetail) dom.shapeKeyDetail.hidden = true;
-    syncShapeEditBanner();
     return;
   }
 
@@ -674,7 +642,7 @@ export function syncShapeKeysUI() {
       }
       if (dom.btnShapeDetailModeSculpt) dom.btnShapeDetailModeSculpt.classList.toggle('is-active', curMode === 'modelar');
       if (dom.btnShapeDetailModeEdit) dom.btnShapeDetailModeEdit.classList.toggle('is-active', curMode === 'edicion');
-      syncShapeEditBanner();
+      if (dom.shapeDetailConfirm) dom.shapeDetailConfirm.hidden = !(isEditingThis && _detailConfirmOpen);
       return;
     }
     dom.shapeKeyDetail.hidden = true;
@@ -684,7 +652,6 @@ export function syncShapeKeysUI() {
   // Vista de lista en la subpestaña Formas
   if (dom.shapeCreateBox) dom.shapeCreateBox.hidden = !_createOpen;
   if (!dom.shapesList) {
-    syncShapeEditBanner();
     return;
   }
 
@@ -699,7 +666,6 @@ export function syncShapeKeysUI() {
     empty.className = 'helper-text shape-empty-hint';
     empty.textContent = 'Sin formas aún. Pulsa + para crear una expresión (ej. Parpadeo, Sonrisa).';
     dom.shapesList.appendChild(empty);
-    syncShapeEditBanner();
     return;
   }
 
@@ -754,8 +720,6 @@ export function syncShapeKeysUI() {
     dom.shapesList.appendChild(row);
     syncRangeVisual(range);
   }
-
-  syncShapeEditBanner();
 }
 
 export function bindShapeKeysUI() {
@@ -810,7 +774,31 @@ export function bindShapeKeysUI() {
 
   // Panel completo de detalle
   dom.btnShapeDetailBack?.addEventListener('click', () => {
+    const isEditingThis = Boolean(
+      _editSession && _editSession.mesh === _detailMesh && _editSession.index === _detailIndex
+    );
+    if (isEditingThis) {
+      _detailConfirmOpen = true;
+      syncShapeKeysUI();
+      return;
+    }
     closeShapeKeyDetail();
+    syncShapeKeysUI();
+  });
+
+  dom.btnShapeDetailConfirmSave?.addEventListener('click', () => {
+    if (saveShapeKeyEdit()) {
+      closeShapeKeyDetail();
+    }
+    syncShapeKeysUI();
+  });
+  dom.btnShapeDetailConfirmDiscard?.addEventListener('click', () => {
+    cancelShapeKeyEdit();
+    closeShapeKeyDetail();
+    syncShapeKeysUI();
+  });
+  dom.btnShapeDetailConfirmKeep?.addEventListener('click', () => {
+    _detailConfirmOpen = false;
     syncShapeKeysUI();
   });
 
@@ -820,7 +808,6 @@ export function bindShapeKeysUI() {
     if (!next) return;
     renameShapeKey(_detailMesh, _detailIndex, next);
     syncShapeKeysUI();
-    syncShapeEditBanner();
   };
   dom.shapeDetailName?.addEventListener('change', commitDetailRename);
   dom.shapeDetailName?.addEventListener('keydown', (e) => {
@@ -917,35 +904,9 @@ export function bindShapeKeysUI() {
     setStatus(`Forma "${name}" eliminada.`);
   });
 
-  // Banner flotante en visor
-  dom.btnShapeBannerSculpt?.addEventListener('click', () => switchWorkMode('modelar'));
-  dom.btnShapeBannerEdit?.addEventListener('click', () => switchWorkMode('edicion'));
-  dom.btnShapeBannerSave?.addEventListener('click', () => {
-    saveShapeKeyEdit();
-    syncShapeKeysUI();
-  });
-  dom.btnShapeBannerCancel?.addEventListener('click', () => {
-    if (!_editSession) return;
-    _bannerConfirmOpen = true;
-    syncShapeEditBanner();
-  });
-  dom.btnShapeBannerConfirmSave?.addEventListener('click', () => {
-    saveShapeKeyEdit();
-    syncShapeKeysUI();
-  });
-  dom.btnShapeBannerConfirmDiscard?.addEventListener('click', () => {
-    cancelShapeKeyEdit();
-    syncShapeKeysUI();
-  });
-  dom.btnShapeBannerConfirmKeep?.addEventListener('click', () => {
-    _bannerConfirmOpen = false;
-    syncShapeEditBanner();
-  });
-
-  // Mantener sincronizado el banner cuando cambia el modo desde cualquier botón del editor
+  // Mantener sincronizada la vista de detalle cuando cambia el modo desde cualquier botón del editor
   if (typeof window !== 'undefined') {
     window.addEventListener('made3d:app-mode-change', () => {
-      syncShapeEditBanner();
       if (_detailMesh && _detailIndex !== null) syncShapeKeysUI();
     });
   }

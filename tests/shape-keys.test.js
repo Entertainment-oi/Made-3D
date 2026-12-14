@@ -133,3 +133,65 @@ test('studio.html incluye pestaña Formas, vista completa con flecha de retorno 
   assert.match(css, /\.shape-detail-body\s*\{[\s\S]*?overflow-y:\s*auto/);
   assert.match(css, /\.shape-detail-body::-webkit-scrollbar-thumb/);
 });
+
+test('Shape Keys sobreviven a mover caras en Edición (topología) y a syncMeshSubsurf', async () => {
+  const { syncMeshSubsurf, ensureEditableBase, beginDragImpl, updateDragImpl } = await (async () => {
+    const sub = await import('../src/modeling/subsurf/subsurfState.js');
+    const tr = await import('../src/modeling/meshEditor/transform.js');
+    return { ...sub, ...tr };
+  })();
+  const { Vec3 } = await import('../src/math/Vec3.js');
+
+  const geo = new BoxGeometry(2, 2, 2);
+  const mesh = new Mesh(geo, new StandardMaterial({ color: 0xffffff }));
+  mesh.updateWorldMatrix(true, false);
+
+  const created = createShapeKey(mesh, 'Parpadeo');
+  assert.equal(created.index, 0);
+
+  // Entrar a editar la forma y seleccionar una cara para moverla en Edición
+  assert.equal(startShapeKeyEdit(mesh, 0), true);
+  const mod = ensureEditableBase(mesh);
+  const faceIdx = 0;
+  const fakeEditor = {
+    mesh,
+    baseMesh: mod.baseMesh,
+    selectionMode: 'face',
+    transformMode: 'translate',
+    space: 'world',
+    size: 1,
+    look: {},
+    info: {},
+    getActiveSelectionSet: () => new Set([faceIdx]),
+    resetNumericSession: () => {},
+    _snapVal: () => 0,
+    _attached: null,
+  };
+  const pickRes = {
+    shape: { key: 'y' },
+    frame: {
+      P: new Vec3(0, 0, 0),
+      L: 1,
+      ax: { x: new Vec3(1, 0, 0), y: new Vec3(0, 1, 0), z: new Vec3(0, 0, 1) },
+      back: new Vec3(0, 0, 1),
+    },
+    ray: { origin: new Vec3(0, 0, 5), direction: new Vec3(0, 0, -1) },
+  };
+  const d = beginDragImpl(fakeEditor, pickRes, 0, 0, { clientX: 0, clientY: 0, pointerId: 1 });
+  assert.ok(d && d.geoVertMap && d.geoVertMap.length > 0, 'Debe mapear vértices in-place para mallas con Shape Keys');
+  const rayMoved = { origin: new Vec3(0, 0.5, 5), direction: new Vec3(0, 0, -1) };
+  assert.equal(updateDragImpl(fakeEditor, d, rayMoved, 0, 10), true);
+
+  // La misma geometría y la forma siguen existiendo y se guarda con delta real
+  assert.ok(mesh.geometry === geo, 'No debe reemplazar mesh.geometry al mover caras con Shape Keys');
+  assert.equal(getShapeKeysList(mesh).length, 1);
+  assert.equal(saveShapeKeyEdit(), true);
+  assert.equal(getShapeKeysList(mesh)[0].name, 'Parpadeo');
+  assert.equal(getShapeKeysList(mesh)[0].hasDelta, true);
+
+  // Además, syncMeshSubsurf debe conservar morphAttributes incluso cuando reemplaza la geometría
+  syncMeshSubsurf(mesh);
+  assert.equal(getShapeKeysList(mesh).length, 1, 'syncMeshSubsurf debe preservar los Shape Keys');
+  assert.equal(getShapeKeysList(mesh)[0].hasDelta, true, 'El delta del Shape Key debe preservarse tras syncMeshSubsurf');
+});
+

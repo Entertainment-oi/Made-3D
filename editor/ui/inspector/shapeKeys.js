@@ -1,4 +1,5 @@
 import { BufferAttribute } from '../../../src/geometry/BufferAttribute.js';
+import { syncEditableBaseFromGeometry } from '../../../src/modeling/subsurf/subsurfState.js';
 import { dom, setStatus } from '../../dom.js';
 import { sceneStore, viewport, sculpt, edit, paint, rig, timeline } from '../../store.js';
 import { history } from '../../history.js';
@@ -148,6 +149,9 @@ function markMeshGeometryDirty(mesh) {
   if (geo.attributes.position) geo.attributes.position.version++;
   if (geo.attributes.normal) geo.attributes.normal.version++;
   geo._modifiedBySculpt = true;
+  if (mesh._subsurf && (mesh._subsurf.level | 0) === 0) {
+    syncEditableBaseFromGeometry(mesh);
+  }
   if (typeof geo.computeBoundingBox === 'function') geo.computeBoundingBox();
   if (typeof geo.computeBoundingSphere === 'function') geo.computeBoundingSphere();
 }

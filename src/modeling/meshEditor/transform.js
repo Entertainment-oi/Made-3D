@@ -236,6 +236,61 @@ export function beginDragImpl(editor, pickRes, x, y, e) {
     startWorld.set(vi, wv);
   }
 
+  // Cuando la malla tiene Shape Keys (morphAttributes) y subsurf nivel 0, actualizar posiciones in-place
+  // para conservar el orden exacto de vértices, los morph targets y la sesión activa de edición de forma.
+  let geoVertMap = null;
+  const geo = mesh.geometry;
+  const hasMorphs = Boolean(geo?.morphAttributes?.position?.length);
+  if (hasMorphs && (mesh._subsurf?.level | 0) === 0 && geo.attributes?.position?.array) {
+    const pArr = geo.attributes.position.array;
+    const vCount = Math.floor(pArr.length / 3);
+    const bb = typeof geo.getBoundingBox === 'function' ? geo.getBoundingBox() : null;
+    const diag = bb ? Math.hypot(bb.max.x - bb.min.x, bb.max.y - bb.min.y, bb.max.z - bb.min.z) || 1 : 1;
+    const eps = Math.max(1e-5, diag * 5e-4);
+    const invEps = 1 / eps;
+    const selGrid = new Map();
+    for (const [vi, lv] of startLocal.entries()) {
+      const key = `${Math.round(lv.x * invEps)},${Math.round(lv.y * invEps)},${Math.round(lv.z * invEps)}`;
+      let bucket = selGrid.get(key);
+      if (!bucket) {
+        bucket = [];
+        selGrid.set(key, bucket);
+      }
+      bucket.push(vi);
+    }
+    const maxD2 = eps * eps * 4;
+    const mapPairs = [];
+    for (let k = 0; k < vCount; k++) {
+      const k3 = k * 3;
+      const x = pArr[k3], y = pArr[k3 + 1], z = pArr[k3 + 2];
+      const cx = Math.round(x * invEps);
+      const cy = Math.round(y * invEps);
+      const cz = Math.round(z * invEps);
+      let bestVi = -1;
+      let bestD2 = maxD2;
+      for (let dx = -1; dx <= 1; dx++) {
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dz = -1; dz <= 1; dz++) {
+            const bucket = selGrid.get(`${cx + dx},${cy + dy},${cz + dz}`);
+            if (!bucket) continue;
+            for (let b = 0; b < bucket.length; b++) {
+              const vi = bucket[b];
+              const lv = startLocal.get(vi);
+              const ex = lv.x - x, ey = lv.y - y, ez = lv.z - z;
+              const d2 = ex * ex + ey * ey + ez * ez;
+              if (d2 < bestD2) {
+                bestD2 = d2;
+                bestVi = vi;
+              }
+            }
+          }
+        }
+      }
+      if (bestVi >= 0) mapPairs.push([k, bestVi]);
+    }
+    if (mapPairs.length > 0) geoVertMap = mapPairs;
+  }
+
   const { shape, frame: F, ray } = pickRes;
   const key = shape.key;
   const m = editor.transformMode;
@@ -264,6 +319,7 @@ export function beginDragImpl(editor, pickRes, x, y, e) {
     beforeState,
     startLocal,
     startWorld,
+    geoVertMap,
     matWorld,
     invWorld,
     ctrl: editor._attached?.getControls?.()?.enabled ?? true,
@@ -396,7 +452,26 @@ export function updateDragImpl(editor, d, ray, x, y) {
   }
 
   base.invalidateTopology();
-  syncMeshSubsurf(mesh);
+  if (d.geoVertMap && mesh.geometry?.attributes?.position?.array) {
+    const geo = mesh.geometry;
+    const pArr = geo.attributes.position.array;
+    for (let i = 0; i < d.geoVertMap.length; i++) {
+      const [k, vi] = d.geoVertMap[i];
+      const v = base.verts[vi];
+      if (!v) continue;
+      const k3 = k * 3;
+      pArr[k3] = v.x;
+      pArr[k3 + 1] = v.y;
+      pArr[k3 + 2] = v.z;
+    }
+    geo.attributes.position.version++;
+    if (typeof geo.computeVertexNormals === 'function') geo.computeVertexNormals();
+    if (geo.attributes.normal) geo.attributes.normal.version++;
+    if (typeof geo.computeBoundingBox === 'function') geo.computeBoundingBox();
+    if (typeof geo.computeBoundingSphere === 'function') geo.computeBoundingSphere();
+  } else {
+    syncMeshSubsurf(mesh);
+  }
 
   d.text = text + (snapped ? '  · snap' : '');
   editor.info = { mode: d.type, key: d.key, text: d.text };

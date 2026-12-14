@@ -281,10 +281,11 @@ test('Modo Escena/Objeto: pulsación sostenida selecciona múltiples objetos con
   assert.match(tplSrc, /id="edit-snap-division"[^>]*checked/, 'Debe existir Ajustar división activado por defecto en los 3 puntos');
 });
 
-test('División 360°: Ajustar división ON ajusta a ¼, ½, ¾ y OFF permite corte libre', () => {
+test('División 360°: Ajustar división ON reposiciona al arrastrar (sin ¼/½/¾) y OFF corta sin ajustar ni corregir', () => {
   const em = EditableMesh.fromGeometry(new BoxGeometry(2, 2, 2));
   const cam = makeOrthoCam();
   const mesh = new Mesh(em.toGeometry(), new StandardMaterial());
+  mesh._subsurf = { baseMesh: em, level: 0 };
   mesh.updateWorldMatrix(true, false);
 
   const projVerts = em.verts.map((v) => {
@@ -292,7 +293,6 @@ test('División 360°: Ajustar división ON ajusta a ¼, ½, ¾ y OFF permite co
     return { x: (p.x * 0.5 + 0.5) * 800, y: (-p.y * 0.5 + 0.5) * 600, w: 1 };
   });
   const faceFrontMask = new Uint8Array(em.faces.length).fill(1);
-  // Cara frontal del cubo (-1..1 en X, -1..1 en Y, z=1): buscar cara cuyo centro tiene z > 0.5
   let frontFace = -1;
   for (let fi = 0; fi < em.faces.length; fi++) {
     const c = em.computeFaceCenter(fi, new Vec3());
@@ -300,8 +300,8 @@ test('División 360°: Ajustar división ON ajusta a ¼, ½, ¾ y OFF permite co
   }
   assert.ok(frontFace >= 0);
 
-  // Con snapDivision = true y punto en u = 0.31 (x = -0.38): debe ajustar a 0.25 (o 0.75 según orientación de arista)
-  const planSnapQuarter = em.computeLoopCutPlan({
+  // 1. Con snapDivision = true ya NO ajusta a ¼, ½, ¾ (u = 0.31 se mantiene en ~0.31 / ~0.69)
+  const planNoQuarterSnap = em.computeLoopCutPlan({
     projVerts,
     faceFrontMask,
     anchorFace: frontFace,
@@ -311,25 +311,97 @@ test('División 360°: Ajustar división ON ajusta a ¼, ½, ¾ y OFF permite co
     planeNormalLocal: new Vec3(1, 0, 0),
     planePointLocal: new Vec3(-0.38, 0, 1),
   });
-  assert.equal(planSnapQuarter.kind, 'ring');
-  for (const t of planSnapQuarter.edgeFractions.values()) {
-    assert.ok([0.25, 0.5, 0.75].some((q) => Math.abs(t - q) < 1e-6), `Fracción ${t} debe ajustarse a ¼, ½ o ¾`);
-  }
+  assert.equal(planNoQuarterSnap.kind, 'ring');
+  const tOn = [...planNoQuarterSnap.edgeFractions.values()][0];
+  assert.ok(
+    Math.abs(tOn - 0.31) < 1e-4 || Math.abs(tOn - 0.69) < 1e-4,
+    `Con Ajustar división ON ya no debe forzar ¼/½/¾; esperado ~0.31/0.69, obtenido ${tOn}`
+  );
 
-  // Con snapDivision = false y punto en u = 0.31 (x = -0.38): debe cortar en ~0.31 / ~0.69 sin corregir a 0.25
-  const planFree = em.computeLoopCutPlan({
+  // 2. Arrastre completo desde x0=352 (u=0.20, x=-0.60) hasta x1=456 (u=0.85, x=+0.70):
+  //    - Cubo (-1..1) proyecta en X=[320..480], Y=[220..380] (cam ortho -5..5 -> 80px/u)
+  const domEl = createMockDomElement(800, 600);
+  const { editor } = createEditorWithMesh(mesh, cam, domEl, 800, 600);
+  editor.setCutTool('loop');
+
+  editor.setSnapDivision(true);
+  const dragOn = editor._buildLoopPlanFromDrag(cam, 352, 300, 456, 300, true);
+  assert.equal(dragOn.kind, 'ring');
+  const dragOnX = dragOn.previewSegments[0][0].x;
+  assert.ok(Math.abs(dragOnX - 0.70) < 0.05, `Con Ajustar división ON debe reposicionar hacia x1 (+0.70), obtenido x=${dragOnX}`);
+
+  // Si los rayos no impactan directamente (miss) con Ajustar división ON, reposiciona al centro de la cara más cercana
+  const dragOnMiss = editor._buildLoopPlanFromDrag(cam, 510, 300, 600, 300, true);
+  assert.equal(dragOnMiss.kind, 'ring');
+  assert.ok(Math.abs(dragOnMiss.previewSegments[0][0].x - 0) < 1e-4, 'Con Ajustar división ON al no impactar reposiciona al centro');
+
+  // 3. Con Ajustar división OFF: sí se mueve normalmente hacia (x1, y1), pero NO se acomoda al centro ni corrige
+  editor.setSnapDivision(false);
+  const dragOff = editor._buildLoopPlanFromDrag(cam, 352, 300, 456, 300, true);
+  assert.equal(dragOff.kind, 'ring');
+  const dragOffX = dragOff.previewSegments[0][0].x;
+  assert.ok(Math.abs(dragOffX - 0.70) < 0.05, `Con Ajustar división OFF debe moverse normalmente hacia x1 (+0.70), obtenido x=${dragOffX}`);
+
+  const dragOffMiss = editor._buildLoopPlanFromDrag(cam, 510, 300, 520, 300, true);
+  assert.equal(dragOffMiss.kind, 'ring');
+  const dragOffMissX = dragOffMiss.previewSegments[0][0].x;
+  assert.ok(dragOffMissX > 0.99, `Con Ajustar división OFF al salir por el borde derecho debe quedar pegado al borde (~1.0), sin saltar al centro (x=${dragOffMissX})`);
+
+  // 4. Con snapDivision = false permite cortar cerca del borde (u = 0.015) sin clamp a 0.04
+  const nearEdgePlan = em.computeLoopCutPlan({
     projVerts,
     faceFrontMask,
     anchorFace: frontFace,
-    anchorLocal: new Vec3(-0.38, 0, 1),
+    anchorLocal: new Vec3(-0.97, 0, 1),
     isVerticalCut: true,
     snapDivision: false,
     planeNormalLocal: new Vec3(1, 0, 0),
-    planePointLocal: new Vec3(-0.38, 0, 1),
+    planePointLocal: new Vec3(-0.97, 0, 1),
   });
-  assert.equal(planFree.kind, 'ring');
-  const firstT = [...planFree.edgeFractions.values()][0];
-  assert.ok(Math.abs(firstT - 0.31) < 1e-4 || Math.abs(firstT - 0.69) < 1e-4, `Fracción libre esperada ~0.31/0.69, obtenido ${firstT}`);
+  const nearEdgeT = [...nearEdgePlan.edgeFractions.values()][0];
+  assert.ok(Math.abs(nearEdgeT - 0.015) < 1e-4 || Math.abs(nearEdgeT - 0.985) < 1e-4, `Sin ajustes debe respetar borde u=0.015, obtenido ${nearEdgeT}`);
+
+  // 5. En quad trapezoidal, el corte con snapDivision=false pasa exactamente por anchorLocal (sin desplazar)
+  const trap = new EditableMesh(
+    [
+      new Vec3(-2, -1, 0),
+      new Vec3(2, -1, 0),
+      new Vec3(0.5, 1, 0),
+      new Vec3(-0.5, 1, 0),
+    ],
+    [[0, 1, 2, 3]],
+    [[[0, 0], [1, 0], [1, 1], [0, 1]]]
+  );
+  const trapProj = trap.verts.map((v) => {
+    const p = v.clone().project(cam);
+    return { x: (p.x * 0.5 + 0.5) * 800, y: (-p.y * 0.5 + 0.5) * 600, w: 1 };
+  });
+  const trapAnchor = new Vec3(-1.0, -0.5, 0);
+  const trapPlan = trap.computeLoopCutPlan({
+    projVerts: trapProj,
+    faceFrontMask: new Uint8Array([1]),
+    anchorFace: 0,
+    anchorLocal: trapAnchor,
+    isVerticalCut: true,
+    snapDivision: false,
+    planeNormalLocal: new Vec3(1, 0, 0),
+    planePointLocal: trapAnchor,
+  });
+  assert.equal(trapPlan.kind, 'ring');
+  const [segA, segB] = trapPlan.previewSegments[0];
+  const segXAtAnchorY = segA.x + (segB.x - segA.x) * ((trapAnchor.y - segA.y) / (segB.y - segA.y));
+  assert.ok(Math.abs(segXAtAnchorY - trapAnchor.x) < 1e-4, `Corte en trapezoide debe pasar por x=${trapAnchor.x}, obtuvo x=${segXAtAnchorY}`);
+
+  // 6. En modo plano, snapVertices=false no pega cortes cercanos al vértice (t=0.01)
+  const planeMeshSnap = EditableMesh.fromGeometry(new BoxGeometry(2, 2, 2));
+  const resSnap = planeMeshSnap.sliceByPlaneLocal(new Vec3(-0.98, 0, 0), new Vec3(1, 0, 0), { snapVertices: true });
+  assert.equal(resSnap.changed, true);
+  assert.equal(planeMeshSnap.verts.length, 8, 'Con snapVertices=true t=0.01 se pega al vértice existente');
+
+  const planeMeshFree = EditableMesh.fromGeometry(new BoxGeometry(2, 2, 2));
+  const resFree = planeMeshFree.sliceByPlaneLocal(new Vec3(-0.98, 0, 0), new Vec3(1, 0, 0), { snapVertices: false });
+  assert.equal(resFree.changed, true);
+  assert.ok(planeMeshFree.verts.length > 8, 'Con snapVertices=false t=0.01 corta sin pegarse al vértice');
 });
 
 test('Cámara en modos de corte: 360° deja mover cámara si tocas fuera y solo corta al tocar la malla; Línea bloquea cámara', () => {

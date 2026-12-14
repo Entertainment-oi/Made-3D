@@ -1061,7 +1061,7 @@ export const ES_TO_EN = Object.freeze({
   'Un cubo se divide en 6 caras y una esfera ("círculo") en 2 círculos (mitades). Al tocar seleccionas toda la cara o mitad completa.': 'A cube splits into 6 faces and a sphere ("circle") into 2 halves. Tapping selects the entire face or half.',
   'Suaviza la costura entre piezas con un collar de transición para evitar marcas duras o cuadradas (0% unión dura, 100% fusión orgánica)': 'Smooths the seam between parts with a transition collar to avoid harsh square marks (0% hard join, 100% organic blend)',
   'Ajustar división': 'Snap division',
-  'Al cortar en 360°, ajusta el corte a cuartos y mitades (¼, ½, ¾); desactívalo para cortar libremente': 'When cutting 360°, snaps cut to quarters and halves (¼, ½, ¾); disable for free placement',
+  'Al cortar en 360°, reajusta el corte al centro de la cara y márgenes al arrastrar; desactívalo para moverlo y cortar libremente sin correcciones': 'When cutting 360°, snaps the cut to face centers and margins while dragging; disable to move and cut freely without corrections',
   'Corte libre (sin topología)': 'Free cut (no topology)',
   'Desactiva la guía por anillos de topología (quads) para cortar en cualquier dirección por plano libre': 'Disables quad topology loop guides to cut in any free plane direction',
   'Corte libre (Línea)': 'Free cut (Line)',

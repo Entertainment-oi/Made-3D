@@ -208,7 +208,7 @@ function bindEditModeDom() {
   dom.editSnapDivision?.addEventListener('change', (e) => {
     edit.editor.setSnapDivision(e.target.checked);
     syncEditUI();
-    setStatus(e.target.checked ? 'Ajustar división activado (¼, ½, ¾).' : 'Ajustar división desactivado (corte libre).');
+    setStatus(e.target.checked ? 'Ajustar división activado: reajusta el corte 360° al arrastrar.' : 'Ajustar división desactivado: mueve y corta libremente sin correcciones.');
   });
   dom.editFreeTopologyCut?.addEventListener('change', (e) => {
     edit.editor.setFreeTopologyCut(e.target.checked);

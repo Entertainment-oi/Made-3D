@@ -126,18 +126,22 @@ export function buildLoopPlanFromDragImpl(editor, camera, x0, y0, x1, y1, locked
   const dy = y1 - y0;
   const isVerticalCut = typeof lockedVertical === 'boolean' ? lockedVertical : Math.abs(dx) >= Math.abs(dy);
 
+  const freeTopologyCut = Boolean(editor.freeTopologyCut);
+  const snapDivision = editor.snapDivision !== false;
+
   const tryPickFaceAt = (px, py) => {
     const r = screenRay(camera, editor._ray, px, py, editor._W, editor._H);
     return base.raycastFace(r, _invMat);
   };
 
-  let hit = tryPickFaceAt(x1, y1) || tryPickFaceAt((x0 + x1) * 0.5, (y0 + y1) * 0.5) || tryPickFaceAt(x0, y0);
+  let hit = snapDivision
+    ? (tryPickFaceAt(x1, y1) || tryPickFaceAt((x0 + x1) * 0.5, (y0 + y1) * 0.5) || tryPickFaceAt(x0, y0))
+    : tryPickFaceAt(x1, y1);
   let anchorFace = hit ? hit.faceIndex : -1;
   let anchorLocal = hit ? hit.localPoint : null;
 
   if (anchorFace < 0) {
     let bestDist = Infinity;
-    const mx = x1, my = y1;
     for (let fi = 0; fi < base.faces.length; fi++) {
       if (!ctx.faceFrontMask[fi]) continue;
       const f = base.faces[fi];
@@ -148,21 +152,45 @@ export function buildLoopPlanFromDragImpl(editor, camera, x0, y0, x1, y1, locked
         sx += p.x; sy += p.y;
       }
       if (!ok || !f.length) continue;
-      const d = Math.hypot(sx / f.length - mx, sy / f.length - my);
+      const d = Math.hypot(sx / f.length - x1, sy / f.length - y1);
       if (d < bestDist) {
         bestDist = d;
         anchorFace = fi;
       }
     }
     if (anchorFace >= 0) {
-      anchorLocal = base.computeFaceCenter(anchorFace, new Vec3());
+      const fc = base.computeFaceCenter(anchorFace, new Vec3());
+      if (snapDivision) {
+        anchorLocal = fc;
+      } else {
+        const fn = base.computeFaceNormal(anchorFace, new Vec3());
+        const rayL = ctx.ray1Local;
+        const denom = fn.x * rayL.direction.x + fn.y * rayL.direction.y + fn.z * rayL.direction.z;
+        if (Math.abs(denom) > 1e-4) {
+          const tRay = ((fc.x - rayL.origin.x) * fn.x + (fc.y - rayL.origin.y) * fn.y + (fc.z - rayL.origin.z) * fn.z) / denom;
+          if (Number.isFinite(tRay) && tRay > 0) {
+            anchorLocal = new Vec3(
+              rayL.origin.x + rayL.direction.x * tRay,
+              rayL.origin.y + rayL.direction.y * tRay,
+              rayL.origin.z + rayL.direction.z * tRay
+            );
+          }
+        }
+        if (!anchorLocal) {
+          const fallbackHit = tryPickFaceAt((x0 + x1) * 0.5, (y0 + y1) * 0.5) || tryPickFaceAt(x0, y0);
+          if (fallbackHit) {
+            anchorFace = fallbackHit.faceIndex;
+            anchorLocal = fallbackHit.localPoint;
+          } else {
+            anchorLocal = fc;
+          }
+        }
+      }
     }
   }
 
-  const freeTopologyCut = Boolean(editor.freeTopologyCut);
-  const snapDivision = !freeTopologyCut && editor.snapDivision !== false;
   let fallbackPointL = anchorLocal ? anchorLocal.clone() : new Vec3(0, 0, 0);
-  if (snapDivision && anchorFace >= 0 && base.faces[anchorFace]?.length !== 4) {
+  if (snapDivision && !freeTopologyCut && anchorFace >= 0 && base.faces[anchorFace]?.length !== 4) {
     fallbackPointL = base.computeFaceCenter(anchorFace, new Vec3());
   }
   if (!anchorLocal && base.verts.length) {
@@ -190,7 +218,8 @@ export function buildLoopPlanFromDragImpl(editor, camera, x0, y0, x1, y1, locked
     anchorFace,
     anchorLocal,
     isVerticalCut,
-    snapDivision,
+    snapDivision: !freeTopologyCut && snapDivision,
+    snapVertices: snapDivision,
     freeTopologyCut,
     planePointLocal: p0L,
     planeNormalLocal,

@@ -438,8 +438,8 @@ export class EditableMesh {
     return loopCutImpl(this, plan);
   }
 
-  sliceByPlaneLocal(planePointLocal, planeNormalLocal) {
-    return sliceByPlaneLocalImpl(this, planePointLocal, planeNormalLocal);
+  sliceByPlaneLocal(planePointLocal, planeNormalLocal, opts) {
+    return sliceByPlaneLocalImpl(this, planePointLocal, planeNormalLocal, opts);
   }
 
   mergeByDistance(threshold = 0.005, onlyVertices = null, opts = {}) {

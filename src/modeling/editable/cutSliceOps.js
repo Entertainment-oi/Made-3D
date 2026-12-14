@@ -417,6 +417,7 @@ export function computeLoopCutPlanImpl(mesh, {
   anchorLocal,
   isVerticalCut,
   snapDivision = true,
+  snapVertices = snapDivision,
   freeTopologyCut = false,
   planeNormalLocal,
   planePointLocal,
@@ -442,48 +443,40 @@ export function computeLoopCutPlanImpl(mesh, {
 
     const scorePair02 = (edgeScreenScore(fe[0]) + edgeScreenScore(fe[2])) * 0.5;
     const scorePair13 = (edgeScreenScore(fe[1]) + edgeScreenScore(fe[3])) * 0.5;
-    const startEdge = scorePair02 >= scorePair13 ? fe[0] : fe[1];
-    const oppEdge = scorePair02 >= scorePair13 ? fe[2] : fe[3];
+    const k0 = scorePair02 >= scorePair13 ? 0 : 1;
+    const startEdge = fe[k0];
 
-    // Fracción t a lo largo de startEdge usando la posición del cursor sobre la cara ancla
+    // Fracción t a lo largo de startEdge usando la posición exacta del cursor sobre el quad ancla
     let startT = 0.5;
     if (anchorLocal) {
       const eS = edges[startEdge];
-      const eO = edges[oppEdge];
-      const va = mesh.verts[eS.a], vb = mesh.verts[eS.b];
-      const vc = mesh.verts[eO.a], vd = mesh.verts[eO.b];
-      // Alinear dirección promedio de aristas opuestas del quad
-      const daX = vb.x - va.x, daY = vb.y - va.y, daZ = vb.z - va.z;
-      let dbX = vd.x - vc.x, dbY = vd.y - vc.y, dbZ = vd.z - vc.z;
-      if (daX * dbX + daY * dbY + daZ * dbZ < 0) {
-        dbX = -dbX; dbY = -dbY; dbZ = -dbZ;
-      }
-      const dirX = (daX + dbX) * 0.5;
-      const dirY = (daY + dbY) * 0.5;
-      const dirZ = (daZ + dbZ) * 0.5;
-      const dSq = dirX * dirX + dirY * dirY + dirZ * dirZ;
-      if (dSq > 1e-8) {
+      const p0 = mesh.verts[f[k0]];
+      const p1 = mesh.verts[f[(k0 + 1) % 4]];
+      const p2 = mesh.verts[f[(k0 + 2) % 4]];
+      const p3 = mesh.verts[f[(k0 + 3) % 4]];
+      const vx = ((p3.x - p0.x) + (p2.x - p1.x)) * 0.5;
+      const vy = ((p3.y - p0.y) + (p2.y - p1.y)) * 0.5;
+      const vz = ((p3.z - p0.z) + (p2.z - p1.z)) * 0.5;
+      const vSq = vx * vx + vy * vy + vz * vz;
+      let vFrac = 0.5;
+      if (vSq > 1e-8) {
         const fc = mesh.computeFaceCenter(anchorFace, _vD);
-        const relX = anchorLocal.x - fc.x;
-        const relY = anchorLocal.y - fc.y;
-        const relZ = anchorLocal.z - fc.z;
-        const u = 0.5 + (relX * dirX + relY * dirY + relZ * dirZ) / dSq;
-        const clampedU = Math.max(0.04, Math.min(0.96, u));
-        if (snapDivision) {
-          const snaps = [0.25, 0.5, 0.75];
-          let best = snaps[0];
-          let bestDiff = Math.abs(clampedU - best);
-          for (let i = 1; i < snaps.length; i++) {
-            const diff = Math.abs(clampedU - snaps[i]);
-            if (diff < bestDiff) {
-              bestDiff = diff;
-              best = snaps[i];
-            }
-          }
-          startT = best;
-        } else {
-          startT = clampedU;
-        }
+        vFrac = 0.5 + ((anchorLocal.x - fc.x) * vx + (anchorLocal.y - fc.y) * vy + (anchorLocal.z - fc.z) * vz) / vSq;
+        vFrac = Math.max(0, Math.min(1, vFrac));
+      }
+      const q0x = p0.x + (p3.x - p0.x) * vFrac;
+      const q0y = p0.y + (p3.y - p0.y) * vFrac;
+      const q0z = p0.z + (p3.z - p0.z) * vFrac;
+      const q1x = p1.x + (p2.x - p1.x) * vFrac;
+      const q1y = p1.y + (p2.y - p1.y) * vFrac;
+      const q1z = p1.z + (p2.z - p1.z) * vFrac;
+      const ex = q1x - q0x, ey = q1y - q0y, ez = q1z - q0z;
+      const eSq = ex * ex + ey * ey + ez * ez;
+      if (eSq > 1e-8) {
+        const uFace = ((anchorLocal.x - q0x) * ex + (anchorLocal.y - q0y) * ey + (anchorLocal.z - q0z) * ez) / eSq;
+        const minMargin = snapDivision ? 0.04 : 1e-4;
+        const clampedFaceU = Math.max(minMargin, Math.min(1 - minMargin, uFace));
+        startT = eS.a === f[k0] ? clampedFaceU : 1 - clampedFaceU;
       }
     }
 
@@ -602,7 +595,7 @@ export function computeLoopCutPlanImpl(mesh, {
       }
     }
     if (previewSegments.length >= 1) {
-      return { kind: 'plane', planePointLocal, planeNormalLocal, previewSegments };
+      return { kind: 'plane', planePointLocal, planeNormalLocal, previewSegments, snapVertices };
     }
   }
 
@@ -744,7 +737,9 @@ export function loopCutImpl(mesh, plan) {
   }
 
   if (plan.kind === 'plane' && plan.planePointLocal && plan.planeNormalLocal) {
-    return mesh.sliceByPlaneLocal(plan.planePointLocal, plan.planeNormalLocal);
+    return mesh.sliceByPlaneLocal(plan.planePointLocal, plan.planeNormalLocal, {
+      snapVertices: plan.snapVertices !== false,
+    });
   }
 
   return { changed: false, selectedFaces: new Set(), selectedEdges: new Set() };
@@ -753,10 +748,11 @@ export function loopCutImpl(mesh, plan) {
 /**
  * Corta todo el modelo alrededor con un plano 3D local (respaldo 360° para mallas no-quad).
  */
-export function sliceByPlaneLocalImpl(mesh, planePointLocal, planeNormalLocal) {
+export function sliceByPlaneLocalImpl(mesh, planePointLocal, planeNormalLocal, { snapVertices = true } = {}) {
   if (!mesh.faces.length || !planePointLocal || !planeNormalLocal) {
     return { changed: false, selectedFaces: new Set(), selectedEdges: new Set() };
   }
+  const eps = snapVertices ? 0.02 : 1e-4;
   const topo = mesh.getTopology();
   const { edges } = topo;
 
@@ -776,9 +772,9 @@ export function sliceByPlaneLocalImpl(mesh, planePointLocal, planeNormalLocal) {
     const db = vertSide[e.b];
     if ((da >= 0 && db < 0) || (da < 0 && db >= 0)) {
       const t = Math.max(0, Math.min(1, da / (da - db)));
-      if (t <= 0.02) {
+      if (t <= eps) {
         edgeCutMap.set(e.key, { vi: e.a, tLo: 0 });
-      } else if (t >= 0.98) {
+      } else if (t >= 1 - eps) {
         edgeCutMap.set(e.key, { vi: e.b, tLo: 1 });
       } else {
         const va = mesh.verts[e.a], vb = mesh.verts[e.b];

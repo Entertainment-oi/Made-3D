@@ -203,7 +203,7 @@ export const EDIT_MODE_HTML = `
                   <button type="button" id="btn-edit-clear-sel" class="mini-btn">Deselec.</button>
                   <button type="button" id="btn-edit-delete" class="mini-btn is-danger">Eliminar</button>
                 </div>
-                <label class="check-row-compact" title="Al cortar en 360°, ajusta el corte a cuartos y mitades (¼, ½, ¾); desactívalo para cortar libremente"><input type="checkbox" id="edit-snap-division" checked /> Ajustar división</label>
+                <label class="check-row-compact" title="Al cortar en 360°, reajusta el corte al centro de la cara y márgenes al arrastrar; desactívalo para moverlo y cortar libremente sin correcciones"><input type="checkbox" id="edit-snap-division" checked /> Ajustar división</label>
                 <label class="check-row-compact" title="Desactiva la guía por anillos de topología (quads) para cortar en cualquier dirección por plano libre"><input type="checkbox" id="edit-free-topology-cut" /> Corte libre (sin topología)</label>
                 <button type="button" id="btn-edit-more-free-cut" class="mini-btn btn-full" title="Corta trazando líneas libres directamente sobre el modelo sin seguir la topología">Corte libre (Línea)</button>
                 <div class="flyout-divider"></div>

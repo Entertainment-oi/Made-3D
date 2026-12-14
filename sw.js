@@ -120,6 +120,8 @@ const CORE_PRECACHE_ASSETS = [
   './editor/ui/tutorial.js',
   './editor/ui/viewportMenu.js',
   './editor/ui/virtualKeyboard.js',
+  './editor/ui/virtualKeyboardDictionary.js',
+  './editor/ui/virtualKeyboardSuggestions.js',
   './editor/ui/webControls.js',
   './editor/ui/zoomGuard.js',
   './editor/viewport.js',

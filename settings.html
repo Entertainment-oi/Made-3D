@@ -547,6 +547,22 @@
                 </svg>
                 <span data-i18n="pref.tab.idioma">Idioma</span>
               </button>
+
+              <button
+                type="button"
+                id="btn-pref-sub-teclado"
+                class="pref-subnav-btn"
+                role="tab"
+                aria-selected="false"
+                aria-controls="pref-pane-teclado"
+                data-pref-tab="teclado"
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+                  <rect x="2.5" y="5.5" width="19" height="13" rx="2.5" />
+                  <path d="M6.5 9.5h.01M10 9.5h.01M13.5 9.5h.01M17 9.5h.01M7 13h.01M10.5 13h.01M14 13h.01M17 13h.01M8 16h8" stroke-linecap="round" />
+                </svg>
+                <span data-i18n="pref.tab.teclado">Teclado</span>
+              </button>
             </div>
 
             <!-- Subsección: Orientación -->
@@ -921,6 +937,63 @@
 
                 <p id="pref-lang-hint" class="settings-hint" data-i18n="pref.lang.hint">
                   El idioma seleccionado se guarda automáticamente en este dispositivo. Por ahora están disponibles Español e Inglés.
+                </p>
+              </article>
+            </div>
+
+            <!-- Subsección: Teclado -->
+            <div
+              id="pref-pane-teclado"
+              class="pref-subpane"
+              role="tabpanel"
+              aria-labelledby="btn-pref-sub-teclado"
+              data-pref-pane="teclado"
+              hidden
+            >
+              <article class="settings-card">
+                <div class="settings-card-head">
+                  <div>
+                    <h2 class="settings-card-title" data-i18n="pref.vk.title">Diccionario del teclado</h2>
+                    <p class="settings-card-subtitle" data-i18n="pref.vk.sub">
+                      Palabras aprendidas al escribir con el teclado virtual para sugerírtelas más rápido.
+                    </p>
+                  </div>
+                  <span id="pref-vk-words-count" class="settings-badge">0 palabras</span>
+                </div>
+
+                <form id="pref-vk-add-form" class="pref-vk-add-row">
+                  <input
+                    type="text"
+                    id="pref-vk-word-input"
+                    class="modal-input pref-vk-input"
+                    maxlength="40"
+                    placeholder="Escribe una palabra nueva..."
+                    aria-label="Agregar palabra al diccionario del teclado"
+                    autocomplete="off"
+                    spellcheck="false"
+                  />
+                  <button type="submit" id="btn-pref-vk-add" class="hub-btn is-primary" data-i18n="pref.vk.addBtn">
+                    Agregar
+                  </button>
+                </form>
+
+                <div id="pref-vk-words-list" class="pref-vk-words-list" role="list" aria-label="Palabras guardadas"></div>
+
+                <p id="pref-vk-words-empty" class="settings-hint" data-i18n="pref.vk.empty">
+                  Aún no hay palabras guardadas. Escribe con el teclado virtual o agrega una arriba para que aparezca en las sugerencias.
+                </p>
+
+                <div class="pref-vk-actions">
+                  <button type="button" id="btn-pref-vk-clear" class="hub-btn is-danger is-sm" data-i18n="pref.vk.clearBtn" hidden>
+                    Borrar aprendidas
+                  </button>
+                  <button type="button" id="btn-pref-vk-unblock" class="hub-btn is-sm" hidden>
+                    Restaurar ocultas (0)
+                  </button>
+                </div>
+
+                <p class="settings-hint" data-i18n="pref.vk.hint">
+                  Tip: mientras escribes en el teclado virtual, mantén presionada una sugerencia y arrástrala al botón de basura que aparece arriba para olvidarla.
                 </p>
               </article>
             </div>

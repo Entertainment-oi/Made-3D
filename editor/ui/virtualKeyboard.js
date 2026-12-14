@@ -5,6 +5,19 @@ import {
   isMobilePhoneDevice,
 } from '../../made3d.module.js';
 import { ensurePortalLayer } from './webControls.js';
+import {
+  computeTextSuggestions,
+  hasBuiltinWord,
+  normalizeWordKey,
+} from './virtualKeyboardSuggestions.js';
+import {
+  learnKeyboardWord,
+  learnWordsFromText,
+  forgetKeyboardSuggestion,
+  readBlockedWords,
+  readLearnedWords,
+  syncKeyboardDictionaryAcrossTabs,
+} from './virtualKeyboardDictionary.js';
 
 const NON_TEXT_INPUT_TYPES = new Set([
   'button',
@@ -63,6 +76,37 @@ let _vkEl = null;
 let _vkObserver = null;
 let _activeInput = null;
 let _activeSession = null;
+
+let _holdDeleteState = null;
+let _activeKeyPop = null;
+let _sugDragState = null;
+
+function rememberCommittedWord(word) {
+  const clean = String(word || '').trim();
+  if (!clean) return;
+  const norm = normalizeWordKey(clean);
+  if (!norm) return;
+  if (_activeSession?.learnedInSession?.has(norm)) return;
+  const res = learnKeyboardWord(clean, { source: 'typed' });
+  if (res.ok && _activeSession?.learnedInSession) {
+    _activeSession.learnedInSession.add(norm);
+  }
+}
+
+function collectDocumentContextWords() {
+  if (typeof document === 'undefined') return [];
+  const words = new Set();
+  try {
+    document.querySelectorAll('.outliner-item-name, .project-card-title, [data-vk-context]').forEach((el) => {
+      const txt = String(el.textContent || '').trim();
+      for (const part of txt.split(/\s+/)) {
+        const clean = part.replace(/[^a-zA-Z0-9áéíóúüÁÉÍÓÚÜñÑ_]/g, '');
+        if (clean.length >= 3) words.add(clean);
+      }
+    });
+  } catch (_) {}
+  return Array.from(words).slice(0, 80);
+}
 
 /**
  * Determina el modo adaptativo del teclado virtual según el tipo/atributos del campo.
@@ -163,6 +207,8 @@ export function applyVirtualKeyAction(state, action, spec = {}) {
     next.selStart = 0;
     next.selEnd = 0;
     next.replaceAll = false;
+    next.justInsertedSuggestionSpace = false;
+    next.suppressedWord = '';
     return next;
   }
 
@@ -171,6 +217,7 @@ export function applyVirtualKeyAction(state, action, spec = {}) {
     next.selStart = pos;
     next.selEnd = pos;
     next.replaceAll = false;
+    next.justInsertedSuggestionSpace = false;
     return next;
   }
 
@@ -183,6 +230,44 @@ export function applyVirtualKeyAction(state, action, spec = {}) {
     next.selStart = pos;
     next.selEnd = pos;
     next.replaceAll = false;
+    next.justInsertedSuggestionSpace = false;
+    return next;
+  }
+
+  if (action.type === 'applySuggestion') {
+    const text = String(action.insertText ?? '');
+    const start = Math.max(0, Math.min(next.buffer.length, Number(action.replaceStart ?? next.selStart)));
+    const end = Math.max(start, Math.min(next.buffer.length, Number(action.replaceEnd ?? next.selEnd)));
+    const appendSpace = Boolean(action.appendSpace) && next.buffer[end] !== ' ';
+    const inserted = appendSpace ? `${text} ` : text;
+    next.buffer = next.buffer.slice(0, start) + inserted + next.buffer.slice(end);
+    const caret = start + inserted.length;
+    next.selStart = caret;
+    next.selEnd = caret;
+    next.replaceAll = false;
+    next.shift = false;
+    next.justInsertedSuggestionSpace = appendSpace;
+    if (action.keepOriginal) {
+      next.suppressedWord = text;
+    } else {
+      next.suppressedWord = '';
+    }
+    return next;
+  }
+
+  if (action.type === 'trimTrailingSuggestionSpace') {
+    if (
+      next.justInsertedSuggestionSpace &&
+      next.selStart === next.selEnd &&
+      next.selStart > 0 &&
+      next.buffer[next.selStart - 1] === ' '
+    ) {
+      const pos = next.selStart;
+      next.buffer = next.buffer.slice(0, pos - 1) + next.buffer.slice(pos);
+      next.selStart = pos - 1;
+      next.selEnd = pos - 1;
+    }
+    next.justInsertedSuggestionSpace = false;
     return next;
   }
 
@@ -205,6 +290,8 @@ export function applyVirtualKeyAction(state, action, spec = {}) {
 
   if (action.type === 'backspace') {
     next.replaceAll = false;
+    next.justInsertedSuggestionSpace = false;
+    next.suppressedWord = '';
     if (next.selEnd > next.selStart) {
       replaceRange('');
       return next;
@@ -319,6 +406,10 @@ export function applyVirtualKeyAction(state, action, spec = {}) {
       next.selStart = 0;
       next.selEnd = 0;
       next.replaceAll = false;
+    }
+    next.justInsertedSuggestionSpace = false;
+    if (ch !== ' ') {
+      next.suppressedWord = '';
     }
     if (!next.symbols && (next.shift || next.capsLock) && /^[a-zñáéíóúü]$/i.test(ch)) {
       ch = ch.toUpperCase();
@@ -453,6 +544,7 @@ function syncInputFromSession({ commit = false } = {}) {
   }
 
   renderKeyboardPreview();
+  renderSuggestionsBar();
 }
 
 function rectToLogicalViewport(rect) {
@@ -662,20 +754,434 @@ function renderKeyboardPreview() {
   }
 }
 
-function createKeyButton({ label, extraClass = '', action, ariaLabel = '' }) {
+function getActiveSuggestionsState() {
+  if (!_activeSession || _activeSession.mode !== 'text') {
+    return { slots: [null, null, null], autoCorrectCandidate: null, wordContext: null };
+  }
+  return computeTextSuggestions({
+    buffer: _activeSession.buffer,
+    selStart: _activeSession.selStart,
+    shift: _activeSession.shift || _activeSession.capsLock,
+    extraWords: _activeSession.contextWords || [],
+    learnedWords: readLearnedWords(),
+    blockedWords: readBlockedWords(),
+    suppressedWord: _activeSession.suppressedWord || '',
+  });
+}
+
+function isLogicalPointOverTrash(pt) {
+  if (!_vkEl?.trashZone || _vkEl.trashZone.hidden || !pt) return false;
+  const rect = rectToLogicalViewport(_vkEl.trashZone.getBoundingClientRect());
+  if (rect.right <= rect.left || rect.bottom <= rect.top) return false;
+  const pad = 14;
+  return (
+    pt.x >= rect.left - pad &&
+    pt.x <= rect.right + pad &&
+    pt.y >= rect.top - pad &&
+    pt.y <= rect.bottom + pad
+  );
+}
+
+function updateSuggestionDragVisual(state, pt) {
+  if (!state || !state.active || !_vkEl?.root) return;
+  state.curPt = pt;
+  const over = isLogicalPointOverTrash(pt);
+  state.overTrash = over;
+
+  if (_vkEl.trashZone) {
+    _vkEl.trashZone.classList.toggle('is-hot', over);
+    const lbl = _vkEl.trashZone.querySelector('.m3d-vk-trash-label');
+    if (lbl) {
+      lbl.textContent = over ? '¡Suelta para eliminar!' : 'Arrastra aquí para olvidar';
+    }
+  }
+
+  if (state.chipEl) {
+    const dockRect = rectToLogicalViewport(_vkEl.root.getBoundingClientRect());
+    const relX = pt.x - dockRect.left;
+    const relY = pt.y - dockRect.top;
+    state.chipEl.style.left = `${relX}px`;
+    state.chipEl.style.top = `${relY}px`;
+    state.chipEl.classList.toggle('is-over-trash', over);
+  }
+}
+
+function clearSuggestionDragState() {
+  const st = _sugDragState;
+  _sugDragState = null;
+  if (st?.timer) {
+    clearTimeout(st.timer);
+  }
+  if (st?.btn) {
+    st.btn.classList.remove('is-dragging-source');
+    try {
+      if (st.pointerId != null && st.btn.hasPointerCapture?.(st.pointerId)) {
+        st.btn.releasePointerCapture(st.pointerId);
+      }
+    } catch (_) {}
+  }
+  if (st?.chipEl && st.chipEl.parentNode) {
+    st.chipEl.remove();
+  }
+  if (_vkEl?.trashZone) {
+    _vkEl.trashZone.hidden = true;
+    _vkEl.trashZone.setAttribute('aria-hidden', 'true');
+    _vkEl.trashZone.classList.remove('is-hot');
+    const lbl = _vkEl.trashZone.querySelector('.m3d-vk-trash-label');
+    if (lbl) lbl.textContent = 'Arrastra aquí para olvidar';
+  }
+}
+
+function activateSuggestionDrag(state) {
+  if (!state || _sugDragState !== state || state.cancelled || !_vkEl?.root) return;
+  state.timer = null;
+  state.active = true;
+  state.btn.classList.add('is-dragging-source');
+
+  if (_vkEl.trashZone) {
+    _vkEl.trashZone.hidden = false;
+    _vkEl.trashZone.setAttribute('aria-hidden', 'false');
+    _vkEl.trashZone.classList.remove('is-hot');
+  }
+
+  const chip = document.createElement('div');
+  chip.className = 'm3d-vk-drag-chip';
+  chip.setAttribute('aria-hidden', 'true');
+  chip.textContent = state.slot.insertText || state.slot.label;
+  _vkEl.root.appendChild(chip);
+  state.chipEl = chip;
+
+  try {
+    navigator.vibrate?.(12);
+  } catch (_) {}
+
+  updateSuggestionDragVisual(state, state.curPt);
+}
+
+function handleSuggestionPointerDown(e, btn, slot) {
+  e.preventDefault();
+  e.stopPropagation();
+
+  if (slot.kind === 'keep') {
+    handleSuggestionSelect(slot);
+    return;
+  }
+
+  clearSuggestionDragState();
+  const startPt = clientToViewportPoint(e);
+  const state = {
+    pointerId: e.pointerId,
+    btn,
+    slot,
+    startPt,
+    curPt: startPt,
+    active: false,
+    overTrash: false,
+    cancelled: false,
+    movedBeforeHold: false,
+    chipEl: null,
+    timer: null,
+  };
+  _sugDragState = state;
+  try {
+    btn.setPointerCapture?.(e.pointerId);
+  } catch (_) {}
+
+  state.timer = setTimeout(() => {
+    activateSuggestionDrag(state);
+  }, 300);
+}
+
+function handleSuggestionPointerMoveWindow(e) {
+  const st = _sugDragState;
+  if (!st || st.pointerId !== e.pointerId) return;
+  const pt = clientToViewportPoint(e);
+  if (!st.active) {
+    if (Math.hypot(pt.x - st.startPt.x, pt.y - st.startPt.y) > 18) {
+      st.movedBeforeHold = true;
+      st.cancelled = true;
+      clearSuggestionDragState();
+    } else {
+      st.curPt = pt;
+    }
+    return;
+  }
+  e.preventDefault();
+  updateSuggestionDragVisual(st, pt);
+}
+
+function handleSuggestionPointerEndWindow(e) {
+  const st = _sugDragState;
+  if (!st || st.pointerId !== e.pointerId) return;
+  const isCancel = e.type === 'pointercancel';
+  if (st.active && !isCancel) {
+    const pt = clientToViewportPoint(e);
+    updateSuggestionDragVisual(st, pt);
+    const shouldForget = st.overTrash || isLogicalPointOverTrash(pt);
+    const wordToForget = st.slot?.insertText || '';
+    clearSuggestionDragState();
+    if (shouldForget && wordToForget) {
+      forgetKeyboardSuggestion(wordToForget, {
+        isBuiltin: hasBuiltinWord(wordToForget),
+      });
+      renderSuggestionsBar();
+    }
+    return;
+  }
+
+  const slot = st.slot;
+  const shouldTap = !isCancel && !st.active && !st.movedBeforeHold && !st.cancelled;
+  clearSuggestionDragState();
+  if (shouldTap && slot) {
+    handleSuggestionSelect(slot);
+  }
+}
+
+function renderSuggestionsBar() {
+  if (!_vkEl || !_vkEl.suggestionsBar) return;
+  const bar = _vkEl.suggestionsBar;
+  if (!_activeSession || _activeSession.mode !== 'text') {
+    clearSuggestionDragState();
+    bar.hidden = true;
+    bar.innerHTML = '';
+    return;
+  }
+
+  bar.hidden = false;
+  const { slots } = getActiveSuggestionsState();
+  bar.innerHTML = '';
+
+  const slotNames = ['left', 'center', 'right'];
+  for (let i = 0; i < 3; i++) {
+    const slot = slots[i] || null;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.dataset.vkSlot = slotNames[i];
+    btn.className = 'm3d-vk-sug-btn';
+    if (i === 1) btn.classList.add('is-center');
+
+    if (!slot) {
+      btn.classList.add('is-empty');
+      btn.disabled = true;
+      btn.textContent = '';
+    } else {
+      btn.textContent = slot.label;
+      btn.dataset.vkSugWord = slot.insertText;
+      if (slot.kind === 'autocorrect') {
+        btn.classList.add('is-autocorrect');
+      } else if (slot.kind === 'completion' && i === 1) {
+        btn.classList.add('is-primary');
+      } else if (slot.kind === 'keep') {
+        btn.classList.add('is-keep');
+      }
+      btn.addEventListener('pointerdown', (e) => handleSuggestionPointerDown(e, btn, slot));
+    }
+    bar.appendChild(btn);
+  }
+}
+
+function handleSuggestionSelect(slot) {
+  if (!_activeInput || !_activeSession || !slot) return;
+  const isKeep = slot.kind === 'keep';
+  const appendSpace = !isKeep;
+  if (!isKeep) {
+    rememberCommittedWord(slot.insertText);
+  }
+  const prevModeState = `${_activeSession.shift}-${_activeSession.capsLock}-${_activeSession.symbols}`;
+  _activeSession = applyVirtualKeyAction(_activeSession, {
+    type: 'applySuggestion',
+    insertText: slot.insertText,
+    replaceStart: slot.replaceStart,
+    replaceEnd: slot.replaceEnd,
+    appendSpace,
+    keepOriginal: isKeep,
+  });
+  const nextModeState = `${_activeSession.shift}-${_activeSession.capsLock}-${_activeSession.symbols}`;
+  syncInputFromSession({ commit: false });
+  if (prevModeState !== nextModeState) {
+    renderKeyboardKeys();
+  }
+}
+
+function applyAutoCorrectAtBoundaryIfNeeded({ onCommit = false } = {}) {
+  if (!_activeSession || _activeSession.mode !== 'text') return false;
+  if (_activeSession.replaceAll || _activeSession.selStart !== _activeSession.selEnd) return false;
+  const { autoCorrectCandidate, wordContext } = getActiveSuggestionsState();
+  if (
+    autoCorrectCandidate &&
+    wordContext &&
+    _activeSession.selStart === autoCorrectCandidate.replaceEnd
+  ) {
+    rememberCommittedWord(autoCorrectCandidate.to);
+    _activeSession = applyVirtualKeyAction(_activeSession, {
+      type: 'applySuggestion',
+      insertText: autoCorrectCandidate.to,
+      replaceStart: autoCorrectCandidate.replaceStart,
+      replaceEnd: autoCorrectCandidate.replaceEnd,
+      appendSpace: false,
+      keepOriginal: false,
+    });
+    return true;
+  }
+  if (wordContext?.word && (!onCommit || _activeSession.buffer !== _activeSession.initialValue)) {
+    rememberCommittedWord(wordContext.word);
+  }
+  return false;
+}
+
+function stopHoldDelete() {
+  if (!_holdDeleteState) return;
+  if (_holdDeleteState.timer) {
+    clearTimeout(_holdDeleteState.timer);
+  }
+  _holdDeleteState = null;
+}
+
+function startHoldDelete() {
+  stopHoldDelete();
+  const state = { ticks: 0, timer: null, cancelled: false };
+  _holdDeleteState = state;
+
+  const scheduleNext = (delay) => {
+    if (state.cancelled || _holdDeleteState !== state) return;
+    state.timer = setTimeout(() => {
+      if (state.cancelled || _holdDeleteState !== state) return;
+      if (!_activeInput || !_activeSession) {
+        stopHoldDelete();
+        return;
+      }
+      if (_activeSession.selStart === 0 && _activeSession.selEnd === 0) {
+        stopHoldDelete();
+        return;
+      }
+      handleVirtualKeyPress({ type: 'backspace' });
+      state.ticks += 1;
+      const nextDelay = state.ticks < 5 ? 90 : state.ticks < 13 ? 55 : 34;
+      scheduleNext(nextDelay);
+    }, delay);
+  };
+
+  scheduleNext(380);
+}
+
+function clearKeyPopElement(btn) {
+  if (!btn) return;
+  btn.classList.remove('is-pressing');
+  btn.querySelectorAll('.m3d-vk-key-pop').forEach((n) => n.remove());
+}
+
+function dismissActiveKeyPop({ immediate = false } = {}) {
+  const cur = _activeKeyPop;
+  if (!cur) return;
+  if (cur.timer) {
+    clearTimeout(cur.timer);
+    cur.timer = null;
+  }
+  const removeNow = () => {
+    if (cur.btn) clearKeyPopElement(cur.btn);
+    if (_activeKeyPop === cur) _activeKeyPop = null;
+  };
+  if (immediate) {
+    removeNow();
+    return;
+  }
+  const elapsed = Date.now() - cur.startedAt;
+  const remain = Math.max(0, 105 - elapsed);
+  if (remain === 0) {
+    removeNow();
+  } else {
+    cur.timer = setTimeout(removeNow, remain);
+  }
+}
+
+function mountKeyPopBubble(btn, label, edgeClass = '') {
+  if (!btn) return;
+  clearKeyPopElement(btn);
+  btn.classList.add('is-pressing');
+  const pop = document.createElement('span');
+  pop.className = `m3d-vk-key-pop ${edgeClass}`.trim();
+  pop.setAttribute('aria-hidden', 'true');
+  pop.textContent = label;
+  btn.appendChild(pop);
+}
+
+function showKeyPop(btn, keyId, label, edgeClass = '') {
+  if (_activeKeyPop && _activeKeyPop.btn !== btn) {
+    dismissActiveKeyPop({ immediate: true });
+  } else if (_activeKeyPop?.timer) {
+    clearTimeout(_activeKeyPop.timer);
+  }
+  const popState = {
+    keyId,
+    label,
+    edgeClass,
+    btn,
+    startedAt: Date.now(),
+    released: false,
+    timer: null,
+  };
+  _activeKeyPop = popState;
+  mountKeyPopBubble(btn, label, edgeClass);
+}
+
+function releaseKeyPop(keyId) {
+  if (!_activeKeyPop || (keyId && _activeKeyPop.keyId !== keyId)) return;
+  _activeKeyPop.released = true;
+  dismissActiveKeyPop({ immediate: false });
+}
+
+function createKeyButton({
+  label,
+  extraClass = '',
+  action,
+  ariaLabel = '',
+  popPreview = false,
+  keyId = '',
+  edgeClass = '',
+}) {
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.className = `m3d-vk-key ${extraClass}`.trim();
   btn.textContent = label;
   if (ariaLabel) btn.setAttribute('aria-label', ariaLabel);
+  if (keyId) btn.dataset.vkKeyId = keyId;
+
+  const isBackspace = action?.type === 'backspace';
 
   btn.addEventListener('pointerdown', (e) => {
     e.preventDefault();
     e.stopPropagation();
+    if (popPreview) {
+      showKeyPop(btn, keyId || label, label, edgeClass);
+    }
+    try { btn.setPointerCapture?.(e.pointerId); } catch (_) {}
     handleVirtualKeyPress(action);
+    if (isBackspace) {
+      startHoldDelete();
+    }
   });
+
+  const handleRelease = (e) => {
+    if (isBackspace) stopHoldDelete();
+    if (popPreview) releaseKeyPop(keyId || label);
+    try {
+      if (e?.pointerId != null && btn.hasPointerCapture?.(e.pointerId)) {
+        btn.releasePointerCapture(e.pointerId);
+      }
+    } catch (_) {}
+  };
+
+  btn.addEventListener('pointerup', handleRelease);
+  btn.addEventListener('pointercancel', handleRelease);
+  btn.addEventListener('lostpointercapture', () => {
+    if (isBackspace) stopHoldDelete();
+    if (popPreview) releaseKeyPop(keyId || label);
+  });
+
   return btn;
 }
+
+const AUTO_CORRECT_BOUNDARY_CHARS = new Set([' ', '.', ',', '?', '!']);
 
 function handleVirtualKeyPress(action) {
   if (!_activeInput || !_activeSession) return;
@@ -688,16 +1194,23 @@ function handleVirtualKeyPress(action) {
       }
     } catch (_) {}
     renderKeyboardPreview();
+    renderSuggestionsBar();
     return;
   }
 
   if (action.type === 'close' || action.type === 'done') {
+    if (action.type === 'done' && _activeSession.mode === 'text') {
+      _activeSession = applyVirtualKeyAction(_activeSession, { type: 'trimTrailingSuggestionSpace' });
+      applyAutoCorrectAtBoundaryIfNeeded({ onCommit: true });
+      syncInputFromSession({ commit: false });
+    }
     closeVirtualKeyboard({ commit: true, blurInput: true });
     return;
   }
 
   if (action.type === 'enter') {
     if (_activeInput.tagName === 'TEXTAREA') {
+      applyAutoCorrectAtBoundaryIfNeeded({ onCommit: false });
       _activeSession = applyVirtualKeyAction(
         _activeSession,
         { type: 'char', value: '\n' },
@@ -706,12 +1219,27 @@ function handleVirtualKeyPress(action) {
       syncInputFromSession({ commit: false });
       return;
     }
+    if (_activeSession.mode === 'text') {
+      _activeSession = applyVirtualKeyAction(_activeSession, { type: 'trimTrailingSuggestionSpace' });
+      applyAutoCorrectAtBoundaryIfNeeded({ onCommit: true });
+      if (_activeSession.buffer && _activeSession.buffer !== _activeSession.initialValue) {
+        learnWordsFromText(_activeSession.buffer, { skipNorms: _activeSession.learnedInSession });
+      }
+    }
     syncInputFromSession({ commit: true });
     const target = _activeInput;
     target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true }));
     target.dispatchEvent(new Event('change', { bubbles: true }));
     closeVirtualKeyboard({ commit: false, blurInput: true });
     return;
+  }
+
+  if (
+    action.type === 'char' &&
+    _activeSession.mode === 'text' &&
+    AUTO_CORRECT_BOUNDARY_CHARS.has(String(action.value ?? ''))
+  ) {
+    applyAutoCorrectAtBoundaryIfNeeded({ onCommit: false });
   }
 
   const spec = _activeSession.mode === 'number'
@@ -739,29 +1267,29 @@ function renderKeyboardKeys() {
     const stepStr = String(spec.step || 1);
     const rows = [
       [
-        { label: '7', action: { type: 'char', value: '7' } },
-        { label: '8', action: { type: 'char', value: '8' } },
-        { label: '9', action: { type: 'char', value: '9' } },
+        { label: '7', action: { type: 'char', value: '7' }, popPreview: true, keyId: 'num:7' },
+        { label: '8', action: { type: 'char', value: '8' }, popPreview: true, keyId: 'num:8' },
+        { label: '9', action: { type: 'char', value: '9' }, popPreview: true, keyId: 'num:9' },
         { label: '⌫', extraClass: 'is-fn', action: { type: 'backspace' }, ariaLabel: 'Borrar' },
       ],
       [
-        { label: '4', action: { type: 'char', value: '4' } },
-        { label: '5', action: { type: 'char', value: '5' } },
-        { label: '6', action: { type: 'char', value: '6' } },
+        { label: '4', action: { type: 'char', value: '4' }, popPreview: true, keyId: 'num:4' },
+        { label: '5', action: { type: 'char', value: '5' }, popPreview: true, keyId: 'num:5' },
+        { label: '6', action: { type: 'char', value: '6' }, popPreview: true, keyId: 'num:6' },
         { label: 'C', extraClass: 'is-fn', action: { type: 'clear' }, ariaLabel: 'Limpiar' },
       ],
       [
-        { label: '1', action: { type: 'char', value: '1' } },
-        { label: '2', action: { type: 'char', value: '2' } },
-        { label: '3', action: { type: 'char', value: '3' } },
+        { label: '1', action: { type: 'char', value: '1' }, popPreview: true, keyId: 'num:1' },
+        { label: '2', action: { type: 'char', value: '2' }, popPreview: true, keyId: 'num:2' },
+        { label: '3', action: { type: 'char', value: '3' }, popPreview: true, keyId: 'num:3' },
         spec.allowNegative
           ? { label: '− / +', extraClass: 'is-fn', action: { type: 'toggleSign' }, ariaLabel: 'Cambiar signo' }
           : { label: `−${stepStr}`, extraClass: 'is-fn', action: { type: 'step', delta: -1 } },
       ],
       [
-        { label: '0', action: { type: 'char', value: '0' } },
+        { label: '0', action: { type: 'char', value: '0' }, popPreview: true, keyId: 'num:0' },
         spec.allowDecimal
-          ? { label: '.', action: { type: 'char', value: '.' } }
+          ? { label: '.', action: { type: 'char', value: '.' }, popPreview: true, keyId: 'num:.' }
           : { label: `−${stepStr}`, extraClass: 'is-fn', action: { type: 'step', delta: -1 } },
         { label: `+${stepStr}`, extraClass: 'is-fn', action: { type: 'step', delta: 1 } },
         { label: '✓ Listo', extraClass: 'is-accent', action: { type: 'done' } },
@@ -770,7 +1298,10 @@ function renderKeyboardKeys() {
     for (const row of rows) {
       const rowEl = document.createElement('div');
       rowEl.className = 'm3d-vk-row is-num';
-      for (const item of row) rowEl.appendChild(createKeyButton(item));
+      row.forEach((item, idx) => {
+        const edgeClass = idx === 0 ? 'is-edge-left' : idx === row.length - 1 ? 'is-edge-right' : '';
+        rowEl.appendChild(createKeyButton({ ...item, edgeClass }));
+      });
       keysWrap.appendChild(rowEl);
     }
     return;
@@ -780,9 +1311,16 @@ function renderKeyboardKeys() {
     for (const row of HEX_ROWS) {
       const rowEl = document.createElement('div');
       rowEl.className = 'm3d-vk-row is-hex';
-      for (const item of row) {
+      row.forEach((item, idx) => {
+        const edgeClass = idx === 0 ? 'is-edge-left' : idx === row.length - 1 ? 'is-edge-right' : '';
         if (typeof item === 'string') {
-          rowEl.appendChild(createKeyButton({ label: item, action: { type: 'char', value: item } }));
+          rowEl.appendChild(createKeyButton({
+            label: item,
+            action: { type: 'char', value: item },
+            popPreview: true,
+            keyId: `hex:${item}`,
+            edgeClass,
+          }));
         } else if (item.type === 'backspace') {
           rowEl.appendChild(createKeyButton({ label: '⌫', extraClass: 'is-fn', action: { type: 'backspace' }, ariaLabel: 'Borrar' }));
         } else if (item.type === 'clear') {
@@ -792,7 +1330,7 @@ function renderKeyboardKeys() {
         } else if (item.type === 'close') {
           rowEl.appendChild(createKeyButton({ label: 'Cerrar', extraClass: 'is-fn', action: { type: 'close' } }));
         }
-      }
+      });
       keysWrap.appendChild(rowEl);
     }
     return;
@@ -805,12 +1343,19 @@ function renderKeyboardKeys() {
   for (const row of rows) {
     const rowEl = document.createElement('div');
     rowEl.className = 'm3d-vk-row is-text';
-    for (const item of row) {
+    row.forEach((item, idx) => {
+      const edgeClass = idx === 0 ? 'is-edge-left' : idx === row.length - 1 ? 'is-edge-right' : '';
       if (typeof item === 'string') {
         const display = !_activeSession.symbols && (_activeSession.shift || _activeSession.capsLock)
           ? item.toUpperCase()
           : item;
-        rowEl.appendChild(createKeyButton({ label: display, action: { type: 'char', value: item } }));
+        rowEl.appendChild(createKeyButton({
+          label: display,
+          action: { type: 'char', value: item },
+          popPreview: true,
+          keyId: `char:${item}`,
+          edgeClass,
+        }));
       } else if (item.type === 'shift') {
         const activeCls = _activeSession.capsLock
           ? 'is-fn is-caps'
@@ -849,8 +1394,20 @@ function renderKeyboardKeys() {
           action: { type: 'enter' },
         }));
       }
-    }
+    });
     keysWrap.appendChild(rowEl);
+  }
+
+  // Re-adjuntar la burbuja de tecla activa si un cambio de Shift reconstruyó las teclas durante la pulsación
+  if (_activeKeyPop && _activeKeyPop.keyId && !_activeKeyPop.released) {
+    const escaped = typeof CSS !== 'undefined' && CSS.escape
+      ? CSS.escape(_activeKeyPop.keyId)
+      : _activeKeyPop.keyId;
+    const matchBtn = keysWrap.querySelector(`[data-vk-key-id="${escaped}"]`);
+    if (matchBtn) {
+      _activeKeyPop.btn = matchBtn;
+      mountKeyPopBubble(matchBtn, _activeKeyPop.label, _activeKeyPop.edgeClass);
+    }
   }
 }
 
@@ -976,17 +1533,42 @@ function ensureVirtualKeyboardDom() {
   headTop.append(meta, headActions);
   head.append(headTop, previewBox);
 
+  const trashZone = document.createElement('div');
+  trashZone.id = 'm3d-vk-trash-zone';
+  trashZone.className = 'm3d-vk-trash-zone';
+  trashZone.setAttribute('aria-hidden', 'true');
+  trashZone.hidden = true;
+  trashZone.innerHTML = `
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+      <polyline points="3 6 5 6 21 6" />
+      <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+      <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+      <line x1="10" y1="11" x2="10" y2="17" />
+      <line x1="14" y1="11" x2="14" y2="17" />
+    </svg>
+    <span class="m3d-vk-trash-label">Arrastra aquí para olvidar</span>
+  `;
+
+  const suggestionsBar = document.createElement('div');
+  suggestionsBar.className = 'm3d-vk-suggestions';
+  suggestionsBar.setAttribute('role', 'listbox');
+  suggestionsBar.setAttribute('aria-label', 'Sugerencias de texto');
+  suggestionsBar.hidden = true;
+
   const keysWrap = document.createElement('div');
   keysWrap.className = 'm3d-vk-keys';
 
-  root.append(head, keysWrap);
+  root.append(head, trashZone, suggestionsBar, keysWrap);
   portal.appendChild(root);
 
-  _vkEl = { root, labelEl, modeBadgeEl, previewBox, previewValEl, keysWrap };
+  _vkEl = { root, labelEl, modeBadgeEl, previewBox, previewValEl, trashZone, suggestionsBar, keysWrap };
   return _vkEl;
 }
 
 export function closeVirtualKeyboard({ commit = true, blurInput = false } = {}) {
+  stopHoldDelete();
+  clearSuggestionDragState();
+  dismissActiveKeyPop({ immediate: true });
   const target = _activeInput;
   const session = _activeSession;
   if (!target || !session) {
@@ -995,6 +1577,9 @@ export function closeVirtualKeyboard({ commit = true, blurInput = false } = {}) 
   }
 
   if (commit) {
+    if (session.mode === 'text' && session.buffer && session.buffer !== session.initialValue) {
+      learnWordsFromText(session.buffer, { skipNorms: session.learnedInSession });
+    }
     syncInputFromSession({ commit: true });
     if (target.value !== session.initialValue) {
       target.dispatchEvent(new Event('change', { bubbles: true }));
@@ -1021,6 +1606,7 @@ function syncCaretFromActiveInput(el) {
     if (rawPos !== _activeSession.selStart || rawPos !== _activeSession.selEnd) {
       _activeSession = applyVirtualKeyAction(_activeSession, { type: 'moveCaret', index: rawPos });
       renderKeyboardPreview();
+      renderSuggestionsBar();
     }
   } catch (_) {}
 }
@@ -1029,6 +1615,7 @@ export function openVirtualKeyboardFor(el) {
   if (!isPhoneLandscape90Active() || !isEditableTextTarget(el)) return;
   if (_activeInput === el && _vkEl && !_vkEl.root.hidden) {
     renderKeyboardPreview();
+    renderSuggestionsBar();
     if (typeof requestAnimationFrame === 'function') {
       requestAnimationFrame(() => syncCaretFromActiveInput(el));
     }
@@ -1054,6 +1641,10 @@ export function openVirtualKeyboardFor(el) {
     capsLock: false,
     symbols: false,
     replaceAll: mode === 'number' || mode === 'hex' || Boolean(el.classList?.contains('object-rename-input')),
+    suppressedWord: '',
+    justInsertedSuggestionSpace: false,
+    learnedInSession: new Set(),
+    contextWords: mode === 'text' ? collectDocumentContextWords() : [],
   };
 
   const vk = ensureVirtualKeyboardDom();
@@ -1062,6 +1653,7 @@ export function openVirtualKeyboardFor(el) {
   document.documentElement.classList.add('has-m3d-vk-open');
 
   renderKeyboardPreview();
+  renderSuggestionsBar();
   renderKeyboardKeys();
 
   requestAnimationFrame(() => {
@@ -1207,6 +1799,22 @@ export function bindVirtualKeyboard() {
     },
     true
   );
+
+  window.addEventListener('pointermove', handleSuggestionPointerMoveWindow, true);
+  window.addEventListener('pointerup', handleSuggestionPointerEndWindow, true);
+  window.addEventListener('pointercancel', handleSuggestionPointerEndWindow, true);
+  window.addEventListener('pointerup', stopHoldDelete, true);
+  window.addEventListener('pointercancel', stopHoldDelete, true);
+  window.addEventListener('blur', () => {
+    stopHoldDelete();
+    clearSuggestionDragState();
+    dismissActiveKeyPop({ immediate: true });
+  });
+  syncKeyboardDictionaryAcrossTabs(() => {
+    if (isVirtualKeyboardOpen()) {
+      renderSuggestionsBar();
+    }
+  });
 
   _vkObserver = new MutationObserver((mutations) => {
     const active90 = isPhoneLandscape90Active();

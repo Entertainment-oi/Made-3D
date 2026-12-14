@@ -32,7 +32,12 @@ import {
   initScreenCornersSection,
   initStorageSection,
   initLanguageSection,
+  initKeyboardDictionarySection,
 } from '../editor/settings/preferences.js';
+import {
+  VK_LEARNED_WORDS_KEY,
+  VK_BLOCKED_WORDS_KEY,
+} from '../editor/ui/virtualKeyboardDictionary.js';
 import { initThemeSection } from '../editor/settings/theme.js';
 import { initEditorSection } from '../editor/settings/editorControls.js';
 import { initEditorResetSection } from '../editor/settings/resetEditor.js';
@@ -44,6 +49,7 @@ const displayModeCtrl = initDisplayModeSection();
 const mobileOrientCtrl = initOrientationSection();
 const screenCornersCtrl = initScreenCornersSection();
 initLanguageSection();
+initKeyboardDictionarySection();
 
 document.getElementById('btn-settings-projects')?.addEventListener('click', (e) => {
   if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
@@ -128,6 +134,7 @@ const resyncSettingsOnReturn = (ev) => {
   if (settingsRuntime.activeSection === 'tema') settingsRuntime.renderThemeWheel();
   settingsRuntime.syncEditorLayout();
   settingsRuntime.syncLanguage?.();
+  settingsRuntime.syncKeyboardDictionary?.();
   settingsRuntime.refreshStorageStatus();
   if (ev && ev.persisted) {
     finishPageBoot({ immediate: true });
@@ -150,6 +157,8 @@ window.addEventListener('storage', (e) => {
     !e.key ||
     e.key === DISPLAY_MODE_STORAGE_KEY ||
     e.key === LANGUAGE_STORAGE_KEY ||
+    e.key === VK_LEARNED_WORDS_KEY ||
+    e.key === VK_BLOCKED_WORDS_KEY ||
     e.key === 'made3d_mobile_landscape_90' ||
     e.key === SAFE_AREA_STORAGE_KEY ||
     e.key === SCREEN_CORNERS_STORAGE_KEY ||

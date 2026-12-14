@@ -476,6 +476,7 @@ html.is-mobile-landscape-90 .m3d-color-wheel-wrap {
   user-select: none;
   -webkit-user-select: none;
   touch-action: manipulation;
+  overflow: visible;
 }
 
 .m3d-vk-dock[hidden] {
@@ -581,10 +582,147 @@ html.is-mobile-landscape-90 .m3d-color-wheel-wrap {
   flex-shrink: 0;
 }
 
+.m3d-vk-suggestions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+  padding: 2px 0;
+}
+
+.m3d-vk-suggestions[hidden] {
+  display: none !important;
+}
+
+.m3d-vk-sug-btn {
+  height: 28px;
+  min-width: 0;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.045);
+  color: var(--text-dim);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: manipulation;
+  transition: background 80ms ease, border-color 80ms ease, color 80ms ease, transform 70ms ease;
+}
+
+.m3d-vk-sug-btn:active:not(:disabled) {
+  transform: scale(0.97);
+  background: var(--accent-soft);
+}
+
+.m3d-vk-sug-btn.is-center {
+  color: var(--text);
+  font-weight: 600;
+  background: rgba(255, 255, 255, 0.075);
+}
+
+.m3d-vk-sug-btn.is-primary,
+.m3d-vk-sug-btn.is-autocorrect {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 700;
+}
+
+.m3d-vk-sug-btn.is-keep {
+  font-style: italic;
+  color: var(--text-dim);
+}
+
+.m3d-vk-sug-btn.is-empty {
+  opacity: 0.28;
+  border-color: transparent;
+  background: rgba(255, 255, 255, 0.02);
+  pointer-events: none;
+}
+
+.m3d-vk-sug-btn.is-dragging-source {
+  opacity: 0.32;
+  transform: scale(0.95);
+}
+
+.m3d-vk-trash-zone {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px dashed rgba(239, 68, 68, 0.55);
+  background: rgba(239, 68, 68, 0.14);
+  color: #fca5a5;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  transition: background 110ms ease, border-color 110ms ease, color 110ms ease, transform 110ms ease, box-shadow 110ms ease;
+}
+
+.m3d-vk-trash-zone[hidden] {
+  display: none !important;
+}
+
+.m3d-vk-trash-zone svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+
+.m3d-vk-trash-zone.is-hot {
+  border-style: solid;
+  border-color: var(--danger, #ef4444);
+  background: rgba(239, 68, 68, 0.34);
+  color: #ffffff;
+  transform: scale(1.02);
+  box-shadow: 0 4px 16px rgba(239, 68, 68, 0.38);
+}
+
+.m3d-vk-drag-chip {
+  position: absolute;
+  z-index: 45;
+  transform: translate(-50%, -92%) scale(1.04);
+  min-width: 72px;
+  max-width: 180px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--accent);
+  background: var(--panel-solid);
+  color: var(--accent-ink);
+  font-size: 12.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.65), 0 0 0 1px var(--accent-soft);
+  pointer-events: none;
+  transition: background 90ms ease, border-color 90ms ease, color 90ms ease, transform 90ms ease;
+}
+
+.m3d-vk-drag-chip.is-over-trash {
+  border-color: var(--danger, #ef4444);
+  background: rgba(239, 68, 68, 0.92);
+  color: #ffffff;
+  transform: translate(-50%, -92%) scale(0.92);
+  box-shadow: 0 8px 20px rgba(239, 68, 68, 0.45);
+}
+
 .m3d-vk-keys {
   display: flex;
   flex-direction: column;
   gap: 4px;
+  overflow: visible;
 }
 
 .m3d-vk-keys.is-mode-number,
@@ -599,9 +737,11 @@ html.is-mobile-landscape-90 .m3d-color-wheel-wrap {
   align-items: stretch;
   justify-content: center;
   gap: 4px;
+  overflow: visible;
 }
 
 .m3d-vk-key {
+  position: relative;
   flex: 1;
   min-width: 0;
   height: 33px;
@@ -616,13 +756,74 @@ html.is-mobile-landscape-90 .m3d-color-wheel-wrap {
   align-items: center;
   justify-content: center;
   touch-action: manipulation;
+  overflow: visible;
   transition: background 70ms ease, transform 70ms ease;
 }
 
-.m3d-vk-key:active {
+.m3d-vk-key:active,
+.m3d-vk-key.is-pressing {
   background: var(--accent-soft);
   border-color: var(--accent);
   transform: scale(0.96);
+  z-index: 6;
+}
+
+@keyframes m3dKeyPopIn {
+  0% {
+    opacity: 0.65;
+    transform: translateX(-50%) translateY(6px) scale(0.82);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0) scale(1);
+  }
+}
+
+.m3d-vk-key-pop {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  min-width: 38px;
+  height: 42px;
+  padding: 0 9px;
+  border-radius: 10px;
+  border: 1px solid var(--accent);
+  background: var(--panel-solid);
+  color: var(--accent-ink);
+  font-size: 20px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.65), 0 0 0 1px var(--accent-soft);
+  pointer-events: none;
+  z-index: 30;
+  animation: m3dKeyPopIn 65ms cubic-bezier(0.2, 0.9, 0.3, 1.1) forwards;
+}
+
+.m3d-vk-key-pop.is-edge-left {
+  left: -2px;
+  transform: none;
+  animation-name: m3dKeyPopInEdge;
+}
+
+.m3d-vk-key-pop.is-edge-right {
+  left: auto;
+  right: -2px;
+  transform: none;
+  animation-name: m3dKeyPopInEdge;
+}
+
+@keyframes m3dKeyPopInEdge {
+  0% {
+    opacity: 0.65;
+    transform: translateY(6px) scale(0.82);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
 .m3d-vk-key.is-fn {
@@ -687,9 +888,25 @@ html.is-mobile-landscape-90 .m3d-vk-line {
   min-height: 1.28em;
 }
 
+html.is-mobile-landscape-90 .m3d-vk-sug-btn {
+  height: 26px;
+  font-size: 11.5px;
+}
+
+html.is-mobile-landscape-90 .m3d-vk-trash-zone {
+  height: 27px;
+  font-size: 11px;
+}
+
 html.is-mobile-landscape-90 .m3d-vk-key {
   height: 30px;
   font-size: 12.5px;
+}
+
+html.is-mobile-landscape-90 .m3d-vk-key-pop {
+  min-width: 34px;
+  height: 38px;
+  font-size: 18px;
 }
 
 html.is-mobile-landscape-90 .m3d-vk-row.is-num .m3d-vk-key,

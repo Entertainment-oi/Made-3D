@@ -15,6 +15,24 @@ import {
   applyVirtualKeyAction,
   resolveCaretIndexFromRects,
 } from '../editor/ui/virtualKeyboard.js';
+import {
+  computeTextSuggestions,
+  hasBuiltinWord,
+} from '../editor/ui/virtualKeyboardSuggestions.js';
+import {
+  VK_LEARNED_WORDS_KEY,
+  VK_LEGACY_RECENT_KEY,
+  VK_BLOCKED_WORDS_KEY,
+  normalizeLearnedWord,
+  readLearnedWords,
+  readBlockedWords,
+  learnKeyboardWord,
+  learnWordsFromText,
+  removeLearnedWord,
+  forgetKeyboardSuggestion,
+  clearLearnedWords,
+  clearBlockedWords,
+} from '../editor/ui/virtualKeyboardDictionary.js';
 
 test('rectToLogicalRect y computePopoverPosition adaptan rectángulos y popovers a 90°', () => {
   const phys = { left: 100, right: 132, top: 40, bottom: 200, width: 32, height: 160 };
@@ -225,11 +243,186 @@ test('resolveCaretIndexFromRects ubica el cursor en múltiples líneas (hasta 5 
 test('teclado virtual expone ¿/¡, flechas de cursor y vista previa de hasta 5 líneas', () => {
   const vkSrc = readFileSync(new URL('../editor/ui/virtualKeyboard.js', import.meta.url), 'utf8');
   const cssSrc = readFileSync(new URL('../styles/web-controls.css', import.meta.url), 'utf8');
+  const projCss = readFileSync(new URL('../pages/projects.css', import.meta.url), 'utf8');
+  const setCss = readFileSync(new URL('../pages/settings.css', import.meta.url), 'utf8');
 
   assert.match(vkSrc, /'¿'/);
   assert.match(vkSrc, /'¡'/);
   assert.match(vkSrc, /stepCaret/);
+  assert.match(vkSrc, /startHoldDelete/);
+  assert.match(vkSrc, /m3d-vk-key-pop/);
+  assert.match(vkSrc, /m3d-vk-suggestions/);
   assert.match(cssSrc, /\.m3d-vk-preview\s*\{[\s\S]*max-height:\s*calc\(5 \* 1\.32em \+ 10px\)/);
   assert.match(cssSrc, /html\.is-mobile-landscape-90 \.m3d-vk-preview\s*\{[\s\S]*max-height:\s*calc\(5 \* 1\.28em \+ 8px\)/);
   assert.match(cssSrc, /\.m3d-vk-preview-val\s*\{[\s\S]*white-space:\s*pre-wrap;/);
+  assert.match(cssSrc, /\.m3d-vk-suggestions\s*\{[\s\S]*repeat\(3,/);
+  assert.match(projCss, /\.m3d-vk-key-pop\s*\{/);
+  assert.match(setCss, /\.m3d-vk-key-pop\s*\{/);
 });
+
+test('sugerencias de texto ofrecen 3 ranuras, autocorrigen errores cercanos y respetan palabras desconocidas', () => {
+  // 1) Inicio vacío: 3 sugerencias iniciales
+  const startRes = computeTextSuggestions({ buffer: '', selStart: 0, shift: true });
+  assert.equal(startRes.slots.length, 3);
+  assert.ok(startRes.slots.every((s) => s && s.label.length > 0));
+  assert.equal(startRes.autoCorrectCandidate, null);
+
+  // 2) Prefijo parcial "hol": sugiere "hola" en centro y alternativas a los lados
+  const prefixRes = computeTextSuggestions({ buffer: 'hol', selStart: 3 });
+  assert.equal(prefixRes.slots.length, 3);
+  assert.equal(prefixRes.slots[1]?.label, 'hola');
+
+  // 3) Error cercano "hols" -> autocorrección a "hola" en centro y conserva "hols" en izquierda
+  const typoRes = computeTextSuggestions({ buffer: 'hols', selStart: 4 });
+  assert.equal(typoRes.autoCorrectCandidate?.to, 'hola');
+  assert.equal(typoRes.slots[1]?.label, 'hola');
+  assert.equal(typoRes.slots[1]?.kind, 'autocorrect');
+  assert.equal(typoRes.slots[0]?.insertText, 'hols');
+
+  // 4) Error cercano con mayúscula inicial "Proycto" -> "Proyecto"
+  const projTypo = computeTextSuggestions({ buffer: 'Proycto', selStart: 7 });
+  assert.equal(projTypo.autoCorrectCandidate?.to, 'Proyecto');
+
+  // 5) Falta tilde exacta "camara" -> "cámara"
+  const accentFix = computeTextSuggestions({ buffer: 'camara', selStart: 6 });
+  assert.equal(accentFix.autoCorrectCandidate?.to, 'cámara');
+
+  // 6) Palabra inventada / sin coincidencia "asdfqz" -> NO autocorregir, dejar tal cual
+  const unknownRes = computeTextSuggestions({ buffer: 'asdfqz', selStart: 6 });
+  assert.equal(unknownRes.autoCorrectCandidate, null);
+  assert.equal(unknownRes.slots[1]?.insertText, 'asdfqz');
+  assert.equal(unknownRes.slots[1]?.kind, 'keep');
+
+  // 7) Si se suprime la autocorrección ("hols"), no vuelve a forzar reemplazo
+  const suppressedRes = computeTextSuggestions({ buffer: 'hols', selStart: 4, suppressedWord: 'hols' });
+  assert.equal(suppressedRes.autoCorrectCandidate, null);
+
+  // 8) applySuggestion y trimTrailingSuggestionSpace en applyVirtualKeyAction
+  let st = {
+    mode: 'text',
+    buffer: 'Mi proycto',
+    selStart: 10,
+    selEnd: 10,
+    shift: false,
+    capsLock: false,
+    symbols: false,
+    replaceAll: false,
+  };
+  st = applyVirtualKeyAction(st, {
+    type: 'applySuggestion',
+    insertText: 'proyecto',
+    replaceStart: 3,
+    replaceEnd: 10,
+    appendSpace: true,
+  });
+  assert.equal(st.buffer, 'Mi proyecto ');
+  assert.equal(st.justInsertedSuggestionSpace, true);
+  st = applyVirtualKeyAction(st, { type: 'trimTrailingSuggestionSpace' });
+  assert.equal(st.buffer, 'Mi proyecto');
+});
+
+test('diccionario personal aprende palabras, migra legacy, permite olvidar sugerencias y respeta bloqueos', () => {
+  const map = new Map();
+  const memStorage = {
+    getItem: (k) => (map.has(k) ? map.get(k) : null),
+    setItem: (k, v) => map.set(k, String(v)),
+    removeItem: (k) => map.delete(k),
+  };
+
+  // Migración legacy
+  memStorage.setItem(VK_LEGACY_RECENT_KEY, JSON.stringify(['kuro', 'nave3d']));
+  const migrated = readLearnedWords(memStorage);
+  assert.equal(migrated.length, 2);
+  assert.ok(memStorage.getItem(VK_LEARNED_WORDS_KEY));
+
+  // Normalización y validación
+  assert.equal(normalizeLearnedWord('  ¡holiwis! '), 'holiwis');
+  assert.equal(normalizeLearnedWord('1234'), '');
+  assert.equal(normalizeLearnedWord('a b'), '');
+  assert.equal(normalizeLearnedWord('Made3D'), 'Made3D');
+
+  // Aprender e incrementar contador
+  const r1 = learnKeyboardWord('holiwis', { storage: memStorage, dispatch: false });
+  assert.equal(r1.ok, true);
+  assert.equal(r1.entry.count, 1);
+  const r2 = learnKeyboardWord('holiwis', { storage: memStorage, dispatch: false });
+  assert.equal(r2.entry.count, 2);
+
+  // Palabra alfanumérica personalizada
+  const r3 = learnKeyboardWord('Made3D', { storage: memStorage, source: 'manual', dispatch: false });
+  assert.equal(r3.ok, true);
+  assert.equal(r3.entry.source, 'manual');
+
+  // learnWordsFromText evita duplicar las ya aprendidas en sesión
+  const skip = new Set(['holiwis']);
+  const batch = learnWordsFromText('holiwis, superchibi!', { storage: memStorage, skipNorms: skip, dispatch: false });
+  assert.equal(batch.length, 1);
+  assert.equal(batch[0].word, 'superchibi');
+
+  // computeTextSuggestions sugiere palabras aprendidas e incluso alfanuméricas como Made3D
+  const learnedList = readLearnedWords(memStorage);
+  const sugPrefix = computeTextSuggestions({ buffer: 'holiw', selStart: 5, learnedWords: learnedList });
+  assert.equal(sugPrefix.slots[1]?.label, 'holiwis');
+
+  const sugAlnum = computeTextSuggestions({ buffer: 'Made', selStart: 4, learnedWords: learnedList });
+  assert.equal(sugAlnum.slots[1]?.label, 'Made3D');
+
+  // Olvidar sugerencia aprendida + sugerencia integrada (p.ej. "Proyecto")
+  assert.equal(hasBuiltinWord('Proyecto'), true);
+  assert.equal(hasBuiltinWord('holiwis'), false);
+
+  forgetKeyboardSuggestion('holiwis', { storage: memStorage, isBuiltin: false, dispatch: false });
+  assert.equal(readLearnedWords(memStorage).some((e) => e.norm === 'holiwis'), false);
+
+  forgetKeyboardSuggestion('Proyecto', { storage: memStorage, isBuiltin: true, dispatch: false });
+  assert.ok(readBlockedWords(memStorage).includes('proyecto'));
+  assert.ok(memStorage.getItem(VK_BLOCKED_WORDS_KEY));
+
+  // Una sugerencia bloqueada deja de aparecer en sugerencias y no se desbloquea por escritura casual
+  const blockedTry = learnKeyboardWord('Proyecto', { storage: memStorage, source: 'typed', dispatch: false });
+  assert.equal(blockedTry.ok, false);
+  assert.equal(blockedTry.reason, 'blocked');
+
+  const sugAfterBlock = computeTextSuggestions({
+    buffer: '',
+    selStart: 0,
+    learnedWords: readLearnedWords(memStorage),
+    blockedWords: readBlockedWords(memStorage),
+  });
+  assert.ok(sugAfterBlock.slots.every((s) => !s || s.insertText.toLowerCase() !== 'proyecto'));
+
+  // Agregar manualmente sí desbloquea, y borrar/restaurar limpian correctamente
+  const unblockManual = learnKeyboardWord('Proyecto', { storage: memStorage, source: 'manual', forceUnblock: true, dispatch: false });
+  assert.equal(unblockManual.ok, true);
+  removeLearnedWord('Proyecto', { storage: memStorage, dispatch: false });
+  clearLearnedWords({ storage: memStorage, dispatch: false });
+  assert.equal(readLearnedWords(memStorage).length, 0);
+  clearBlockedWords({ storage: memStorage, dispatch: false });
+  assert.equal(readBlockedWords(memStorage).length, 0);
+});
+
+test('interfaz de ajustes y teclado virtual exponen papelera superior de sugerencias y apartado Teclado', () => {
+  const vkSrc = readFileSync(new URL('../editor/ui/virtualKeyboard.js', import.meta.url), 'utf8');
+  const settingsHtml = readFileSync(new URL('../settings.html', import.meta.url), 'utf8');
+  const cssSrc = readFileSync(new URL('../styles/web-controls.css', import.meta.url), 'utf8');
+  const projCss = readFileSync(new URL('../pages/projects.css', import.meta.url), 'utf8');
+  const setCss = readFileSync(new URL('../pages/settings.css', import.meta.url), 'utf8');
+
+  assert.match(vkSrc, /m3d-vk-trash-zone/);
+  assert.match(vkSrc, /m3d-vk-drag-chip/);
+  assert.match(vkSrc, /forgetKeyboardSuggestion/);
+  assert.match(cssSrc, /\.m3d-vk-trash-zone\.is-hot\s*\{/);
+  assert.match(projCss, /\.m3d-vk-trash-zone\.is-hot\s*\{/);
+  assert.match(setCss, /\.m3d-vk-trash-zone\.is-hot\s*\{/);
+  assert.match(setCss, /\.pref-vk-word-chip\s*\{/);
+
+  assert.ok(settingsHtml.includes('id="btn-pref-sub-teclado"'));
+  assert.ok(settingsHtml.includes('id="pref-pane-teclado"'));
+  assert.ok(settingsHtml.includes('id="pref-vk-word-input"'));
+  assert.ok(settingsHtml.includes('id="pref-vk-words-list"'));
+  assert.ok(settingsHtml.includes('id="btn-pref-vk-add"'));
+  assert.ok(settingsHtml.includes('id="btn-pref-vk-clear"'));
+  assert.ok(settingsHtml.includes('id="btn-pref-vk-unblock"'));
+});
+
+

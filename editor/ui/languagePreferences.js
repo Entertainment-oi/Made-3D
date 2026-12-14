@@ -45,6 +45,7 @@ const SETTINGS_TEXT = Object.freeze({
     'pref.tab.orientacion': 'Pantalla y orientación',
     'pref.tab.almacenamiento': 'Almacenamiento',
     'pref.tab.idioma': 'Idioma',
+    'pref.tab.teclado': 'Teclado',
 
     'pref.display.title': 'Modo de pantalla',
     'pref.display.sub': 'Elige entre vista normal del navegador o pantalla completa inmersiva.',
@@ -99,6 +100,16 @@ const SETTINGS_TEXT = Object.freeze({
     'pref.lang.en.desc': 'Interfaz en inglés (English)',
     'pref.lang.hint':
       'El idioma seleccionado se guarda automáticamente en este dispositivo. Por ahora están disponibles Español e Inglés.',
+
+    'pref.vk.title': 'Diccionario del teclado',
+    'pref.vk.sub':
+      'Palabras aprendidas al escribir con el teclado virtual para sugerírtelas más rápido.',
+    'pref.vk.addBtn': 'Agregar',
+    'pref.vk.empty':
+      'Aún no hay palabras guardadas. Escribe con el teclado virtual o agrega una arriba para que aparezca en las sugerencias.',
+    'pref.vk.clearBtn': 'Borrar aprendidas',
+    'pref.vk.hint':
+      'Tip: mientras escribes en el teclado virtual, mantén presionada una sugerencia y arrástrala al botón de basura que aparece arriba para olvidarla.',
 
     'theme.title': 'Tema',
     'theme.desc':
@@ -186,6 +197,7 @@ const SETTINGS_TEXT = Object.freeze({
     'pref.tab.orientacion': 'Display & orientation',
     'pref.tab.almacenamiento': 'Storage',
     'pref.tab.idioma': 'Language',
+    'pref.tab.teclado': 'Keyboard',
 
     'pref.display.title': 'Display mode',
     'pref.display.sub': 'Choose between standard browser view or immersive fullscreen.',
@@ -240,6 +252,16 @@ const SETTINGS_TEXT = Object.freeze({
     'pref.lang.en.desc': 'Interface in English (Inglés)',
     'pref.lang.hint':
       'Your selected language is saved automatically on this device. Spanish and English are currently available.',
+
+    'pref.vk.title': 'Keyboard dictionary',
+    'pref.vk.sub':
+      'Words learned as you type with the virtual keyboard so they appear faster in suggestions.',
+    'pref.vk.addBtn': 'Add',
+    'pref.vk.empty':
+      'No saved words yet. Type with the virtual keyboard or add one above so it shows up in suggestions.',
+    'pref.vk.clearBtn': 'Clear learned words',
+    'pref.vk.hint':
+      'Tip: while typing on the virtual keyboard, press and hold a suggestion and drag it onto the trash button above to forget it.',
 
     'theme.title': 'Theme',
     'theme.desc':

@@ -723,3 +723,294 @@ fn fs_main(in: VsOut, @builtin(front_facing) frontFacing: bool) -> @location(0) 
   return vec4<f32>(m3dOutput(outc), outAlpha);
 }
 `;
+
+// 6) MIRROR (Reflejos en tiempo real: plano y entorno 360 grados)
+export const MIRROR_WGSL = `
+${GROUP2_SURFACE}
+#ifdef USE_REFLECTIONMAP
+@group(2) @binding(17) var uReflectionMap: texture_2d<f32>;
+@group(2) @binding(18) var uReflectionSampler: sampler;
+#endif
+
+struct VsOut {
+  @builtin(position) position: vec4<f32>,
+  @location(0) vUv: vec2<f32>,
+  @location(1) vNormal: vec3<f32>,
+  @location(2) vColor: vec4<f32>,
+  @location(3) vWorldPos: vec3<f32>,
+  @location(4) vMirrorClip: vec4<f32>,
+  @location(5) vModelSign: f32,
+};
+
+@vertex
+fn vs_main(vin: VertexInput) -> VsOut {
+  let v = m3dResolveVertex(vin);
+  var out: VsOut;
+#ifdef USE_MAP_UV1
+  let rawUv = v.uv1;
+#else
+  let rawUv = v.uv;
+#endif
+  out.vUv = m3dUvTransform(uMat.uvMat0, uMat.uvMat1, uMat.uvMat2, rawUv);
+  out.vNormal = v.normalMatrix * v.normal;
+  out.vColor = v.color;
+  out.vModelSign = m3dModelDetSign(mat3x3<f32>(v.modelMatrix[0].xyz, v.modelMatrix[1].xyz, v.modelMatrix[2].xyz));
+  let wp = v.modelMatrix * vec4<f32>(v.pos, 1.0);
+  out.vWorldPos = wp.xyz;
+  let mirrorMat = mat4x4<f32>(
+    uMat.nodeParams[0],
+    uMat.nodeParams[1],
+    uMat.nodeParams[2],
+    uMat.nodeParams[3]
+  );
+  out.vMirrorClip = mirrorMat * wp;
+  out.position = uGlobals.projection * uGlobals.view * wp;
+  return out;
+}
+
+#ifdef USE_REFLECTIONMAP
+fn m3dSampleMirrorAtlas(dir: vec3<f32>) -> vec3<f32> {
+  let av = abs(dir);
+  let major = max(max(av.x, av.y), max(av.z, 1e-5));
+  var face: f32 = 0.0;
+  var ndcX: f32 = 0.0;
+  var ndcY: f32 = 0.0;
+  if (av.x >= av.y && av.x >= av.z) {
+    if (dir.x >= 0.0) { face = 0.0; ndcX = dir.z / major; ndcY = dir.y / major; }
+    else              { face = 1.0; ndcX = -dir.z / major; ndcY = dir.y / major; }
+  } else if (av.y >= av.x && av.y >= av.z) {
+    if (dir.y >= 0.0) { face = 2.0; ndcX = dir.x / major; ndcY = dir.z / major; }
+    else              { face = 3.0; ndcX = dir.x / major; ndcY = -dir.z / major; }
+  } else {
+    if (dir.z >= 0.0) { face = 4.0; ndcX = -dir.x / major; ndcY = dir.y / major; }
+    else              { face = 5.0; ndcX = dir.x / major; ndcY = dir.y / major; }
+  }
+
+  let col = face % 3.0;
+  let row = floor(face / 3.0);
+  let dims = vec2<f32>(textureDimensions(uReflectionMap, 0));
+  let texSize = max(dims, vec2<f32>(1.0, 1.0));
+  let texel = 1.0 / texSize;
+  let x0 = floor(col * texSize.x / 3.0);
+  let x1 = floor((col + 1.0) * texSize.x / 3.0);
+  let y0 = floor(row * texSize.y / 2.0);
+  let y1 = floor((row + 1.0) * texSize.y / 2.0);
+  let tileScale = vec2<f32>(max(1.0, x1 - x0), max(1.0, y1 - y0)) * texel;
+  let tileOrig = vec2<f32>(x0, y0) * texel;
+  let tileUv = vec2<f32>(ndcX * 0.5 + 0.5, 0.5 - ndcY * 0.5);
+  let uvMin = tileOrig + 0.75 * texel;
+  let uvMax = vec2<f32>(x1, y1) * texel - 0.75 * texel;
+  let uv = clamp(tileOrig + clamp(tileUv, vec2<f32>(0.0), vec2<f32>(1.0)) * tileScale, uvMin, uvMax);
+  return textureSampleLevel(uReflectionMap, uReflectionSampler, uv, 0.0).rgb;
+}
+
+fn m3dSampleCubeReflection(reflDir: vec3<f32>, n: vec3<f32>, rough: f32) -> vec3<f32> {
+  if (rough <= 0.008) { return m3dSampleMirrorAtlas(reflDir); }
+  let upAxis = select(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 1.0, 0.0), abs(n.y) < 0.9);
+  let t1 = normalize(cross(upAxis, reflDir));
+  let t2 = cross(reflDir, t1);
+  let spread = rough * 0.24;
+  var acc = m3dSampleMirrorAtlas(reflDir) * 2.0;
+  acc = acc + m3dSampleMirrorAtlas(normalize(reflDir + t1 * spread));
+  acc = acc + m3dSampleMirrorAtlas(normalize(reflDir - t1 * spread));
+  acc = acc + m3dSampleMirrorAtlas(normalize(reflDir + t2 * spread));
+  acc = acc + m3dSampleMirrorAtlas(normalize(reflDir - t2 * spread));
+  return acc / 6.0;
+}
+
+fn m3dSamplePlanarReflection(clipPos: vec4<f32>, rough: f32, waveOff: vec2<f32>) -> vec3<f32> {
+  let invW = 1.0 / max(abs(clipPos.w), 1e-4);
+  let ndc = clipPos.xy * invW;
+  let dims = vec2<f32>(textureDimensions(uReflectionMap, 0));
+  let texSize = max(dims, vec2<f32>(1.0, 1.0));
+  let margin = 0.75 / texSize;
+  let baseUv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5) + waveOff;
+  let uv = clamp(baseUv, margin, 1.0 - margin);
+  if (rough <= 0.008) {
+    return textureSampleLevel(uReflectionMap, uReflectionSampler, uv, 0.0).rgb;
+  }
+  let blurOff = vec2<f32>(rough * 0.045);
+  var acc = textureSampleLevel(uReflectionMap, uReflectionSampler, uv, 0.0).rgb * 2.0;
+  acc = acc + textureSampleLevel(uReflectionMap, uReflectionSampler, clamp(uv + vec2<f32>(blurOff.x, 0.0), margin, 1.0 - margin), 0.0).rgb;
+  acc = acc + textureSampleLevel(uReflectionMap, uReflectionSampler, clamp(uv - vec2<f32>(blurOff.x, 0.0), margin, 1.0 - margin), 0.0).rgb;
+  acc = acc + textureSampleLevel(uReflectionMap, uReflectionSampler, clamp(uv + vec2<f32>(0.0, blurOff.y), margin, 1.0 - margin), 0.0).rgb;
+  acc = acc + textureSampleLevel(uReflectionMap, uReflectionSampler, clamp(uv - vec2<f32>(0.0, blurOff.y), margin, 1.0 - margin), 0.0).rgb;
+  return acc / 6.0;
+}
+#endif
+
+@fragment
+fn fs_main(in: VsOut, @builtin(front_facing) frontFacing: bool) -> @location(0) vec4<f32> {
+  var base = vec4<f32>(m3dInput(uMat.color.rgb), uMat.color.a);
+#ifdef USE_MAP
+  base = base * textureSample(uMap, uMapSampler, in.vUv);
+#endif
+#ifdef USE_COLOR
+  base = vec4<f32>(base.rgb * m3dInput(in.vColor.rgb), base.a * in.vColor.a);
+#endif
+#ifdef USE_ALPHATEST
+#ifdef USE_ALPHA_FRINGE
+  if (base.a >= uMat.emissive.w || base.a <= 0.002) { discard; }
+#else
+  if (base.a < uMat.emissive.w) { discard; }
+#endif
+#endif
+
+  let nl = dot(in.vNormal, in.vNormal);
+  var n = select(vec3<f32>(0.0, 1.0, 0.0), in.vNormal * inverseSqrt(nl), nl > 1e-10);
+  let m3dFront = select(!frontFacing, frontFacing, in.vModelSign >= 0.0);
+  if (!m3dFront) { n = -n; }
+
+  let vd = uGlobals.cameraPos_time.xyz - in.vWorldPos;
+  let vl = dot(vd, vd);
+  let viewDir = select(vec3<f32>(0.0, 0.0, 1.0), vd * inverseSqrt(vl), vl > 1e-10);
+  var reflDir = normalize(reflect(-viewDir, n));
+
+  let baseRefl = clamp(uMat.params0.x, 0.0, 1.0);
+  let rough = clamp(uMat.params0.y, 0.0, 0.5);
+  let fresnelAmt = clamp(uMat.params0.z, 0.0, 1.0);
+  let mirrorMode = uMat.params0.w;
+  let distortion = uMat.params1.x;
+  let t = uGlobals.cameraPos_time.w;
+
+  let waveOff = vec2<f32>(
+    sin(in.vWorldPos.y * 14.0 + t * 2.1 + in.vWorldPos.x * 7.0),
+    cos(in.vWorldPos.x * 13.0 - t * 1.8 + in.vWorldPos.z * 9.0)
+  ) * (distortion * 0.03);
+  if (distortion > 0.0001) {
+    reflDir = normalize(reflDir + vec3<f32>(waveOff.x, waveOff.y, -waveOff.x) * 2.2);
+  }
+
+  var reflCol: vec3<f32>;
+#ifdef USE_REFLECTIONMAP
+  if (mirrorMode < 0.5) {
+    reflCol = m3dSamplePlanarReflection(in.vMirrorClip, rough, waveOff);
+  } else {
+    let mb = uMat.nodeParams[4];
+    var sampleDir = reflDir;
+    if (mb.w > 0.001) {
+      let rel = in.vWorldPos - mb.xyz;
+      let rEnv = max(mb.w, length(rel) + 0.05);
+      let b = dot(rel, reflDir);
+      let c = dot(rel, rel) - rEnv * rEnv;
+      let disc = max(b * b - c, 0.0);
+      let tHit = max(-b + sqrt(disc), 0.001);
+      sampleDir = normalize(rel + reflDir * tHit);
+    }
+    reflCol = m3dSampleCubeReflection(sampleDir, n, rough);
+  }
+#else
+  let skyT = smoothstep(-0.25, 0.65, reflDir.y);
+  reflCol = mix(vec3<f32>(0.08, 0.10, 0.14), vec3<f32>(0.55, 0.68, 0.85), skyT);
+#endif
+
+  var diffLight = uGlobals.ambient_dirCount.xyz;
+  var specLight = vec3<f32>(0.0);
+  let rawShin = uMat.extraColor0.w;
+  let specShin = max(16.0, mix(select(96.0, rawShin, rawShin > 1.0), 16.0, rough * 1.6));
+  let specGain = uMat.extraColor1.w * (1.0 - rough * 1.1);
+
+  let dirCount = i32(uGlobals.ambient_dirCount.w + 0.5);
+  let shadowLight = i32(round(uGlobals.fogParams.w));
+  let shadowStrength = uGlobals.shadowParams.z;
+
+  for (var i: i32 = 0; i < 4; i = i + 1) {
+    if (i >= dirCount) { break; }
+    let ldir = -uGlobals.dirDir[i].xyz;
+    let ndl = max(dot(n, ldir), 0.0);
+    var att: f32 = 1.0;
+#ifdef USE_SHADOW
+    if (i == shadowLight) {
+      att = mix(1.0, m3dShadowAt(in.vWorldPos, ndl), shadowStrength);
+    }
+#endif
+    diffLight = diffLight + uGlobals.dirColor[i].xyz * ndl * att;
+    if (ndl > 0.0 && specGain > 0.001) {
+      let hv = ldir + viewDir;
+      let hl = dot(hv, hv);
+      let h = select(n, hv * inverseSqrt(hl), hl > 1e-8);
+      specLight = specLight + uGlobals.dirColor[i].xyz * pow(max(dot(n, h), 0.0), specShin) * specGain * 0.45 * att;
+    }
+  }
+
+  let pointCount = i32(uGlobals.fogParams.z + 0.5);
+  for (var i: i32 = 0; i < 4; i = i + 1) {
+    if (i >= pointCount) { break; }
+    let d = uGlobals.pointPos[i].xyz - in.vWorldPos;
+    let dist = length(d);
+    let ldir = d / max(dist, 1e-4);
+    var att = 1.0 / max(pow(max(dist, 1e-4), uGlobals.pointColor[i].w), 0.01);
+    let pDist = uGlobals.pointPos[i].w;
+    if (pDist > 0.0) {
+      let pr = dist / pDist;
+      let pr2 = pr * pr;
+      att = att * clamp(1.0 - pr2 * pr2, 0.0, 1.0);
+    }
+    let ndl = max(dot(n, ldir), 0.0);
+#ifdef USE_SHADOW
+    if (8 + i == shadowLight) {
+      att = att * mix(1.0, m3dPointShadowAt(in.vWorldPos, ndl, uGlobals.pointPos[i].xyz), shadowStrength);
+    }
+#endif
+    diffLight = diffLight + uGlobals.pointColor[i].xyz * ndl * att;
+    if (ndl > 0.0 && specGain > 0.001) {
+      let hv = ldir + viewDir;
+      let hl = dot(hv, hv);
+      let h = select(n, hv * inverseSqrt(hl), hl > 1e-8);
+      specLight = specLight + uGlobals.pointColor[i].xyz * pow(max(dot(n, h), 0.0), specShin) * specGain * 0.45 * att;
+    }
+  }
+
+  let spotCount = i32(uGlobals.spotMeta.x + 0.5);
+  for (var i: i32 = 0; i < 4; i = i + 1) {
+    if (i >= spotCount) { break; }
+    let d = uGlobals.spotPos[i].xyz - in.vWorldPos;
+    let dist = length(d);
+    let ldir = d / max(dist, 1e-4);
+    let theta = dot(-ldir, normalize(uGlobals.spotDir[i].xyz));
+    let spotFactor = smoothstep(uGlobals.spotColor[i].w, uGlobals.spotCone[i].x, theta);
+    if (spotFactor <= 0.0) { continue; }
+    var att = 1.0 / max(pow(max(dist, 1e-4), uGlobals.spotDir[i].w), 0.01);
+    let sDist = uGlobals.spotPos[i].w;
+    if (sDist > 0.0) {
+      let pr = dist / sDist;
+      let pr2 = pr * pr;
+      att = att * clamp(1.0 - pr2 * pr2, 0.0, 1.0);
+    }
+    att = att * spotFactor;
+    let ndl = max(dot(n, ldir), 0.0);
+#ifdef USE_SHADOW
+    if (4 + i == shadowLight) {
+      att = att * mix(1.0, m3dShadowAt(in.vWorldPos, ndl), shadowStrength);
+    }
+#endif
+    diffLight = diffLight + uGlobals.spotColor[i].xyz * ndl * att;
+    if (ndl > 0.0 && specGain > 0.001) {
+      let hv = ldir + viewDir;
+      let hl = dot(hv, hv);
+      let h = select(n, hv * inverseSqrt(hl), hl > 1e-8);
+      specLight = specLight + uGlobals.spotColor[i].xyz * pow(max(dot(n, h), 0.0), specShin) * specGain * 0.45 * att;
+    }
+  }
+
+  let ndv = clamp(dot(n, viewDir), 0.0, 1.0);
+  let fresnelTerm = pow(1.0 - ndv, 4.0) * fresnelAmt;
+  let reflMix = clamp(baseRefl + (1.0 - baseRefl) * fresnelTerm, 0.0, 1.0);
+  let tintedRefl = reflCol * base.rgb;
+  let diffuseCol = base.rgb * diffLight;
+  var outc = mix(diffuseCol, tintedRefl, reflMix) + specLight * (1.0 - baseRefl * 0.45);
+
+#ifdef USE_NEUTRAL
+  outc = mix(base.rgb, tintedRefl, reflMix);
+#endif
+  outc = m3dApplyFog(outc, in.vWorldPos);
+#ifdef USE_ALPHA_CORE
+  let outAlpha: f32 = base.a;
+#elif defined(USE_ALPHA_FRINGE)
+  let outAlpha = base.a;
+#else
+  let outAlpha = base.a;
+#endif
+  return vec4<f32>(m3dOutput(outc), outAlpha);
+}
+`;

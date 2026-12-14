@@ -896,3 +896,299 @@ void main() {
   #endif
   fragColor = vec4(m3dOutput(outc), outAlpha);
 }`;
+
+// 6) MIRROR (Reflejos en tiempo real: plano y entorno 360 grados)
+export const MIRROR_VERT = `
+out vec2 vUv;
+out vec3 vNormal;
+out vec4 vColor;
+out vec3 vWorldPos;
+out vec4 vMirrorClip;
+out float vModelSign;
+uniform mat3 uUvMatrix;
+uniform mat4 uMirrorMatrix;
+void main() {
+  #ifdef USE_MAP_UV1
+  vec2 rawUv = aUv1;
+  #else
+  vec2 rawUv = aUv;
+  #endif
+  vUv = (uUvMatrix * vec3(rawUv, 1.0)).xy;
+  vNormal = NORMAL_MATRIX * m3dNormal;
+  vColor = aColor;
+  mat4 mm = MODEL_MATRIX;
+  vModelSign = m3dModelDetSign(mat3(mm));
+  vec4 wp = mm * vec4(m3dPos, 1.0);
+  vWorldPos = wp.xyz;
+  vMirrorClip = uMirrorMatrix * wp;
+  gl_Position = uProjection * uView * wp;
+}`;
+
+export const MIRROR_FRAG = `
+in vec2 vUv;
+in vec3 vNormal;
+in vec4 vColor;
+in vec3 vWorldPos;
+in vec4 vMirrorClip;
+in float vModelSign;
+uniform vec3 uColor;
+uniform float uOpacity;
+uniform vec3 uAmbient;
+uniform vec3 uDirColor[4];
+uniform vec3 uDirDir[4];
+uniform int uDirCount;
+uniform vec3 uPointPos[4];
+uniform vec3 uPointColor[4];
+uniform float uPointDist[4];
+uniform float uPointDecay[4];
+uniform int uPointCount;
+uniform vec3 uSpotPos[4];
+uniform vec3 uSpotDir[4];
+uniform vec3 uSpotColor[4];
+uniform float uSpotDist[4];
+uniform float uSpotDecay[4];
+uniform float uSpotCosOuter[4];
+uniform float uSpotCosInner[4];
+uniform int uSpotCount;
+uniform float uShininess;
+uniform float uSpecular;
+uniform float uReflectivity;
+uniform float uRoughness;
+uniform float uFresnel;
+uniform float uMirrorMode;
+uniform float uDistortion;
+uniform vec4 uMirrorBounds;
+#ifdef USE_ALPHATEST
+uniform float uAlphaCutoff;
+#endif
+#ifdef USE_MAP
+uniform sampler2D uMap;
+#endif
+#ifdef USE_REFLECTIONMAP
+uniform sampler2D uReflectionMap;
+#endif
+${SHADOW_HELPER}
+${FOG_HELPER}
+
+#ifdef USE_REFLECTIONMAP
+vec3 m3dSampleMirrorAtlas(vec3 dir) {
+  vec3 av = abs(dir);
+  float major = max(av.x, max(av.y, av.z));
+  major = max(major, 1e-5);
+  float face = 0.0;
+  float ndcX = 0.0;
+  float ndcY = 0.0;
+  if (av.x >= av.y && av.x >= av.z) {
+    if (dir.x >= 0.0) { face = 0.0; ndcX = dir.z / major; ndcY = dir.y / major; }
+    else              { face = 1.0; ndcX = -dir.z / major; ndcY = dir.y / major; }
+  } else if (av.y >= av.x && av.y >= av.z) {
+    if (dir.y >= 0.0) { face = 2.0; ndcX = dir.x / major; ndcY = dir.z / major; }
+    else              { face = 3.0; ndcX = dir.x / major; ndcY = -dir.z / major; }
+  } else {
+    if (dir.z >= 0.0) { face = 4.0; ndcX = -dir.x / major; ndcY = dir.y / major; }
+    else              { face = 5.0; ndcX = dir.x / major; ndcY = dir.y / major; }
+  }
+
+  float col = mod(face, 3.0);
+  float row = floor(face / 3.0);
+  vec2 texSize = max(vec2(textureSize(uReflectionMap, 0)), vec2(1.0));
+  vec2 texel = 1.0 / texSize;
+  float x0 = floor(col * texSize.x / 3.0);
+  float x1 = floor((col + 1.0) * texSize.x / 3.0);
+  float y0 = floor(row * texSize.y / 2.0);
+  float y1 = floor((row + 1.0) * texSize.y / 2.0);
+  vec2 tileScale = vec2(max(1.0, x1 - x0), max(1.0, y1 - y0)) * texel;
+  vec2 tileOrig = vec2(x0, y0) * texel;
+  vec2 tileUv = vec2(ndcX * 0.5 + 0.5, ndcY * 0.5 + 0.5);
+  vec2 uvMin = tileOrig + 0.75 * texel;
+  vec2 uvMax = vec2(x1, y1) * texel - 0.75 * texel;
+  vec2 uv = clamp(tileOrig + clamp(tileUv, 0.0, 1.0) * tileScale, uvMin, uvMax);
+  return texture(uReflectionMap, uv).rgb;
+}
+
+vec3 m3dSampleCubeReflection(vec3 reflDir, vec3 n, float rough) {
+  if (rough <= 0.008) return m3dSampleMirrorAtlas(reflDir);
+  vec3 upAxis = abs(n.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+  vec3 t1 = normalize(cross(upAxis, reflDir));
+  vec3 t2 = cross(reflDir, t1);
+  float spread = rough * 0.24;
+  vec3 acc = m3dSampleMirrorAtlas(reflDir) * 2.0;
+  acc += m3dSampleMirrorAtlas(normalize(reflDir + t1 * spread));
+  acc += m3dSampleMirrorAtlas(normalize(reflDir - t1 * spread));
+  acc += m3dSampleMirrorAtlas(normalize(reflDir + t2 * spread));
+  acc += m3dSampleMirrorAtlas(normalize(reflDir - t2 * spread));
+  return acc / 6.0;
+}
+
+vec3 m3dSamplePlanarReflection(vec4 clipPos, float rough, vec2 waveOff) {
+  float invW = 1.0 / max(abs(clipPos.w), 1e-4);
+  vec2 ndc = clipPos.xy * invW;
+  vec2 texSize = max(vec2(textureSize(uReflectionMap, 0)), vec2(1.0));
+  vec2 margin = 0.75 / texSize;
+  vec2 uv = clamp(ndc * 0.5 + 0.5 + waveOff, margin, 1.0 - margin);
+  if (rough <= 0.008) return texture(uReflectionMap, uv).rgb;
+  vec2 blurOff = vec2(rough * 0.045);
+  vec3 acc = texture(uReflectionMap, uv).rgb * 2.0;
+  acc += texture(uReflectionMap, clamp(uv + vec2(blurOff.x, 0.0), margin, 1.0 - margin)).rgb;
+  acc += texture(uReflectionMap, clamp(uv - vec2(blurOff.x, 0.0), margin, 1.0 - margin)).rgb;
+  acc += texture(uReflectionMap, clamp(uv + vec2(0.0, blurOff.y), margin, 1.0 - margin)).rgb;
+  acc += texture(uReflectionMap, clamp(uv - vec2(0.0, blurOff.y), margin, 1.0 - margin)).rgb;
+  return acc / 6.0;
+}
+#endif
+
+void main() {
+  vec4 base = vec4(m3dInput(uColor), uOpacity);
+  #ifdef USE_MAP
+  base *= texture(uMap, vUv);
+  #endif
+  #ifdef USE_COLOR
+  base.rgb *= m3dInput(vColor.rgb);
+  base.a *= vColor.a;
+  #endif
+  #ifdef USE_ALPHATEST
+  #ifdef USE_ALPHA_FRINGE
+  if (base.a >= uAlphaCutoff || base.a <= 0.002) discard;
+  #else
+  if (base.a < uAlphaCutoff) discard;
+  #endif
+  #endif
+
+  float nl = dot(vNormal, vNormal);
+  vec3 n = nl > 1e-10 ? vNormal * inversesqrt(nl) : vec3(0.0, 1.0, 0.0);
+  bool m3dFront = (vModelSign >= 0.0) ? gl_FrontFacing : !gl_FrontFacing;
+  if (!m3dFront) n = -n;
+
+  vec3 vd = uCameraPos - vWorldPos;
+  float vl = dot(vd, vd);
+  vec3 viewDir = vl > 1e-10 ? vd * inversesqrt(vl) : vec3(0.0, 0.0, 1.0);
+  vec3 reflDir = normalize(reflect(-viewDir, n));
+
+  float rough = clamp(uRoughness, 0.0, 0.5);
+  vec2 waveOff = vec2(
+    sin(vWorldPos.y * 14.0 + uTime * 2.1 + vWorldPos.x * 7.0),
+    cos(vWorldPos.x * 13.0 - uTime * 1.8 + vWorldPos.z * 9.0)
+  ) * (uDistortion * 0.03);
+  if (uDistortion > 0.0001) {
+    reflDir = normalize(reflDir + vec3(waveOff.x, waveOff.y, -waveOff.x) * 2.2);
+  }
+
+  vec3 reflCol;
+  #ifdef USE_REFLECTIONMAP
+  if (uMirrorMode < 0.5) {
+    reflCol = m3dSamplePlanarReflection(vMirrorClip, rough, waveOff);
+  } else {
+    vec3 sampleDir = reflDir;
+    if (uMirrorBounds.w > 0.001) {
+      vec3 rel = vWorldPos - uMirrorBounds.xyz;
+      float rEnv = max(uMirrorBounds.w, length(rel) + 0.05);
+      float b = dot(rel, reflDir);
+      float c = dot(rel, rel) - rEnv * rEnv;
+      float disc = max(b * b - c, 0.0);
+      float tHit = max(-b + sqrt(disc), 0.001);
+      sampleDir = normalize(rel + reflDir * tHit);
+    }
+    reflCol = m3dSampleCubeReflection(sampleDir, n, rough);
+  }
+  #else
+  float skyT = smoothstep(-0.25, 0.65, reflDir.y);
+  reflCol = mix(vec3(0.08, 0.10, 0.14), vec3(0.55, 0.68, 0.85), skyT);
+  #endif
+
+  vec3 diffLight = uAmbient;
+  vec3 specLight = vec3(0.0);
+  float specShin = max(16.0, mix(uShininess > 1.0 ? uShininess : 96.0, 16.0, rough * 1.6));
+  float specGain = uSpecular * (1.0 - rough * 1.1);
+
+  for (int i = 0; i < 4; i++) {
+    if (i >= uDirCount) break;
+    float ndl = max(dot(n, -uDirDir[i]), 0.0);
+    float att = 1.0;
+    #ifdef USE_SHADOW
+    if (i == uShadowLight) att = mix(1.0, m3dShadowAt(vWorldPos, ndl), uShadowStrength);
+    #endif
+    diffLight += uDirColor[i] * ndl * att;
+    if (ndl > 0.0 && specGain > 0.001) {
+      vec3 hv = -uDirDir[i] + viewDir;
+      float hl = dot(hv, hv);
+      vec3 h = hl > 1e-8 ? hv * inversesqrt(hl) : n;
+      specLight += uDirColor[i] * pow(max(dot(n, h), 0.0), specShin) * specGain * 0.45 * att;
+    }
+  }
+
+  for (int i = 0; i < 4; i++) {
+    if (i >= uPointCount) break;
+    vec3 d = uPointPos[i] - vWorldPos;
+    float dist = length(d);
+    vec3 ldir = d / max(dist, 1e-4);
+    float att = 1.0 / max(pow(max(dist, 1e-4), uPointDecay[i]), 0.01);
+    if (uPointDist[i] > 0.0) {
+      float pr = dist / uPointDist[i];
+      float pr2 = pr * pr;
+      att *= clamp(1.0 - pr2 * pr2, 0.0, 1.0);
+    }
+    float ndl = max(dot(n, ldir), 0.0);
+    #ifdef USE_SHADOW
+    if (8 + i == uShadowLight) att *= mix(1.0, m3dPointShadowAt(vWorldPos, ndl, uPointPos[i]), uShadowStrength);
+    #endif
+    diffLight += uPointColor[i] * ndl * att;
+    if (ndl > 0.0 && specGain > 0.001) {
+      vec3 hv = ldir + viewDir;
+      float hl = dot(hv, hv);
+      vec3 h = hl > 1e-8 ? hv * inversesqrt(hl) : n;
+      specLight += uPointColor[i] * pow(max(dot(n, h), 0.0), specShin) * specGain * 0.45 * att;
+    }
+  }
+
+  for (int i = 0; i < 4; i++) {
+    if (i >= uSpotCount) break;
+    vec3 d = uSpotPos[i] - vWorldPos;
+    float dist = length(d);
+    vec3 ldir = d / max(dist, 1e-4);
+    float theta = dot(-ldir, normalize(uSpotDir[i]));
+    float spotFactor = smoothstep(uSpotCosOuter[i], uSpotCosInner[i], theta);
+    if (spotFactor <= 0.0) continue;
+    float att = 1.0 / max(pow(max(dist, 1e-4), uSpotDecay[i]), 0.01);
+    if (uSpotDist[i] > 0.0) {
+      float pr = dist / uSpotDist[i];
+      float pr2 = pr * pr;
+      att *= clamp(1.0 - pr2 * pr2, 0.0, 1.0);
+    }
+    att *= spotFactor;
+    float ndl = max(dot(n, ldir), 0.0);
+    #ifdef USE_SHADOW
+    if (4 + i == uShadowLight) att *= mix(1.0, m3dShadowAt(vWorldPos, ndl), uShadowStrength);
+    #endif
+    diffLight += uSpotColor[i] * ndl * att;
+    if (ndl > 0.0 && specGain > 0.001) {
+      vec3 hv = ldir + viewDir;
+      float hl = dot(hv, hv);
+      vec3 h = hl > 1e-8 ? hv * inversesqrt(hl) : n;
+      specLight += uSpotColor[i] * pow(max(dot(n, h), 0.0), specShin) * specGain * 0.45 * att;
+    }
+  }
+
+  float ndv = clamp(dot(n, viewDir), 0.0, 1.0);
+  float baseRefl = clamp(uReflectivity, 0.0, 1.0);
+  float fresnelTerm = pow(1.0 - ndv, 4.0) * clamp(uFresnel, 0.0, 1.0);
+  float reflMix = clamp(baseRefl + (1.0 - baseRefl) * fresnelTerm, 0.0, 1.0);
+  vec3 tintedRefl = reflCol * base.rgb;
+  vec3 diffuseCol = base.rgb * diffLight;
+  vec3 outc = mix(diffuseCol, tintedRefl, reflMix) + specLight * (1.0 - baseRefl * 0.45);
+
+  #ifdef USE_NEUTRAL
+  outc = mix(base.rgb, tintedRefl, reflMix);
+  #endif
+
+  #ifdef USE_FOG
+  outc = m3dApplyFog(outc, vWorldPos);
+  #endif
+  #ifdef USE_ALPHA_CORE
+  float outAlpha = base.a;
+  #elif defined(USE_ALPHA_FRINGE)
+  float outAlpha = base.a;
+  #else
+  float outAlpha = base.a;
+  #endif
+  fragColor = vec4(m3dOutput(outc), outAlpha);
+}`;

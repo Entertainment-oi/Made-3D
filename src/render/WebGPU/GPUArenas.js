@@ -161,6 +161,12 @@ export function writeMaterialUniformSlot(material, slot) {
   } else if (t === 'matcap') {
     buf[o + 24] = material.glossiness ?? 0.55;
     buf[o + 25] = material.metalness ?? 0.25;
+  } else if (t === 'mirror') {
+    buf[o + 20] = material.reflectivity ?? u.uReflectivity ?? 0.92;
+    buf[o + 21] = material.roughness ?? u.uRoughness ?? 0.02;
+    buf[o + 22] = material.fresnel ?? u.uFresnel ?? 0.35;
+    buf[o + 23] = material._mirrorModeCode ?? u.uMirrorMode ?? 0;
+    buf[o + 24] = material.distortion ?? u.uDistortion ?? 0;
   } else {
     buf[o + 20] = material.aoMapIntensity ?? 1;
     buf[o + 21] = material.envMapIntensity ?? u.uEnvMapIntensity ?? 1;
@@ -189,7 +195,22 @@ export function writeMaterialUniformSlot(material, slot) {
   writeMat3(o + 76, u.uMrUvMatrix, Boolean((material.metallicRoughnessMap || u.uMetallicRoughnessMap)?.isRenderTargetTexture));
   writeMat3(o + 88, u.uRoughnessUvMatrix, Boolean((material.roughnessMap || u.uRoughnessMap)?.isRenderTargetTexture));
   writeMat3(o + 100, u.uMetalnessUvMatrix, Boolean((material.metalnessMap || u.uMetalnessMap)?.isRenderTargetTexture));
-  if (material.nodeParams && material.nodeParams.length) {
+  if (t === 'mirror') {
+    const mm = material._mirrorMatrix?.elements || material._mirrorMatrix || u.uMirrorMatrix;
+    buf.fill(0, o + 112, o + 176);
+    if (mm && mm.length >= 16) {
+      for (let i = 0; i < 16; i++) buf[o + 112 + i] = mm[i];
+    } else {
+      buf[o + 112] = buf[o + 117] = buf[o + 122] = buf[o + 127] = 1;
+    }
+    const mb = material._mirrorBounds || u.uMirrorBounds;
+    if (mb && mb.length >= 4) {
+      buf[o + 128] = mb[0];
+      buf[o + 129] = mb[1];
+      buf[o + 130] = mb[2];
+      buf[o + 131] = mb[3];
+    }
+  } else if (material.nodeParams && material.nodeParams.length) {
     const n = Math.min(64, material.nodeParams.length);
     for (let i = 0; i < n; i++) buf[o + 112 + i] = material.nodeParams[i];
   } else {

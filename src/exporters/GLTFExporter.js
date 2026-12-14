@@ -240,8 +240,13 @@ export class GLTFExporter {
 
       const c = mat.color || { r: 1, g: 1, b: 1 };
       const opacity = mat.opacity !== undefined ? mat.opacity : 1;
-      const metallicFactor = mat.metalness !== undefined ? mat.metalness : 0;
-      const roughnessFactor = mat.roughness !== undefined && (mat.hasPbr ?? mat._hasPbr) ? mat.roughness : approxRoughness(mat.shininess);
+      const isMirror = mat.type === 'mirror' || mat.isMirrorMaterial;
+      const metallicFactor = isMirror
+        ? Math.max(0.85, Math.min(1, Number(mat.reflectivity ?? 0.92)))
+        : (mat.metalness !== undefined ? mat.metalness : 0);
+      const roughnessFactor = isMirror
+        ? Math.max(0.02, Math.min(0.45, Number(mat.roughness ?? 0.02)))
+        : (mat.roughness !== undefined && (mat.hasPbr ?? mat._hasPbr) ? mat.roughness : approxRoughness(mat.shininess));
       const out = {
         pbrMetallicRoughness: {
           baseColorFactor: [s2l(c.r), s2l(c.g), s2l(c.b), opacity],

@@ -5,6 +5,7 @@ import {
   MATCAP_WGSL,
   FRESNEL_WGSL,
   DISSOLVE_WGSL,
+  MIRROR_WGSL,
 } from '../../shaders/WGSL/stylized.js';
 import { SCULPT_BRUSH_COMPUTE_WGSL } from '../../shaders/WGSL/compute.js';
 
@@ -18,6 +19,7 @@ export const BUILTIN_WGSL = {
   matcap: MATCAP_WGSL,
   fresnel: FRESNEL_WGSL,
   dissolve: DISSOLVE_WGSL,
+  mirror: MIRROR_WGSL,
 };
 
 export function remapProjZeroToOne(m, out) {
@@ -63,6 +65,7 @@ export function getTexMask(material, defs) {
   if (defs.USE_MATCAP) mask |= 32;
   if (defs.USE_ROUGHNESSMAP) mask |= 64;
   if (defs.USE_METALNESSMAP) mask |= 128;
+  if (defs.USE_REFLECTIONMAP) mask |= 256;
   return mask;
 }
 

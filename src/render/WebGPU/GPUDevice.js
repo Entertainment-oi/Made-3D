@@ -109,7 +109,7 @@ export class GPUPipelineCache {
     const entries = [
       { binding: 0, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: { type: 'uniform', hasDynamicOffset: true, minBindingSize: MATERIAL_UNIFORM_BYTES } },
     ];
-    // Bits: 1=map(1,2), 2=normal(3,4), 4=emissive(5,6), 8=ao(7,8), 16=mr(9,10), 32=matcap(11,12), 64=roughness(13,14), 128=metalness(15,16)
+    // Bits: 1=map(1,2), 2=normal(3,4), 4=emissive(5,6), 8=ao(7,8), 16=mr(9,10), 32=matcap(11,12), 64=roughness(13,14), 128=metalness(15,16), 256=reflection(17,18)
     const slots = [
       [1, 1, 2],
       [2, 3, 4],
@@ -119,6 +119,7 @@ export class GPUPipelineCache {
       [32, 11, 12],
       [64, 13, 14],
       [128, 15, 16],
+      [256, 17, 18],
     ];
     for (let i = 0; i < slots.length; i++) {
       const [bit, texB, sampB] = slots[i];
@@ -243,6 +244,7 @@ export class GPUPipelineCache {
       attrInfo,
       topology,
       cullMode,
+      frontFace = 'ccw',
       blendMode,
       depthTest,
       depthWrite,
@@ -291,7 +293,7 @@ export class GPUPipelineCache {
       primitive: {
         topology,
         cullMode,
-        frontFace: 'ccw',
+        frontFace,
       },
     };
 

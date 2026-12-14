@@ -4,6 +4,7 @@ export {
   MatcapMaterial,
   FresnelMaterial,
   DissolveMaterial,
+  MirrorMaterial,
 } from '../materials/StylizedMaterials.js';
 export { NodeShaderMaterial } from '../materials/NodeShaderMaterial.js';
 export {

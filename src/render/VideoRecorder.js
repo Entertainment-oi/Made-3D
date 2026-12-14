@@ -288,6 +288,7 @@ export class VideoRecorder extends EventEmitter {
           ...(this.detailMapsEnabled !== undefined ? { detailMapsEnabled: this.detailMapsEnabled } : {}),
           ...(this.onBeforeCapture ? { onBeforeCapture: this.onBeforeCapture } : {}),
           ...(this.onAfterCapture ? { onAfterCapture: this.onAfterCapture } : {}),
+          skipTargetCopy: true,
           onFrameReady: (srcCanvas) => {
             encodedFirst = this._encodeCanvasFrame(srcCanvas, 0, true);
           },
@@ -450,6 +451,7 @@ export class VideoRecorder extends EventEmitter {
         ...(this.detailMapsEnabled !== undefined ? { detailMapsEnabled: this.detailMapsEnabled } : {}),
         ...(this.onBeforeCapture ? { onBeforeCapture: this.onBeforeCapture } : {}),
         ...(this.onAfterCapture ? { onAfterCapture: this.onAfterCapture } : {}),
+        skipTargetCopy: true,
         onFrameReady: (srcCanvas) => {
           encoded = this._encodeCanvasFrame(srcCanvas, tsUs, isKey);
         },
@@ -605,6 +607,7 @@ export class VideoRecorder extends EventEmitter {
       ...(this.detailMapsEnabled !== undefined ? { detailMapsEnabled: this.detailMapsEnabled } : {}),
       ...(this.onBeforeCapture ? { onBeforeCapture: this.onBeforeCapture } : {}),
       ...(this.onAfterCapture ? { onAfterCapture: this.onAfterCapture } : {}),
+      skipTargetCopy: !useGpuReadback,
       onFrameReady: useGpuReadback
         ? undefined
         : (srcCanvas) => {

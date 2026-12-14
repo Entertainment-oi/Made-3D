@@ -5,7 +5,7 @@ import { buildSource } from '../../shaders/GLSL/prelude.js';
 import { SHADOW_VERT, SHADOW_FRAG, SKY_VERT, SKY_FRAG } from '../../shaders/GLSL/builtin.js';
 import { resolveEffectiveSide } from '../rendererHelpers.js';
 
-const PROG_SLOT_COUNT = 1024;
+const PROG_SLOT_COUNT = 2048;
 const s2l = (v) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
 const l2s = (v) => {
   const c = Math.max(0, Math.min(1, v));
@@ -132,11 +132,14 @@ export class GL2Backend {
     m.geometries = m.textures = m.programs = m.instanceBuffers = 0;
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true);
     gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK);
+    if (typeof gl.frontFace === 'function') gl.frontFace(gl.CCW);
     gl.disable(gl.BLEND);
+    gl.disable(gl.SCISSOR_TEST);
+    this._scissorActive = false;
     gl.vertexAttrib4f(LOC.normal, 0, 0, 1, 0);
     gl.vertexAttrib4f(LOC.uv, 0, 0, 0, 1);
     gl.vertexAttrib4f(LOC.color, 1, 1, 1, 1);
-    this._st = { blend: 'none', depthTest: true, depthWrite: true, side: 'front' };
+    this._st = { blend: 'none', depthTest: true, depthWrite: true, side: 'front', frontFace: 'ccw' };
   }
 
   resetState() {
@@ -149,6 +152,7 @@ export class GL2Backend {
     this._st.depthTest = null;
     this._st.depthWrite = null;
     this._st.side = null;
+    this._st.frontFace = null;
   }
 
   isContextLost() {
@@ -229,6 +233,10 @@ export class GL2Backend {
     if (!this._st.depthWrite) { gl.depthMask(true); this._st.depthWrite = true; }
     if (!this._st.depthTest) { gl.enable(gl.DEPTH_TEST); this._st.depthTest = true; }
     if (this._st.side !== 'front') { gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK); this._st.side = 'front'; }
+    if (this._st.frontFace !== 'ccw') {
+      if (typeof gl.frontFace === 'function') gl.frontFace(gl.CCW);
+      this._st.frontFace = 'ccw';
+    }
     gl.clear(gl.DEPTH_BUFFER_BIT);
 
     for (let fi = 0; fi < faces.length; fi++) {
@@ -373,11 +381,15 @@ export class GL2Backend {
     }
   }
 
-  beginMainPass(clearRGB, rt) {
+  beginMainPass(clearRGB, rt, targetRect = null) {
     const gl = this.gl, r = this.renderer;
     this._lastMat = null;
     this._lastMatProg = null;
     this._activeRt = rt || null;
+    if (this._scissorActive) {
+      gl.disable(gl.SCISSOR_TEST);
+      this._scissorActive = false;
+    }
     const lin = !!rt && r._colorSpace === 'srgb';
     gl.clearColor(
       lin ? s2l(clearRGB[0]) : clearRGB[0],
@@ -388,7 +400,18 @@ export class GL2Backend {
     if (rt) {
       const t = this.res.getTarget(rt);
       gl.bindFramebuffer(gl.FRAMEBUFFER, t.fbo);
-      gl.viewport(0, 0, t.w, t.h);
+      if (targetRect) {
+        const rx = Math.max(0, Math.min(t.w - 1, targetRect.x | 0));
+        const ry = Math.max(0, Math.min(t.h - 1, targetRect.y | 0));
+        const rw = Math.max(1, Math.min(t.w - rx, targetRect.w | 0));
+        const rh = Math.max(1, Math.min(t.h - ry, targetRect.h | 0));
+        gl.enable(gl.SCISSOR_TEST);
+        gl.scissor(rx, ry, rw, rh);
+        gl.viewport(rx, ry, rw, rh);
+        this._scissorActive = true;
+      } else {
+        gl.viewport(0, 0, t.w, t.h);
+      }
     } else if (this._glCapture && this._glCapture.cap) {
       const cap = this._glCapture.cap;
       gl.bindFramebuffer(gl.FRAMEBUFFER, cap.renderFbo);
@@ -456,12 +479,17 @@ export class GL2Backend {
   }
 
   endMainPass() {
+    const gl = this.gl;
+    if (this._scissorActive) {
+      gl.disable(gl.SCISSOR_TEST);
+      this._scissorActive = false;
+    }
     this._lastMat = null;
     this._lastMatProg = null;
     const gc = this._glCapture;
     if (this._activeRt || !gc || !gc.cap) return;
 
-    const gl = this.gl, cap = gc.cap, r = this.renderer;
+    const cap = gc.cap, r = this.renderer;
     const w = cap.w, h = cap.h;
     const isSrgb = r._colorSpace === 'srgb';
     gc.blittedToDefault = false;
@@ -581,6 +609,7 @@ export class GL2Backend {
   _getProgram(material, instanced, noShadow, skinned = false, morphed = false, alphaPass = 'all') {
     const r = this.renderer;
     const srgb = r._colorSpace === 'srgb' && !r._rt;
+    const inputSrgb = r._colorSpace === 'srgb' && !srgb && Boolean(r._rt && r._rt.colorSpace === 'srgb');
     const fog = r._fogOn && material.fog !== false;
     const neutral = Boolean(r.neutralLighting && material.lit);
     const noDetail = r._detailMapsOn === false;
@@ -592,10 +621,10 @@ export class GL2Backend {
       material._progsEpoch = r._epoch;
     }
     const passCode = alphaPass === 'core' ? 1 : alphaPass === 'fringe' ? 2 : 0;
-    const slot = (instanced ? 1 : 0) | (srgb ? 2 : 0) | (fog ? 4 : 0) | (shadow ? 8 : 0) | (skinned ? 16 : 0) | (morphed ? 32 : 0) | (neutral ? 64 : 0) | (noDetail ? 128 : 0) | (passCode << 8);
+    const slot = (instanced ? 1 : 0) | (srgb ? 2 : 0) | (fog ? 4 : 0) | (shadow ? 8 : 0) | (skinned ? 16 : 0) | (morphed ? 32 : 0) | (neutral ? 64 : 0) | (noDetail ? 128 : 0) | (passCode << 8) | (inputSrgb ? 1024 : 0);
     let p = progs[slot];
     if (p) return p;
-    const key = material.programKey + (instanced ? '|I' : '|N') + (srgb ? '|S' : '|L')
+    const key = material.programKey + (instanced ? '|I' : '|N') + (srgb ? '|S' : (inputSrgb ? '|i' : '|L'))
       + (fog ? '|F' : '|f') + (shadow ? '|K' : '|k') + (skinned ? '|G' : '') + (morphed ? '|M' : '') + (neutral ? '|U' : '') + (noDetail ? '|d' : '')
       + (alphaPass === 'core' ? '|AC' : alphaPass === 'fringe' ? '|AF' : '');
     p = this._programs.get(key);
@@ -613,6 +642,7 @@ export class GL2Backend {
         delete defs.USE_MRMAP;
         delete defs.USE_MRMAP_UV1;
       }
+      if (inputSrgb) defs.INPUT_SRGB = 1;
       if (fog) defs.USE_FOG = 1;
       if (shadow) defs.USE_SHADOW = 1;
       if (skinned) defs.USE_SKINNING = 1;
@@ -663,6 +693,11 @@ export class GL2Backend {
       if (side === 'double') gl.disable(gl.CULL_FACE);
       else { gl.enable(gl.CULL_FACE); gl.cullFace(side === 'back' ? gl.FRONT : gl.BACK); }
       s.side = side;
+    }
+    const wantFrontFace = this.renderer._invertFaceCulling ? 'cw' : 'ccw';
+    if (s.frontFace !== wantFrontFace) {
+      if (typeof gl.frontFace === 'function') gl.frontFace(wantFrontFace === 'cw' ? gl.CW : gl.CCW);
+      s.frontFace = wantFrontFace;
     }
   }
 

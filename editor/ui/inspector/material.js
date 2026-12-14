@@ -272,6 +272,37 @@ export function syncAnimatedMaterialControls(mat) {
     if (mat.edgeColor && dom.matDissolveEdge && document.activeElement !== dom.matDissolveEdge) {
       dom.matDissolveEdge.value = mat.edgeColor.getStyle();
     }
+  } else if (shaderType === 'mirror') {
+    const refl = mat.reflectivity ?? 0.92;
+    const rough = mat.roughness ?? 0.02;
+    const fres = mat.fresnel ?? 0.35;
+    const dist = mat.distortion ?? 0.0;
+    if (dom.matMirrorReflectivity && document.activeElement !== dom.matMirrorReflectivity) {
+      dom.matMirrorReflectivity.value = String(refl);
+      syncRangeVisual(dom.matMirrorReflectivity);
+    }
+    if (dom.matMirrorReflectivityVal) dom.matMirrorReflectivityVal.textContent = refl.toFixed(2);
+    if (dom.matMirrorRoughness && document.activeElement !== dom.matMirrorRoughness) {
+      dom.matMirrorRoughness.value = String(rough);
+      syncRangeVisual(dom.matMirrorRoughness);
+    }
+    if (dom.matMirrorRoughnessVal) dom.matMirrorRoughnessVal.textContent = rough.toFixed(2);
+    if (dom.matMirrorFresnel && document.activeElement !== dom.matMirrorFresnel) {
+      dom.matMirrorFresnel.value = String(fres);
+      syncRangeVisual(dom.matMirrorFresnel);
+    }
+    if (dom.matMirrorFresnelVal) dom.matMirrorFresnelVal.textContent = fres.toFixed(2);
+    if (dom.matMirrorDistortion && document.activeElement !== dom.matMirrorDistortion) {
+      dom.matMirrorDistortion.value = String(dist);
+      syncRangeVisual(dom.matMirrorDistortion);
+    }
+    if (dom.matMirrorDistortionVal) dom.matMirrorDistortionVal.textContent = dist.toFixed(2);
+    if (dom.matMirrorMode && document.activeElement !== dom.matMirrorMode) {
+      dom.matMirrorMode.value = mat.reflectionMode || 'auto';
+    }
+    if (dom.matMirrorResolution && document.activeElement !== dom.matMirrorResolution) {
+      dom.matMirrorResolution.value = String(mat.resolution ?? 512);
+    }
   } else if (shaderType === 'node_shader') {
     const sid = mat.shaderId || getObjectShaderId(sceneStore.selected) || '';
     if (dom.matNodeShaderSelect && document.activeElement !== dom.matNodeShaderSelect && sid) {
@@ -291,8 +322,8 @@ export function syncMaterialInspectorControls(mat) {
 
   const isStandard = shaderType === 'standard';
   const hasPbr = isStandard && Boolean(mat.hasPbr);
-  const showShininess = (isStandard && !hasPbr) || shaderType === 'toon' || shaderType === 'dissolve';
-  const showSpecular = isStandard || shaderType === 'toon' || shaderType === 'dissolve';
+  const showShininess = (isStandard && !hasPbr) || shaderType === 'toon' || shaderType === 'dissolve' || shaderType === 'mirror';
+  const showSpecular = isStandard || shaderType === 'toon' || shaderType === 'dissolve' || shaderType === 'mirror';
   dom.rowMatShininess.hidden = !showShininess;
   const displayShininess = typeof mat.getShininess === 'function' ? mat.getShininess() : (mat.shininess ?? 0);
   dom.matShininess.value = displayShininess;
@@ -372,6 +403,21 @@ export function syncMaterialInspectorControls(mat) {
     dom.matDissolveProgress.value = mat.progress ?? 0.35;
     dom.matDissolveProgressVal.textContent = (mat.progress ?? 0.35).toFixed(2);
     if (mat.edgeColor) dom.matDissolveEdge.value = mat.edgeColor.getStyle();
+  } else if (shaderType === 'mirror') {
+    const refl = mat.reflectivity ?? 0.92;
+    const rough = mat.roughness ?? 0.02;
+    const fres = mat.fresnel ?? 0.35;
+    const dist = mat.distortion ?? 0.0;
+    if (dom.matMirrorReflectivity) dom.matMirrorReflectivity.value = String(refl);
+    if (dom.matMirrorReflectivityVal) dom.matMirrorReflectivityVal.textContent = refl.toFixed(2);
+    if (dom.matMirrorRoughness) dom.matMirrorRoughness.value = String(rough);
+    if (dom.matMirrorRoughnessVal) dom.matMirrorRoughnessVal.textContent = rough.toFixed(2);
+    if (dom.matMirrorFresnel) dom.matMirrorFresnel.value = String(fres);
+    if (dom.matMirrorFresnelVal) dom.matMirrorFresnelVal.textContent = fres.toFixed(2);
+    if (dom.matMirrorDistortion) dom.matMirrorDistortion.value = String(dist);
+    if (dom.matMirrorDistortionVal) dom.matMirrorDistortionVal.textContent = dist.toFixed(2);
+    if (dom.matMirrorMode) dom.matMirrorMode.value = mat.reflectionMode || 'auto';
+    if (dom.matMirrorResolution) dom.matMirrorResolution.value = String(mat.resolution ?? 512);
   } else if (shaderType === 'node_shader' && dom.matNodeShaderSelect) {
     const shaders = listShaders();
     const activeSid = mat.shaderId || getObjectShaderId(sceneStore.selected) || '';
@@ -881,4 +927,43 @@ export function bindMaterialInspectorControls({ onSyncSelectedUI } = {}) {
     forEachMat((mat) => { if (mat.type === 'dissolve' && mat.edgeColor) mat.edgeColor.set(e.target.value); });
   });
   bindAutoKeyframeControl(dom.matDissolveEdge, getSelected, 'material.edgeColor');
+
+  dom.matMirrorReflectivity?.addEventListener('input', (e) => {
+    const v = Number(e.target.value);
+    if (dom.matMirrorReflectivityVal) dom.matMirrorReflectivityVal.textContent = v.toFixed(2);
+    forEachMat((mat) => { if (mat.type === 'mirror') mat.reflectivity = v; });
+  });
+  bindAutoKeyframeControl(dom.matMirrorReflectivity, getSelected, 'material.reflectivity');
+
+  dom.matMirrorRoughness?.addEventListener('input', (e) => {
+    const v = Number(e.target.value);
+    if (dom.matMirrorRoughnessVal) dom.matMirrorRoughnessVal.textContent = v.toFixed(2);
+    forEachMat((mat) => { if (mat.type === 'mirror') mat.roughness = v; });
+  });
+  bindAutoKeyframeControl(dom.matMirrorRoughness, getSelected, 'material.roughness');
+
+  dom.matMirrorFresnel?.addEventListener('input', (e) => {
+    const v = Number(e.target.value);
+    if (dom.matMirrorFresnelVal) dom.matMirrorFresnelVal.textContent = v.toFixed(2);
+    forEachMat((mat) => { if (mat.type === 'mirror') mat.fresnel = v; });
+  });
+  bindAutoKeyframeControl(dom.matMirrorFresnel, getSelected, 'material.fresnel');
+
+  dom.matMirrorDistortion?.addEventListener('input', (e) => {
+    const v = Number(e.target.value);
+    if (dom.matMirrorDistortionVal) dom.matMirrorDistortionVal.textContent = v.toFixed(2);
+    forEachMat((mat) => { if (mat.type === 'mirror') mat.distortion = v; });
+  });
+  bindAutoKeyframeControl(dom.matMirrorDistortion, getSelected, 'material.distortion');
+
+  dom.matMirrorMode?.addEventListener('change', (e) => {
+    const val = e.target.value;
+    if (val !== 'auto' && val !== 'planar' && val !== 'cube') return;
+    forEachMat((mat) => { if (mat.type === 'mirror') mat.reflectionMode = val; });
+  });
+
+  dom.matMirrorResolution?.addEventListener('change', (e) => {
+    const val = Math.max(128, Math.min(2048, Math.round(Number(e.target.value) || 512)));
+    forEachMat((mat) => { if (mat.type === 'mirror') mat.resolution = val; });
+  });
 }

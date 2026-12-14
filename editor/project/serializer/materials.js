@@ -8,6 +8,7 @@ import {
   MatcapMaterial,
   FresnelMaterial,
   DissolveMaterial,
+  MirrorMaterial,
   NodeShaderMaterial,
   cloneShaderGraph,
 } from '../../../src/modules/stylized.js';
@@ -93,6 +94,14 @@ export function serializeMaterialPool(matPool, matMap, texPool, texMap, mat) {
     data.edgeColor = mat.edgeColor ? mat.edgeColor.getHex() : 0xff5a1f;
     data.edgeWidth = mat.edgeWidth ?? 0.09;
     data.noiseScale = mat.noiseScale ?? 3.8;
+  } else if (mat.type === 'mirror') {
+    data.reflectivity = mat.reflectivity ?? 0.92;
+    data.roughness = mat.roughness ?? 0.02;
+    data.fresnel = mat.fresnel ?? 0.35;
+    data.distortion = mat.distortion ?? 0.0;
+    data.reflectionMode = mat.reflectionMode || 'auto';
+    data.resolution = mat.resolution ?? 512;
+    data.clipBias = mat.clipBias ?? 0.002;
   } else if (mat.type === 'node_shader' || mat.isNodeShaderMaterial) {
     data.type = 'node_shader';
     data.shaderId = mat.shaderId || null;
@@ -183,6 +192,17 @@ export function deserializeMaterialEntry(d, textures) {
       edgeColor: d.edgeColor ?? 0xff5a1f,
       edgeWidth: d.edgeWidth ?? 0.09,
       noiseScale: d.noiseScale ?? 3.8,
+    });
+  } else if (d.type === 'mirror') {
+    mat = new MirrorMaterial({
+      ...base,
+      reflectivity: d.reflectivity ?? 0.92,
+      roughness: d.roughness ?? 0.02,
+      fresnel: d.fresnel ?? 0.35,
+      distortion: d.distortion ?? 0.0,
+      reflectionMode: d.reflectionMode || 'auto',
+      resolution: d.resolution ?? 512,
+      clipBias: d.clipBias ?? 0.002,
     });
   } else if (d.type === 'node_shader') {
     mat = new NodeShaderMaterial({

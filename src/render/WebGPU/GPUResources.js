@@ -1075,6 +1075,7 @@ export class GPUResources {
       [32, 'matcap', 'uMatcap', 11, 12],
       [64, 'roughnessMap', 'uRoughnessMap', 13, 14],
       [128, 'metalnessMap', 'uMetalnessMap', 15, 16],
+      [256, 'reflectionMap', 'uReflectionMap', 17, 18],
     ];
     const uniforms = material.uniforms;
     for (let i = 0; i < slots.length; i++) {

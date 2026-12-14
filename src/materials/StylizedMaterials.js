@@ -11,6 +11,8 @@ import {
   FRESNEL_FRAG,
   DISSOLVE_VERT,
   DISSOLVE_FRAG,
+  MIRROR_VERT,
+  MIRROR_FRAG,
 } from '../shaders/GLSL/stylized.js';
 import {
   TOON_WGSL,
@@ -18,6 +20,7 @@ import {
   MATCAP_WGSL,
   FRESNEL_WGSL,
   DISSOLVE_WGSL,
+  MIRROR_WGSL,
 } from '../shaders/WGSL/stylized.js';
 
 // 1) Estilo Anime / Cel-Shading
@@ -306,3 +309,88 @@ export class DissolveMaterial extends SurfaceMaterial {
     u.uNoiseScale = this.noiseScale;
   }
 }
+
+const IDENTITY_MIRROR_MAT = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+
+// 6) Espejo en tiempo real (reflejo plano exacto para superficies planas o mapa cúbico 360° para geometrías curvas/3D)
+export class MirrorMaterial extends SurfaceMaterial {
+  constructor(o = {}) {
+    super({ color: 0xf1f5f9, shininess: 96, specular: 1, ...o });
+    this.isMirrorMaterial = true;
+    this.type = 'mirror';
+    this.lit = true;
+
+    this.reflectivity = o.reflectivity ?? 0.92;
+    this.roughness = o.roughness ?? 0.02;
+    this.fresnel = o.fresnel ?? 0.35;
+    this.distortion = o.distortion ?? 0.0;
+    this.reflectionMode = o.reflectionMode || 'auto'; // 'auto' | 'planar' | 'cube'
+    this.resolution = o.resolution ?? 512;
+    this.clipBias = o.clipBias ?? 0.002;
+
+    this._reflectionMap = null;
+    this._mirrorModeCode = this.reflectionMode === 'cube' ? 1 : 0;
+    this._mirrorMatrix = new Float32Array(IDENTITY_MIRROR_MAT);
+    this._mirrorBounds = new Float32Array(4);
+
+    this.uniforms.uReflectionMap = null;
+    this.uniforms.uReflectivity = this.reflectivity;
+    this.uniforms.uRoughness = this.roughness;
+    this.uniforms.uFresnel = this.fresnel;
+    this.uniforms.uDistortion = this.distortion;
+    this.uniforms.uMirrorMode = this._mirrorModeCode;
+    this.uniforms.uMirrorMatrix = this._mirrorMatrix;
+    this.uniforms.uMirrorBounds = this._mirrorBounds;
+
+    this.reflectionMap = o.reflectionMap ?? null;
+    this.vertexShader = MIRROR_VERT;
+    this.fragmentShader = MIRROR_FRAG;
+    this.wgslShader = MIRROR_WGSL;
+  }
+
+  get reflectionMap() { return this._reflectionMap; }
+  set reflectionMap(t) {
+    const had = Boolean(this._reflectionMap);
+    this._reflectionMap = t || null;
+    if (had !== Boolean(this._reflectionMap)) this.invalidate();
+  }
+
+  getDefines() {
+    const d = super.getDefines();
+    if (this._reflectionMap) d.USE_REFLECTIONMAP = 1;
+    return d;
+  }
+
+  _computeKey() {
+    return super._computeKey() + (this._reflectionMap ? ':refl' : '');
+  }
+
+  clone(overrides = {}) {
+    const cloned = new MirrorMaterial(this._cloneSurfaceOptions({
+      reflectivity: this.reflectivity,
+      roughness: this.roughness,
+      fresnel: this.fresnel,
+      distortion: this.distortion,
+      reflectionMode: this.reflectionMode,
+      resolution: this.resolution,
+      clipBias: this.clipBias,
+      ...overrides,
+    }));
+    cloned._transparent = cloned._softCutout ? false : (overrides.transparent !== undefined ? Boolean(overrides.transparent) : this._transparent);
+    return cloned;
+  }
+
+  updateUniforms() {
+    super.updateUniforms();
+    const u = this.uniforms;
+    u.uReflectionMap = this._reflectionMap;
+    u.uReflectivity = this.reflectivity;
+    u.uRoughness = this.roughness;
+    u.uFresnel = this.fresnel;
+    u.uDistortion = this.distortion;
+    u.uMirrorMode = this._mirrorModeCode;
+    u.uMirrorMatrix = this._mirrorMatrix;
+    u.uMirrorBounds = this._mirrorBounds;
+  }
+}
+

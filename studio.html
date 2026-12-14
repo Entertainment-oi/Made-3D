@@ -887,6 +887,7 @@
                       <option value="matcap">MatCap (Escultura / Arcilla)</option>
                       <option value="fresnel">Fresnel (Iridiscente)</option>
                       <option value="dissolve">Dissolve (Desintegración)</option>
+                      <option value="mirror">Espejo (Tiempo Real)</option>
                       <option value="node_shader">Personalizado (Nodos)</option>
                     </select>
                   </div>
@@ -1032,6 +1033,28 @@
                       <label class="check-row"><input type="checkbox" id="mat-dissolve-auto" checked /> Animación automática</label>
                       <div id="row-dissolve-progress" class="field-row" hidden><label class="field-label" for="mat-dissolve-progress">Progreso <span id="mat-dissolve-progress-val" class="val-num">0.35</span></label><input type="range" id="mat-dissolve-progress" min="0" max="1" step="0.01" value="0.35" /></div>
                       <div class="field-row"><label class="field-label" for="mat-dissolve-edge">Color brasa</label><input type="color" id="mat-dissolve-edge" class="input-color" value="#ff5a1f" /></div>
+                    </div>
+                    <div class="shader-param-group" data-shader-group="mirror" hidden>
+                      <div class="field-row"><label class="field-label" for="mat-mirror-reflectivity">Reflectividad <span id="mat-mirror-reflectivity-val" class="val-num">0.92</span></label><input type="range" id="mat-mirror-reflectivity" min="0" max="1" step="0.02" value="0.92" /></div>
+                      <div class="field-row"><label class="field-label" for="mat-mirror-roughness">Desenfoque <span id="mat-mirror-roughness-val" class="val-num">0.02</span></label><input type="range" id="mat-mirror-roughness" min="0" max="0.5" step="0.01" value="0.02" /></div>
+                      <div class="field-row"><label class="field-label" for="mat-mirror-fresnel">Fresnel espejo <span id="mat-mirror-fresnel-val" class="val-num">0.35</span></label><input type="range" id="mat-mirror-fresnel" min="0" max="1" step="0.02" value="0.35" /></div>
+                      <div class="field-row"><label class="field-label" for="mat-mirror-distortion">Distorsión ondas <span id="mat-mirror-distortion-val" class="val-num">0.00</span></label><input type="range" id="mat-mirror-distortion" min="0" max="0.2" step="0.005" value="0" /></div>
+                      <div class="field-row">
+                        <label class="field-label" for="mat-mirror-mode">Modo reflejo</label>
+                        <select id="mat-mirror-mode" class="input-select">
+                          <option value="auto">Automático (Plano / 360°)</option>
+                          <option value="planar">Plano exacto</option>
+                          <option value="cube">Entorno 360° (Objetos 3D)</option>
+                        </select>
+                      </div>
+                      <div class="field-row">
+                        <label class="field-label" for="mat-mirror-resolution">Calidad reflejo</label>
+                        <select id="mat-mirror-resolution" class="input-select">
+                          <option value="256">256 px (Rápido)</option>
+                          <option value="512" selected>512 px (Estándar)</option>
+                          <option value="1024">1024 px (Alta)</option>
+                        </select>
+                      </div>
                     </div>
                     <div class="shader-param-group node-shader-box" data-shader-group="node_shader" hidden>
                       <div class="field-row">

@@ -6,6 +6,7 @@ import {
   MatcapMaterial,
   FresnelMaterial,
   DissolveMaterial,
+  MirrorMaterial,
 } from './StylizedMaterials.js';
 import { NodeShaderMaterial } from './NodeShaderMaterial.js';
 
@@ -47,6 +48,8 @@ export function convertMaterial(mat, targetType = null, overrides = {}) {
         ? 48
         : type === 'dissolve'
         ? 32
+        : type === 'mirror'
+        ? 96
         : 36,
     specular: mat.specular ?? 1,
     opacity,
@@ -123,6 +126,22 @@ export function convertMaterial(mat, targetType = null, overrides = {}) {
       edgeColor: mat.edgeColor ? mat.edgeColor.getHex() : 0xff5a1f,
       edgeWidth: mat.edgeWidth ?? 0.09,
       noiseScale: mat.noiseScale ?? 3.8,
+      ...overrides,
+    });
+  } else if (type === 'mirror') {
+    const rawRough = mat.type === 'mirror'
+      ? (mat.roughness ?? 0.02)
+      : (mat.hasPbr && typeof mat.roughness === 'number' ? Math.min(0.5, mat.roughness * 0.4) : 0.02);
+    created = new MirrorMaterial({
+      ...baseOpts,
+      color: overrides.color !== undefined ? overrides.color : (mat.color ? mat.color.getHex() : 0xf1f5f9),
+      reflectivity: mat.reflectivity ?? 0.92,
+      roughness: rawRough,
+      fresnel: mat.fresnel ?? 0.35,
+      distortion: mat.distortion ?? 0.0,
+      reflectionMode: mat.reflectionMode || 'auto',
+      resolution: mat.resolution ?? 512,
+      clipBias: mat.clipBias ?? 0.002,
       ...overrides,
     });
   } else if (type === 'node_shader' || type === 'nodeshader') {

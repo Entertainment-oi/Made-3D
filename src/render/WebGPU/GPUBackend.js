@@ -540,9 +540,10 @@ export class GPUBackend {
     return { texture: sm.texture, matrix: lightVP, size: sm.size };
   }
 
-  beginMainPass(clearRGB, rt) {
+  beginMainPass(clearRGB, rt, targetRect = null) {
     this._clearRGB = clearRGB;
     this._activeRt = rt || null;
+    this._activeTargetRect = targetRect || null;
     this._pendingDraws.length = 0;
     this.res.beginFrame();
     if (!this._activeShadow && this._shadowDraws.length) this._shadowDraws.length = 0;
@@ -836,6 +837,9 @@ export class GPUBackend {
       ? { r: s2l(c[0]), g: s2l(c[1]), b: s2l(c[2]), a: 1.0 }
       : { r: c[0], g: c[1], b: c[2], a: 1.0 };
 
+    const rect = rt ? this._activeTargetRect : null;
+    const loadOp = rect && rect.load ? 'load' : 'clear';
+    const depthLoadOp = rect && rect.load ? 'load' : 'clear';
     const passDesc = {
       colorAttachments: [sampleCount > 1
         ? {
@@ -847,7 +851,7 @@ export class GPUBackend {
           }
         : {
             view: colorView,
-            loadOp: 'clear',
+            loadOp,
             clearValue,
             storeOp: 'store',
           }],
@@ -856,17 +860,27 @@ export class GPUBackend {
       passDesc.depthStencilAttachment = {
         view: depthView,
         depthClearValue: 1.0,
-        depthLoadOp: 'clear',
+        depthLoadOp,
         depthStoreOp: sampleCount > 1 ? 'discard' : 'store',
       };
     }
 
     const pass = enc.beginRenderPass(passDesc);
-    pass.setViewport(0, 0, w, h, 0, 1);
+    if (rect) {
+      const rx = Math.max(0, Math.min(w - 1, rect.x | 0));
+      const ry = Math.max(0, Math.min(h - 1, rect.y | 0));
+      const rw = Math.max(1, Math.min(w - rx, rect.w | 0));
+      const rh = Math.max(1, Math.min(h - ry, rect.h | 0));
+      pass.setViewport(rx, ry, rw, rh, 0, 1);
+      pass.setScissorRect(rx, ry, rw, rh);
+    } else {
+      pass.setViewport(0, 0, w, h, 0, 1);
+    }
+    this._activeTargetRect = null;
     pass.setBindGroup(0, g0);
 
     const srgb = r._colorSpace === 'srgb' && !rt && !isSrgbFormat;
-    const inputSrgb = r._colorSpace === 'srgb' && !rt;
+    const inputSrgb = r._colorSpace === 'srgb' && (!rt || rt.colorSpace === 'srgb');
     if (r._skyOn) {
       const skyEntry = this.pipes.getSkyPipeline({
         wgslTemplate: SKY_WGSL,
@@ -881,13 +895,14 @@ export class GPUBackend {
     }
     let lastPipe = null;
 
+    const frontFace = r._invertFaceCulling ? 'cw' : 'ccw';
     const issueDraw = (d, side, mode, topology, blendMode, effDepthWrite) => {
       const m = d.material;
       const ai = d.gg.attrInfo;
       const effSide = resolveEffectiveSide(side, d.mesh, d.instanced, d.skin);
       const cullMode = effSide === 'double' ? 'none' : (effSide === 'back' ? 'front' : 'back');
       const passTag = d.defs.USE_ALPHA_CORE ? 'AC' : (d.defs.USE_ALPHA_FRINGE ? 'AF' : 'A0');
-      const cacheKey = `${m.programKey}|${d.instanced ? 1 : 0}|${srgb ? 1 : 0}|${inputSrgb ? 1 : 0}|${d.defs.USE_FOG ? 1 : 0}|${d.defs.USE_SHADOW ? 1 : 0}|${d.defs.USE_NEUTRAL ? 1 : 0}|${d.noDetail ? 0 : 1}|${d.skin ? 1 : 0}|${d.morph ? 1 : 0}|${passTag}|${d.texMask}|${ai.hasNormal ? 1 : 0}|${ai.hasUv ? 1 : 0}|${ai.colorSize}|${ai.hasUv1 ? 1 : 0}|${topology}|${cullMode}|${blendMode}|${m.depthTest ? 1 : 0}|${effDepthWrite ? 1 : 0}|${colorFormat}|${depthFormat || 'none'}|ms${sampleCount}`;
+      const cacheKey = `${m.programKey}|${d.instanced ? 1 : 0}|${srgb ? 1 : 0}|${inputSrgb ? 1 : 0}|${d.defs.USE_FOG ? 1 : 0}|${d.defs.USE_SHADOW ? 1 : 0}|${d.defs.USE_NEUTRAL ? 1 : 0}|${d.noDetail ? 0 : 1}|${d.skin ? 1 : 0}|${d.morph ? 1 : 0}|${passTag}|${d.texMask}|${ai.hasNormal ? 1 : 0}|${ai.hasUv ? 1 : 0}|${ai.colorSize}|${ai.hasUv1 ? 1 : 0}|${topology}|${cullMode}|${frontFace}|${blendMode}|${m.depthTest ? 1 : 0}|${effDepthWrite ? 1 : 0}|${colorFormat}|${depthFormat || 'none'}|ms${sampleCount}`;
       const { template, custom } = this._resolveWgslTemplate(m);
       const pipeDefs = inputSrgb && !srgb ? { ...d.defs, INPUT_SRGB: 1 } : d.defs;
 
@@ -902,6 +917,7 @@ export class GPUBackend {
         attrInfo: ai,
         topology,
         cullMode,
+        frontFace,
         blendMode,
         depthTest: m.depthTest,
         depthWrite: effDepthWrite,

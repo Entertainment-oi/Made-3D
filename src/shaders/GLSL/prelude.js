@@ -103,7 +103,7 @@ vec3 linearToSrgb(vec3 c) {
   return mix(c * 12.92, 1.055 * pow(max(c, vec3(1e-5)), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
 }
 vec3 m3dInput(vec3 c) {
-#ifdef OUTPUT_SRGB
+#if defined(INPUT_SRGB) || defined(OUTPUT_SRGB)
   return srgbToLinear(c);
 #else
   return c;

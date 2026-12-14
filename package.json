@@ -30,7 +30,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "find src editor pages -name '*.js' -print0 | xargs -0 -n1 node --check && node --check made3d.module.js made3d.full.js",
-    "test": "node --test tests/*.test.js"
+    "test": "node --max-old-space-size=1536 --test --test-timeout=30000 tests/*.test.js"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

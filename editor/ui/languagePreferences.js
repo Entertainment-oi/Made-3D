@@ -112,6 +112,11 @@ const SETTINGS_TEXT = Object.freeze({
     'theme.custom.title': 'Color personalizado',
     'theme.custom.sub': 'Círculo cromático HSV de Made3D.',
     'theme.custom.brightness': 'Brillo',
+    'theme.icon.title': 'Icono de la app',
+    'theme.icon.sub': 'Cambia según el tema o elige uno de los colores de Made3D.',
+    'theme.icon.auto': 'Según el tema',
+    'theme.icon.autoDesc': 'Usa el color activo del editor',
+    'theme.icon.previewTitle': 'Icono activo de la aplicación',
 
     'editor.title': 'Editor',
     'editor.desc': 'Administra el modo de distribución y los perfiles de controles del estudio.',
@@ -248,6 +253,11 @@ const SETTINGS_TEXT = Object.freeze({
     'theme.custom.title': 'Custom color',
     'theme.custom.sub': 'Made3D HSV color wheel.',
     'theme.custom.brightness': 'Brightness',
+    'theme.icon.title': 'App icon',
+    'theme.icon.sub': 'Follows the active theme or picks one of Made3D’s preset colors.',
+    'theme.icon.auto': 'Match theme',
+    'theme.icon.autoDesc': 'Uses the active editor color',
+    'theme.icon.previewTitle': 'Active app icon',
 
     'editor.title': 'Editor',
     'editor.desc': 'Manage the studio layout mode and custom control profiles.',

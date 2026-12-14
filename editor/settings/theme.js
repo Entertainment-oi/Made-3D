@@ -12,12 +12,18 @@ import { clientToLocalPoint } from '../../made3d.module.js';
 import { syncRangeVisual } from '../ui/rangeControls.js';
 import {
   DEFAULT_THEME_CONFIG,
+  DEFAULT_APP_ICON_CONFIG,
   THEME_PRESETS,
   readThemeConfig,
   writeThemeConfig,
+  readAppIconConfig,
+  writeAppIconConfig,
+  buildAppIconDataUri,
   applyThemeToDocument,
+  applyAppIconToDocument,
   syncThemeAcrossTabs,
 } from '../ui/themePreferences.js';
+import { tSettings } from '../ui/languagePreferences.js';
 import { showToast, settingsRuntime } from './state.js';
 
 export function initThemeSection() {
@@ -35,7 +41,14 @@ export function initThemeSection() {
   const hexInput = document.getElementById('theme-hex-input');
   const paletteGrid = document.getElementById('theme-palette-grid');
 
+  const iconGrid = document.getElementById('theme-icon-grid');
+  const iconBadge = document.getElementById('theme-icon-active-badge');
+  const iconPreviewLg = document.getElementById('theme-icon-preview-lg');
+  const iconPreviewSm = document.getElementById('theme-icon-preview-sm');
+  const iconPreviewState = document.getElementById('theme-icon-preview-state');
+
   let currentConfig = readThemeConfig();
+  let currentIconConfig = readAppIconConfig();
   const appliedInit = applyThemeToDocument(currentConfig);
   const wheelHsv = { ...hexToHsv(appliedInit.accentHex) };
   if (wheelHsv.v < 0.25) wheelHsv.v = 0.96;
@@ -131,6 +144,122 @@ export function initThemeSection() {
     }
   }
 
+  function renderIconCards(applied) {
+    if (!iconGrid) return;
+    iconGrid.innerHTML = '';
+
+    const themePalette = {
+      bg: applied?.vars?.['--bg'] || '#0d0e12',
+      ink: applied?.vars?.['--accent-ink'] || '#fde68a',
+      accent: applied?.vars?.['--accent'] || '#f59e0b',
+      accentStrong: applied?.vars?.['--accent-strong'] || '#d97706',
+    };
+
+    const createIconOptionCard = ({
+      mode,
+      presetId = 'amber',
+      titleText,
+      descText,
+      palette,
+      isAuto = false,
+    }) => {
+      const active =
+        mode === 'theme'
+          ? currentIconConfig.mode === 'theme'
+          : currentIconConfig.mode === 'preset' && currentIconConfig.presetId === presetId;
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `theme-icon-card${isAuto ? ' is-auto' : ''}${active ? ' is-active' : ''}`;
+      btn.dataset.iconMode = mode;
+      btn.dataset.iconPresetId = presetId;
+      btn.setAttribute('role', 'radio');
+      btn.setAttribute('aria-checked', active ? 'true' : 'false');
+
+      const thumb = document.createElement('img');
+      thumb.className = 'theme-icon-thumb';
+      thumb.width = 34;
+      thumb.height = 34;
+      thumb.alt = titleText;
+      thumb.src = buildAppIconDataUri(palette, {
+        gradientId: `madeThumb_${isAuto ? 'auto' : presetId}`,
+      });
+
+      const meta = document.createElement('div');
+      meta.className = 'theme-preset-meta';
+      const title = document.createElement('strong');
+      title.textContent = titleText;
+      const desc = document.createElement('small');
+      desc.textContent = descText;
+      meta.append(title, desc);
+
+      btn.append(thumb, meta);
+      btn.addEventListener('click', () => {
+        const nextIcon = writeAppIconConfig({ mode, presetId });
+        currentIconConfig = nextIcon;
+        const iconRes = applyAppIconToDocument(applied, nextIcon);
+        syncIconUI(applied, iconRes);
+        showToast(
+          mode === 'theme'
+            ? 'Icono sincronizado con el tema actual.'
+            : `Icono cambiado a: ${titleText}`
+        );
+      });
+      return btn;
+    };
+
+    const activePreset = THEME_PRESETS.find((p) => p.id === applied?.presetId);
+    const activeThemeName = activePreset ? activePreset.name : applied?.accentHex?.toUpperCase() || '#F59E0B';
+    iconGrid.appendChild(
+      createIconOptionCard({
+        mode: 'theme',
+        presetId: applied?.presetId || 'amber',
+        titleText: tSettings('theme.icon.auto'),
+        descText: `${tSettings('theme.icon.autoDesc')} (${activeThemeName})`,
+        palette: themePalette,
+        isAuto: true,
+      })
+    );
+
+    for (const preset of THEME_PRESETS) {
+      iconGrid.appendChild(
+        createIconOptionCard({
+          mode: 'preset',
+          presetId: preset.id,
+          titleText: preset.name,
+          descText: preset.accent.toUpperCase(),
+          palette: {
+            bg: preset.bg,
+            ink: preset.accentInk,
+            accent: preset.accent,
+            accentStrong: preset.accentStrong,
+          },
+        })
+      );
+    }
+  }
+
+  function syncIconUI(applied, iconResult = null) {
+    currentIconConfig = readAppIconConfig();
+    const resolvedIcon = iconResult || applyAppIconToDocument(applied, currentIconConfig);
+    const { palette, dataUri } = resolvedIcon;
+    const isAuto = currentIconConfig.mode === 'theme';
+    const badgeLabel = isAuto
+      ? `${tSettings('theme.icon.auto')} (${palette.name})`
+      : palette.name;
+
+    if (iconBadge) iconBadge.textContent = badgeLabel;
+    if (iconPreviewLg) iconPreviewLg.src = dataUri;
+    if (iconPreviewSm) iconPreviewSm.src = dataUri;
+    if (iconPreviewState) {
+      iconPreviewState.textContent = isAuto
+        ? `${tSettings('theme.icon.auto')} · ${palette.accent.toUpperCase()}`
+        : `${palette.name} · ${palette.accent.toUpperCase()}`;
+    }
+
+    renderIconCards(applied);
+  }
+
   function renderPaletteSwatches() {
     if (!paletteGrid) return;
     paletteGrid.innerHTML = '';
@@ -190,6 +319,7 @@ export function initThemeSection() {
       el.classList.toggle('is-active', el.dataset.themeSwatch === accentHex);
     });
 
+    syncIconUI(applied, applied.appIcon);
     renderThemeWheel();
   }
 
@@ -262,8 +392,9 @@ export function initThemeSection() {
   });
 
   btnReset?.addEventListener('click', () => {
+    writeAppIconConfig({ ...DEFAULT_APP_ICON_CONFIG });
     applyAndSaveTheme({ ...DEFAULT_THEME_CONFIG }, { syncHsv: true });
-    showToast('Tema restablecido al valor predeterminado.');
+    showToast('Tema e icono restablecidos al valor predeterminado.');
   });
 
   settingsRuntime.syncThemeUI = () => {
@@ -274,4 +405,10 @@ export function initThemeSection() {
   syncThemeAcrossTabs((applied) => {
     syncThemeUI(applied, { syncHsv: true });
   });
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('made3d:languagechange', () => {
+      settingsRuntime.syncThemeUI?.();
+    });
+  }
 }

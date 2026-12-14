@@ -6,10 +6,15 @@ import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import {
   DEFAULT_THEME_CONFIG,
+  DEFAULT_APP_ICON_CONFIG,
   THEME_PRESETS,
   normalizeHexColor,
   normalizeThemeConfig,
+  normalizeAppIconConfig,
   buildThemeCssVars,
+  resolveAppIconPalette,
+  buildAppIconSvg,
+  applyAppIconToDocument,
   applyThemeToDocument,
 } from '../editor/ui/themePreferences.js';
 
@@ -190,3 +195,52 @@ test('stylesheets do not hardcode amber tint or #fde68a outside :root token defa
     );
   }
 });
+
+test('app icon adapts SVG 4 to active theme or selected preset and updates icon/logo DOM nodes', () => {
+  assert.deepEqual(normalizeAppIconConfig(null), DEFAULT_APP_ICON_CONFIG);
+  assert.deepEqual(
+    normalizeAppIconConfig({ mode: 'preset', presetId: 'ocean' }),
+    { mode: 'preset', presetId: 'ocean' }
+  );
+  assert.deepEqual(
+    normalizeAppIconConfig({ mode: 'preset', presetId: 'invalid' }),
+    DEFAULT_APP_ICON_CONFIG
+  );
+
+  const customTheme = buildThemeCssVars({ presetId: 'custom', customHex: '#22d3ee' });
+  const autoPalette = resolveAppIconPalette(customTheme, { mode: 'theme' });
+  assert.equal(autoPalette.mode, 'theme');
+  assert.equal(autoPalette.accent, '#22d3ee');
+  assert.equal(autoPalette.bg, customTheme.vars['--bg']);
+
+  const presetPalette = resolveAppIconPalette(customTheme, { mode: 'preset', presetId: 'crimson' });
+  assert.equal(presetPalette.mode, 'preset');
+  assert.equal(presetPalette.presetId, 'crimson');
+  assert.equal(presetPalette.accent, '#fb7185');
+
+  const svg = buildAppIconSvg(presetPalette);
+  assert.ok(svg.includes('stop-color="#fb7185"'));
+  assert.ok(svg.includes('stroke="#120c10"'));
+
+  const iconLink = { href: './public/icon.svg', setAttribute: (k, v) => { if (k === 'href') iconLink.href = v; } };
+  const logoImg = { src: './public/icon.svg', setAttribute: (k, v) => { if (k === 'src') logoImg.src = v; } };
+  const themeMeta = { content: '#0d0e12', setAttribute: (k, v) => { if (k === 'content') themeMeta.content = v; } };
+  const fakeDoc = {
+    documentElement: { dataset: {} },
+    querySelectorAll: (sel) => {
+      if (sel === 'link[rel="icon"]') return [iconLink];
+      if (sel.includes('hub-logo')) return [logoImg];
+      return [];
+    },
+    querySelector: (sel) => (sel === 'meta[name="theme-color"]' ? themeMeta : null),
+  };
+
+  const applied = applyAppIconToDocument(customTheme, { mode: 'preset', presetId: 'emerald' }, fakeDoc);
+  assert.equal(fakeDoc.documentElement.dataset.appIconMode, 'preset');
+  assert.equal(fakeDoc.documentElement.dataset.appIconPreset, 'emerald');
+  assert.ok(iconLink.href.startsWith('data:image/svg+xml;charset=utf-8,'));
+  assert.ok(decodeURIComponent(iconLink.href).includes('%2334d399') || decodeURIComponent(iconLink.href).includes('#34d399'));
+  assert.equal(logoImg.src, applied.dataUri);
+  assert.equal(themeMeta.content, customTheme.vars['--bg']);
+});
+

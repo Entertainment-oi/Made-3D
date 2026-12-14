@@ -7,6 +7,7 @@ import {
 } from '../../src/modules/paint.js';
 
 export const THEME_STORAGE_KEY = 'made3d_theme_config_v1';
+export const APP_ICON_STORAGE_KEY = 'made3d_app_icon_v1';
 export const EDITOR_LAYOUT_MODE_KEY = 'made3d_editor_layout_target_v1';
 
 export const THEME_PRESETS = [
@@ -99,6 +100,11 @@ export const THEME_PRESETS = [
 export const DEFAULT_THEME_CONFIG = {
   presetId: 'amber',
   customHex: '#f59e0b',
+};
+
+export const DEFAULT_APP_ICON_CONFIG = {
+  mode: 'theme',
+  presetId: 'amber',
 };
 
 export function normalizeHexColor(raw, fallback = DEFAULT_THEME_CONFIG.customHex) {
@@ -229,6 +235,153 @@ export function writeThemeConfig(config) {
   return normalized;
 }
 
+export function normalizeAppIconConfig(raw) {
+  if (!raw || typeof raw !== 'object') {
+    return { ...DEFAULT_APP_ICON_CONFIG };
+  }
+  const mode = raw.mode === 'preset' ? 'preset' : 'theme';
+  const rawPresetId = typeof raw.presetId === 'string' ? raw.presetId.trim() : '';
+  const preset = THEME_PRESETS.find((p) => p.id === rawPresetId);
+  if (mode === 'preset' && preset) {
+    return {
+      mode: 'preset',
+      presetId: preset.id,
+    };
+  }
+  return {
+    mode: 'theme',
+    presetId: preset ? preset.id : DEFAULT_APP_ICON_CONFIG.presetId,
+  };
+}
+
+export function readAppIconConfig(storage = typeof localStorage !== 'undefined' ? localStorage : null) {
+  if (!storage || typeof storage.getItem !== 'function') {
+    return { ...DEFAULT_APP_ICON_CONFIG };
+  }
+  try {
+    const raw = storage.getItem(APP_ICON_STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_APP_ICON_CONFIG };
+    return normalizeAppIconConfig(JSON.parse(raw));
+  } catch (_) {
+    return { ...DEFAULT_APP_ICON_CONFIG };
+  }
+}
+
+export function writeAppIconConfig(
+  config,
+  storage = typeof localStorage !== 'undefined' ? localStorage : null
+) {
+  const normalized = normalizeAppIconConfig(config);
+  if (storage && typeof storage.setItem === 'function') {
+    try {
+      storage.setItem(APP_ICON_STORAGE_KEY, JSON.stringify(normalized));
+    } catch (_) {
+      /* ignore storage errors */
+    }
+  }
+  return normalized;
+}
+
+export function resolveAppIconPalette(themeResult = null, iconConfig = null) {
+  const resolvedTheme = themeResult?.vars ? themeResult : buildThemeCssVars(readThemeConfig());
+  const resolvedIcon = normalizeAppIconConfig(iconConfig || readAppIconConfig());
+  if (resolvedIcon.mode === 'preset') {
+    const preset = THEME_PRESETS.find((p) => p.id === resolvedIcon.presetId);
+    if (preset) {
+      return {
+        mode: 'preset',
+        presetId: preset.id,
+        name: preset.name,
+        bg: preset.bg,
+        ink: preset.accentInk,
+        accent: preset.accent,
+        accentStrong: preset.accentStrong,
+      };
+    }
+  }
+  const activePreset = THEME_PRESETS.find((p) => p.id === resolvedTheme.presetId);
+  return {
+    mode: 'theme',
+    presetId: resolvedTheme.presetId,
+    name: activePreset ? activePreset.name : resolvedTheme.accentHex.toUpperCase(),
+    bg: resolvedTheme.vars['--bg'],
+    ink: resolvedTheme.vars['--accent-ink'],
+    accent: resolvedTheme.vars['--accent'],
+    accentStrong: resolvedTheme.vars['--accent-strong'],
+  };
+}
+
+export function buildAppIconSvg(
+  palette,
+  { gradientId = 'madeIconGrad', ariaLabel = 'Made3D Studio Beta' } = {}
+) {
+  const bg = normalizeHexColor(palette?.bg, '#0d0e12');
+  const ink = normalizeHexColor(palette?.ink, '#fde68a');
+  const accent = normalizeHexColor(palette?.accent, '#f59e0b');
+  const accentStrong = normalizeHexColor(palette?.accentStrong, '#d97706');
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="${ariaLabel}">
+  <defs>
+    <linearGradient id="${gradientId}" x1="140" y1="120" x2="370" y2="390" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="${ink}" />
+      <stop offset="55%" stop-color="${accent}" />
+      <stop offset="100%" stop-color="${accentStrong}" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="${bg}" />
+  <rect x="2" y="2" width="508" height="508" rx="114" fill="none" stroke="#ffffff" stroke-opacity="0.09" stroke-width="4" />
+  <path d="M242,126 Q256,118 270,126 L360,178 Q374,186 374,202 V310 Q374,326 360,334 L270,386 Q256,394 242,386 L152,334 Q138,326 138,310 V202 Q138,186 152,178 Z" fill="url(#${gradientId})" />
+  <path d="M138,194 L256,262 L374,194 M256,262 V394" fill="none" stroke="${bg}" stroke-width="18" stroke-linecap="round" stroke-linejoin="round" />
+</svg>`;
+}
+
+export function buildAppIconDataUri(palette, options = {}) {
+  const svg = buildAppIconSvg(palette, options);
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
+export function applyAppIconToDocument(
+  themeResult = null,
+  iconConfig = null,
+  doc = typeof document !== 'undefined' ? document : null
+) {
+  const resolvedIcon = normalizeAppIconConfig(iconConfig || readAppIconConfig());
+  const palette = resolveAppIconPalette(themeResult, resolvedIcon);
+  const svg = buildAppIconSvg(palette);
+  const dataUri = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+
+  if (doc) {
+    try {
+      if (doc.documentElement?.dataset) {
+        doc.documentElement.dataset.appIconMode = resolvedIcon.mode;
+        doc.documentElement.dataset.appIconPreset = palette.presetId || 'custom';
+      }
+      if (typeof doc.querySelectorAll === 'function') {
+        for (const link of doc.querySelectorAll('link[rel="icon"]')) {
+          link.setAttribute?.('href', dataUri);
+          if ('href' in link) link.href = dataUri;
+        }
+        for (const img of doc.querySelectorAll(
+          'img.hub-logo, img.settings-logo, img.boot-loader-logo, .info-brand-mark img'
+        )) {
+          img.setAttribute?.('src', dataUri);
+          if ('src' in img) img.src = dataUri;
+        }
+      }
+      if (typeof doc.querySelector === 'function') {
+        const themeMeta = doc.querySelector('meta[name="theme-color"]');
+        const metaBg = themeResult?.vars?.['--bg'] || palette.bg;
+        if (themeMeta && metaBg) {
+          themeMeta.setAttribute?.('content', metaBg);
+        }
+      }
+    } catch (_) {
+      /* ignore DOM errors in partial mock environments */
+    }
+  }
+
+  return { iconConfig: resolvedIcon, palette, svg, dataUri };
+}
+
 export function applyThemeToDocument(
   config = null,
   doc = typeof document !== 'undefined' ? document : null
@@ -243,7 +396,8 @@ export function applyThemeToDocument(
     }
     targetDoc.documentElement.dataset.themePreset = built.presetId;
   }
-  return { config: resolvedConfig, ...built };
+  const appIcon = applyAppIconToDocument(built, null, targetDoc);
+  return { config: resolvedConfig, ...built, appIcon };
 }
 
 export function syncThemeAcrossTabs(onThemeUpdated = null) {
@@ -253,7 +407,7 @@ export function syncThemeAcrossTabs(onThemeUpdated = null) {
     if (typeof onThemeUpdated === 'function') onThemeUpdated(applied);
   };
   const onStorage = (e) => {
-    if (!e.key || e.key === THEME_STORAGE_KEY) {
+    if (!e.key || e.key === THEME_STORAGE_KEY || e.key === APP_ICON_STORAGE_KEY) {
       refresh();
     }
   };

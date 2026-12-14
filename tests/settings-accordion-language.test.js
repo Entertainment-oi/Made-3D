@@ -67,7 +67,7 @@ test('settings.html wraps cards in exclusive closed accordions and adds Idioma (
   for (const [group, items] of [
     ['pref-orientacion', ['display', 'orient', 'corners']],
     ['pref-almacenamiento', ['location', 'folder']],
-    ['tema', ['presets', 'custom']],
+    ['tema', ['presets', 'custom', 'icon']],
     ['editor', ['layout', 'profiles', 'reset']],
     ['informacion', ['about', 'details']],
   ]) {
@@ -80,8 +80,8 @@ test('settings.html wraps cards in exclusive closed accordions and adds Idioma (
     }
   }
 
-  assert.equal((html.match(/class="settings-accordion-body" hidden/g) || []).length, 12);
-  assert.equal((html.match(/aria-expanded="false"/g) || []).length, 12);
+  assert.equal((html.match(/class="settings-accordion-body" hidden/g) || []).length, 13);
+  assert.equal((html.match(/aria-expanded="false"/g) || []).length, 13);
 
   // Idioma placed inside Preferencias with Español and Inglés options
   const prefStart = html.indexOf('id="section-preferencias"');

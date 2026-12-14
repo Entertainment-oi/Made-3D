@@ -223,6 +223,15 @@
               }
             }
           }
+          var presets = {
+            amber: { a: '#f59e0b', st: '#d97706', ink: '#fde68a', bg: '#0d0e12', be: '#14161d', pn: 'rgba(20, 22, 28, 0.94)', ps: '#16181f', ph: '#1c1f29', pe: '#1e212b' },
+            ocean: { a: '#38bdf8', st: '#0284c7', ink: '#bae6fd', bg: '#0a0f16', be: '#101723', pn: 'rgba(17, 24, 36, 0.94)', ps: '#131b29', ph: '#192335', pe: '#1c273b' },
+            emerald: { a: '#34d399', st: '#059669', ink: '#a7f3d0', bg: '#0a100e', be: '#101916', pn: 'rgba(17, 27, 23, 0.94)', ps: '#131f1b', ph: '#192823', pe: '#1c2d27' },
+            violet: { a: '#a78bfa', st: '#7c3aed', ink: '#ddd6fe', bg: '#0e0c14', be: '#151220', pn: 'rgba(22, 18, 34, 0.94)', ps: '#181425', ph: '#201a31', pe: '#241e38' },
+            crimson: { a: '#fb7185', st: '#e11d48', ink: '#fecdd3', bg: '#120c10', be: '#1a1217', pn: 'rgba(28, 19, 24, 0.94)', ps: '#1f151b', ph: '#281b23', pe: '#2c1e27' },
+            graphite: { a: '#94a3b8', st: '#64748b', ink: '#e2e8f0', bg: '#0c0d10', be: '#13151a', pn: 'rgba(20, 22, 27, 0.94)', ps: '#17191f', ph: '#1e2129', pe: '#222630' }
+          };
+          var vars = null;
           var savedThemeRaw = localStorage.getItem('made3d_theme_config_v1');
           if (savedThemeRaw) {
             var parsedTheme = JSON.parse(savedThemeRaw);
@@ -245,17 +254,8 @@
               var lin = function (c) { var s = c / 255; return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4); };
               return 0.2126 * lin(rgb[0]) + 0.7152 * lin(rgb[1]) + 0.0722 * lin(rgb[2]);
             };
-            var presets = {
-              amber: { a: '#f59e0b', st: '#d97706', ink: '#fde68a', bg: '#0d0e12', be: '#14161d', pn: 'rgba(20, 22, 28, 0.94)', ps: '#16181f', ph: '#1c1f29', pe: '#1e212b' },
-              ocean: { a: '#38bdf8', st: '#0284c7', ink: '#bae6fd', bg: '#0a0f16', be: '#101723', pn: 'rgba(17, 24, 36, 0.94)', ps: '#131b29', ph: '#192335', pe: '#1c273b' },
-              emerald: { a: '#34d399', st: '#059669', ink: '#a7f3d0', bg: '#0a100e', be: '#101916', pn: 'rgba(17, 27, 23, 0.94)', ps: '#131f1b', ph: '#192823', pe: '#1c2d27' },
-              violet: { a: '#a78bfa', st: '#7c3aed', ink: '#ddd6fe', bg: '#0e0c14', be: '#151220', pn: 'rgba(22, 18, 34, 0.94)', ps: '#181425', ph: '#201a31', pe: '#241e38' },
-              crimson: { a: '#fb7185', st: '#e11d48', ink: '#fecdd3', bg: '#120c10', be: '#1a1217', pn: 'rgba(28, 19, 24, 0.94)', ps: '#1f151b', ph: '#281b23', pe: '#2c1e27' },
-              graphite: { a: '#94a3b8', st: '#64748b', ink: '#e2e8f0', bg: '#0c0d10', be: '#13151a', pn: 'rgba(20, 22, 27, 0.94)', ps: '#17191f', ph: '#1e2129', pe: '#222630' }
-            };
             var pid = parsedTheme && typeof parsedTheme.presetId === 'string' ? parsedTheme.presetId.trim() : '';
             var p = presets[pid];
-            var vars = null;
             if (p) {
               var prgb = parseHex(p.a);
               vars = {
@@ -319,6 +319,21 @@
               for (var k in vars) doc.style.setProperty(k, vars[k]);
             }
           }
+          if (typeof document.querySelectorAll === 'function') {
+            var iconRaw = localStorage.getItem('made3d_app_icon_v1');
+            var iconCfg = iconRaw ? JSON.parse(iconRaw) : null;
+            var iconPreset = iconCfg && iconCfg.mode === 'preset' && presets[iconCfg.presetId] ? presets[iconCfg.presetId] : null;
+            var iconPal = iconPreset || (vars ? { bg: vars['--bg'], ink: vars['--accent-ink'], a: vars['--accent'], st: vars['--accent-strong'] } : presets.amber);
+            var iconSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Made3D Studio Beta"><defs><linearGradient id="madeIconGrad" x1="140" y1="120" x2="370" y2="390" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="' + iconPal.ink + '"/><stop offset="55%" stop-color="' + iconPal.a + '"/><stop offset="100%" stop-color="' + iconPal.st + '"/></linearGradient></defs><rect width="512" height="512" rx="116" fill="' + iconPal.bg + '"/><rect x="2" y="2" width="508" height="508" rx="114" fill="none" stroke="#ffffff" stroke-opacity="0.09" stroke-width="4"/><path d="M242,126 Q256,118 270,126 L360,178 Q374,186 374,202 V310 Q374,326 360,334 L270,386 Q256,394 242,386 L152,334 Q138,326 138,310 V202 Q138,186 152,178 Z" fill="url(#madeIconGrad)"/><path d="M138,194 L256,262 L374,194 M256,262 V394" fill="none" stroke="' + iconPal.bg + '" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+            var iconUri = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(iconSvg);
+            window.__made3dBootIconUri = iconUri;
+            var iconLinks = document.querySelectorAll('link[rel="icon"]');
+            for (var li = 0; li < iconLinks.length; li++) iconLinks[li].setAttribute('href', iconUri);
+            if (typeof document.querySelector === 'function' && vars && vars['--bg']) {
+              var themeMeta = document.querySelector('meta[name="theme-color"]');
+              if (themeMeta) themeMeta.setAttribute('content', vars['--bg']);
+            }
+          }
         } catch (_) {}
       })();
     </script>
@@ -341,6 +356,10 @@
         if (msg) {
           var el = document.getElementById('app-boot-loader-text');
           if (el) el.textContent = msg;
+        }
+        if (window.__made3dBootIconUri) {
+          var bootLogo = document.querySelector('#app-boot-loader .boot-loader-logo');
+          if (bootLogo) bootLogo.setAttribute('src', window.__made3dBootIconUri);
         }
       } catch (_) {}
     </script>

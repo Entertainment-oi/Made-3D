@@ -5,6 +5,7 @@ import {
 } from '../ui/layoutConfig.js';
 import {
   THEME_STORAGE_KEY,
+  APP_ICON_STORAGE_KEY,
   EDITOR_LAYOUT_MODE_KEY,
   DEFAULT_THEME_CONFIG,
   applyThemeToDocument,
@@ -107,6 +108,7 @@ export async function performEditorReset(
   // 4. Tema visual y colores
   if (selection.theme) {
     removeKey(storage, THEME_STORAGE_KEY);
+    removeKey(storage, APP_ICON_STORAGE_KEY);
     if (doc) {
       applyThemeToDocument(DEFAULT_THEME_CONFIG, doc);
     }

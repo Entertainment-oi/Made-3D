@@ -661,14 +661,41 @@
 .side-flyout.flyout-right.paint-color-flyout {
   top: -4px;
   bottom: auto;
+  --paint-wheel-size: 168px;
+  --paint-flyout-shift-x: 0px;
+  --paint-flyout-shift-y: 0px;
   width: 228px;
+  max-height: none;
+  overflow: visible;
+  translate: var(--paint-flyout-shift-x, 0px) var(--paint-flyout-shift-y, 0px);
+}
+
+.side-flyout.flyout-right.paint-color-flyout.is-scroll-fallback {
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.paint-color-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.paint-color-controls {
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
 }
 
 .paint-color-wheel-wrap {
   position: relative;
-  width: 176px;
-  height: 176px;
-  margin: 2px auto 0;
+  width: var(--paint-wheel-size, 168px);
+  height: var(--paint-wheel-size, 168px);
+  margin: 0 auto;
+  flex-shrink: 0;
   border-radius: 50%;
   touch-action: none;
   user-select: none;
@@ -682,6 +709,56 @@
   width: 100%;
   height: 100%;
   border-radius: 50%;
+}
+
+.side-flyout.flyout-right.paint-color-flyout.is-horizontal {
+  width: min(356px, calc(var(--app-vw) - 72px - var(--safe-left) - var(--safe-right)));
+  padding: 8px 10px 9px;
+  gap: 6px;
+}
+
+.paint-color-flyout.is-horizontal .paint-color-body {
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+}
+
+.paint-color-flyout.is-horizontal .paint-color-wheel-wrap {
+  margin: 0;
+}
+
+.paint-color-flyout.is-horizontal .paint-color-controls {
+  flex: 1;
+  width: auto;
+  min-width: 144px;
+  gap: 6px;
+}
+
+.side-flyout.flyout-right.paint-color-flyout.is-compact {
+  padding: 7px 9px 8px;
+  gap: 5px;
+}
+
+.paint-color-flyout.is-compact .paint-color-body {
+  gap: 7px;
+}
+
+.paint-color-flyout.is-compact .paint-color-controls {
+  gap: 5px;
+}
+
+.paint-color-flyout.is-compact .paint-palette-swatch {
+  height: 20px;
+}
+
+.paint-color-flyout.is-compact .paint-wheel-swatch {
+  width: 24px;
+  height: 24px;
+}
+
+.paint-color-flyout.is-compact .paint-hex-input,
+.paint-color-flyout.is-compact .paint-native-picker-btn {
+  height: 25px;
 }
 
 .paint-wheel-cursor {

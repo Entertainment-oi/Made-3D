@@ -315,12 +315,12 @@ html.is-mobile-landscape-90 .paint-brushes-flyout {
 html.is-mobile-landscape-90 .side-flyout.flyout-right.paint-color-flyout {
   top: -10px;
   bottom: auto;
-  max-height: calc(var(--app-vh) - var(--topbar-h) - var(--safe-bar-top) - var(--safe-bottom) - 68px);
+  max-height: none;
 }
 
 html.is-mobile-landscape-90 .paint-color-wheel-wrap {
-  width: 144px;
-  height: 144px;
+  width: var(--paint-wheel-size, 136px);
+  height: var(--paint-wheel-size, 136px);
 }
 
 /* En modo animación 90°, línea de tiempo más pequeña y elevada sobre la barra unificada */

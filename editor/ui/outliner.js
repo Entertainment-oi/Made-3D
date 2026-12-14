@@ -1,4 +1,5 @@
 import { dom, setStatus } from '../dom.js';
+import { SkeletonHelper } from '../../src/objects/SkeletonHelper.js';
 import { viewport, sceneStore, lighting, cameraView, userNodeSet, isDescendantOrSelf } from '../store.js';
 import { history } from '../history.js';
 import { selectObject, syncShadowResolutionUI } from '../viewport.js';
@@ -568,35 +569,39 @@ export function renderObjectList() {
       meta.appendChild(jumpBtn);
     }
 
-    if (!obj.isBone) {
-      const eyeBtn = document.createElement('button');
-      eyeBtn.type = 'button';
-      eyeBtn.className = 'outliner-icon-btn';
-      eyeBtn.title = isVisible ? 'Ocultar' : 'Mostrar';
-      eyeBtn.innerHTML = makeEyeSvg(isVisible);
-      eyeBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        if (obj.isLight) {
-          const wasEnabled = isLightEnabled(obj);
-          const next = !wasEnabled;
-          setLightVisibility(obj, next);
-          if (next && !wasEnabled && lighting.shadowsEnabled && !hasAnyActiveShadowCaster()) {
-            assignExclusiveShadowCaster(obj);
-          }
-          if (dom.dirEnabled) dom.dirEnabled.checked = !lighting.neutralMode && isStageSunActive();
-          if (dom.dirShadows) dom.dirShadows.checked = Boolean(lighting.shadowsEnabled && lighting.dirLight?.castShadow);
-          if (dom.pointShadows) dom.pointShadows.checked = Boolean(lighting.shadowsEnabled && lighting.pointLight?.castShadow);
-          syncShadowResolutionUI();
-          syncViewportContextMenu();
-        } else {
-          obj.visible = obj.visible === false;
+    const eyeBtn = document.createElement('button');
+    eyeBtn.type = 'button';
+    eyeBtn.className = 'outliner-icon-btn';
+    eyeBtn.title = isVisible ? 'Ocultar' : 'Mostrar';
+    eyeBtn.innerHTML = makeEyeSvg(isVisible);
+    eyeBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (obj.isLight) {
+        const wasEnabled = isLightEnabled(obj);
+        const next = !wasEnabled;
+        setLightVisibility(obj, next);
+        if (next && !wasEnabled && lighting.shadowsEnabled && !hasAnyActiveShadowCaster()) {
+          assignExclusiveShadowCaster(obj);
         }
-        renderObjectList();
-        if (sceneStore.selected === obj) syncSelectedUI();
-        recordAutoKeyframeIfNeeded([obj], { properties: ['visible'] });
-      });
-      meta.appendChild(eyeBtn);
-    }
+        if (dom.dirEnabled) dom.dirEnabled.checked = !lighting.neutralMode && isStageSunActive();
+        if (dom.dirShadows) dom.dirShadows.checked = Boolean(lighting.shadowsEnabled && lighting.dirLight?.castShadow);
+        if (dom.pointShadows) dom.pointShadows.checked = Boolean(lighting.shadowsEnabled && lighting.pointLight?.castShadow);
+        syncShadowResolutionUI();
+        syncViewportContextMenu();
+      } else {
+        obj.visible = obj.visible === false;
+      }
+      if (viewport.scene) {
+        SkeletonHelper.invalidateScene(viewport.scene, {
+          gizmo: viewport.gizmo,
+          picker: viewport.picker,
+        });
+      }
+      renderObjectList();
+      if (sceneStore.selected === obj) syncSelectedUI();
+      recordAutoKeyframeIfNeeded([obj], { properties: ['visible'] });
+    });
+    meta.appendChild(eyeBtn);
 
     const renameBtn = document.createElement('button');
     renameBtn.type = 'button';

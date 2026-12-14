@@ -48,6 +48,15 @@ function projectSegment(ax, ay, az, bx, by, bz, camera, W, H, outA, outB) {
   return true;
 }
 
+function hasVisibleChain(node, stopRoot = null) {
+  let cur = node;
+  while (cur && cur !== stopRoot) {
+    if (cur.visible === false) return false;
+    cur = cur.parent;
+  }
+  return true;
+}
+
 /**
  * Recopila los huesos y conexiones asociados a un objeto (modelo, SkinnedMesh, Skeleton o Bone).
  */
@@ -57,20 +66,65 @@ export function collectRigFromTarget(target, sceneRoot = null) {
   const watchedSet = new Set();
   const watchedNodes = [];
   const watchedCounts = [];
+  const watchedNodeVis = [];
+  const watchedBoneSet = new Set();
+  const watchedBones = [];
+  const watchedBoneVis = [];
+  const watchedBoneParents = [];
+
   const watchNode = (node) => {
     if (!node || watchedSet.has(node)) return;
     watchedSet.add(node);
     watchedNodes.push(node);
     watchedCounts.push(Array.isArray(node.children) ? node.children.length : 0);
+    watchedNodeVis.push(Boolean(node.visible));
+  };
+  const watchBone = (bone) => {
+    if (!bone || !bone.isBone || watchedBoneSet.has(bone)) return;
+    watchedBoneSet.add(bone);
+    watchedBones.push(bone);
+    watchedBoneVis.push(Boolean(bone.visible));
+    watchedBoneParents.push(bone.parent || null);
+  };
+  const watchAncestors = (node) => {
+    let anc = node?.parent;
+    while (anc && anc !== sceneRoot) {
+      if (anc.isBone) watchBone(anc);
+      else watchNode(anc);
+      anc = anc.parent;
+    }
+  };
+  const watchSubtree = (node, visited = new Set()) => {
+    if (!node || visited.has(node)) return;
+    visited.add(node);
+    if (node.isBone) watchBone(node);
+    else watchNode(node);
+    const ch = node.children;
+    if (Array.isArray(ch)) {
+      for (let i = 0; i < ch.length; i++) {
+        watchSubtree(ch[i], visited);
+      }
+    }
   };
   const addBoneSubtree = (bone) => {
-    if (!bone || !bone.visible) return;
-    if (bone.isBone) boneSet.add(bone);
-    else watchNode(bone);
+    if (!bone) return;
+    watchAncestors(bone);
+    if (!bone.visible || !hasVisibleChain(bone, sceneRoot)) {
+      watchSubtree(bone);
+      return;
+    }
+    if (bone.isBone) {
+      watchBone(bone);
+      boneSet.add(bone);
+    } else {
+      watchNode(bone);
+    }
     const ch = bone.children;
-    for (let i = 0; i < ch.length; i++) {
-      const c = ch[i];
-      if (c.isBone || c.children.length) addBoneSubtree(c);
+    if (Array.isArray(ch)) {
+      for (let i = 0; i < ch.length; i++) {
+        const c = ch[i];
+        if (c.isBone || (c.children && c.children.length)) addBoneSubtree(c);
+      }
     }
   };
   const addSkeletonBones = (sk) => {
@@ -78,10 +132,11 @@ export function collectRigFromTarget(target, sceneRoot = null) {
     const bs = sk.bones;
     for (let i = 0; i < bs.length; i++) {
       const b = bs[i];
-      if (!b || !b.visible) continue;
+      if (!b) continue;
       let top = b;
-      while (top.parent && top.parent.isBone && top.parent.visible) top = top.parent;
+      while (top.parent && top.parent.isBone) top = top.parent;
       addBoneSubtree(top);
+      if (b.isBone) watchBone(b);
     }
   };
 
@@ -94,9 +149,11 @@ export function collectRigFromTarget(target, sceneRoot = null) {
       continue;
     }
     if (o.isBone) {
-      selectedBones.add(o);
+      watchBone(o);
+      watchAncestors(o);
+      if (hasVisibleChain(o, sceneRoot)) selectedBones.add(o);
       let top = o;
-      while (top.parent && top.parent.isBone && top.parent.visible) top = top.parent;
+      while (top.parent && top.parent.isBone) top = top.parent;
       addBoneSubtree(top);
       let searchRoot = sceneRoot;
       if (!searchRoot) {
@@ -114,9 +171,17 @@ export function collectRigFromTarget(target, sceneRoot = null) {
       continue;
     }
     const walk = (n) => {
-      if (!n || !n.visible) return;
-      if (n.isBone) boneSet.add(n);
-      else watchNode(n);
+      if (!n) return;
+      if (!n.visible) {
+        watchSubtree(n);
+        return;
+      }
+      if (n.isBone) {
+        watchBone(n);
+        if (hasVisibleChain(n, sceneRoot)) boneSet.add(n);
+      } else {
+        watchNode(n);
+      }
       if (n.isSkinnedMesh && n.skeleton) addSkeletonBones(n.skeleton);
       const ch = n.children;
       for (let j = 0; j < ch.length; j++) walk(ch[j]);
@@ -162,6 +227,10 @@ export function collectRigFromTarget(target, sceneRoot = null) {
     _boneVis,
     _watchedNodes: watchedNodes,
     _watchedCounts: watchedCounts,
+    _watchedNodeVis: watchedNodeVis,
+    _watchedBones: watchedBones,
+    _watchedBoneVis: watchedBoneVis,
+    _watchedBoneParents: watchedBoneParents,
   };
 }
 
@@ -275,10 +344,22 @@ export class SkeletonHelper extends Object3D {
     }
     const wn = cache._watchedNodes;
     const wc = cache._watchedCounts;
+    const wnv = cache._watchedNodeVis;
     if (wn && wc) {
       for (let i = 0; i < wn.length; i++) {
         const len = Array.isArray(wn[i]?.children) ? wn[i].children.length : -1;
         if (len !== wc[i]) return true;
+        if (wnv && Boolean(wn[i]?.visible) !== wnv[i]) return true;
+      }
+    }
+    const wb = cache._watchedBones;
+    const wbv = cache._watchedBoneVis;
+    const wbp = cache._watchedBoneParents;
+    if (wb && wbv) {
+      for (let i = 0; i < wb.length; i++) {
+        const b = wb[i];
+        if (Boolean(b?.visible) !== wbv[i]) return true;
+        if (wbp && (b?.parent || null) !== wbp[i]) return true;
       }
     }
     return false;
@@ -311,12 +392,16 @@ export class SkeletonHelper extends Object3D {
     this._rigTargetSig = '';
     this._lastSig = '';
     this._rigScreens = null;
+    if (this.autoHide && this.target && this.parent) {
+      const rig = this._getRig();
+      this.visible = !!(rig && rig.bones.length > 0);
+    }
     return this;
   }
 
   setTarget(target) {
     const next = target || null;
-    if (isSameRigTarget(this.target, next) && this._rigCache) {
+    if (isSameRigTarget(this.target, next) && this._rigCache && !this._isRigCacheStale(this._rigCache)) {
       if (this.autoHide) this.visible = this._rigCache.bones.length > 0;
       return this;
     }
@@ -356,6 +441,7 @@ export class SkeletonHelper extends Object3D {
       if (this.autoHide) this.visible = false;
       return this;
     }
+    if (this.autoHide) this.visible = true;
 
     const { bones, boneSet, selectedBones } = rig;
     const heads = new Map();

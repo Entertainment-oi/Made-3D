@@ -6,6 +6,7 @@ import {
   clamp,
   getBoneTipWorld,
   hasChildBone,
+  isNodeChainVisible,
   projectPoint,
   projectSegment,
 } from './rigMath.js';
@@ -16,7 +17,7 @@ export function getScreenEndpoints(bones, camera, W, H) {
   const p = { x: 0, y: 0, w: 0 };
   if (!bones || !bones.length || !camera) return endpoints;
   for (const b of bones) {
-    if (!b || !b.visible) continue;
+    if (!b || !isNodeChainVisible(b)) continue;
     b.updateWorldMatrix(true, false);
     const headPos = _vB.setFromMatrixPosition(b.matrixWorld);
     projectPoint(headPos, camera, W, H, p);
@@ -84,11 +85,11 @@ export function pickBoneSegment2D(localX, localY, W, H, camera, bones, { touch =
   let bestDist = Infinity;
 
   for (const b of bones) {
-    if (!b || !b.visible) continue;
+    if (!b || !isNodeChainVisible(b)) continue;
     b.updateWorldMatrix(true, false);
     const hb = _vC.setFromMatrixPosition(b.matrixWorld);
 
-    if (b.parent && b.parent.isBone && boneSet.has(b.parent) && !(isIkBone(b) && isIkBone(b.parent))) {
+    if (b.parent && b.parent.isBone && boneSet.has(b.parent) && isNodeChainVisible(b.parent) && !(isIkBone(b) && isIkBone(b.parent))) {
       b.parent.updateWorldMatrix(true, false);
       const hp = _vD.setFromMatrixPosition(b.parent.matrixWorld);
       if (projectSegment(hp.x, hp.y, hp.z, hb.x, hb.y, hb.z, camera, W, H, pA, pB)) {
@@ -227,11 +228,11 @@ export function drawRigOverlay(rigger, c, camera, W, H, bones = []) {
 
     for (let i = 0; i < bones.length; i++) {
       const b = bones[i];
-      if (!b || !b.visible) continue;
+      if (!b || !isNodeChainVisible(b)) continue;
       b.updateWorldMatrix(true, false);
       const hb = _vC.setFromMatrixPosition(b.matrixWorld);
 
-      if (b.parent && b.parent.isBone && boneSet.has(b.parent) && !(isIkBone(b) && isIkBone(b.parent))) {
+      if (b.parent && b.parent.isBone && boneSet.has(b.parent) && isNodeChainVisible(b.parent) && !(isIkBone(b) && isIkBone(b.parent))) {
         b.parent.updateWorldMatrix(true, false);
         const hp = _vD.setFromMatrixPosition(b.parent.matrixWorld);
         if (projectSegment(hp.x, hp.y, hp.z, hb.x, hb.y, hb.z, camera, W, H, pA, pB)) {

@@ -1,4 +1,5 @@
 import { HistoryManager } from '../../../made3d.module.js';
+import { SkeletonHelper } from '../../../src/objects/SkeletonHelper.js';
 import { dom, setStatus } from '../../dom.js';
 import {
   viewport,
@@ -149,6 +150,12 @@ export function bindParentAndCommonControls() {
       syncViewportContextMenu();
     } else {
       o.visible = e.target.checked;
+    }
+    if (viewport.scene) {
+      SkeletonHelper.invalidateScene(viewport.scene, {
+        gizmo: viewport.gizmo,
+        picker: viewport.picker,
+      });
     }
     renderObjectList();
     recordAutoKeyframeIfNeeded([o], { properties: ['visible'] });

@@ -169,6 +169,62 @@ export function computePopoverPosition({
   };
 }
 
+/**
+ * Calcula orientación (horizontal/vertical), tamaño del círculo cromático y dimensiones
+ * del selector de color web para que quepa completo en pantalla sin barra desplazadora.
+ */
+export function computeColorPanelLayout({
+  viewportW = 360,
+  viewportH = 640,
+  insets = null,
+  isRot90 = false,
+} = {}) {
+  const safeVpW = Math.max(200, Number(viewportW || 360));
+  const safeVpH = Math.max(180, Number(viewportH || 640));
+  const margin = safeVpH < 440 || safeVpW < 360 ? 8 : 10;
+  const padLeft = margin + Math.max(0, Number(insets?.left || 0));
+  const padRight = margin + Math.max(0, Number(insets?.right || 0));
+  const padTop = margin + Math.max(0, Number(insets?.top || 0));
+  const padBottom = margin + Math.max(0, Number(insets?.bottom || 0));
+  const availW = Math.max(180, safeVpW - padLeft - padRight);
+  const availH = Math.max(160, safeVpH - padTop - padBottom);
+
+  const isHorizontal = Boolean(isRot90 || (safeVpW > safeVpH && availW >= 280));
+  const isCompact = isHorizontal
+    ? availH < 252 || availW < 328
+    : availH < 395 || availW < 252;
+
+  let wheelSize;
+  let panelW;
+  if (isHorizontal) {
+    const maxWheelByH = Math.max(76, availH - (isCompact ? 46 : 58));
+    const maxWheelByW = Math.max(76, Math.floor((availW - (isCompact ? 26 : 34)) * 0.42));
+    wheelSize = Math.round(Math.max(76, Math.min(164, maxWheelByH, maxWheelByW)));
+    const targetW = wheelSize + (isCompact ? 186 : 212);
+    panelW = Math.round(Math.min(availW, Math.max(Math.min(availW, 256), Math.min(384, targetW))));
+  } else {
+    const fixedVerticalOverhead = isCompact ? 194 : 222;
+    const maxWheelByH = Math.max(80, availH - fixedVerticalOverhead);
+    const maxWheelByW = Math.max(80, availW - (isCompact ? 30 : 42));
+    wheelSize = Math.round(Math.max(80, Math.min(168, maxWheelByH, maxWheelByW)));
+    const targetW = Math.max(246, wheelSize + (isCompact ? 82 : 104));
+    panelW = Math.round(Math.min(availW, Math.min(276, targetW)));
+  }
+
+  return {
+    isHorizontal,
+    isCompact,
+    wheelSize,
+    panelW,
+    availW: Math.round(availW),
+    availH: Math.round(availH),
+    padLeft: Math.round(padLeft),
+    padRight: Math.round(padRight),
+    padTop: Math.round(padTop),
+    padBottom: Math.round(padBottom),
+  };
+}
+
 export function ensurePortalLayer() {
   if (typeof document === 'undefined') return null;
   if (_portalLayer && _portalLayer.isConnected) return _portalLayer;
@@ -569,7 +625,8 @@ function renderColorOverlayVisuals() {
   const { hsv, hex } = session;
   const wrap = overlay.wheelWrap;
   const cv = overlay.wheelCanvas;
-  const cssSize = Math.max(120, Math.round(wrap.clientWidth || 156));
+  const fallbackSize = parseFloat(overlay.panel.style.getPropertyValue('--m3d-wheel-size')) || 156;
+  const cssSize = Math.max(64, Math.round(wrap.clientWidth || fallbackSize));
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const pxSize = Math.round(cssSize * dpr);
 
@@ -647,6 +704,7 @@ function positionColorOverlayPanel() {
 
   const isRot90 = isCssLandscape90();
   const { width: vpW, height: vpH } = getLogicalViewportSize();
+  const safe = getLogicalSafeAreaInsets();
   const entry = _enhancedColors.get(session.input);
   const anchorEl = entry?.isPaintNative
     ? session.input.closest('.paint-native-picker-btn') || session.input
@@ -657,36 +715,76 @@ function positionColorOverlayPanel() {
     innerWidth: window.innerWidth,
   });
 
-  const cardW = overlay.panel.offsetWidth || (isRot90 ? 344 : 264);
-  const cardH = overlay.panel.offsetHeight || (isRot90 ? 250 : 352);
-  const safe = getLogicalSafeAreaInsets();
-
-  if (isRot90 && vpH <= 440) {
-    const minX = 8 + safe.left;
-    const maxX = Math.max(minX, vpW - cardW - 8 - safe.right);
-    const minY = 8 + safe.top;
-    const availH = Math.max(120, vpH - 16 - safe.top - safe.bottom);
-    const usedH = Math.min(cardH, availH);
-    const maxY = Math.max(minY, vpH - usedH - 8 - safe.bottom);
-    overlay.panel.style.left = `${Math.round(Math.min(maxX, Math.max(minX, (vpW + safe.left - safe.right - cardW) * 0.5)))}px`;
-    overlay.panel.style.top = `${Math.round(Math.min(maxY, Math.max(minY, (vpH + safe.top - safe.bottom - usedH) * 0.5)))}px`;
-    overlay.panel.style.maxHeight = `${Math.round(availH)}px`;
-    return;
-  }
-
-  const pos = computePopoverPosition({
-    anchorLogicalRect: logicalAnchor,
-    panelW: cardW,
-    panelH: cardH,
+  const layout = computeColorPanelLayout({
     viewportW: vpW,
     viewportH: vpH,
-    margin: 10,
     insets: safe,
-    preferSide: vpW > 540 ? 'horizontal' : 'vertical',
+    isRot90,
   });
-  overlay.panel.style.left = `${pos.left}px`;
-  overlay.panel.style.top = `${pos.top}px`;
-  overlay.panel.style.maxHeight = `${pos.maxHeight}px`;
+
+  const panel = overlay.panel;
+  panel.classList.toggle('is-horizontal', layout.isHorizontal);
+  panel.classList.toggle('is-compact', layout.isCompact);
+  panel.classList.remove('is-scroll-fallback');
+  panel.style.maxHeight = '';
+  panel.style.width = `${layout.panelW}px`;
+  panel.style.setProperty('--m3d-wheel-size', `${layout.wheelSize}px`);
+
+  let cardW = panel.offsetWidth || layout.panelW;
+  let cardH = panel.offsetHeight || (layout.isHorizontal ? 228 : 346);
+
+  if (cardH > layout.availH) {
+    const shrunkWheel = Math.max(72, layout.wheelSize - Math.ceil(cardH - layout.availH) - 2);
+    if (shrunkWheel < layout.wheelSize) {
+      panel.style.setProperty('--m3d-wheel-size', `${shrunkWheel}px`);
+      cardW = panel.offsetWidth || cardW;
+      cardH = panel.offsetHeight || cardH;
+    }
+  }
+
+  if (cardH > layout.availH) {
+    panel.classList.add('is-scroll-fallback');
+    panel.style.maxHeight = `${layout.availH}px`;
+    cardH = layout.availH;
+  }
+
+  const minX = layout.padLeft;
+  const maxX = Math.max(minX, vpW - cardW - layout.padRight);
+  const minY = layout.padTop;
+  const maxY = Math.max(minY, vpH - cardH - layout.padBottom);
+
+  let left;
+  let top;
+
+  if (layout.isHorizontal || vpW > 540) {
+    const spaceRight = vpW - logicalAnchor.right - layout.padRight - 8;
+    const spaceLeft = logicalAnchor.left - layout.padLeft - 8;
+    if (spaceRight >= cardW) {
+      left = logicalAnchor.right + 8;
+    } else if (spaceLeft >= cardW) {
+      left = logicalAnchor.left - cardW - 8;
+    } else {
+      left = layout.padLeft + (layout.availW - cardW) * 0.5;
+    }
+    top = logicalAnchor.top;
+  } else {
+    const belowTop = logicalAnchor.bottom + 6;
+    const aboveTop = logicalAnchor.top - cardH - 6;
+    if (belowTop + cardH <= vpH - layout.padBottom) {
+      top = belowTop;
+    } else if (aboveTop >= layout.padTop) {
+      top = aboveTop;
+    } else {
+      top = layout.padTop + (layout.availH - cardH) * 0.5;
+    }
+    left = logicalAnchor.left;
+    if (left + cardW > vpW - layout.padRight) {
+      left = logicalAnchor.right - cardW;
+    }
+  }
+
+  panel.style.left = `${Math.round(Math.min(maxX, Math.max(minX, left)))}px`;
+  panel.style.top = `${Math.round(Math.min(maxY, Math.max(minY, top)))}px`;
 }
 
 function ensureColorOverlay() {
@@ -939,8 +1037,8 @@ function openColorPickerForInput(input) {
 
   requestAnimationFrame(() => {
     if (!_activeColorSession) return;
-    renderColorOverlayVisuals();
     positionColorOverlayPanel();
+    renderColorOverlayVisuals();
   });
 }
 
@@ -1004,8 +1102,8 @@ export function syncWebControlsLayout() {
     positionSelectMenu(_activeSelect);
   }
   if (_activeColorSession && _colorOverlay && !_colorOverlay.root.hidden) {
-    renderColorOverlayVisuals();
     positionColorOverlayPanel();
+    renderColorOverlayVisuals();
   }
 }
 

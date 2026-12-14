@@ -215,30 +215,34 @@ export const PAINT_MODE_HTML = `
                     <button type="button" class="flyout-close-btn" data-close-flyout aria-label="Cerrar">×</button>
                   </div>
                 </div>
-                <div id="paint-color-wheel-wrap" class="paint-color-wheel-wrap">
-                  <canvas id="paint-color-wheel" class="paint-color-wheel" width="176" height="176" aria-label="Círculo cromático HSV"></canvas>
-                  <span id="paint-wheel-cursor" class="paint-wheel-cursor" aria-hidden="true"></span>
+                <div class="paint-color-body">
+                  <div id="paint-color-wheel-wrap" class="paint-color-wheel-wrap">
+                    <canvas id="paint-color-wheel" class="paint-color-wheel" width="176" height="176" aria-label="Círculo cromático HSV"></canvas>
+                    <span id="paint-wheel-cursor" class="paint-wheel-cursor" aria-hidden="true"></span>
+                  </div>
+                  <div class="paint-color-controls">
+                    <div class="flyout-slider-row">
+                      <span class="flyout-label">Brillo</span>
+                      <input type="range" id="paint-color-value" class="paint-value-range" min="0" max="100" step="1" value="94" aria-label="Brillo del color" />
+                      <span id="paint-color-value-num" class="paint-num-badge">94%</span>
+                    </div>
+                    <div class="paint-hex-row">
+                      <span id="paint-wheel-swatch" class="paint-wheel-swatch" aria-hidden="true"></span>
+                      <input type="text" id="paint-hex-input" class="paint-hex-input" value="#EF4444" maxlength="7" spellcheck="false" aria-label="Código hexadecimal de color" />
+                      <label class="paint-native-picker-btn" title="Selector de color del sistema">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                          <circle cx="12" cy="12" r="9" />
+                          <circle cx="9.5" cy="9.5" r="1" fill="currentColor" stroke="none" />
+                          <circle cx="14.5" cy="9.5" r="1" fill="currentColor" stroke="none" />
+                          <circle cx="9.5" cy="14.5" r="1" fill="currentColor" stroke="none" />
+                          <circle cx="14.5" cy="14.5" r="1" fill="currentColor" stroke="none" />
+                        </svg>
+                        <input type="color" id="paint-color" class="paint-color-native" value="#ef4444" aria-label="Selector nativo de color" />
+                      </label>
+                    </div>
+                    <div id="paint-palette-grid" class="paint-palette-grid" role="group" aria-label="Paleta rápida"></div>
+                  </div>
                 </div>
-                <div class="flyout-slider-row">
-                  <span class="flyout-label">Brillo</span>
-                  <input type="range" id="paint-color-value" class="paint-value-range" min="0" max="100" step="1" value="94" aria-label="Brillo del color" />
-                  <span id="paint-color-value-num" class="paint-num-badge">94%</span>
-                </div>
-                <div class="paint-hex-row">
-                  <span id="paint-wheel-swatch" class="paint-wheel-swatch" aria-hidden="true"></span>
-                  <input type="text" id="paint-hex-input" class="paint-hex-input" value="#EF4444" maxlength="7" spellcheck="false" aria-label="Código hexadecimal de color" />
-                  <label class="paint-native-picker-btn" title="Selector de color del sistema">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                      <circle cx="12" cy="12" r="9" />
-                      <circle cx="9.5" cy="9.5" r="1" fill="currentColor" stroke="none" />
-                      <circle cx="14.5" cy="9.5" r="1" fill="currentColor" stroke="none" />
-                      <circle cx="9.5" cy="14.5" r="1" fill="currentColor" stroke="none" />
-                      <circle cx="14.5" cy="14.5" r="1" fill="currentColor" stroke="none" />
-                    </svg>
-                    <input type="color" id="paint-color" class="paint-color-native" value="#ef4444" aria-label="Selector nativo de color" />
-                  </label>
-                </div>
-                <div id="paint-palette-grid" class="paint-palette-grid" role="group" aria-label="Paleta rápida"></div>
               </div>
             </div>
 

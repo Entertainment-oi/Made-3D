@@ -1444,11 +1444,12 @@ input[type="range"]:disabled {
 
   .side-flyout.flyout-right.paint-color-flyout {
     width: min(220px, calc(var(--app-vw) - 64px - var(--safe-left) - var(--safe-right)));
+    max-height: none;
   }
 
   .paint-color-wheel-wrap {
-    width: 156px;
-    height: 156px;
+    width: var(--paint-wheel-size, 156px);
+    height: var(--paint-wheel-size, 156px);
   }
 
   .outliner-drawer {

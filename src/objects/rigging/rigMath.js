@@ -134,6 +134,15 @@ export function isSkinnedWithWeights(mesh) {
   );
 }
 
+export function isNodeChainVisible(node, stopRoot = null) {
+  let cur = node;
+  while (cur && cur !== stopRoot) {
+    if (cur.visible === false) return false;
+    cur = cur.parent;
+  }
+  return true;
+}
+
 export function hasChildBone(bone) {
   return Boolean(bone && bone.children && bone.children.some((c) => c.isBone && c.visible !== false));
 }

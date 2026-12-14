@@ -40,6 +40,7 @@ import {
   collectSpaceTextures,
 } from './paint/textureSpaces.js';
 import {
+  layoutPaintColorFlyout,
   renderColorWheel,
   updateColorControls,
   bindPaintColorControls,
@@ -1669,7 +1670,8 @@ function bindPaintModeDom() {
     if (willOpen) {
       syncAllRanges(dom.popPaintColor);
       updateColorControls(paint.painter.color);
-      requestAnimationFrame(() => renderColorWheel());
+      layoutPaintColorFlyout();
+      requestAnimationFrame(() => layoutPaintColorFlyout());
     }
   });
 

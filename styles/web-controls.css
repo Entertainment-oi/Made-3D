@@ -251,18 +251,25 @@ html.is-mobile-landscape-90 .m3d-vk-dock {
 
 .m3d-color-panel {
   position: absolute;
-  width: min(272px, calc(var(--app-vw) - 20px - var(--safe-left) - var(--safe-right)));
+  --m3d-wheel-size: 158px;
+  width: min(272px, calc(var(--app-vw) - 16px - var(--safe-left) - var(--safe-right)));
   background: var(--panel);
   border: 1px solid var(--border-strong);
   border-radius: 14px;
   box-shadow: var(--shadow);
   backdrop-filter: blur(18px);
-  padding: 10px 12px 12px;
+  padding: 10px 12px 11px;
   display: flex;
   flex-direction: column;
-  gap: 9px;
-  overflow-y: auto;
+  gap: 8px;
+  overflow: visible;
   pointer-events: auto;
+}
+
+.m3d-color-panel.is-scroll-fallback {
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .m3d-color-head {
@@ -302,8 +309,8 @@ html.is-mobile-landscape-90 .m3d-vk-dock {
 
 .m3d-color-wheel-wrap {
   position: relative;
-  width: 158px;
-  height: 158px;
+  width: var(--m3d-wheel-size, 158px);
+  height: var(--m3d-wheel-size, 158px);
   flex-shrink: 0;
   touch-action: none;
   user-select: none;
@@ -385,13 +392,13 @@ html.is-mobile-landscape-90 .m3d-vk-dock {
 
 .m3d-color-swatches {
   display: grid;
-  grid-template-columns: repeat(8, 1fr);
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 4px;
 }
 
 .m3d-color-swatch-btn {
   width: 100%;
-  aspect-ratio: 1;
+  height: 22px;
   border-radius: 5px;
   border: 1.5px solid rgba(255, 255, 255, 0.18);
   cursor: pointer;
@@ -430,21 +437,64 @@ html.is-mobile-landscape-90 .m3d-vk-dock {
   color: var(--accent-contrast);
 }
 
+.m3d-color-panel.is-horizontal,
 html.is-mobile-landscape-90 .m3d-color-panel {
-  width: min(372px, calc(var(--app-vw) - 20px - var(--safe-left) - var(--safe-right)));
-  padding: 8px 10px 9px;
+  width: min(380px, calc(var(--app-vw) - 16px - var(--safe-left) - var(--safe-right)));
+  padding: 9px 11px 10px;
   gap: 7px;
 }
 
+.m3d-color-panel.is-horizontal .m3d-color-body,
 html.is-mobile-landscape-90 .m3d-color-body {
   flex-direction: row;
   align-items: center;
   gap: 11px;
 }
 
-html.is-mobile-landscape-90 .m3d-color-wheel-wrap {
-  width: 136px;
-  height: 136px;
+.m3d-color-panel.is-horizontal .m3d-color-side,
+html.is-mobile-landscape-90 .m3d-color-side {
+  flex: 1;
+  width: auto;
+  min-width: 144px;
+  gap: 6px;
+}
+
+.m3d-color-panel.is-compact {
+  padding: 7px 9px 8px;
+  gap: 6px;
+}
+
+.m3d-color-panel.is-compact .m3d-color-body {
+  gap: 8px;
+}
+
+.m3d-color-panel.is-compact .m3d-color-side {
+  gap: 5px;
+}
+
+.m3d-color-panel.is-compact .m3d-color-preview-swatch {
+  width: 23px;
+  height: 23px;
+}
+
+.m3d-color-panel.is-compact .m3d-color-hex-input {
+  height: 25px;
+  font-size: 11.5px;
+}
+
+.m3d-color-panel.is-compact .m3d-color-swatch-btn {
+  height: 19px;
+}
+
+.m3d-color-panel.is-compact .m3d-color-foot {
+  margin-top: 0;
+}
+
+.m3d-color-panel.is-compact .m3d-btn-secondary,
+.m3d-color-panel.is-compact .m3d-btn-primary {
+  height: 25px;
+  padding: 0 9px;
+  font-size: 11px;
 }
 
 /* ============================================================

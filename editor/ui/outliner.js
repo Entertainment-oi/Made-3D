@@ -41,6 +41,154 @@ function makeEyeSvg(visible) {
 const PENCIL_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>`;
 const TRASH_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg>`;
 
+function svgIcon(paths) {
+  return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+}
+
+const OUTLINER_ICONS = {
+  folderClosed: svgIcon(`<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" fill="currentColor" fill-opacity="0.16"/>`),
+  folderOpen: svgIcon(`<path d="M3 7a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v1"/><path d="M3 17V9h17.5a1.2 1.2 0 0 1 1.15 1.54l-1.9 6.5A2 2 0 0 1 17.83 19H5a2 2 0 0 1-2-2Z" fill="currentColor" fill-opacity="0.16"/>`),
+  bone: svgIcon(`<path d="M17 10c.7-.7 1.69 0 2.5 0a2.5 2.5 0 1 0 0-5 .5.5 0 0 1-.5-.5 2.5 2.5 0 1 0-5 0c0 .81.7 1.8 0 2.5l-7 7c-.7.7-1.69 0-2.5 0a2.5 2.5 0 0 0 0 5c.28 0 .5.22.5.5a2.5 2.5 0 1 0 5 0c0-.81-.7-1.8 0-2.5Z" fill="currentColor" fill-opacity="0.18"/>`),
+  audio: svgIcon(`<path d="M11 5 6 9H3v6h3l5 4V5Z" fill="currentColor" fill-opacity="0.2"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/>`),
+  video: svgIcon(`<rect x="3" y="4.5" width="18" height="15" rx="2.5" fill="currentColor" fill-opacity="0.14"/><path d="m10 9 5.5 3-5.5 3V9Z" fill="currentColor"/>`),
+  image: svgIcon(`<rect x="3" y="4.5" width="18" height="15" rx="2.5" fill="currentColor" fill-opacity="0.12"/><circle cx="8.5" cy="9.5" r="1.5" fill="currentColor"/><path d="m21 15-4.5-4.5a1.5 1.5 0 0 0-2.1 0L7 18"/>`),
+  sunLight: svgIcon(`<circle cx="12" cy="12" r="4" fill="currentColor" fill-opacity="0.22"/><path d="M12 2.5v2.5M12 19v2.5M4.93 4.93l1.77 1.77M17.3 17.3l1.77 1.77M2.5 12H5M19 12h2.5M4.93 19.07l1.77-1.77M17.3 6.7l1.77-1.77"/>`),
+  spotLight: svgIcon(`<path d="M9 3h6l2 4H7l2-4Z" fill="currentColor" fill-opacity="0.2"/><path d="M7 7 3.5 20h17L17 7"/><path d="M9 14h6" stroke-dasharray="2 2"/>`),
+  pointLight: svgIcon(`<path d="M12 3a6 6 0 0 0-3.5 10.88c.63.48 1 1.21 1 2V16h5v-.12c0-.79.37-1.52 1-2A6 6 0 0 0 12 3Z" fill="currentColor" fill-opacity="0.18"/><path d="M9 18.5h6M10 21h4"/>`),
+  particles: svgIcon(`<path d="M12 3.5l1.6 4.4L18 9.5l-4.4 1.6L12 15.5l-1.6-4.4L6 9.5l4.4-1.6Z" fill="currentColor" fill-opacity="0.22"/><circle cx="18.5" cy="17" r="1.5" fill="currentColor"/><circle cx="5.5" cy="18.5" r="1.2" fill="currentColor"/>`),
+  camera: svgIcon(`<rect x="2.5" y="6.5" width="13.5" height="11" rx="2" fill="currentColor" fill-opacity="0.16"/><path d="m16 10.5 5.5-3v9l-5.5-3"/>`),
+  text: svgIcon(`<path d="M5 7V5h14v2M12 5v14M9 19h6"/>`),
+  skinned: svgIcon(`<circle cx="12" cy="5.5" r="2.3" fill="currentColor" fill-opacity="0.22"/><path d="M6 10h12M12 10v5.5M12 15.5 8.5 21M12 15.5l3.5 5.5"/>`),
+  instanced: svgIcon(`<path d="M12 3 4 7.5 12 12l8-4.5L12 3Z" fill="currentColor" fill-opacity="0.18"/><path d="m4 12 8 4.5 8-4.5M4 16.5 12 21l8-4.5"/>`),
+  mesh: svgIcon(`<path d="M12 3 4 7.5v9L12 21l8-4.5v-9L12 3Z" fill="currentColor" fill-opacity="0.16"/><path d="M12 12 4 7.5M12 12l8-4.5M12 12v9"/>`),
+  empty: svgIcon(`<path d="M12 3.5v17M3.5 12h17"/><circle cx="12" cy="12" r="2.6" fill="currentColor" fill-opacity="0.2"/>`),
+  // Primitivas 3D
+  box: svgIcon(`<path d="M12 3 4 7.5v9L12 21l8-4.5v-9L12 3Z" fill="currentColor" fill-opacity="0.16"/><path d="M12 12 4 7.5M12 12l8-4.5M12 12v9"/>`),
+  sphere: svgIcon(`<circle cx="12" cy="12" r="8.5" fill="currentColor" fill-opacity="0.15"/><ellipse cx="12" cy="12" rx="8.5" ry="3.2"/><ellipse cx="12" cy="12" rx="3.4" ry="8.5"/>`),
+  cylinder: svgIcon(`<ellipse cx="12" cy="6" rx="7" ry="2.7" fill="currentColor" fill-opacity="0.2"/><path d="M5 6v12c0 1.49 3.13 2.7 7 2.7s7-1.21 7-2.7V6"/>`),
+  cone: svgIcon(`<path d="M12 3.5 5 17.6c0 1.55 3.13 2.9 7 2.9s7-1.35 7-2.9L12 3.5Z" fill="currentColor" fill-opacity="0.16"/>`),
+  capsule: svgIcon(`<rect x="7" y="3" width="10" height="18" rx="5" fill="currentColor" fill-opacity="0.16"/><path d="M7 12c1.6 1.1 8.4 1.1 10 0"/>`),
+  torus: svgIcon(`<ellipse cx="12" cy="12" rx="9" ry="5.8" fill="currentColor" fill-opacity="0.16"/><ellipse cx="12" cy="12" rx="3.8" ry="1.9" fill="none"/>`),
+  torusKnot: svgIcon(`<path d="M12 3.6c2.6 0 4.3 2 3.7 4.4-.5 2-2.4 3.1-3.7 4-1.3-.9-3.2-2-3.7-4-.6-2.4 1.1-4.4 3.7-4.4Z" fill="currentColor" fill-opacity="0.14"/><path d="M4.6 16.5c-1.2-2.2-.1-4.7 2.2-5.3 2-.5 3.9.6 5.2 1.4-.1 1.6-.2 3.8-1.8 5.2-1.9 1.6-4.4 1-5.6-1.3Z" fill="currentColor" fill-opacity="0.14"/><path d="M19.4 16.5c-1.2 2.3-3.7 2.9-5.6 1.3-1.6-1.4-1.7-3.6-1.8-5.2 1.3-.8 3.2-1.9 5.2-1.4 2.3.6 3.4 3.1 2.2 5.3Z" fill="currentColor" fill-opacity="0.14"/>`),
+  pyramid: svgIcon(`<path d="M12 3 3.5 17.2 12 21l8.5-3.8L12 3Z" fill="currentColor" fill-opacity="0.16"/><path d="M12 3v18"/>`),
+  plane: svgIcon(`<path d="M7.5 6h12.5l-3.5 12H4L7.5 6Z" fill="currentColor" fill-opacity="0.16"/>`),
+  circle: svgIcon(`<ellipse cx="12" cy="12" rx="8.5" ry="5.5" fill="currentColor" fill-opacity="0.18"/>`),
+  ring: svgIcon(`<circle cx="12" cy="12" r="8.5" fill="currentColor" fill-opacity="0.14"/><circle cx="12" cy="12" r="4.2" fill="none"/>`),
+  tetrahedron: svgIcon(`<path d="M12 3.2 3.8 18.5h16.4L12 3.2Z" fill="currentColor" fill-opacity="0.16"/><path d="M12 3.2v10.6M3.8 18.5l8.2-4.7M20.2 18.5 12 13.8"/>`),
+  octahedron: svgIcon(`<path d="M12 2.8 4.2 12 12 21.2 19.8 12 12 2.8Z" fill="currentColor" fill-opacity="0.16"/><path d="M4.2 12 12 14.2 19.8 12M12 2.8v18.4"/>`),
+  dodecahedron: svgIcon(`<polygon points="12,3 19.8,8.7 16.8,18.2 7.2,18.2 4.2,8.7" fill="currentColor" fill-opacity="0.15"/><polygon points="12,7.8 15.8,10.6 14.3,15.1 9.7,15.1 8.2,10.6" fill="none"/><path d="M12 3v4.8M19.8 8.7l-4 1.9M16.8 18.2l-2.5-3.1M7.2 18.2l2.5-3.1M4.2 8.7l4 1.9"/>`),
+  icosahedron: svgIcon(`<polygon points="12,2.8 19.8,7.3 19.8,16.7 12,21.2 4.2,16.7 4.2,7.3" fill="currentColor" fill-opacity="0.15"/><polygon points="12,7.5 16.6,15 7.4,15" fill="none"/><path d="M12 2.8v4.7M19.8 7.3 12 7.5M4.2 7.3 12 7.5M19.8 7.3 16.6 15M19.8 16.7 16.6 15M12 21.2 16.6 15M12 21.2 7.4 15M4.2 16.7 7.4 15M4.2 7.3 7.4 15"/>`),
+  clay: svgIcon(`<path d="M12 3.5c4.6 0 8.5 3.3 8.5 7.8 0 2.9-1.4 4.8-2.8 6.4-1.6 1.8-3.5 2.8-5.7 2.8-3.6 0-7.5-2.6-8.3-6.7-.9-4.5 2.2-10.3 8.3-10.3Z" fill="currentColor" fill-opacity="0.22"/><path d="M8.5 9.8c1.2-1.4 3.1-1.9 4.8-1.4"/>`),
+};
+
+const PRIMITIVE_LABELS = {
+  box: 'Cubo',
+  sphere: 'Esfera',
+  cylinder: 'Cilindro',
+  cone: 'Cono',
+  capsule: 'Cápsula',
+  torus: 'Toroide',
+  torusKnot: 'Nudo',
+  pyramid: 'Pirámide',
+  plane: 'Plano',
+  circle: 'Círculo',
+  ring: 'Anillo',
+  tetrahedron: 'Tetraedro',
+  octahedron: 'Octaedro',
+  dodecahedron: 'Dodecaedro',
+  icosahedron: 'Icosaedro',
+  clay: 'Arcilla',
+};
+
+const GEO_CTOR_TO_PRIMITIVE = {
+  BoxGeometry: 'box',
+  SphereGeometry: 'sphere',
+  CylinderGeometry: 'cylinder',
+  ConeGeometry: 'cone',
+  CapsuleGeometry: 'capsule',
+  TorusGeometry: 'torus',
+  TorusKnotGeometry: 'torusKnot',
+  PyramidGeometry: 'pyramid',
+  PlaneGeometry: 'plane',
+  CircleGeometry: 'circle',
+  RingGeometry: 'ring',
+  TetrahedronGeometry: 'tetrahedron',
+  OctahedronGeometry: 'octahedron',
+  DodecahedronGeometry: 'dodecahedron',
+  IcosahedronGeometry: 'icosahedron',
+};
+
+function resolvePrimitiveType(obj) {
+  const tag = obj.userData?.primitiveType;
+  if (tag && PRIMITIVE_LABELS[tag]) return tag;
+  const ctorName = obj.geometry?.constructor?.name;
+  if (ctorName && GEO_CTOR_TO_PRIMITIVE[ctorName]) return GEO_CTOR_TO_PRIMITIVE[ctorName];
+  return null;
+}
+
+function getOutlinerIconMeta(obj, isOpenFolder = false) {
+  if (obj.isFolder) {
+    return {
+      cls: 'is-folder',
+      svg: isOpenFolder ? OUTLINER_ICONS.folderOpen : OUTLINER_ICONS.folderClosed,
+      label: 'Carpeta',
+    };
+  }
+  if (obj.isBone) {
+    const isIk = obj.userData?.rigType === 'ik';
+    return {
+      cls: isIk ? 'is-bone is-ik-bone' : 'is-bone',
+      svg: OUTLINER_ICONS.bone,
+      label: isIk ? 'Hueso IK' : 'Hueso',
+    };
+  }
+  if (obj.userData?.audioMedia) {
+    return { cls: 'is-audio', svg: OUTLINER_ICONS.audio, label: 'Audio' };
+  }
+  if (obj.userData?.videoMedia) {
+    return { cls: 'is-video', svg: OUTLINER_ICONS.video, label: 'Video' };
+  }
+  if (obj.userData?.imageMedia) {
+    return { cls: 'is-image', svg: OUTLINER_ICONS.image, label: 'Imagen' };
+  }
+  if (obj.isLight) {
+    if (obj.isDirectionalLight || obj.type === 'directional') {
+      return { cls: 'is-light', svg: OUTLINER_ICONS.sunLight, label: 'Luz direccional' };
+    }
+    if (obj.isSpotLight || obj.type === 'spot') {
+      return { cls: 'is-light', svg: OUTLINER_ICONS.spotLight, label: 'Luz focal' };
+    }
+    return { cls: 'is-light', svg: OUTLINER_ICONS.pointLight, label: 'Luz puntual' };
+  }
+  if (obj.isParticleEmitter) {
+    return { cls: 'is-particles', svg: OUTLINER_ICONS.particles, label: 'Partículas' };
+  }
+  if (obj.isCamera) {
+    return { cls: 'is-camera', svg: OUTLINER_ICONS.camera, label: 'Cámara' };
+  }
+  if (obj.geometry?.isTextGeometry || obj.isText) {
+    return { cls: 'is-text', svg: OUTLINER_ICONS.text, label: 'Texto 3D' };
+  }
+  if (obj.isSkinnedMesh) {
+    return { cls: 'is-skinned', svg: OUTLINER_ICONS.skinned, label: 'Malla con rig' };
+  }
+  if (obj.isInstancedMesh) {
+    return { cls: 'is-instanced', svg: OUTLINER_ICONS.instanced, label: 'Instancias' };
+  }
+  if (obj.isMesh) {
+    const prim = resolvePrimitiveType(obj);
+    if (prim && OUTLINER_ICONS[prim]) {
+      return {
+        cls: prim === 'clay' ? 'is-mesh is-clay' : `is-mesh is-prim-${prim}`,
+        svg: OUTLINER_ICONS[prim],
+        label: PRIMITIVE_LABELS[prim],
+      };
+    }
+    return { cls: 'is-mesh', svg: OUTLINER_ICONS.mesh, label: 'Figura 3D' };
+  }
+  return { cls: 'is-empty', svg: OUTLINER_ICONS.empty, label: 'Grupo / Nodo' };
+}
+
 const _collapsedNodes = new WeakMap();
 const _rowToNode = new WeakMap();
 const _groupToFolder = new WeakMap();
@@ -516,24 +664,11 @@ export function renderObjectList() {
       window.addEventListener('pointercancel', abortHold, true);
     });
 
+    const iconMeta = getOutlinerIconMeta(obj, Boolean(obj.isFolder && children.length && expanded));
     const dot = document.createElement('span');
-    dot.className =
-      'object-item-dot' +
-      (obj.isFolder
-        ? ' is-folder'
-        : obj.isBone
-        ? ' is-bone'
-        : obj.userData?.audioMedia
-        ? ' is-audio'
-        : obj.userData?.videoMedia
-        ? ' is-video'
-        : obj.isLight
-        ? ' is-light'
-        : obj.isParticleEmitter
-        ? ' is-particles'
-        : obj.isCamera
-        ? ' is-camera'
-        : '');
+    dot.className = `object-item-dot ${iconMeta.cls}`;
+    dot.title = iconMeta.label;
+    dot.innerHTML = iconMeta.svg;
 
     const nameSpan = document.createElement('span');
     nameSpan.className = 'object-item-name';

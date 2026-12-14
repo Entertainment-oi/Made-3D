@@ -899,6 +899,12 @@ export function addPrimitive(kind, opts = {}) {
   });
 
   const mesh = new Mesh(geo, mat);
+  if (!mesh.userData) mesh.userData = {};
+  mesh.userData.primitiveType = [
+    'sphere', 'plane', 'cylinder', 'cone', 'capsule',
+    'torus', 'torusKnot', 'circle', 'ring', 'pyramid',
+    'tetrahedron', 'octahedron', 'dodecahedron', 'icosahedron',
+  ].includes(kind) ? kind : 'box';
   mesh.castShadow = true;
   mesh.receiveShadow = true;
   if (opts.position) {

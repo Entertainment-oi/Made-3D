@@ -205,6 +205,8 @@ export function addClaySphere(opts = {}) {
     metalness: 0.12,
   });
   const mesh = new Mesh(geo, mat);
+  if (!mesh.userData) mesh.userData = {};
+  mesh.userData.primitiveType = 'clay';
   mesh.castShadow = true;
   mesh.receiveShadow = true;
   if (opts.position) {

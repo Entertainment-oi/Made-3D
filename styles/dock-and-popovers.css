@@ -1172,44 +1172,39 @@ input[type="range"]:disabled {
 }
 
 .object-item-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--accent);
+  width: 15px;
+  height: 15px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent);
+  background: transparent;
+  border-radius: 0;
   flex-shrink: 0;
 }
 
-.object-item-dot.is-light { background: #fde047; }
-.object-item-dot.is-particles {
-  background: #fb923c;
-  box-shadow: 0 0 0 2px rgba(251, 146, 60, 0.28);
+.object-item-dot svg {
+  width: 15px;
+  height: 15px;
+  display: block;
 }
-.object-item-dot.is-camera { background: #38bdf8; }
-.object-item-dot.is-video { background: #38bdf8; border-radius: 2px; }
-.object-item-dot.is-audio {
-  background: #10b981;
-  box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.22);
-}
-.object-item-dot.is-folder {
-  width: 12px;
-  height: 10px;
-  border-radius: 2.5px;
-  background: #94a3b8;
-  box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.25);
-}
-.object-item.is-selected .object-item-dot.is-folder {
-  background: var(--accent);
-}
-.object-item.is-multi .object-item-dot.is-folder {
-  background: #facc15;
-}
-.object-item-dot.is-bone {
-  width: 7px;
-  height: 7px;
-  border-radius: 1.5px;
-  transform: rotate(45deg);
-  background: #a78bfa;
-}
+
+.object-item-dot.is-light { color: #fde047; }
+.object-item-dot.is-particles { color: #fb923c; }
+.object-item-dot.is-camera { color: #38bdf8; }
+.object-item-dot.is-video { color: #38bdf8; }
+.object-item-dot.is-image { color: #34d399; }
+.object-item-dot.is-audio { color: #10b981; }
+.object-item-dot.is-text { color: var(--accent); }
+.object-item-dot.is-mesh { color: var(--accent); }
+.object-item-dot.is-clay { color: #d97757; }
+.object-item-dot.is-instanced { color: var(--accent); }
+.object-item-dot.is-skinned { color: #c084fc; }
+.object-item-dot.is-empty { color: #94a3b8; }
+.object-item-dot.is-folder { color: #94a3b8; }
+.object-item.is-selected .object-item-dot.is-folder { color: var(--accent); }
+.object-item.is-multi .object-item-dot.is-folder { color: #facc15; }
+.object-item-dot.is-bone { color: #a78bfa; }
 
 .object-item-name {
   flex: 1;

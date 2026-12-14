@@ -249,6 +249,9 @@ export function serializeStudioScene({
     if (node.userData?.paintSpaceId) {
       out.paintSpaceId = String(node.userData.paintSpaceId);
     }
+    if (node.userData?.primitiveType) {
+      out.primitiveType = String(node.userData.primitiveType);
+    }
     if (node.userData && node.userData.ikRig) {
       const serIk = serializeIkRigData(node.userData.ikRig, getUid);
       if (serIk) out.ikRig = serIk;
@@ -643,6 +646,10 @@ export async function restoreProjectSceneData(sceneData, {
     if (nd.paintSpaceId) {
       if (!obj.userData) obj.userData = {};
       obj.userData.paintSpaceId = String(nd.paintSpaceId);
+    }
+    if (nd.primitiveType) {
+      if (!obj.userData) obj.userData = {};
+      obj.userData.primitiveType = String(nd.primitiveType);
     }
     if (nd.ikRig) {
       ikRigRestores.push({ node: obj, rawIkRig: nd.ikRig });

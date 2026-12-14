@@ -3561,10 +3561,10 @@ test('Plantilla de proyecto nuevo "rig" genera modelo humanoide IK listo para po
 
   const directModel = Rigger.createSampleIkModel();
   assert.equal(directModel.isSkinnedMesh, true);
-  assert.equal(directModel.skeleton.bones.length, 15);
+  assert.equal(directModel.skeleton.bones.length, 16);
   assert.equal(hasAnyIkRig(directModel), true);
   assert.equal(directModel.userData.ikRig.chains.length, 4);
-  assert.equal(directModel.userData.ikRig.markers.length, 15);
+  assert.equal(directModel.userData.ikRig.markers.length, 16);
 
   const sw = directModel.geometry.attributes.skinWeight.array;
   const vCount = directModel.geometry.attributes.position.count;
@@ -4321,3 +4321,234 @@ test('GizmoRenderer2D oculta el rigging de modelos no seleccionados y conserva v
   assert.equal(gizmo._getRigHelper().bones.includes(rigB.rootBone), false);
   gizmo.dispose();
 });
+
+test('IK profesional: formas estilo Blender, columna sin estiramiento, pelvis con pies anclados, arrastre de hombro y pesos aislados', async () => {
+  const {
+    Rigger,
+    Bone,
+    Skeleton,
+    SkinnedMesh,
+    SkeletonHelper,
+    computeAutoSkinWeights,
+    GizmoBase,
+    beginDrag,
+    updateDrag,
+    solvePelvisMove,
+    solveSpineBendTarget,
+    findIkBodyControlContext,
+    IK_TEMPLATE_JOINTS,
+    solveTwoBoneChain,
+  } = await loadRigging();
+
+  assert.equal(IK_TEMPLATE_JOINTS.length, 16);
+  const model = Rigger.createSampleIkModel();
+  const scene = new Scene();
+  scene.add(model);
+  scene.updateMatrixWorld(true, true);
+
+  const byName = new Map(model.skeleton.bones.map((b) => [b.name, b]));
+  const pelvis = byName.get('Pelvis');
+  const spine = byName.get('Espalda');
+  const chest = byName.get('Pecho');
+  const head = byName.get('Cabeza');
+  const shoulderL = byName.get('Hombro_L');
+  const elbowL = byName.get('Codo_L');
+  const wristL = byName.get('Muñeca_L');
+  const hipL = byName.get('Cadera_L');
+  const kneeL = byName.get('Rodilla_L');
+  const footL = byName.get('Pie_L');
+  const footR = byName.get('Pie_R');
+  assert.ok(pelvis && spine && chest && head && shoulderL && elbowL && wristL && hipL && kneeL && footL && footR);
+
+  // 1. SkeletonHelper: formas de control IK, guías de columna, líneas de relación y pole targets seleccionables
+  const helper = new SkeletonHelper(model);
+  helper.update(scene);
+  assert.ok(helper.linesMesh.geometry.attributes.position.count > 40, 'helper 3D debe emitir formas y líneas de control IK');
+
+  const noop = () => {};
+  let dashUsed = false;
+  const fakeCtx = {
+    setTransform: noop, clearRect: noop, save: noop, restore: noop,
+    beginPath: noop, moveTo: noop, lineTo: noop, closePath: noop,
+    fill: noop, stroke: noop, arc: noop,
+    setLineDash(arr) { if (Array.isArray(arr) && arr.length > 0) dashUsed = true; },
+  };
+  const viewCam = new PerspectiveCamera(45, 1, 0.1, 100);
+  viewCam.position.set(0, 1.0, 5.0);
+  viewCam.lookAt(0, 0.9, 0);
+  viewCam.updateMatrixWorld();
+  viewCam.updateProjection();
+
+  helper.draw2D(fakeCtx, viewCam, 600, 600, { sceneRoot: model });
+  assert.equal(dashUsed, true, 'debe dibujar líneas discontinuas de relación IK');
+  assert.ok((helper._rigScreens?.ikGuides?.length || 0) >= 10, 'debe generar guías estructurales IK');
+  assert.ok((helper._rigScreens?.ikWidgets?.length || 0) >= 10, 'debe generar formas de control Blender-style');
+  assert.equal(helper._rigScreens?.ikPoleTargets?.length, 4, 'deben proyectarse los 4 diamantes Pole Target (codos y rodillas)');
+  assert.equal(helper._rigScreens?.segs?.length, 0, 'un rig puramente IK no debe mezclar rombos FK sucios');
+
+  // pickScreen debe seleccionar el hueso mid cuando se pulsa su diamante Pole Target
+  const elbowPole = helper._rigScreens.ikPoleTargets.find((p) => p.bone === elbowL);
+  assert.ok(elbowPole);
+  assert.equal(helper.pickScreen(elbowPole.x, elbowPole.y), elbowL);
+
+  // 2. Pelvis: bajar Pelvis mantiene los pies Pie_L/Pie_R anclados al suelo y dobla rodillas sin estirar piernas
+  const pelvisCtx = findIkBodyControlContext(pelvis, scene);
+  assert.equal(pelvisCtx?.mode, 'pelvis');
+  const footLStart = footL.getWorldPosition(new Vec3()).clone();
+  const footRStart = footR.getWorldPosition(new Vec3()).clone();
+  const kneeLStart = kneeL.getWorldPosition(new Vec3()).clone();
+  const legUpperLen0 = hipL.getWorldPosition(new Vec3()).distanceTo(kneeLStart);
+  const legLowerLen0 = kneeLStart.distanceTo(footLStart);
+
+  const fakeDom = {
+    clientWidth: 600, clientHeight: 600, style: {},
+    addEventListener: noop, removeEventListener: noop,
+    setPointerCapture: noop, releasePointerCapture: noop,
+    hasPointerCapture: () => false,
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 600, height: 600 }),
+  };
+  const gizmoOverlay = { width: 600, height: 600, style: {}, getContext: () => ({ ...fakeCtx, fillRect: noop, measureText: () => ({ width: 20 }), fillText: noop }) };
+  const hm = new HistoryManager({ scene });
+  const gizmo = new GizmoBase(viewCam, fakeDom, { overlay: gizmoOverlay, scene, history: hm });
+
+  gizmo.setMode('translate');
+  gizmo.attach(pelvis);
+  const pelvisStart = pelvis.getWorldPosition(new Vec3()).clone();
+  const fPelvis = gizmo._frame();
+  const dPelvis = beginDrag(gizmo, 'y', fPelvis, gizmo._ray(300, 300), 300, 300, { pointerId: 1, clientX: 300, clientY: 300, shiftKey: false });
+  assert.ok(dPelvis && dPelvis.ikBodyCtx?.mode === 'pelvis');
+  assert.ok(dPelvis.st.length >= 9, 'arrastrar Pelvis debe guardar Pelvis + ambas piernas en Undo');
+  gizmo.drag = dPelvis;
+  dPelvis.moved = true;
+  assert.equal(updateDrag(gizmo, dPelvis, gizmo._ray(300, 370), 300, 370), true);
+  gizmo._up({ pointerId: 1, clientX: 300, clientY: 370, pointerType: 'mouse' });
+  model.updateMatrixWorld(true, true);
+
+  const pelvisMoved = pelvis.getWorldPosition(new Vec3());
+  assert.ok(pelvisMoved.distanceTo(pelvisStart) > 0.05, 'Pelvis debe haberse desplazado');
+  assert.ok(footL.getWorldPosition(new Vec3()).distanceTo(footLStart) < 0.035, 'Pie_L debe mantenerse anclado al bajar Pelvis');
+  assert.ok(footR.getWorldPosition(new Vec3()).distanceTo(footRStart) < 0.035, 'Pie_R debe mantenerse anclado al bajar Pelvis');
+  const legUpperLen1 = hipL.getWorldPosition(new Vec3()).distanceTo(kneeL.getWorldPosition(new Vec3()));
+  const legLowerLen1 = kneeL.getWorldPosition(new Vec3()).distanceTo(footL.getWorldPosition(new Vec3()));
+  assert.ok(Math.abs(legUpperLen1 - legUpperLen0) < 1e-3 && Math.abs(legLowerLen1 - legLowerLen0) < 1e-3, 'piernas no deben estirarse al mover Pelvis');
+
+  hm.undo();
+  model.updateMatrixWorld(true, true);
+  assert.ok(pelvis.getWorldPosition(new Vec3()).distanceTo(pelvisStart) < 1e-3, 'Undo debe restaurar Pelvis y piernas');
+  hm.redo();
+  hm.undo();
+  model.updateMatrixWorld(true, true);
+
+  // 3. Columna natural sin estiramiento: arrastrar Cabeza/Pecho en Mover dobla Pelvis/Espalda/Pecho sin cambiar distancias
+  const lenPelvisSpine = pelvis.getWorldPosition(new Vec3()).distanceTo(spine.getWorldPosition(new Vec3()));
+  const lenSpineChest = spine.getWorldPosition(new Vec3()).distanceTo(chest.getWorldPosition(new Vec3()));
+  const lenChestHead = chest.getWorldPosition(new Vec3()).distanceTo(head.getWorldPosition(new Vec3()));
+  const spineQuatBefore = spine.quaternion.clone();
+  const chestQuatBefore = chest.quaternion.clone();
+
+  gizmo.attach(head);
+  const headStart = head.getWorldPosition(new Vec3()).clone();
+  const fHead = gizmo._frame();
+  const dHead = beginDrag(gizmo, 'x', fHead, gizmo._ray(300, 140), 300, 140, { pointerId: 2, clientX: 300, clientY: 140, shiftKey: false });
+  assert.ok(dHead && dHead.ikBodyCtx?.mode === 'spine');
+  gizmo.drag = dHead;
+  dHead.moved = true;
+  assert.equal(updateDrag(gizmo, dHead, gizmo._ray(390, 155), 390, 155), true);
+  gizmo._up({ pointerId: 2, clientX: 390, clientY: 155, pointerType: 'mouse' });
+  model.updateMatrixWorld(true, true);
+
+  const headMoved = head.getWorldPosition(new Vec3());
+  assert.ok(headMoved.distanceTo(headStart) > 0.05, 'Cabeza debe inclinarse al arrastrar');
+  assert.ok(Math.abs(spine.quaternion.dot(spineQuatBefore)) < 0.9995, 'Espalda debe acompañar la curvatura');
+  assert.ok(Math.abs(chest.quaternion.dot(chestQuatBefore)) < 0.9995, 'Pecho debe acompañar la curvatura');
+  assert.ok(Math.abs(pelvis.getWorldPosition(new Vec3()).distanceTo(spine.getWorldPosition(new Vec3())) - lenPelvisSpine) < 1e-4, 'Pelvis->Espalda: 0% estiramiento');
+  assert.ok(Math.abs(spine.getWorldPosition(new Vec3()).distanceTo(chest.getWorldPosition(new Vec3())) - lenSpineChest) < 1e-4, 'Espalda->Pecho: 0% estiramiento');
+  assert.ok(Math.abs(chest.getWorldPosition(new Vec3()).distanceTo(head.getWorldPosition(new Vec3())) - lenChestHead) < 1e-4, 'Pecho->Cabeza: 0% estiramiento');
+
+  hm.undo();
+  model.updateMatrixWorld(true, true);
+  assert.ok(head.getWorldPosition(new Vec3()).distanceTo(headStart) < 1e-3, 'Undo debe restaurar toda la columna');
+
+  // 4. Rotar Pecho acopla suavemente a Espalda y Undo lo revierte
+  gizmo.setMode('rotate');
+  gizmo.attach(chest);
+  const fRot = gizmo._frame();
+  const dRot = beginDrag(gizmo, 'x', fRot, gizmo._ray(300, 180), 300, 180, { pointerId: 3, clientX: 300, clientY: 180, shiftKey: false });
+  assert.ok(dRot && dRot.ikChestCouple);
+  gizmo.drag = dRot;
+  dRot.moved = true;
+  updateDrag(gizmo, dRot, gizmo._ray(340, 220), 340, 220);
+  gizmo._up({ pointerId: 3, clientX: 340, clientY: 220, pointerType: 'mouse' });
+  assert.ok(Math.abs(spine.quaternion.dot(spineQuatBefore)) < 0.9999, 'rotar Pecho debe transmitir inclinación natural a Espalda');
+  hm.undo();
+  model.updateMatrixWorld(true, true);
+  assert.ok(Math.abs(spine.quaternion.dot(spineQuatBefore)) > 0.9999, 'Undo de rotación acoplada debe restaurar Espalda');
+
+  // 5. Arrastrar Hombro_L en modo Mover inclina el torso sin despegar el hombro de Pecho
+  gizmo.setMode('translate');
+  gizmo.attach(shoulderL);
+  const shoulderLocalLen0 = shoulderL.position.length();
+  const fShoulder = gizmo._frame();
+  const dShoulder = beginDrag(gizmo, 'y', fShoulder, gizmo._ray(260, 190), 260, 190, { pointerId: 4, clientX: 260, clientY: 190, shiftKey: false });
+  assert.ok(dShoulder && dShoulder.ikBodyCtx?.mode === 'socket');
+  gizmo.drag = dShoulder;
+  dShoulder.moved = true;
+  updateDrag(gizmo, dShoulder, gizmo._ray(260, 130), 260, 130);
+  gizmo._up({ pointerId: 4, clientX: 260, clientY: 130, pointerType: 'mouse' });
+  model.updateMatrixWorld(true, true);
+  assert.ok(Math.abs(shoulderL.position.length() - shoulderLocalLen0) < 1e-4, 'arrastrar Hombro_L no debe estirar ni despegar el socket del pecho');
+  hm.undo();
+  gizmo.dispose();
+
+  // 6. computeAutoSkinWeights con huesos de length=0: sin fugas diagonales de Espalda/Pecho a brazos ni entre cadenas de extremidades
+  const geo = new BoxGeometry(1.1, 1.4, 0.35, 6, 8, 2);
+  const autoSkinned = new SkinnedMesh(geo, new StandardMaterial({ color: 0xffffff }));
+  autoSkinned.bind(new Skeleton(model.skeleton.bones));
+  computeAutoSkinWeights(autoSkinned, model.skeleton.bones);
+  const posAttr = geo.attributes.position;
+  const siAttr = geo.attributes.skinIndex;
+  const swAttr = geo.attributes.skinWeight;
+  const idxWristL = model.skeleton.bones.indexOf(wristL);
+  const idxFootR = model.skeleton.bones.indexOf(footR);
+  let maxCrossBleed = 0;
+  for (let vi = 0; vi < posAttr.count; vi++) {
+    const vx = posAttr.getX(vi), vy = posAttr.getY(vi);
+    if (vx < -0.35 && vy < -0.35) {
+      for (let k = 0; k < 4; k++) {
+        if (siAttr.array[vi * 4 + k] === idxWristL) maxCrossBleed = Math.max(maxCrossBleed, swAttr.array[vi * 4 + k]);
+      }
+    }
+    if (vx > 0.35 && vy > 0.35) {
+      for (let k = 0; k < 4; k++) {
+        if (siAttr.array[vi * 4 + k] === idxFootR) maxCrossBleed = Math.max(maxCrossBleed, swAttr.array[vi * 4 + k]);
+      }
+    }
+  }
+  assert.ok(maxCrossBleed < 0.02, `cadenas IK opuestas no deben fugarse pesos entre sí (max=${maxCrossBleed})`);
+
+  // 7. Compatibilidad hacia atrás: rig IK legado de 15 huesos (sin Pecho) resuelve columna, pelvis y draw2D correctamente
+  const legRoot = new Bone(); legRoot.name = 'LegPelvis'; legRoot.userData.isIkBone = true; legRoot.userData.ikRole = 'pelvis';
+  const legSpine = new Bone(); legSpine.name = 'LegEspalda'; legSpine.position.set(0, 0.4, 0); legSpine.userData.isIkBone = true; legSpine.userData.ikRole = 'spine';
+  const legHead = new Bone(); legHead.name = 'LegCabeza'; legHead.position.set(0, 0.45, 0); legHead.userData.isIkBone = true; legHead.userData.ikRole = 'head';
+  legRoot.add(legSpine); legSpine.add(legHead);
+  const legGeo = new BoxGeometry(0.2, 0.2, 0.2);
+  const legSkinned = new SkinnedMesh(legGeo, new StandardMaterial({ color: 0xffffff }));
+  legSkinned.bind(new Skeleton([legRoot, legSpine, legHead]));
+  legSkinned.userData.ikRig = { version: 1, rootBone: legRoot, chains: [], markers: [] };
+  const legScene = new Scene();
+  legScene.add(legSkinned, legRoot);
+  legScene.updateMatrixWorld(true, true);
+
+  const legCtx = findIkBodyControlContext(legHead, legScene);
+  assert.equal(legCtx?.mode, 'spine');
+  const legDist0 = legSpine.getWorldPosition(new Vec3()).distanceTo(legHead.getWorldPosition(new Vec3()));
+  assert.equal(solveSpineBendTarget(legCtx, new Vec3(0.25, 0.75, 0.1), legSkinned), true);
+  legScene.updateMatrixWorld(true, true);
+  const legDist1 = legSpine.getWorldPosition(new Vec3()).distanceTo(legHead.getWorldPosition(new Vec3()));
+  assert.ok(Math.abs(legDist1 - legDist0) < 1e-4, 'rig legado sin Pecho debe doblarse sin estirarse');
+
+  const legPelvisCtx = findIkBodyControlContext(legRoot, legScene);
+  assert.equal(solvePelvisMove(legPelvisCtx, new Vec3(0, -0.1, 0), legSkinned), true);
+  assert.equal(solveTwoBoneChain(model.userData.ikRig.chains[0], wristL.getWorldPosition(new Vec3()), model), true);
+});
+

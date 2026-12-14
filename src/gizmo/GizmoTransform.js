@@ -3,7 +3,11 @@ import { Quat as Quaternion } from '../math/Quat.js';
 import { Mat4 as Matrix4 } from '../math/Mat4.js';
 import { PAIRS } from './GizmoRenderer2D.js';
 import {
-  findIkConfigForBone,
+  findIkBodyControlContext,
+  captureChainTargets,
+  solvePelvisMove,
+  solveSpineBendTarget,
+  solveSocketDrag,
   solveTwoBoneChain,
   updateChainPoleFromMidWorld,
 } from '../objects/rigging/ikSolver.js';
@@ -231,20 +235,69 @@ export function beginDrag(gizmo, key, F, ray, x, y, e) {
   }
 
   let ikMatch = null;
-  if (m === 'translate' && st.length === 1 && st[0].o && st[0].o.isBone) {
-    const ik = findIkConfigForBone(st[0].o, gizmo.selectionRoot || gizmo._sceneRoot());
-    if (ik && (ik.role === 'effector' || ik.role === 'pole')) {
-      ikMatch = ik;
+  let ikBodyCtx = null;
+  let ikAnchoredLegs = null;
+  let ikAnchoredChains = null;
+  let ikSpineInitQuats = null;
+  let ikChestCouple = null;
+
+  if (st.length === 1 && st[0].o && st[0].o.isBone && (m === 'translate' || m === 'rotate')) {
+    const ctx = findIkBodyControlContext(st[0].o, gizmo.selectionRoot || gizmo._sceneRoot());
+    if (m === 'translate' && ctx) {
+      if (ctx.type === 'chain') {
+        ikMatch = ctx;
+      } else {
+        ikBodyCtx = ctx;
+        if (ctx.legChains?.length) {
+          ikAnchoredLegs = captureChainTargets(ctx.legChains);
+        }
+        if (ctx.type === 'spine' && ctx.spineChain?.length) {
+          ikSpineInitQuats = ctx.spineChain.map((b) => b.quaternion.clone());
+        } else if (ctx.type === 'socket') {
+          ikSpineInitQuats = (ctx.spineChain || []).map((b) => b.quaternion.clone());
+          const extra = ctx.bone?.userData?.ikId?.startsWith('hip') ? ctx.legChains : [];
+          const uniqChains = [];
+          for (const ch of [ctx.chain, ...(extra || [])]) {
+            if (ch && !uniqChains.includes(ch)) uniqChains.push(ch);
+          }
+          ikAnchoredChains = captureChainTargets(uniqChains);
+        }
+      }
+    } else if (m === 'rotate' && ctx) {
+      if (ctx.type === 'pelvis' && ctx.legChains?.length) {
+        ikBodyCtx = ctx;
+        ikAnchoredLegs = captureChainTargets(ctx.legChains);
+      } else if (
+        ctx.type === 'spine' &&
+        st[0].o.userData?.ikId === 'chest' &&
+        st[0].o.parent?.isBone &&
+        st[0].o.parent.userData?.ikId === 'spine'
+      ) {
+        const sp = st[0].o.parent;
+        sp.updateWorldMatrix(true, false);
+        const spPos = V().setFromMatrixPosition(sp.matrixWorld);
+        const spQ = new Quaternion();
+        sp.matrixWorld.decompose(_tmpPos, spQ, _tmpScale);
+        ikChestCouple = {
+          spine: sp,
+          spineState: { o: sp, p: spPos, q: spQ, l: gizmo._local(sp), invWorld: null },
+          chestState: st[0],
+        };
+      }
     }
   }
 
   let dragStates = st;
-  if (ikMatch) {
-    const chainBones = [ikMatch.chain.upper, ikMatch.chain.mid, ikMatch.chain.end].filter(Boolean);
+  if (ikMatch || ikBodyCtx || ikChestCouple) {
+    const extraBones = ikMatch
+      ? [ikMatch.chain.upper, ikMatch.chain.mid, ikMatch.chain.end]
+      : ikBodyCtx
+      ? ikBodyCtx.bones
+      : [ikChestCouple.spine, ikChestCouple.chestState.o];
     const seen = new Set();
     dragStates = [];
-    for (const b of chainBones) {
-      if (seen.has(b)) continue;
+    for (const b of extraBones) {
+      if (!b || seen.has(b)) continue;
       seen.add(b);
       b.updateWorldMatrix(true, false);
       const p = V().setFromMatrixPosition(b.matrixWorld);
@@ -263,6 +316,11 @@ export function beginDrag(gizmo, key, F, ray, x, y, e) {
     L: F.L,
     st: dragStates,
     ikMatch,
+    ikBodyCtx,
+    ikAnchoredLegs,
+    ikAnchoredChains,
+    ikSpineInitQuats,
+    ikChestCouple,
     ikPoleBefore:
       ikMatch?.chain?.poleLocal
         ? {
@@ -381,6 +439,24 @@ export function updateDrag(gizmo, d, ray, x, y) {
             refreshSkin: true,
           });
         }
+      } else if (d.ikBodyCtx) {
+        _tmpTarget.copy(d.P0).add(del);
+        if (d.ikBodyCtx.type === 'pelvis') {
+          solvePelvisMove(d.ikBodyCtx, _tmpTarget, d.ikAnchoredLegs || [], { refreshSkin: true });
+        } else if (d.ikBodyCtx.type === 'spine') {
+          solveSpineBendTarget(d.ikBodyCtx, _tmpTarget, {
+            initialQuats: d.ikSpineInitQuats,
+            anchoredLegs: d.ikAnchoredLegs || [],
+            refreshSkin: true,
+          });
+        } else if (d.ikBodyCtx.type === 'socket') {
+          solveSocketDrag(d.ikBodyCtx, _tmpTarget, {
+            initialBones: d.ikBodyCtx.spineChain,
+            initialQuats: d.ikSpineInitQuats,
+            anchoredChains: d.ikAnchoredChains || [],
+            refreshSkin: true,
+          });
+        }
       } else {
         for (let i = 0; i < st.length; i++) {
           const s = st[i];
@@ -423,11 +499,41 @@ export function updateDrag(gizmo, d, ray, x, y) {
     const a = step.angle;
     snapped = step.snapped;
     const dq = _tmpQuat2.setFromAxisAngle(d.A, a);
-    for (let i = 0; i < st.length; i++) {
-      const s = st[i];
-      const worldPos = _tmpTarget.copy(s.p).sub(d.P0).applyQuaternion(dq).add(d.P0);
-      const worldQuat = _tmpQuat.copy(s.q).premultiply(dq);
-      setWorldTransform(s.o, worldPos, worldQuat);
+    if (d.ikChestCouple) {
+      const spS = d.ikChestCouple.spineState;
+      const chS = d.ikChestCouple.chestState;
+      const dqSpine = new Quaternion().setFromAxisAngle(d.A, a * 0.36);
+      const spWorldQuat = _tmpQuat.copy(spS.q).premultiply(dqSpine);
+      setWorldTransform(spS.o, spS.p, spWorldQuat);
+      spS.o.updateMatrixWorld(true, true);
+      const chWorldQuat = _tmpQuat.copy(chS.q).premultiply(dq);
+      setWorldTransform(chS.o, null, chWorldQuat);
+      chS.o.updateMatrixWorld(true, true);
+    } else if (d.ikBodyCtx && d.ikBodyCtx.type === 'pelvis') {
+      const ps = st[0];
+      const worldPos = _tmpTarget.copy(ps.p).sub(d.P0).applyQuaternion(dq).add(d.P0);
+      const worldQuat = _tmpQuat.copy(ps.q).premultiply(dq);
+      setWorldTransform(ps.o, worldPos, worldQuat);
+      ps.o.updateMatrixWorld(true, true);
+      const anchored = d.ikAnchoredLegs || [];
+      for (let i = 0; i < anchored.length; i++) {
+        const entry = anchored[i];
+        if (!entry || !entry.chain) continue;
+        solveTwoBoneChain(entry.chain, entry.pos, d.ikBodyCtx.root, {
+          keepEndWorldRot: false,
+          refreshSkin: false,
+          softIk: true,
+        });
+        if (entry.quat) setWorldTransform(entry.chain.end, null, entry.quat);
+      }
+      if (d.ikBodyCtx.root) d.ikBodyCtx.root.updateMatrixWorld(true, true);
+    } else {
+      for (let i = 0; i < st.length; i++) {
+        const s = st[i];
+        const worldPos = _tmpTarget.copy(s.p).sub(d.P0).applyQuaternion(dq).add(d.P0);
+        const worldQuat = _tmpQuat.copy(s.q).premultiply(dq);
+        setWorldTransform(s.o, worldPos, worldQuat);
+      }
     }
     text = `${((a * 180) / Math.PI).toFixed(1)}°`;
   } else {

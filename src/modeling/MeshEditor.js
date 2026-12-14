@@ -1,5 +1,7 @@
 import { Vec3 } from '../math/Vec3.js';
+import { Quat } from '../math/Quat.js';
 import { Mat4 } from '../math/Mat4.js';
+import { DEG2RAD } from '../math/utils.js';
 import { Raycaster } from '../core/Raycaster.js';
 import { clientToLocalPoint } from '../core/viewportCoords.js';
 import { GizmoMade3d } from '../gizmo/GizmoMade3d.js';
@@ -43,6 +45,11 @@ export const EDIT_TRANSFORM_MODES = ['select', 'translate', 'rotate', 'scale'];
 export const EDIT_CUT_MODES = ['knife', 'loop'];
 
 const _tmpVec = new Vec3();
+const _numRel = new Vec3();
+const _numQx = new Quat();
+const _numQy = new Quat();
+const _numQz = new Quat();
+const _numDq = new Quat();
 
 /**
  * Controlador interactivo de Edición 3D (vértices, aristas, caras, mover, rotar, escalar, extruir, dividir)
@@ -99,6 +106,7 @@ export class MeshEditor {
     this._dpr = 1;
     this._normalMat3 = new Float32Array(9);
     this._lastSpaceTap = 0;
+    this._numericSession = null;
   }
 
   static isEditable(obj) {
@@ -150,6 +158,7 @@ export class MeshEditor {
   setMesh(mesh) {
     if (this.drag) this.cancelDrag();
     if (this.cutDrag) this.cancelCutDrag();
+    this.resetNumericSession();
     this.clearSelection();
     this.hoverElement = null;
     this.hoverGizmo = null;
@@ -221,6 +230,7 @@ export class MeshEditor {
       this.selectionMode = mode;
     }
 
+    this.resetNumericSession();
     this.hoverElement = null;
     this.hoverGizmo = null;
     this._attached?.onSelectionChange?.(this.getStats());
@@ -231,6 +241,7 @@ export class MeshEditor {
     if (!EDIT_TRANSFORM_MODES.includes(mode)) return this;
     if (this.drag) this.cancelDrag();
     if (this.cutDrag) this.cancelCutDrag();
+    this.resetNumericSession();
     this.cutTool = null;
     this.transformMode = mode;
     this.hoverGizmo = null;
@@ -309,6 +320,7 @@ export class MeshEditor {
 
   setSpace(space) {
     this.space = space === 'local' ? 'local' : 'world';
+    this.resetNumericSession();
     return this;
   }
 
@@ -339,6 +351,7 @@ export class MeshEditor {
     this.selectedVertices.clear();
     this.selectedEdges.clear();
     this.selectedFaces.clear();
+    this.resetNumericSession();
     if (exitMultiSelect) this.multiSelectMode = false;
     this._attached?.onSelectionChange?.(this.getStats());
   }
@@ -346,6 +359,7 @@ export class MeshEditor {
   selectAll() {
     const base = this.baseMesh;
     if (!base) return;
+    this.resetNumericSession();
     const set = this.getActiveSelectionSet();
     const count =
       this.selectionMode === 'vertex'
@@ -365,6 +379,7 @@ export class MeshEditor {
   invertSelection() {
     const base = this.baseMesh;
     if (!base) return;
+    this.resetNumericSession();
     const set = this.getActiveSelectionSet();
     const count =
       this.selectionMode === 'vertex'
@@ -389,6 +404,7 @@ export class MeshEditor {
     const res = base.subdivideSelection(this.selectionMode, this.getActiveSelectionSet(), cuts);
     if (!res.changed) return res;
 
+    this.resetNumericSession();
     this.setActiveSelectionSet(res.selected);
     syncMeshSubsurf(mesh);
     const afterState = snapshotMeshModelingState(mesh);
@@ -414,6 +430,7 @@ export class MeshEditor {
     const res = base.extrudeSelection(this.selectionMode, sel, distance);
     if (!res.changed) return res;
 
+    this.resetNumericSession();
     this.setActiveSelectionSet(res.selected);
     syncMeshSubsurf(mesh);
     const afterState = snapshotMeshModelingState(mesh);
@@ -468,6 +485,7 @@ export class MeshEditor {
     const res = base.bevelSelection(this.selectionMode, sel, width, segments);
     if (!res.changed) return res;
 
+    this.resetNumericSession();
     this.setActiveSelectionSet(res.selected || new Set());
     syncMeshSubsurf(mesh);
     const afterState = snapshotMeshModelingState(mesh);
@@ -495,6 +513,7 @@ export class MeshEditor {
     const res = base.fillOrBridge(this.selectionMode, sel);
     if (!res.changed) return res;
 
+    this.resetNumericSession();
     if (res.selected && res.selected.size) {
       this.setActiveSelectionSet(res.selected);
     }
@@ -525,6 +544,7 @@ export class MeshEditor {
       return { changed: false, error: 'No se encontraron vértices dentro de esa distancia para fusionar.' };
     }
 
+    this.resetNumericSession();
     if (this.selectionMode === 'vertex' && res.selected?.size) {
       this.selectedVertices = res.selected;
     } else {
@@ -620,12 +640,160 @@ export class MeshEditor {
     return out;
   }
 
+  resetNumericSession() {
+    this._numericSession = null;
+    return this;
+  }
+
+  _getNumericSelectionSignature() {
+    const base = this.baseMesh;
+    if (!this.mesh || !base) return '';
+    const sel = this.getActiveSelectionSet();
+    if (!sel || !sel.size) return '';
+    const ids = Array.from(sel).sort((a, b) => a - b);
+    return `${this.mesh.id}:${this.selectionMode}:${this.space}:${ids.join(',')}`;
+  }
+
+  _ensureNumericSession(mode) {
+    const sig = this._getNumericSelectionSignature();
+    if (!sig) {
+      this._numericSession = null;
+      return null;
+    }
+    const existing = this._numericSession;
+    if (existing && existing.sig === sig && existing.mode === mode) {
+      return existing;
+    }
+    const base = this.baseMesh;
+    const mesh = this.mesh;
+    if (!base || !mesh) return null;
+    const selVerts = base.getSelectedVertexIndices(this.selectionMode, this.getActiveSelectionSet());
+    if (!selVerts.size) return null;
+
+    mesh.updateWorldMatrix(true, false);
+    const matWorld = mesh.matrixWorld.clone();
+    const invWorld = new Mat4().copyInverse(matWorld);
+    const P0 = this._getSelectionCentroidWorld(new Vec3());
+    if (!P0) return null;
+    const rawAx = this.getGizmoAxes();
+    const ax = {
+      x: rawAx.x.clone().normalize(),
+      y: rawAx.y.clone().normalize(),
+      z: rawAx.z.clone().normalize(),
+    };
+    const startWorld = new Map();
+    for (const vi of selVerts) {
+      const v = base.verts[vi];
+      if (!v) continue;
+      startWorld.set(vi, new Vec3(v.x, v.y, v.z).applyMatrix4(matWorld));
+    }
+
+    this._numericSession = {
+      sig,
+      mode,
+      matWorld,
+      invWorld,
+      P0,
+      ax,
+      startWorld,
+      rotDeg: { x: 0, y: 0, z: 0 },
+      scale: { x: 1, y: 1, z: 1 },
+    };
+    return this._numericSession;
+  }
+
+  getSelectionNumericRotateDeg() {
+    const sig = this._getNumericSelectionSignature();
+    const s = this._numericSession;
+    if (s && sig && s.sig === sig && s.mode === 'rotate') {
+      return { x: s.rotDeg.x, y: s.rotDeg.y, z: s.rotDeg.z };
+    }
+    return { x: 0, y: 0, z: 0 };
+  }
+
+  getSelectionNumericScale() {
+    const sig = this._getNumericSelectionSignature();
+    const s = this._numericSession;
+    if (s && sig && s.sig === sig && s.mode === 'scale') {
+      return { x: s.scale.x, y: s.scale.y, z: s.scale.z };
+    }
+    return { x: 1, y: 1, z: 1 };
+  }
+
+  setSelectionNumericRotateAxis(axis, degValue) {
+    if (axis !== 'x' && axis !== 'y' && axis !== 'z') return false;
+    const deg = Number(degValue);
+    if (!Number.isFinite(deg)) return false;
+    const s = this._ensureNumericSession('rotate');
+    if (!s) return false;
+    const base = this.baseMesh;
+    const mesh = this.mesh;
+    if (!base || !mesh) return false;
+    s.rotDeg[axis] = deg;
+
+    const qx = _numQx.setFromAxisAngle(s.ax.x, s.rotDeg.x * DEG2RAD);
+    const qy = _numQy.setFromAxisAngle(s.ax.y, s.rotDeg.y * DEG2RAD);
+    const qz = _numQz.setFromAxisAngle(s.ax.z, s.rotDeg.z * DEG2RAD);
+    const dq = _numDq.copy(qz).multiply(qy).multiply(qx).normalize();
+
+    for (const [vi, w0] of s.startWorld.entries()) {
+      const v = base.verts[vi];
+      if (!v) continue;
+      _tmpVec.copy(w0).sub(s.P0).applyQuaternion(dq).add(s.P0).applyMatrix4(s.invWorld);
+      v.x = _tmpVec.x;
+      v.y = _tmpVec.y;
+      v.z = _tmpVec.z;
+    }
+    base.invalidateTopology();
+    syncMeshSubsurf(mesh);
+    return true;
+  }
+
+  setSelectionNumericScaleAxis(axis, scaleValue) {
+    if (axis !== 'x' && axis !== 'y' && axis !== 'z') return false;
+    const raw = Number(scaleValue);
+    if (!Number.isFinite(raw)) return false;
+    const s = this._ensureNumericSession('scale');
+    if (!s) return false;
+    const base = this.baseMesh;
+    const mesh = this.mesh;
+    if (!base || !mesh) return false;
+    const safe = Math.abs(raw) < 1e-4 ? (raw < 0 ? -1e-4 : 1e-4) : raw;
+    s.scale[axis] = safe;
+
+    const sx = s.scale.x;
+    const sy = s.scale.y;
+    const sz = s.scale.z;
+
+    for (const [vi, w0] of s.startWorld.entries()) {
+      const v = base.verts[vi];
+      if (!v) continue;
+      const rel = _numRel.copy(w0).sub(s.P0);
+      const cx = rel.dot(s.ax.x) * sx;
+      const cy = rel.dot(s.ax.y) * sy;
+      const cz = rel.dot(s.ax.z) * sz;
+      _tmpVec
+        .copy(s.P0)
+        .addScaledVector(s.ax.x, cx)
+        .addScaledVector(s.ax.y, cy)
+        .addScaledVector(s.ax.z, cz)
+        .applyMatrix4(s.invWorld);
+      v.x = _tmpVec.x;
+      v.y = _tmpVec.y;
+      v.z = _tmpVec.z;
+    }
+    base.invalidateTopology();
+    syncMeshSubsurf(mesh);
+    return true;
+  }
+
   translateSelectionLocal(dx = 0, dy = 0, dz = 0) {
     const mesh = this.mesh;
     const base = this.baseMesh;
     if (!mesh || !base) return false;
     const selVerts = base.getSelectedVertexIndices(this.selectionMode, this.getActiveSelectionSet());
     if (!selVerts.size) return false;
+    this.resetNumericSession();
     for (const vi of selVerts) {
       const v = base.verts[vi];
       if (!v) continue;
@@ -1342,6 +1510,7 @@ export class MeshEditor {
                 this.selectedVertices = vs;
               }
             }
+            this.resetNumericSession();
             syncMeshSubsurf(this.mesh);
             const afterState = snapshotMeshModelingState(this.mesh);
             this._attached?.onEditCommit?.({
@@ -1365,6 +1534,7 @@ export class MeshEditor {
         this._attached?.onReadoutChange?.('');
 
         if (d.moved) {
+          this.resetNumericSession();
           const afterState = snapshotMeshModelingState(this.mesh);
           this._attached?.onEditCommit?.({
             mesh: this.mesh,
@@ -1411,11 +1581,13 @@ export class MeshEditor {
               const hadMulti = this.multiSelectMode;
               set.clear();
               this.multiSelectMode = false;
+              this.resetNumericSession();
               this._attached?.onSelectionChange?.(this.getStats());
               if (hadMulti) this._attached?.onModeChange?.(this.cutTool || this.transformMode);
               this._attached?.onReadoutChange?.('');
             }
           } else if (dt < 650) {
+            this.resetNumericSession();
             if (additive) {
               if (set.has(hit.index)) set.delete(hit.index);
               else set.add(hit.index);

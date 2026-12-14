@@ -1,5 +1,5 @@
 import { HistoryManager, estimateCommandBytes } from '../made3d.module.js';
-import { Skeleton } from '../src/modules/rigging.js';
+import { Skeleton, collectIkRootNodes, refreshSkeletonsForRoot } from '../src/modules/rigging.js';
 import { Sculptor } from '../src/modules/sculpt.js';
 import { Painter } from '../src/modules/paint.js';
 import { restoreMeshModelingState, syncEditableBaseFromGeometry } from '../src/modules/modeling.js';
@@ -91,6 +91,7 @@ function cancelActiveGizmoDrag() {
 
 function prepareBeforeHistoryNav() {
   cancelActiveGizmoDrag();
+  edit.editor?.resetNumericSession?.();
   history._hooks.flushCameraControlSession?.();
 }
 
@@ -183,6 +184,35 @@ export const history = new HistoryManager({
           viewport.gizmo.visible = !(cameraView.activeSceneCam && sceneStore.selected === cameraView.activeSceneCam);
         }
       }
+      const restored = valid.length ? valid : (cmd.os || []);
+      if (restored.length) {
+        const ikRoots = new Set();
+        const touchedBones = new Set();
+        for (const o of restored) {
+          if (!o) continue;
+          if (typeof o.updateWorldMatrix === 'function') o.updateWorldMatrix(true, true);
+          else o.updateMatrixWorld?.(true);
+          if (o.isBone) touchedBones.add(o);
+          if (typeof o.traverse === 'function') {
+            o.traverse((n) => {
+              if (n.isBone) touchedBones.add(n);
+            });
+          }
+          for (const r of collectIkRootNodes(o)) ikRoots.add(r);
+        }
+        for (const r of ikRoots) refreshSkeletonsForRoot(r);
+        if (viewport.scene && (touchedBones.size > 0 || restored.some((o) => o?.isBone))) {
+          viewport.scene.traverse((n) => {
+            if (!n?.isSkinnedMesh || !n.skeleton) return;
+            const skelBones = n.skeleton.bones || [];
+            if (skelBones.some((b) => touchedBones.has(b)) || restored.includes(n)) {
+              n.skeleton.update();
+              if (typeof n.refreshSkinning === 'function') n.refreshSkinning();
+            }
+          });
+        }
+        viewport.gizmo?.invalidateRig?.();
+      }
       if (
         cameraView.activeSceneCam &&
         cmd.os.some((obj) => isDescendantOrSelf(cameraView.activeSceneCam, obj)) &&
@@ -196,10 +226,12 @@ export const history = new HistoryManager({
 
     onGeometryRestored: (mesh) => {
       sculpt.sculptor.hover = null;
+      edit.editor?.resetNumericSession?.();
       if (edit.active && edit.editor.mesh === mesh) edit.editor.setMesh(mesh);
     },
 
     onMeshEditRestored: (mesh) => {
+      edit.editor?.resetNumericSession?.();
       if (edit.editor.mesh === mesh) edit.editor.clearSelection();
     },
 

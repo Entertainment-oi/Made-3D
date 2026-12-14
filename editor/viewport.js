@@ -34,6 +34,7 @@ import {
   rig,
   paint,
   cloneLocalState,
+  isInScene,
 } from './store.js';
 import { history } from './history.js';
 import { updateViewfinderOverlay, exitCameraView, bindCameraViewControls } from './cameraView.js';
@@ -486,6 +487,7 @@ export function buildGizmo(style) {
           os: e.os.slice(),
           before: e.before.map(cloneLocalState),
           after: e.after.map(cloneLocalState),
+          ...(e.ikPolePatch ? { ikPolePatch: e.ikPolePatch } : {}),
         });
         recordAutoKeyframeIfNeeded(e.os, { beforeList: e.before, afterList: e.after });
       });
@@ -539,7 +541,11 @@ export function setGizmoMode(mode) {
     rig.rigger.weightPaint = false;
     rig.rigger.hover = null;
     history._hooks.ensureRigWeightPaintRestored?.();
-    history._hooks.syncRigUI?.();
+    if (rig.rigger.selectedBone && isInScene(rig.rigger.selectedBone) && (!sceneStore.selected || !sceneStore.selected.isBone)) {
+      selectObject(rig.rigger.selectedBone);
+    } else {
+      history._hooks.syncRigUI?.();
+    }
   }
   if (edit.active) {
     edit.editor.setTransformMode(mode);

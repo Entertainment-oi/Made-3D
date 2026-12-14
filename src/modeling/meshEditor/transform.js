@@ -216,6 +216,7 @@ export function beginDragImpl(editor, pickRes, x, y, e) {
   const base = editor.baseMesh;
   const mesh = editor.mesh;
   if (!base || !mesh) return null;
+  editor.resetNumericSession?.();
 
   const selVerts = base.getSelectedVertexIndices(editor.selectionMode, editor.getActiveSelectionSet());
   if (!selVerts.size) return null;

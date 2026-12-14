@@ -47,6 +47,7 @@ import { toggleTimelinePlayback } from '../animationController.js';
 import { closeAllPopovers, syncAppModeUI } from './popovers.js';
 import { renderObjectList } from './outliner.js';
 import { syncSelectedUI } from './objectInspector.js';
+import { syncGizmoXyzPanel } from './gizmoPanel.js';
 import { closePaintFlyouts } from '../paintController.js';
 import { exitUvEditor } from '../paint/uvEditor.js';
 import {
@@ -625,6 +626,7 @@ export function bindShortcutsAndModes() {
     onSpaceChange: (nextSpace) => {
       if (viewport.gizmo) viewport.gizmo.setSpace(nextSpace);
       syncGizmoSpaceUI(nextSpace);
+      syncGizmoXyzPanel();
       updateStudioPreferences({ gizmoSpace: nextSpace });
       setStatus(nextSpace === 'local' ? 'Espacio del gizmo: Local' : 'Espacio del gizmo: Mundo');
     },

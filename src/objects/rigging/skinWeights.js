@@ -104,7 +104,12 @@ export function computeAutoSkinWeights(geo, meshWorldMatrix, bones, options = {}
       subSegs.push({ ax, ay, az, bx: tail.x, by: tail.y, bz: tail.z, len });
       if (len > maxLen) maxLen = len;
     } else if (hasChild) {
-      for (const c of b.children) {
+      const bIsIkSpine = b.userData?.rigType === 'ik' && b.userData?.ikRole === 'spine';
+      const spineChildren = bIsIkSpine
+        ? b.children.filter((c) => c && c.isBone && c.visible !== false && (c.userData?.ikRole === 'spine' || c.userData?.ikRole === 'head'))
+        : null;
+      const iterChildren = spineChildren && spineChildren.length ? spineChildren : b.children;
+      for (const c of iterChildren) {
         if (!c || !c.isBone || c.visible === false) continue;
         c.updateWorldMatrix(true, false);
         const ce = c.matrixWorld.elements;
@@ -145,6 +150,8 @@ export function computeAutoSkinWeights(geo, meshWorldMatrix, bones, options = {}
 
   const boneSides = useTopoAffinity ? bones.map(getBoneSideTag) : null;
   const boneHops = useTopoAffinity ? buildBoneHopMatrix(bones) : null;
+  const boneChains = useTopoAffinity ? bones.map((b) => (b?.userData?.rigType === 'ik' ? (b.userData.ikChainId || '') : '')) : null;
+  const boneIsIk = useTopoAffinity ? bones.map((b) => Boolean(b?.userData?.rigType === 'ik')) : null;
   const nBones = bones.length;
 
   const we = meshWorldMatrix.elements;
@@ -185,6 +192,8 @@ export function computeAutoSkinWeights(geo, meshWorldMatrix, bones, options = {}
 
     const minLen = segLens[minIdx];
     const minSide = boneSides ? boneSides[minIdx] : '';
+    const minChain = boneChains ? boneChains[minIdx] : '';
+    const minIsIk = boneIsIk ? boneIsIk[minIdx] : false;
     const minHopRow = boneHops ? minIdx * nBones : 0;
     topIdx.fill(0);
     topScore.fill(0);
@@ -198,14 +207,26 @@ export function computeAutoSkinWeights(geo, meshWorldMatrix, bones, options = {}
         const baseLen = minLen > 1e-4 && sLen > 1e-4
           ? Math.min(minLen, sLen)
           : Math.max(minLen, sLen, medianLen * 0.24, 0.04);
-        const sigma = clamp(baseLen * sigmaRatio, minSigma, maxSigma);
+        let sigma = clamp(baseLen * sigmaRatio, minSigma, maxSigma);
         let penalty = 1;
         if (useTopoAffinity) {
           const bSide = boneSides[bi];
-          if (minSide && bSide && minSide !== bSide) {
+          const bChain = boneChains[bi];
+          const bIsIk = boneIsIk[bi];
+          const hop = boneHops[minHopRow + bi];
+          if (minChain && bChain && minChain !== bChain) {
+            penalty = 14.0;
+          } else if (minSide && bSide && minSide !== bSide) {
             penalty = 4.2;
+          } else if (minIsIk && bIsIk && Boolean(minChain) !== Boolean(bChain)) {
+            // Frontera entre torso y extremidad IK: transición suave solo en la articulación directa (hop=1)
+            if (hop <= 1) {
+              penalty = 1.65;
+              sigma *= 0.78;
+            } else {
+              penalty = 7.5;
+            }
           } else {
-            const hop = boneHops[minHopRow + bi];
             if (hop <= 1) penalty = 1;
             else if (hop === 2) penalty = 1.3;
             else penalty = 2.4;

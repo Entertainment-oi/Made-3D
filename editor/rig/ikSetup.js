@@ -217,17 +217,25 @@ function loadMarkersFromExistingRig(root) {
   if (saved && Array.isArray(saved.markers) && saved.markers.length) {
     const byId = new Map(saved.markers.map((m) => [m.id, m]));
     const fallbackList = buildTemplateMarkersInCurrentView();
-    return IK_TEMPLATE_JOINTS.map((def, idx) => {
+    const list = IK_TEMPLATE_JOINTS.map((def, idx) => {
       const rec = byId.get(def.id);
       if (rec && Array.isArray(rec.localPos)) {
         const lp = new Vec3(rec.localPos[0] || 0, rec.localPos[1] || 0, rec.localPos[2] || 0);
         return {
           ...def,
           worldPos: rootLocalToWorld(root, lp, new Vec3()),
+          _fromSaved: true,
         };
       }
-      return fallbackList[idx];
+      return { ...fallbackList[idx], _fromSaved: false };
     });
+    const chestEntry = list.find((m) => m.id === 'chest');
+    const spineEntry = list.find((m) => m.id === 'spine');
+    const headEntry = list.find((m) => m.id === 'head');
+    if (chestEntry && !chestEntry._fromSaved && spineEntry && headEntry) {
+      chestEntry.worldPos.lerpVectors(spineEntry.worldPos, headEntry.worldPos, 0.45);
+    }
+    return list.map(({ _fromSaved, ...rest }) => rest);
   }
 
   // Intentar inferir desde huesos IK ya existentes por nombre
@@ -236,17 +244,25 @@ function loadMarkersFromExistingRig(root) {
   const hasAnyNamed = IK_TEMPLATE_JOINTS.some((def) => byName.has(def.name));
   if (hasAnyNamed) {
     const fallbackList = buildTemplateMarkersInCurrentView();
-    return IK_TEMPLATE_JOINTS.map((def, idx) => {
+    const list = IK_TEMPLATE_JOINTS.map((def, idx) => {
       const b = byName.get(def.name);
       if (b) {
         b.updateWorldMatrix(true, false);
         return {
           ...def,
           worldPos: b.getWorldPosition(new Vec3()),
+          _fromSaved: true,
         };
       }
-      return fallbackList[idx];
+      return { ...fallbackList[idx], _fromSaved: false };
     });
+    const chestEntry = list.find((m) => m.id === 'chest');
+    const spineEntry = list.find((m) => m.id === 'spine');
+    const headEntry = list.find((m) => m.id === 'head');
+    if (chestEntry && !chestEntry._fromSaved && spineEntry && headEntry) {
+      chestEntry.worldPos.lerpVectors(spineEntry.worldPos, headEntry.worldPos, 0.45);
+    }
+    return list.map(({ _fromSaved, ...rest }) => rest);
   }
 
   return null;
@@ -828,6 +844,7 @@ export function acceptIkSetupMode() {
 
   const pelvis = boneById.get('pelvis');
   const spine = boneById.get('spine');
+  const chest = boneById.get('chest');
   const head = boneById.get('head');
   const shoulderL = boneById.get('shoulder_L');
   const elbowL = boneById.get('elbow_L');
@@ -844,11 +861,12 @@ export function acceptIkSetupMode() {
 
   targetRoot.add(pelvis);
   pelvis.add(spine);
-  spine.add(head);
-  spine.add(shoulderL);
+  spine.add(chest);
+  chest.add(head);
+  chest.add(shoulderL);
   shoulderL.add(elbowL);
   elbowL.add(wristL);
-  spine.add(shoulderR);
+  chest.add(shoulderR);
   shoulderR.add(elbowR);
   elbowR.add(wristR);
   pelvis.add(hipL);
@@ -862,9 +880,10 @@ export function acceptIkSetupMode() {
 
   // Orientar padres antes que hijos
   orientBoneWorld(pelvis, pOf('pelvis'), pOf('spine'));
-  orientBoneWorld(spine, pOf('spine'), pOf('head'));
+  orientBoneWorld(spine, pOf('spine'), pOf('chest'));
+  orientBoneWorld(chest, pOf('chest'), pOf('head'));
 
-  const torsoSpan = Math.max(0.12, pOf('spine').distanceTo(pOf('head')));
+  const torsoSpan = Math.max(0.12, pOf('chest').distanceTo(pOf('head')));
   const headTip = pOf('head').clone().addScaledVector(up, torsoSpan * 0.55);
   orientBoneWorld(head, pOf('head'), headTip);
 

@@ -290,6 +290,7 @@ export function selectElementsInBoxImpl(editor, camera, x0, y0, x1, y1, additive
     }
   }
 
+  editor.resetNumericSession?.();
   editor._attached?.onSelectionChange?.(editor.getStats());
   return added;
 }

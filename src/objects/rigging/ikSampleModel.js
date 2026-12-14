@@ -8,7 +8,8 @@ import { IK_CHAIN_DEFS, IK_TEMPLATE_JOINTS, createTwoBoneChainData } from './ikS
 
 const JOINT_POSITIONS = Object.freeze({
   pelvis: [0, 0.96, 0],
-  spine: [0, 1.32, 0],
+  spine: [0, 1.15, 0],
+  chest: [0, 1.38, 0],
   head: [0, 1.62, 0],
 
   shoulder_L: [-0.24, 1.44, 0],
@@ -31,11 +32,12 @@ const JOINT_POSITIONS = Object.freeze({
 const JOINT_PARENT = Object.freeze({
   pelvis: null,
   spine: 'pelvis',
-  head: 'spine',
-  shoulder_L: 'spine',
+  chest: 'spine',
+  head: 'chest',
+  shoulder_L: 'chest',
   elbow_L: 'shoulder_L',
   wrist_L: 'elbow_L',
-  shoulder_R: 'spine',
+  shoulder_R: 'chest',
   elbow_R: 'shoulder_R',
   wrist_R: 'elbow_R',
   hip_L: 'pelvis',
@@ -345,8 +347,8 @@ function buildBasisAlong(a, b) {
 }
 
 /**
- * Construye un personaje humanoide de prueba con rig IK de 15 huesos (4 cadenas IK de 2 huesos
- * para brazos y piernas + pelvis, espalda y cabeza) listo para posar y animar.
+ * Construye un personaje humanoide de prueba con rig IK anatómico de 16 huesos (4 cadenas IK de 2 huesos
+ * para brazos y piernas + pelvis, espalda, pecho y cabeza) listo para posar y animar.
  */
 export function createSampleIkModel({ color = 0x38bdf8, shininess = 42, position = null } = {}) {
   const boneIndexById = new Map();
@@ -389,11 +391,12 @@ export function createSampleIkModel({ color = 0x38bdf8, shininess = 42, position
   const idxOf = (id) => boneIndexById.get(id) ?? 0;
   const iPelvis = idxOf('pelvis');
   const iSpine = idxOf('spine');
+  const iChest = idxOf('chest');
   const iHead = idxOf('head');
 
   const mb = makeMeshBuilder();
 
-  // 1. Torso + pelvis + cuello
+  // 1. Torso + pelvis + espalda + pecho + cuello (anillos bien repartidos para curvatura natural)
   const torsoRings = [
     [0.82, 0.001, 0.001],
     [0.84, 0.145, 0.105],
@@ -410,18 +413,22 @@ export function createSampleIkModel({ color = 0x38bdf8, shininess = 42, position
     [1.67, 0.001, 0.001],
   ];
   mb.addTorsoProfile(torsoRings, 20, (y) => {
-    if (y <= 1.02) return [iPelvis, 1, iSpine, 0];
-    if (y <= 1.32) {
-      const t = smoothstep01((y - 1.02) / 0.30);
+    if (y <= 1.00) return [iPelvis, 1, iSpine, 0];
+    if (y <= 1.20) {
+      const t = smoothstep01((y - 1.00) / 0.20);
       return [iPelvis, 1 - t, iSpine, t];
     }
-    if (y <= 1.54) return [iSpine, 1, iHead, 0];
+    if (y <= 1.42) {
+      const t = smoothstep01((y - 1.20) / 0.22);
+      return [iSpine, 1 - t, iChest, t];
+    }
+    if (y <= 1.54) return [iChest, 1, iHead, 0];
     const tHead = smoothstep01((y - 1.54) / 0.12);
-    return [iSpine, 1 - tHead, iHead, tHead];
+    return [iChest, 1 - tHead, iHead, tHead];
   });
 
   // 2. Cabeza estilizada
-  mb.addEllipsoid(0, 1.77, 0.012, 0.142, 0.172, 0.154, 20, 14, () => [iHead, 1, iSpine, 0]);
+  mb.addEllipsoid(0, 1.77, 0.012, 0.142, 0.172, 0.154, 20, 14, () => [iHead, 1, iChest, 0]);
 
   // 3. Brazos y manos (izquierdo y derecho)
   const addArm = (shoulderId, elbowId, wristId) => {
@@ -432,11 +439,11 @@ export function createSampleIkModel({ color = 0x38bdf8, shininess = 42, position
     const iE = idxOf(elbowId);
     const iW = idxOf(wristId);
 
-    // Brazo superior: Hombro -> Codo
+    // Brazo superior: Hombro -> Codo (transición acotada en axila/deltoides para evitar estiramiento en pecho)
     mb.addLimbCapsule(pS, pE, 0.072, 0.056, 14, 8, (t) => {
-      if (t < 0.16) {
-        const k = smoothstep01(t / 0.16) * 0.65 + 0.35;
-        return [iS, k, iSpine, 1 - k];
+      if (t < 0.14) {
+        const k = smoothstep01(t / 0.14) * 0.28 + 0.72;
+        return [iS, k, iChest, 1 - k];
       }
       if (t > 0.78) {
         const k = smoothstep01((t - 0.78) / 0.22) * 0.5;
@@ -482,8 +489,8 @@ export function createSampleIkModel({ color = 0x38bdf8, shininess = 42, position
 
     // Muslo: Cadera -> Rodilla
     mb.addLimbCapsule(pH, pK, 0.094, 0.072, 16, 8, (t) => {
-      if (t < 0.18) {
-        const k = smoothstep01(t / 0.18) * 0.65 + 0.35;
+      if (t < 0.15) {
+        const k = smoothstep01(t / 0.15) * 0.30 + 0.70;
         return [iH, k, iPelvis, 1 - k];
       }
       if (t > 0.78) {

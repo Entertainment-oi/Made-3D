@@ -4,14 +4,258 @@ import { Geometry } from '../geometry/Geometry.js';
 import { BasicMaterial } from '../materials/BuiltinMaterials.js';
 import { Color } from '../math/Color.js';
 import { Vec3 } from '../math/Vec3.js';
+import { Quat } from '../math/Quat.js';
 import { pointSegment2D } from '../core/raycast.js';
-import { isIkBone, getIkBoneColor } from './rigging/ikSolver.js';
+import {
+  isIkBone,
+  getIkBoneColor,
+  collectIkRootNodes,
+  getChainPoleWorldPosition,
+} from './rigging/ikSolver.js';
 
-const _v1 = new Vec3(), _v2 = new Vec3();
+const _v1 = new Vec3(), _v2 = new Vec3(), _v3 = new Vec3();
 const _p1 = new Vec3(), _p2 = new Vec3();
+const _wPos = new Vec3(), _wQuat = new Quat(), _wScale = new Vec3();
+const _axX = new Vec3(), _axY = new Vec3(), _axZ = new Vec3();
 const _ORANGE_ACTIVE = '#ffaa40';
 const _HOT = '#ffd60a';
 const _clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+
+function getBoneWorldBasis(bone, posOut, xOut, yOut, zOut) {
+  bone.matrixWorld.decompose(posOut, _wQuat, _wScale);
+  _wQuat.normalize();
+  xOut.set(1, 0, 0).applyQuaternion(_wQuat).normalize();
+  yOut.set(0, 1, 0).applyQuaternion(_wQuat).normalize();
+  zOut.set(0, 0, 1).applyQuaternion(_wQuat).normalize();
+}
+
+function collectIkChainMap(target, bones, sceneRoot) {
+  const byBone = new Map();
+  const chains = [];
+  const seenChain = new Set();
+  const addFromRoot = (root) => {
+    if (!root) return;
+    for (const r of collectIkRootNodes(root)) {
+      const list = r?.userData?.ikRig?.chains;
+      if (!Array.isArray(list)) continue;
+      for (const ch of list) {
+        if (!ch || seenChain.has(ch)) continue;
+        seenChain.add(ch);
+        chains.push({ chain: ch, root: r });
+        if (ch.upper) byBone.set(ch.upper, { chain: ch, root: r, role: 'upper' });
+        if (ch.mid) byBone.set(ch.mid, { chain: ch, root: r, role: 'pole' });
+        if (ch.end) byBone.set(ch.end, { chain: ch, root: r, role: 'effector' });
+      }
+    }
+  };
+  if (sceneRoot) addFromRoot(sceneRoot);
+  const targets = Array.isArray(target) ? target : target ? [target] : [];
+  for (const t of targets) {
+    let p = t;
+    while (p) {
+      if (p.userData?.ikRig) addFromRoot(p);
+      p = p.parent;
+    }
+  }
+  for (const b of bones) {
+    if (!isIkBone(b)) continue;
+    let p = b.parent;
+    while (p) {
+      if (p.userData?.ikRig) {
+        addFromRoot(p);
+        break;
+      }
+      p = p.parent;
+    }
+  }
+  return { byBone, chains };
+}
+
+function pushLoopEdges(edges, pts, closed = true) {
+  const n = pts.length;
+  for (let i = 0; i < (closed ? n : n - 1); i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % n];
+    edges.push([a[0], a[1], a[2], b[0], b[1], b[2]]);
+  }
+}
+
+function buildIkControllerWidget3D(bone, chainEntry, rigScale, headMap) {
+  if (!isIkBone(bone) || bone.userData?.ikRole === 'twist' || bone.userData?.pickable === false) {
+    return { edges: [], polePoint: null };
+  }
+  const edges = [];
+  const ikId = bone.userData?.ikId || '';
+  const ikRole = bone.userData?.ikRole || '';
+  const chainId = bone.userData?.ikChainId || chainEntry?.chain?.id || '';
+  const isLeg = String(chainId).startsWith('leg');
+  const s = Math.max(0.25, rigScale);
+
+  getBoneWorldBasis(bone, _wPos, _axX, _axY, _axZ);
+  const hp = headMap.get(bone);
+  const cx = hp ? hp[0] : _wPos.x;
+  const cy = hp ? hp[1] : _wPos.y;
+  const cz = hp ? hp[2] : _wPos.z;
+
+  const pt = (dx, dy, dz, bx = _axX, by = _axY, bz = _axZ) => [
+    cx + bx.x * dx + by.x * dy + bz.x * dz,
+    cy + bx.y * dx + by.y * dy + bz.y * dz,
+    cz + bx.z * dx + by.z * dy + bz.z * dz,
+  ];
+
+  // Pelvis / Espalda / Pecho: anillos anatómicos horizontales tipo Rigify con indicador frontal
+  if (ikRole === 'spine') {
+    const isPelvis = ikId === 'pelvis' || !(bone.parent && isIkBone(bone.parent));
+    const isChest = ikId === 'chest';
+    const rx = (isPelvis ? 0.145 : isChest ? 0.145 : 0.115) * s;
+    const rz = (isPelvis ? 0.095 : isChest ? 0.092 : 0.075) * s;
+    const segs = 10;
+    const ring = [];
+    for (let i = 0; i < segs; i++) {
+      const a = (i / segs) * Math.PI * 2;
+      ring.push(pt(Math.cos(a) * rx, 0, Math.sin(a) * rz));
+    }
+    pushLoopEdges(edges, ring, true);
+    // Marca frontal (+Z) para distinguir rotación de frente
+    const f0 = pt(-rx * 0.18, 0, rz);
+    const fTip = pt(0, 0, rz * 1.38);
+    const f1 = pt(rx * 0.18, 0, rz);
+    edges.push([f0[0], f0[1], f0[2], fTip[0], fTip[1], fTip[2]]);
+    edges.push([f1[0], f1[1], f1[2], fTip[0], fTip[1], fTip[2]]);
+    if (isPelvis) {
+      // Doble aro sutil pélvico inferior
+      const ring2 = [];
+      for (let i = 0; i < segs; i++) {
+        const a = (i / segs) * Math.PI * 2;
+        ring2.push(pt(Math.cos(a) * rx * 0.86, -0.025 * s, Math.sin(a) * rz * 0.86));
+      }
+      pushLoopEdges(edges, ring2, true);
+    }
+    return { edges, polePoint: null };
+  }
+
+  // Cabeza: halo craneal elevado con visor frontal
+  if (ikRole === 'head') {
+    const rx = 0.098 * s;
+    const rz = 0.105 * s;
+    const offY = 0.09 * s;
+    const ring = [];
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2;
+      ring.push(pt(Math.cos(a) * rx, offY, Math.sin(a) * rz));
+    }
+    pushLoopEdges(edges, ring, true);
+    const v0 = pt(-rx * 0.28, offY, rz * 0.96);
+    const vTip = pt(0, offY, rz * 1.42);
+    const v1 = pt(rx * 0.28, offY, rz * 0.96);
+    edges.push([v0[0], v0[1], v0[2], vTip[0], vTip[1], vTip[2]]);
+    edges.push([v1[0], v1[1], v1[2], vTip[0], vTip[1], vTip[2]]);
+    return { edges, polePoint: null };
+  }
+
+  // Pies (efector de pierna): suela/pedal clásico de Blender Rigify orientado al piso
+  if (ikRole === 'effector' && isLeg) {
+    const rootQuat = _wQuat;
+    if (chainEntry?.root) {
+      chainEntry.root.updateWorldMatrix(true, false);
+      chainEntry.root.matrixWorld.decompose(_v3, rootQuat, _wScale);
+      rootQuat.normalize();
+    } else {
+      rootQuat.identity();
+    }
+    const rxVec = new Vec3(1, 0, 0).applyQuaternion(rootQuat).normalize();
+    const ryVec = new Vec3(0, 1, 0).applyQuaternion(rootQuat).normalize();
+    const rzVec = new Vec3(0, 0, 1).applyQuaternion(rootQuat).normalize();
+    // Usar orientación horizontal combinada del pie cuando exista rotación Y
+    const fFwd = _axZ.clone().addScaledVector(ryVec, -_axZ.dot(ryVec));
+    if (fFwd.lengthSq() > 1e-4) fFwd.normalize();
+    else fFwd.copy(rzVec);
+    const fRight = new Vec3().crossVectors(ryVec, fFwd);
+    if (fRight.lengthSq() > 1e-4) fRight.normalize();
+    else fRight.copy(rxVec);
+
+    const fPt = (dx, dy, dz) => [
+      cx + fRight.x * dx + ryVec.x * dy + fFwd.x * dz,
+      cy + fRight.y * dx + ryVec.y * dy + fFwd.y * dz,
+      cz + fRight.z * dx + ryVec.z * dy + fFwd.z * dz,
+    ];
+    const hw = 0.052 * s;
+    const tw = 0.068 * s;
+    const heelZ = -0.055 * s;
+    const toeZ = 0.135 * s;
+    const soleY = -0.036 * s;
+    const topY = -0.014 * s;
+    const sole = [
+      fPt(-hw, soleY, heelZ),
+      fPt(hw, soleY, heelZ),
+      fPt(tw, soleY, toeZ * 0.72),
+      fPt(tw * 0.7, soleY, toeZ),
+      fPt(-tw * 0.7, soleY, toeZ),
+      fPt(-tw, soleY, toeZ * 0.72),
+    ];
+    pushLoopEdges(edges, sole, true);
+    // Arco de empeine
+    const arch = [
+      fPt(-hw * 0.85, soleY, heelZ * 0.5),
+      fPt(-hw * 0.85, topY, 0.01 * s),
+      fPt(hw * 0.85, topY, 0.01 * s),
+      fPt(hw * 0.85, soleY, heelZ * 0.5),
+    ];
+    pushLoopEdges(edges, arch, false);
+    return { edges, polePoint: null };
+  }
+
+  // Muñecas / Manos (efector de brazo): caja/puño de control 3D
+  if (ikRole === 'effector') {
+    const hw = 0.046 * s;
+    const hh = 0.036 * s;
+    const hd = 0.046 * s;
+    const b0 = [pt(-hw, -hh, -hd), pt(hw, -hh, -hd), pt(hw, -hh, hd), pt(-hw, -hh, hd)];
+    const b1 = [pt(-hw, hh, -hd), pt(hw, hh, -hd), pt(hw, hh, hd), pt(-hw, hh, hd)];
+    pushLoopEdges(edges, b0, true);
+    pushLoopEdges(edges, b1, true);
+    for (let i = 0; i < 4; i++) {
+      edges.push([b0[i][0], b0[i][1], b0[i][2], b1[i][0], b1[i][1], b1[i][2]]);
+    }
+    return { edges, polePoint: null };
+  }
+
+  // Codos y Rodillas (polo): objetivo diamante flotante en la dirección real del polo
+  if (ikRole === 'pole' && chainEntry?.chain) {
+    const polePos = getChainPoleWorldPosition(chainEntry.chain, chainEntry.root, new Vec3());
+    const pr = 0.040 * s;
+    const px = polePos.x, py = polePos.y, pz = polePos.z;
+    const diaA = [
+      [px + pr, py, pz],
+      [px, py + pr, pz],
+      [px - pr, py, pz],
+      [px, py - pr, pz],
+    ];
+    const diaB = [
+      [px, py, pz + pr],
+      [px, py + pr, pz],
+      [px, py, pz - pr],
+      [px, py - pr, pz],
+    ];
+    pushLoopEdges(edges, diaA, true);
+    pushLoopEdges(edges, diaB, true);
+    return { edges, polePoint: [px, py, pz] };
+  }
+
+  // Hombros y Caderas (pegues superiores): aro pequeño perpendicular al eje
+  if (ikRole === 'upper') {
+    const r = 0.048 * s;
+    const ring = [];
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      ring.push(pt(Math.cos(a) * r, 0, Math.sin(a) * r));
+    }
+    pushLoopEdges(edges, ring, true);
+    return { edges, polePoint: null };
+  }
+
+  return { edges, polePoint: null };
+}
 
 function projectPoint(p, camera, W, H, out) {
   const e = camera.matrixWorldInverse.elements;
@@ -509,12 +753,66 @@ export class SkeletonHelper extends Object3D {
     }
 
     const span = Math.hypot(maxX - minX, maxY - minY, maxZ - minZ);
+    const { byBone: ikChainByBone, chains: ikChainList } = collectIkChainMap(this.target, bones, sceneRoot);
+    const rigScale = Math.max(0.35, (span || 1.6) * 0.6);
+
+    // Agregar líneas estructurales IK, widgets de control y líneas de relación en el helper 3D
+    const extraLineSegs = [];
+    const cTmp = new Color();
+    for (let i = 0; i < bones.length; i++) {
+      const b = bones[i];
+      const p = b.parent;
+      const bIsIk = isIkBone(b);
+      const pIsIk = isIkBone(p);
+      const hb = heads.get(b);
+      if (p && p.isBone && boneSet.has(p) && bIsIk && pIsIk) {
+        const hp = heads.get(p);
+        const active = activeSet.has(p) || activeSet.has(b);
+        const col = active ? _ORANGE_ACTIVE : (getIkBoneColor(b) || '#38bdf8');
+        extraLineSegs.push({ ax: hp[0], ay: hp[1], az: hp[2], bx: hb[0], by: hb[1], bz: hb[2], hex: col, active });
+      }
+      if (bIsIk) {
+        const entry = ikChainByBone.get(b) || null;
+        const { edges, polePoint } = buildIkControllerWidget3D(b, entry, rigScale, heads);
+        const active = activeSet.has(b);
+        const col = active ? _ORANGE_ACTIVE : (getIkBoneColor(b) || '#38bdf8');
+        for (let ei = 0; ei < edges.length; ei++) {
+          const e = edges[ei];
+          extraLineSegs.push({ ax: e[0], ay: e[1], az: e[2], bx: e[3], by: e[4], bz: e[5], hex: col, active });
+        }
+        if (polePoint) {
+          extraLineSegs.push({
+            ax: hb[0], ay: hb[1], az: hb[2],
+            bx: polePoint[0], by: polePoint[1], bz: polePoint[2],
+            hex: active ? _ORANGE_ACTIVE : '#ef4444',
+            active,
+          });
+        }
+      }
+    }
+    for (let ci = 0; ci < ikChainList.length; ci++) {
+      const ch = ikChainList[ci].chain;
+      if (!ch || !ch.upper || !ch.end) continue;
+      const hu = heads.get(ch.upper);
+      const he = heads.get(ch.end);
+      if (hu && he) {
+        const active = activeSet.has(ch.end) || activeSet.has(ch.upper);
+        extraLineSegs.push({
+          ax: hu[0], ay: hu[1], az: hu[2],
+          bx: he[0], by: he[1], bz: he[2],
+          hex: active ? _ORANGE_ACTIVE : '#f97316',
+          active,
+        });
+      }
+    }
+
     const avgLen = lenCount ? lenSum / lenCount : span * 0.15;
     const baseR = this.jointRadius ?? Math.max(0.004, Math.min((avgLen || span || 1) * 0.12, (span || 1) * 0.045));
 
-    // Conexiones (segmentos de líneas)
+    // Conexiones (segmentos de líneas FK + guías/formas IK)
     const lGeo = this.linesMesh.geometry;
-    const lVerts = segs.length * 2;
+    const totalSegs = segs.length + extraLineSegs.length;
+    const lVerts = totalSegs * 2;
     let lPos = lGeo.attributes.position && lGeo.attributes.position.array;
     let lCol = lGeo.attributes.color && lGeo.attributes.color.array;
     if (!lPos || lPos.length !== lVerts * 3) {
@@ -526,6 +824,15 @@ export class SkeletonHelper extends Object3D {
     const cDef = this.color, cSel = this.selectedColor, cJnt = this.jointColor;
     for (let i = 0; i < segs.length; i++) {
       const s = segs[i], o = i * 6, c = s.active ? cSel : cDef;
+      lPos[o] = s.ax; lPos[o + 1] = s.ay; lPos[o + 2] = s.az;
+      lPos[o + 3] = s.bx; lPos[o + 4] = s.by; lPos[o + 5] = s.bz;
+      lCol[o] = c.r; lCol[o + 1] = c.g; lCol[o + 2] = c.b;
+      lCol[o + 3] = c.r; lCol[o + 4] = c.g; lCol[o + 5] = c.b;
+    }
+    for (let i = 0; i < extraLineSegs.length; i++) {
+      const s = extraLineSegs[i];
+      const o = (segs.length + i) * 6;
+      const c = s.active ? cSel : cTmp.set(s.hex);
       lPos[o] = s.ax; lPos[o + 1] = s.ay; lPos[o + 2] = s.az;
       lPos[o + 3] = s.bx; lPos[o + 4] = s.by; lPos[o + 5] = s.bz;
       lCol[o] = c.r; lCol[o + 1] = c.g; lCol[o + 2] = c.b;
@@ -586,9 +893,13 @@ export class SkeletonHelper extends Object3D {
 
     const { bones, boneSet, selectedBones, levelMap } = rig;
     const heads = new Map();
-    const joints = [];
     const segs = [];
+    const joints = [];
     const tails = [];
+    const ikGuides = [];
+    const ikRelations = [];
+    const ikWidgets = [];
+    const ikPoleTargets = [];
 
     const updated = new Set();
     const ensureWorld = (o) => {
@@ -598,12 +909,17 @@ export class SkeletonHelper extends Object3D {
       if (typeof o.updateWorldMatrix === 'function') o.updateWorldMatrix(false, false);
     };
 
+    let minX = Infinity, minY = Infinity, minZ = Infinity;
+    let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
     for (let i = 0; i < bones.length; i++) {
       const b = bones[i];
       ensureWorld(b);
       const e = b.matrixWorld.elements;
       const hx = e[12], hy = e[13], hz = e[14];
       heads.set(b, [hx, hy, hz]);
+      if (hx < minX) minX = hx; if (hx > maxX) maxX = hx;
+      if (hy < minY) minY = hy; if (hy > maxY) maxY = hy;
+      if (hz < minZ) minZ = hz; if (hz > maxZ) maxZ = hz;
       projectPoint(_v1.set(hx, hy, hz), camera, W, H, this._projA);
       const level = levelMap ? (levelMap.get(b) ?? 0) : 0;
       joints.push({
@@ -616,22 +932,46 @@ export class SkeletonHelper extends Object3D {
       });
     }
 
+    const span = Number.isFinite(maxX - minX) ? Math.hypot(maxX - minX, maxY - minY, maxZ - minZ) : 1.6;
+    const rigScale = Math.max(0.35, (span || 1.6) * 0.6);
+    const { byBone: ikChainByBone, chains: ikChainList } = collectIkChainMap(this.target, bones, sceneRoot);
+
     for (let i = 0; i < bones.length; i++) {
       const b = bones[i];
       const p = b.parent;
       const hb = heads.get(b);
       const bIsIk = isIkBone(b);
       const pIsIk = isIkBone(p);
-      if (p && p.isBone && boneSet.has(p) && !(bIsIk && pIsIk)) {
+      if (p && p.isBone && boneSet.has(p)) {
         const hp = heads.get(p);
-        if (projectSegment(hp[0], hp[1], hp[2], hb[0], hb[1], hb[2], camera, W, H, this._projA, this._projB)) {
-          segs.push({
+        const active = selectedBones.has(p) || selectedBones.has(b) || this.selected === p || this.selected === b;
+        const hovered = hoverBone === p || hoverBone === b;
+        if (!(bIsIk && pIsIk)) {
+          if (projectSegment(hp[0], hp[1], hp[2], hb[0], hb[1], hb[2], camera, W, H, this._projA, this._projB)) {
+            segs.push({
+              bone: p,
+              child: b,
+              ax: this._projA.x, ay: this._projA.y,
+              bx: this._projB.x, by: this._projB.y,
+              active,
+              hovered,
+            });
+          }
+        } else if (projectSegment(hp[0], hp[1], hp[2], hb[0], hb[1], hb[2], camera, W, H, this._projA, this._projB)) {
+          // Línea estructural IK limpia entre articulaciones conectadas
+          const ikRole = b.userData?.ikRole || '';
+          const pRole = p.userData?.ikRole || '';
+          const isSpineLink = (ikRole === 'spine' || ikRole === 'head') && (pRole === 'spine' || pRole === 'head');
+          const color = active ? _ORANGE_ACTIVE : hovered ? _HOT : (isSpineLink ? 'rgba(56, 189, 248, 0.72)' : (getIkBoneColor(b) || '#38bdf8'));
+          ikGuides.push({
             bone: p,
             child: b,
             ax: this._projA.x, ay: this._projA.y,
             bx: this._projB.x, by: this._projB.y,
-            active: selectedBones.has(p) || selectedBones.has(b) || this.selected === p || this.selected === b,
-            hovered: hoverBone === p || hoverBone === b,
+            color,
+            active,
+            hovered,
+            isSpineLink,
           });
         }
       }
@@ -661,15 +1001,144 @@ export class SkeletonHelper extends Object3D {
           }
         }
       }
+
+      if (bIsIk) {
+        const entry = ikChainByBone.get(b) || null;
+        const active = selectedBones.has(b) || this.selected === b;
+        const hovered = hoverBone === b;
+        const baseHex = getIkBoneColor(b) || '#38bdf8';
+        const color = active ? _ORANGE_ACTIVE : hovered ? _HOT : baseHex;
+        const { edges, polePoint } = buildIkControllerWidget3D(b, entry, rigScale, heads);
+        const projEdges = [];
+        for (let ei = 0; ei < edges.length; ei++) {
+          const e = edges[ei];
+          if (projectSegment(e[0], e[1], e[2], e[3], e[4], e[5], camera, W, H, this._projA, this._projB)) {
+            projEdges.push({ ax: this._projA.x, ay: this._projA.y, bx: this._projB.x, by: this._projB.y });
+          }
+        }
+        if (projEdges.length) {
+          ikWidgets.push({ bone: b, color, active, hovered, edges: projEdges });
+        }
+        if (polePoint) {
+          if (projectSegment(hb[0], hb[1], hb[2], polePoint[0], polePoint[1], polePoint[2], camera, W, H, this._projA, this._projB)) {
+            ikRelations.push({
+              bone: b,
+              ax: this._projA.x, ay: this._projA.y,
+              bx: this._projB.x, by: this._projB.y,
+              color: active ? _ORANGE_ACTIVE : hovered ? _HOT : 'rgba(239, 68, 68, 0.85)',
+              active,
+              hovered,
+            });
+          }
+          projectPoint(_v1.set(polePoint[0], polePoint[1], polePoint[2]), camera, W, H, this._projA);
+          if (this._projA.w > 0.01) {
+            const level = levelMap ? (levelMap.get(b) ?? 0) : 0;
+            ikPoleTargets.push({
+              bone: b,
+              x: this._projA.x,
+              y: this._projA.y,
+              w: this._projA.w,
+              level,
+              color,
+              active,
+              hovered,
+            });
+          }
+        }
+      }
     }
 
-    this._rigScreens = { joints, segs, tails };
+    // Líneas de relación IK (hombro -> muñeca / cadera -> pie estilo Blender)
+    for (let ci = 0; ci < ikChainList.length; ci++) {
+      const ch = ikChainList[ci].chain;
+      if (!ch || !ch.upper || !ch.end) continue;
+      if (!boneSet.has(ch.upper) || !boneSet.has(ch.end)) continue;
+      const hu = heads.get(ch.upper);
+      const he = heads.get(ch.end);
+      if (hu && he && projectSegment(hu[0], hu[1], hu[2], he[0], he[1], he[2], camera, W, H, this._projA, this._projB)) {
+        const active = selectedBones.has(ch.end) || this.selected === ch.end || selectedBones.has(ch.upper) || this.selected === ch.upper;
+        const hovered = hoverBone === ch.end || hoverBone === ch.upper;
+        ikRelations.push({
+          bone: ch.end,
+          ax: this._projA.x, ay: this._projA.y,
+          bx: this._projB.x, by: this._projB.y,
+          color: active ? 'rgba(255, 170, 64, 0.72)' : hovered ? 'rgba(255, 214, 10, 0.72)' : 'rgba(249, 115, 22, 0.42)',
+          active,
+          hovered,
+        });
+      }
+    }
+
+    this._rigScreens = { joints, segs, tails, ikGuides, ikRelations, ikWidgets, ikPoleTargets };
 
     c.save();
     c.lineCap = 'round';
     c.lineJoin = 'round';
     c.setLineDash([]);
     c.shadowBlur = 0;
+
+    // 0) Guías estructurales y líneas de relación IK (detrás de formas y articulaciones)
+    if (ikGuides.length) {
+      for (let i = 0; i < ikGuides.length; i++) {
+        const g = ikGuides[i];
+        c.beginPath();
+        c.moveTo(g.ax, g.ay);
+        c.lineTo(g.bx, g.by);
+        c.lineWidth = g.active || g.hovered ? 3.8 : (g.isSpineLink ? 3.2 : 2.8);
+        c.strokeStyle = 'rgba(10, 14, 20, 0.65)';
+        c.stroke();
+        c.lineWidth = g.active || g.hovered ? 2.0 : (g.isSpineLink ? 1.7 : 1.35);
+        c.strokeStyle = g.color;
+        c.stroke();
+      }
+    }
+    if (ikRelations.length) {
+      c.setLineDash([5, 4]);
+      for (let i = 0; i < ikRelations.length; i++) {
+        const r = ikRelations[i];
+        c.beginPath();
+        c.moveTo(r.ax, r.ay);
+        c.lineTo(r.bx, r.by);
+        c.lineWidth = r.active || r.hovered ? 1.8 : 1.3;
+        c.strokeStyle = r.color;
+        c.stroke();
+      }
+      c.setLineDash([]);
+    }
+    if (ikWidgets.length) {
+      for (let i = 0; i < ikWidgets.length; i++) {
+        const w = ikWidgets[i];
+        c.beginPath();
+        for (let ei = 0; ei < w.edges.length; ei++) {
+          const e = w.edges[ei];
+          c.moveTo(e.ax, e.ay);
+          c.lineTo(e.bx, e.by);
+        }
+        c.lineWidth = w.active ? 4.0 : w.hovered ? 3.4 : 2.8;
+        c.strokeStyle = 'rgba(10, 14, 20, 0.72)';
+        c.stroke();
+        c.lineWidth = w.active ? 2.2 : w.hovered ? 1.9 : 1.5;
+        c.strokeStyle = w.color;
+        c.stroke();
+      }
+    }
+    if (ikPoleTargets.length) {
+      for (let i = 0; i < ikPoleTargets.length; i++) {
+        const pt = ikPoleTargets[i];
+        const sz = pt.active ? 6.5 : pt.hovered ? 5.8 : 4.8;
+        c.beginPath();
+        c.moveTo(pt.x, pt.y - sz);
+        c.lineTo(pt.x + sz, pt.y);
+        c.lineTo(pt.x, pt.y + sz);
+        c.lineTo(pt.x - sz, pt.y);
+        c.closePath();
+        c.fillStyle = pt.active ? _ORANGE_ACTIVE : pt.hovered ? _HOT : '#ef4444';
+        c.fill();
+        c.lineWidth = 1.6;
+        c.strokeStyle = 'rgba(10, 14, 20, 0.9)';
+        c.stroke();
+      }
+    }
 
     // Agrupar segmentos por estado (normal -> hover -> active) para reducir cientos de flush de Canvas 2D a < 10
     const diaNormal = [], diaHover = [], diaActive = [];
@@ -876,6 +1345,15 @@ export class SkeletonHelper extends Object3D {
         if (d <= jTol) jointHits.push({ bone: tp.bone, px: d, level: tp.level, x: tp.x, y: tp.y, hitKind: 'tail' });
       }
     }
+    if (rs.ikPoleTargets) {
+      for (let i = 0; i < rs.ikPoleTargets.length; i++) {
+        const pt = rs.ikPoleTargets[i];
+        if (!pt.bone || pt.w <= 0.01) continue;
+        if (pt.bone.isPickable ? !pt.bone.isPickable() : (pt.bone.userData && pt.bone.userData.pickable === false)) continue;
+        const d = Math.hypot(x - pt.x, y - pt.y);
+        if (d <= jTol) jointHits.push({ bone: pt.bone, px: d, level: pt.level, x: pt.x, y: pt.y, hitKind: 'poleTarget' });
+      }
+    }
     if (jointHits.length) {
       jointHits.sort((a, b) => {
         if (Math.abs(a.px - b.px) > 1.5) return a.px - b.px;
@@ -906,6 +1384,27 @@ export class SkeletonHelper extends Object3D {
           while (p) { if (p.isBone) lvl++; p = p.parent; }
         }
         segHits.push({ bone: s.bone, px: d, level: lvl });
+      }
+    }
+    if (rs.ikWidgets) {
+      for (let i = 0; i < rs.ikWidgets.length; i++) {
+        const w = rs.ikWidgets[i];
+        if (!w.bone || (w.bone.isPickable ? !w.bone.isPickable() : (w.bone.userData && w.bone.userData.pickable === false))) continue;
+        let minD = Infinity;
+        for (let ei = 0; ei < w.edges.length; ei++) {
+          const e = w.edges[ei];
+          const { d } = pointSegment2D(x, y, e.ax, e.ay, e.bx, e.by);
+          if (d < minD) minD = d;
+        }
+        if (minD <= sTol) {
+          let lvl = levelMap ? levelMap.get(w.bone) : undefined;
+          if (lvl === undefined) {
+            lvl = 0;
+            let p = w.bone.parent;
+            while (p) { if (p.isBone) lvl++; p = p.parent; }
+          }
+          segHits.push({ bone: w.bone, px: minD, level: lvl });
+        }
       }
     }
     if (!segHits.length) return null;

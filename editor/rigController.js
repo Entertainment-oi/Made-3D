@@ -327,6 +327,7 @@ export function syncRigUI() {
     viewport.gizmo.visible = showGizmo;
   }
   dom.viewportWrap?.classList.toggle('is-sculpt-cursor', active && ed.weightPaint);
+  syncGizmoXyzPanel();
 }
 
 function activateFkRigMode(preferredRoot = null) {

@@ -221,6 +221,7 @@ export function drawRigOverlay(rigger, c, camera, W, H, bones = []) {
     const diaActive = [];
     const linNormal = [];
     const linActive = [];
+    const ikGuideSegs = [];
 
     c.save();
     c.lineCap = 'round';
@@ -232,18 +233,22 @@ export function drawRigOverlay(rigger, c, camera, W, H, bones = []) {
       b.updateWorldMatrix(true, false);
       const hb = _vC.setFromMatrixPosition(b.matrixWorld);
 
-      if (b.parent && b.parent.isBone && boneSet.has(b.parent) && isNodeChainVisible(b.parent) && !(isIkBone(b) && isIkBone(b.parent))) {
+      if (b.parent && b.parent.isBone && boneSet.has(b.parent) && isNodeChainVisible(b.parent)) {
         b.parent.updateWorldMatrix(true, false);
         const hp = _vD.setFromMatrixPosition(b.parent.matrixWorld);
         if (projectSegment(hp.x, hp.y, hp.z, hb.x, hb.y, hb.z, camera, W, H, pA, pB)) {
           const isSel = rigger.weightPaint
-            ? rigger.selectedBone === b.parent
+            ? rigger.selectedBone === b.parent || rigger.selectedBone === b
             : rigger.activeTipBone === b.parent || rigger.selectedBone === b.parent;
           const dx = pB.x - pA.x, dy = pB.y - pA.y;
           const len = Math.hypot(dx, dy);
-          const seg = { ax: pA.x, ay: pA.y, bx: pB.x, by: pB.y, dx, dy, len };
-          if (len >= 10) (isSel ? diaActive : diaNormal).push(seg);
-          else (isSel ? linActive : linNormal).push(seg);
+          const seg = { ax: pA.x, ay: pA.y, bx: pB.x, by: pB.y, dx, dy, len, active: isSel, col: getIkBoneColor(b) || '#38bdf8' };
+          if (isIkBone(b) && isIkBone(b.parent)) {
+            ikGuideSegs.push(seg);
+          } else {
+            if (len >= 10) (isSel ? diaActive : diaNormal).push(seg);
+            else (isSel ? linActive : linNormal).push(seg);
+          }
         }
       }
 
@@ -259,6 +264,21 @@ export function drawRigOverlay(rigger, c, camera, W, H, bones = []) {
           if (len >= 10) (isSel ? diaActive : diaNormal).push(seg);
           else (isSel ? linActive : linNormal).push(seg);
         }
+      }
+    }
+
+    if (ikGuideSegs.length) {
+      for (let i = 0; i < ikGuideSegs.length; i++) {
+        const s = ikGuideSegs[i];
+        c.beginPath();
+        c.moveTo(s.ax, s.ay);
+        c.lineTo(s.bx, s.by);
+        c.lineWidth = s.active ? 3.4 : 2.6;
+        c.strokeStyle = 'rgba(10, 14, 20, 0.72)';
+        c.stroke();
+        c.lineWidth = s.active ? 2.0 : 1.35;
+        c.strokeStyle = s.active ? '#ffaa40' : s.col;
+        c.stroke();
       }
     }
 

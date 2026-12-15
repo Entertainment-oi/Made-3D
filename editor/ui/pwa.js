@@ -72,6 +72,8 @@ export const VALID_DISPLAY_MODES = Object.freeze(['normal', 'fullscreen']);
 let _inFlightFullscreenPromise = null;
 let _programmaticFullscreenExit = false;
 let _userExitedFullscreenThisSession = false;
+let _suppressNextFullscreenLock = false;
+let _keepPortraitAfterFsToggle = false;
 
 function getDefaultDisplayStorage() {
   try {
@@ -274,8 +276,11 @@ export function tryUnlockNativeOrientation() {
   return false;
 }
 
-export async function requestImmersiveFullscreen({ force = false } = {}) {
+export async function requestImmersiveFullscreen({ force = false, lockOrientation = true } = {}) {
   if (typeof document === 'undefined') return false;
+  if (lockOrientation) {
+    _keepPortraitAfterFsToggle = false;
+  }
   const targetWin =
     getShellHostWindow(typeof window !== 'undefined' ? window : null) ||
     (typeof window !== 'undefined' ? window : null);
@@ -283,7 +288,7 @@ export async function requestImmersiveFullscreen({ force = false } = {}) {
   const pref = readDisplayModePreference();
   if (targetDoc?.fullscreenElement || isNativeDisplayFullscreen(targetWin)) {
     writeSessionFullscreenFlag(pref === 'fullscreen');
-    if (!detectIOS() && isMobileLandscapeStored()) {
+    if (lockOrientation && !detectIOS() && isMobileLandscapeStored()) {
       const vp = getVisibleViewportSize(targetWin, targetDoc);
       if (!vp.width || !vp.height || vp.isPortrait) {
         void tryLockNativeLandscape();
@@ -319,7 +324,9 @@ export async function requestImmersiveFullscreen({ force = false } = {}) {
     if (active) {
       _userExitedFullscreenThisSession = false;
       writeSessionFullscreenFlag(true);
-      await tryLockNativeLandscape();
+      if (lockOrientation) {
+        await tryLockNativeLandscape();
+      }
     }
     return active;
   })().finally(() => {
@@ -360,7 +367,26 @@ export async function applyDisplayModePreference(
     _userExitedFullscreenThisSession = false;
     let active = false;
     if (fromUserClick) {
-      active = await requestImmersiveFullscreen({ force: true });
+      const fsWin =
+        getShellHostWindow(typeof window !== 'undefined' ? window : null) ||
+        (typeof window !== 'undefined' ? window : null);
+      const fsDoc =
+        getShellHostDocument(typeof window !== 'undefined' ? window : null) ||
+        (typeof document !== 'undefined' ? document : null);
+      const curVp = fsWin ? getVisibleViewportSize(fsWin, fsDoc) : { width: 0, height: 0, isPortrait: false };
+      _keepPortraitAfterFsToggle = Boolean(
+        curVp.width > 0 && curVp.height > 0
+          ? curVp.isPortrait
+          : fsWin && Number(fsWin.innerWidth || 0) <= Number(fsWin.innerHeight || 0)
+      );
+      _suppressNextFullscreenLock = true;
+      try {
+        active = await requestImmersiveFullscreen({ force: true, lockOrientation: false });
+      } finally {
+        setTimeout(() => {
+          _suppressNextFullscreenLock = false;
+        }, 400);
+      }
     } else {
       const targetWin =
         getShellHostWindow(typeof window !== 'undefined' ? window : null) ||
@@ -453,7 +479,7 @@ function bindAndroidImmersiveFullscreen() {
       if (readDisplayModePreference() === 'fullscreen') {
         writeSessionFullscreenFlag(true);
       }
-      if (!_isIOS && isMobileLandscapeStored()) {
+      if (!_isIOS && !_suppressNextFullscreenLock && !_keepPortraitAfterFsToggle && isMobileLandscapeStored()) {
         void tryLockNativeLandscape();
       }
       dispatchViewportRecover({ restoreFullscreen: false, reason: 'fullscreen-enter' });
@@ -535,7 +561,7 @@ function bindAndroidImmersiveFullscreen() {
     _hasUserInteracted = true;
     if (isFileImportOrPickerActive()) return;
     const isTogglingDisplayMode = Boolean(
-      e?.target?.closest?.('#btn-pref-display-normal, #btn-studio-display-mode')
+      e?.target?.closest?.('#btn-pref-display-normal, #btn-pref-display-fullscreen, #btn-studio-display-mode')
     );
     const activeDoc = getShellHostDocument(window) || document;
     const activeWin = getShellHostWindow(window) || window;
@@ -549,7 +575,7 @@ function bindAndroidImmersiveFullscreen() {
       isFullscreenSupported(window, document);
 
     const tryLockIfPortrait = () => {
-      if (!wantsLandscape || isTogglingDisplayMode) return;
+      if (!wantsLandscape || _keepPortraitAfterFsToggle || isTogglingDisplayMode) return;
       const vp = getVisibleViewportSize(activeWin, activeDoc);
       const now = Date.now();
       if ((!vp.width || !vp.height || vp.isPortrait) && now - _lastGestureLandscapeTryAt > 80) {

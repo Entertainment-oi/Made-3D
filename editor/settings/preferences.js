@@ -82,40 +82,51 @@ export function initDisplayModeSection() {
   };
 
   const syncUI = () => {
+    const isPhone = isMobilePhoneDevice();
     const pref = readDisplayModePreference();
     const isFsPref = pref === 'fullscreen';
     const supported = isFullscreenSupported();
     const activeFs = getIsActiveFullscreen();
 
     if (btnNormal) {
-      btnNormal.classList.toggle('is-active', !isFsPref);
-      btnNormal.setAttribute('aria-pressed', !isFsPref ? 'true' : 'false');
+      btnNormal.disabled = !isPhone;
+      btnNormal.classList.toggle('is-active', !isPhone || !isFsPref);
+      btnNormal.setAttribute('aria-pressed', !isPhone || !isFsPref ? 'true' : 'false');
     }
     if (btnFullscreen) {
-      btnFullscreen.classList.toggle('is-active', isFsPref);
-      btnFullscreen.setAttribute('aria-pressed', isFsPref ? 'true' : 'false');
+      btnFullscreen.disabled = !isPhone;
+      btnFullscreen.classList.toggle('is-active', isPhone && isFsPref);
+      btnFullscreen.setAttribute('aria-pressed', isPhone && isFsPref ? 'true' : 'false');
     }
     if (stateBadge) {
-      stateBadge.textContent = isFsPref ? 'Pantalla completa' : 'Normal';
+      if (!isPhone) {
+        stateBadge.textContent = 'Solo teléfono';
+      } else {
+        stateBadge.textContent = isFsPref ? 'Pantalla completa' : 'Normal';
+      }
     }
     if (hintEl) {
-      if (!isFsPref) {
+      if (!isPhone) {
         hintEl.textContent =
-          'En modo normal no aparece el aviso de pantalla completa de Google Chrome. Si prefieres ocultar la barra del navegador, activa Pantalla completa.';
+          'El modo de pantalla (normal o pantalla completa para ocultar los botones y barras del teléfono) solo está disponible en teléfonos móviles.';
+      } else if (!isFsPref) {
+        hintEl.textContent =
+          'Solo controla si se ocultan o muestran las barras del teléfono/navegador sin cambiar tu orientación (horizontal o vertical).';
       } else if (!supported && !activeFs) {
         hintEl.textContent =
           'Preferencia guardada en Pantalla completa, aunque este navegador no permite activarla directamente (puedes instalar la app para usarla sin barras).';
       } else if (activeFs) {
         hintEl.textContent =
-          'Pantalla completa activa: se oculta la barra del navegador en el Gestor, Configuración y el Estudio.';
+          'Pantalla completa activa: se ocultan las barras del teléfono sin cambiar si estás en horizontal o vertical.';
       } else {
         hintEl.textContent =
-          'Preferencia en Pantalla completa: toca de nuevo "Pantalla completa" o cualquier sección para activarla ahora.';
+          'Preferencia en Pantalla completa: toca de nuevo "Pantalla completa" para ocultar las barras del teléfono.';
       }
     }
   };
 
   const handleSelect = async (mode) => {
+    if (!isMobilePhoneDevice()) return;
     const res = await applyDisplayModePreference(mode, { fromUserClick: true });
     syncSafeAreaInsets();
     syncUI();

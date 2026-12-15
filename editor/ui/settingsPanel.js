@@ -1,4 +1,4 @@
-import { Renderer, Fog, Color, SHADOW_RESOLUTIONS, SHADOW_QUALITY } from '../../made3d.module.js';
+import { Renderer, Fog, Color, SHADOW_RESOLUTIONS, SHADOW_QUALITY, isMobilePhoneDevice } from '../../made3d.module.js';
 import { initNativeLandscapeGuard } from './mobileLandscape.js';
 import {
   applyLayoutConfigToDom,
@@ -434,18 +434,22 @@ export function bindSettingsPanel() {
   initNativeLandscapeGuard();
 
   const syncStudioDisplayModeUI = () => {
+    const isPhone = isMobilePhoneDevice();
     const pref = readDisplayModePreference();
     const isFs = pref === 'fullscreen';
     if (dom.btnStudioDisplayMode) {
-      dom.btnStudioDisplayMode.classList.toggle('is-active', isFs);
-      dom.btnStudioDisplayMode.setAttribute('aria-pressed', isFs ? 'true' : 'false');
+      dom.btnStudioDisplayMode.hidden = !isPhone;
+      dom.btnStudioDisplayMode.disabled = !isPhone;
+      dom.btnStudioDisplayMode.classList.toggle('is-active', isPhone && isFs);
+      dom.btnStudioDisplayMode.setAttribute('aria-pressed', isPhone && isFs ? 'true' : 'false');
     }
     if (dom.studioDisplayModeState) {
-      dom.studioDisplayModeState.textContent = isFs ? 'Pantalla completa' : 'Normal';
+      dom.studioDisplayModeState.textContent = isPhone ? (isFs ? 'Pantalla completa' : 'Normal') : 'Solo teléfono';
     }
   };
 
   dom.btnStudioDisplayMode?.addEventListener('click', async () => {
+    if (!isMobilePhoneDevice()) return;
     const nextMode = readDisplayModePreference() === 'fullscreen' ? 'normal' : 'fullscreen';
     const res = await applyDisplayModePreference(nextMode, { fromUserClick: true });
     syncSafeAreaInsets();

@@ -312,6 +312,8 @@ function ensureOverlayElement() {
     const landscapeBtn = el.querySelector?.('#m3d-rotate-landscape-btn');
     landscapeBtn?.addEventListener?.('click', async () => {
       _androidNormalExitFlip = false;
+      _androidNormalExitSeenPortrait = false;
+      _androidNormalExitAt = 0;
       writeMobileLandscapePreference(true);
       let locked = await tryLockNativeLandscape({ force: true });
       if (!locked && isFullscreenSupported()) {
@@ -327,6 +329,8 @@ function ensureOverlayElement() {
     const portraitBtn = el.querySelector?.('#m3d-rotate-portrait-btn');
     portraitBtn?.addEventListener?.('click', () => {
       _androidNormalExitFlip = false;
+      _androidNormalExitSeenPortrait = false;
+      _androidNormalExitAt = 0;
       writeMobileLandscapePreference(false);
       tryUnlockNativeOrientation();
       dispatchOrientationPreferenceEvent(false);
@@ -339,6 +343,8 @@ function ensureOverlayElement() {
 }
 
 let _androidNormalExitFlip = false;
+let _androidNormalExitAt = 0;
+let _androidNormalExitSeenPortrait = false;
 
 export function syncPortraitRotateOverlay() {
   if (typeof window === 'undefined' || typeof document === 'undefined') return false;
@@ -352,8 +358,18 @@ export function syncPortraitRotateOverlay() {
   const isPortrait =
     vp.width > 0 && vp.height > 0 ? vp.isPortrait : window.innerWidth <= window.innerHeight;
 
-  if (!isPortrait || readDisplayModePreference() === 'fullscreen') {
+  if (readDisplayModePreference() === 'fullscreen') {
     _androidNormalExitFlip = false;
+    _androidNormalExitSeenPortrait = false;
+    _androidNormalExitAt = 0;
+  } else if (_androidNormalExitFlip) {
+    if (isPortrait) {
+      _androidNormalExitSeenPortrait = true;
+    } else if (_androidNormalExitSeenPortrait || Date.now() - _androidNormalExitAt > 2500) {
+      _androidNormalExitFlip = false;
+      _androidNormalExitSeenPortrait = false;
+      _androidNormalExitAt = 0;
+    }
   }
 
   // En iPhone/iOS aparece cuando el modo horizontal está activo en vertical.
@@ -462,7 +478,11 @@ export function initNativeLandscapeGuard() {
   window.addEventListener('made3d:orientationchange', onResume);
   window.addEventListener('made3d:orientation-unlocked-by-exit', () => {
     _androidNormalExitFlip = true;
+    _androidNormalExitAt = Date.now();
+    _androidNormalExitSeenPortrait = false;
     onSync();
+    setTimeout(onSync, 350);
+    setTimeout(onSync, 850);
   });
   window.addEventListener('pageshow', onResume);
   window.addEventListener('storage', (e) => {
@@ -588,6 +608,8 @@ export function createMobileLandscapeController({
 
   const disable = () => {
     _androidNormalExitFlip = false;
+    _androidNormalExitSeenPortrait = false;
+    _androidNormalExitAt = 0;
     writeMobileLandscapePreference(false);
     tryUnlockNativeOrientation();
     dispatchOrientationPreferenceEvent(false, { fromApply: true });

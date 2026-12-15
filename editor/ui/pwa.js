@@ -432,10 +432,10 @@ export async function applyDisplayModePreference(
           detail: { restoreFullscreen: false, reason: 'display-mode-normal' },
         })
       );
-      if (orientationUnlocked) {
+      if (fromUserClick && wasLandscape && !_isIOS) {
         window.dispatchEvent(
           new CustomEvent('made3d:orientation-unlocked-by-exit', {
-            detail: { wasLandscape: true },
+            detail: { wasLandscape: true, lockSucceeded: landscapeLocked },
           })
         );
       }

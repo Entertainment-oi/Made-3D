@@ -250,6 +250,15 @@
   padding: 6px;
 }
 
+@media (max-width: 680px) {
+  html:not(.is-mobile-landscape-90) .top-popover,
+  html:not(.is-mobile-landscape-90) .top-popover.popover-mode {
+    left: 0;
+    right: 0;
+    margin-inline: auto;
+  }
+}
+
 .top-popover.popover-mode .menu-stack {
   flex: 1;
   min-height: 0;

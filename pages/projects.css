@@ -102,6 +102,19 @@ html.is-mobile-phone.is-display-fullscreen.is-rounded-corners:not(.is-mobile-lan
   }
 }
 
+@media (pointer: coarse) and (orientation: portrait) {
+  :root,
+  html.is-mobile-phone,
+  html.is-mobile-phone.is-rounded-corners,
+  html.is-mobile-phone.is-display-fullscreen:not(.is-mobile-landscape-90):not(.is-square-corners),
+  html.is-mobile-phone.is-display-fullscreen.is-rounded-corners:not(.is-mobile-landscape-90) {
+    --safe-top: env(safe-area-inset-top, 0px);
+    --safe-bar-top: env(safe-area-inset-top, 0px);
+    --safe-left: env(safe-area-inset-left, 0px);
+    --safe-right: env(safe-area-inset-right, 0px);
+  }
+}
+
 @supports (height: 100lvh) {
   :root {
     --app-vh: 100lvh;
@@ -969,13 +982,14 @@ a:focus-visible {
 
 @media (max-width: 640px) {
   html:not(.is-mobile-landscape-90) .hub-header {
-    padding: calc(10px + var(--safe-top)) calc(14px + var(--safe-right)) 10px calc(14px + var(--safe-left));
+    padding: calc(8px + var(--safe-top)) calc(14px + var(--safe-right)) 8px calc(14px + var(--safe-left));
     flex-wrap: wrap;
     gap: 8px;
   }
   html:not(.is-mobile-landscape-90) .hub-header-actions {
     width: 100%;
-    justify-content: flex-end;
+    justify-content: flex-start;
+    flex-wrap: wrap;
     gap: 6px;
   }
   html:not(.is-mobile-landscape-90) .hub-btn {

@@ -106,6 +106,19 @@ html.is-mobile-phone.is-display-fullscreen.is-rounded-corners {
   }
 }
 
+@media (pointer: coarse) and (orientation: portrait) {
+  :root,
+  html.is-mobile-phone,
+  html.is-mobile-phone.is-rounded-corners,
+  html.is-mobile-phone.is-display-fullscreen:not(.is-square-corners),
+  html.is-mobile-phone.is-display-fullscreen.is-rounded-corners {
+    --safe-top: env(safe-area-inset-top, 0px);
+    --safe-bar-top: env(safe-area-inset-top, 0px);
+    --safe-left: env(safe-area-inset-left, 0px);
+    --safe-right: env(safe-area-inset-right, 0px);
+  }
+}
+
 @supports (height: 100lvh) {
   :root {
     --app-vh: 100lvh;
@@ -278,6 +291,7 @@ textarea:focus-visible {
    ============================================================ */
 .app-shell {
   width: var(--app-vw);
+  max-width: 100%;
   height: var(--app-vh);
   display: flex;
   flex-direction: column;
@@ -287,6 +301,10 @@ textarea:focus-visible {
 .topbar {
   position: relative;
   z-index: 40;
+  width: 100%;
+  max-width: 100%;
+  flex-shrink: 0;
+  box-sizing: border-box;
   height: calc(var(--topbar-h) + var(--safe-bar-top));
   padding: var(--safe-bar-top) calc(10px + var(--safe-right)) 0 calc(10px + var(--safe-left));
   display: flex;

@@ -460,6 +460,8 @@ export function bindSettingsPanel() {
       } else {
         setStatus('Preferencia de pantalla completa guardada.');
       }
+    } else if (res.orientationUnlocked) {
+      setStatus('Modo normal activo. El navegador quitó el bloqueo horizontal al salir de pantalla completa.');
     } else {
       setStatus('Modo de pantalla normal activado.');
     }

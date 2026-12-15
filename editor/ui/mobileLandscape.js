@@ -227,8 +227,23 @@ function injectPortraitOverlayStyles(doc = document) {
   doc.head.appendChild(style);
 }
 
-function getCopy() {
+function getCopy({ androidExitFlip = false } = {}) {
   const isEn = readLanguagePreference() === 'en';
+  if (androidExitFlip) {
+    return isEn
+      ? {
+          title: 'Turn your phone sideways',
+          desc: 'Your browser released the landscape lock when leaving fullscreen. Rotate your phone sideways to continue in landscape.',
+          tip: 'You can also keep auto-rotate on, return to fullscreen, or switch to portrait below.',
+          portraitBtn: 'Use in portrait',
+        }
+      : {
+          title: 'Gira tu teléfono en horizontal',
+          desc: 'Tu navegador quitó el bloqueo horizontal al salir de pantalla completa. Gira el teléfono de lado para seguir en horizontal.',
+          tip: 'También puedes activar la rotación automática, volver a pantalla completa o usar la app en vertical.',
+          portraitBtn: 'Usar en vertical',
+        };
+  }
   return isEn
     ? {
         title: 'Turn your phone sideways',
@@ -275,6 +290,7 @@ function ensureOverlayElement() {
     `;
     const portraitBtn = el.querySelector?.('#m3d-rotate-portrait-btn');
     portraitBtn?.addEventListener?.('click', () => {
+      _androidNormalExitFlip = false;
       writeMobileLandscapePreference(false);
       tryUnlockNativeOrientation();
       dispatchOrientationPreferenceEvent(false);
@@ -285,6 +301,8 @@ function ensureOverlayElement() {
   _overlayEl = el;
   return el;
 }
+
+let _androidNormalExitFlip = false;
 
 export function syncPortraitRotateOverlay() {
   if (typeof window === 'undefined' || typeof document === 'undefined') return false;
@@ -298,11 +316,15 @@ export function syncPortraitRotateOverlay() {
   const isPortrait =
     vp.width > 0 && vp.height > 0 ? vp.isPortrait : window.innerWidth <= window.innerHeight;
 
-  // El aviso de girar el teléfono solo aparece en iPhone/iOS cuando el usuario activó el modo horizontal
-  // y sigue en vertical (Android gira nativamente vía screen.orientation.lock / PWA).
-  const shouldShow = Boolean(
-    isPhone && isIOS && horizontalEnabled && isPortrait && leMode !== 'vertical'
-  );
+  if (!isPortrait || readDisplayModePreference() === 'fullscreen') {
+    _androidNormalExitFlip = false;
+  }
+
+  // En iPhone/iOS aparece cuando el modo horizontal está activo en vertical.
+  // En Android solo aparece si al salir de pantalla completa a normal el navegador soltó el giro horizontal.
+  const showForIOS = Boolean(isPhone && isIOS && horizontalEnabled && isPortrait && leMode !== 'vertical');
+  const showForAndroidExit = Boolean(isPhone && !isIOS && _androidNormalExitFlip && isPortrait && leMode !== 'vertical');
+  const shouldShow = showForIOS || showForAndroidExit;
 
   if (!shouldShow) {
     if (_overlayEl) _overlayEl.hidden = true;
@@ -312,7 +334,7 @@ export function syncPortraitRotateOverlay() {
 
   const el = ensureOverlayElement();
   if (!el) return false;
-  const copy = getCopy();
+  const copy = getCopy({ androidExitFlip: showForAndroidExit });
   const titleEl = el.querySelector?.('#m3d-rotate-title');
   const descEl = el.querySelector?.('#m3d-rotate-desc');
   const tipEl = el.querySelector?.('#m3d-rotate-tip');
@@ -397,6 +419,10 @@ export function initNativeLandscapeGuard() {
   window.addEventListener('focus', onResume);
   window.addEventListener('made3d:languagechange', syncPortraitRotateOverlay);
   window.addEventListener('made3d:orientationchange', onResume);
+  window.addEventListener('made3d:orientation-unlocked-by-exit', () => {
+    _androidNormalExitFlip = true;
+    onSync();
+  });
   window.addEventListener('pageshow', onResume);
   window.addEventListener('storage', (e) => {
     if (!e || !e.key || e.key === MOBILE_LANDSCAPE_STORAGE_KEY) {
@@ -520,6 +546,7 @@ export function createMobileLandscapeController({
   };
 
   const disable = () => {
+    _androidNormalExitFlip = false;
     writeMobileLandscapePreference(false);
     tryUnlockNativeOrientation();
     dispatchOrientationPreferenceEvent(false, { fromApply: true });

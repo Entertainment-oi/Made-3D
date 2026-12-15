@@ -495,9 +495,12 @@ export function syncSafeAreaInsets({
   let storageUpdated = false;
   if (live) {
     for (const edge of EDGES) {
-      if (bucket === 'landscape' && edge === 'top') {
-        if (currentBucket.top !== live.top) {
-          currentBucket.top = live.top;
+      if (
+        (bucket === 'landscape' && edge === 'top') ||
+        (bucket === 'portrait' && (edge === 'left' || edge === 'right'))
+      ) {
+        if (currentBucket[edge] !== live[edge]) {
+          currentBucket[edge] = live[edge];
           if (shouldRestoreCachedInsets) {
             storageUpdated = true;
           }
@@ -513,6 +516,10 @@ export function syncSafeAreaInsets({
 
   if (storageUpdated && shouldRestoreCachedInsets) {
     writeSavedSafeAreaInsets({ ...saved, [bucket]: currentBucket }, storage);
+  }
+
+  if (bucket === 'portrait' && !isFullscreenNow && !nativeTyping && iw >= 100 && vpW > iw) {
+    vpW = iw;
   }
 
   let cssChanged = false;

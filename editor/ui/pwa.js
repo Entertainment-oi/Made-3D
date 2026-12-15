@@ -368,11 +368,54 @@ export async function applyDisplayModePreference(
       const targetDoc = getShellHostDocument(typeof window !== 'undefined' ? window : null) || document;
       active = Boolean(targetDoc?.fullscreenElement || isNativeDisplayFullscreen(targetWin));
     }
+    if (typeof window !== 'undefined') {
+      try {
+        window.dispatchEvent(
+          new CustomEvent('made3d:recover-viewport-layout', {
+            detail: { restoreFullscreen: false, reason: 'display-mode-fullscreen' },
+          })
+        );
+      } catch (_) {}
+    }
     return { mode: normalized, active, supported };
   }
+  const activeWin =
+    getShellHostWindow(typeof window !== 'undefined' ? window : null) ||
+    (typeof window !== 'undefined' ? window : null);
+  const activeDoc =
+    getShellHostDocument(typeof window !== 'undefined' ? window : null) ||
+    (typeof document !== 'undefined' ? document : null);
+  const beforeVp = activeWin ? getVisibleViewportSize(activeWin, activeDoc) : { width: 0, height: 0, isPortrait: false };
+  const wasLandscape = Boolean(
+    beforeVp.width > 0 && beforeVp.height > 0
+      ? !beforeVp.isPortrait
+      : activeWin && Number(activeWin.innerWidth || 0) > Number(activeWin.innerHeight || 0)
+  );
+  const wantsLandscape = !_isIOS && (wasLandscape || isMobileLandscapeStored(storage));
   _userExitedFullscreenThisSession = false;
   await exitImmersiveFullscreen();
-  return { mode: normalized, active: false, supported };
+  let landscapeLocked = false;
+  if (fromUserClick && wantsLandscape) {
+    landscapeLocked = await tryLockNativeLandscape({ force: true });
+  }
+  const orientationUnlocked = Boolean(fromUserClick && wasLandscape && !_isIOS && !landscapeLocked);
+  if (typeof window !== 'undefined') {
+    try {
+      window.dispatchEvent(
+        new CustomEvent('made3d:recover-viewport-layout', {
+          detail: { restoreFullscreen: false, reason: 'display-mode-normal' },
+        })
+      );
+      if (orientationUnlocked) {
+        window.dispatchEvent(
+          new CustomEvent('made3d:orientation-unlocked-by-exit', {
+            detail: { wasLandscape: true },
+          })
+        );
+      }
+    } catch (_) {}
+  }
+  return { mode: normalized, active: false, supported, orientationUnlocked };
 }
 
 let _immersiveFullscreenBound = false;

@@ -127,6 +127,8 @@ export function initDisplayModeSection() {
       } else {
         showToast('Preferencia guardada en Pantalla completa.');
       }
+    } else if (res.orientationUnlocked) {
+      showToast('Modo Normal activo. El navegador soltó el bloqueo horizontal al salir de pantalla completa.');
     } else {
       showToast('Modo de pantalla cambiado a Normal.');
     }

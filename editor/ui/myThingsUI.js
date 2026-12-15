@@ -15,7 +15,6 @@ import {
 } from '../scene/myThings.js';
 import { hydrateMyThingsFromDeviceFolder } from '../myThingsStorage.js';
 import { closeAllPopovers } from './popovers.js';
-import { prepareVirtualKeyboardInput } from './virtualKeyboard.js';
 import {
   startFloatingDragGhost,
   updateFloatingDragGhost,
@@ -297,7 +296,6 @@ export async function renderMyThingsList() {
       inp.type = 'text';
       inp.className = 'object-rename-input';
       inp.value = item.name || '';
-      prepareVirtualKeyboardInput(inp);
       let done = false;
       const commit = async (save) => {
         if (done) return;
@@ -370,7 +368,6 @@ function bindSaveMyThingModalDom() {
   if (_saveModalBound || !dom.saveMyThingModal) return;
   _saveModalBound = true;
   if (dom.saveMyThingNameInput) {
-    prepareVirtualKeyboardInput(dom.saveMyThingNameInput);
     dom.saveMyThingNameInput.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
         e.preventDefault();

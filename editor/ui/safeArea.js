@@ -410,18 +410,9 @@ export function syncSafeAreaInsets({
     return locked.width <= Math.round(scrW) + 2 && locked.height <= Math.round(scrH) + 2;
   };
 
-  const isCssRotated = Boolean(root?.classList?.contains('is-mobile-landscape-90'));
-  if (isCssRotated) {
-    const fixedRect = measureFixedViewportRect(doc, win);
-    if (fixedRect) {
-      if (vpW >= 100) vpW = Math.min(vpW, fixedRect.width);
-      if (vpH >= 100) vpH = Math.min(vpH, fixedRect.height);
-    }
-  }
-
   if (isFullscreenNow) {
     _seenFullscreenInPage = true;
-    if (!isCssRotated) {
+    {
       const savedFs = readFullscreenSessionViewport(win, storage);
       const locked = savedFs[bucket];
       const inFsAnimation = Date.now() - _lastFsEnterAt < 350;
@@ -443,7 +434,6 @@ export function syncSafeAreaInsets({
       }
     }
   } else if (
-    !isCssRotated &&
     !nativeTyping &&
     vpW >= 100 &&
     vpH >= 100 &&
@@ -525,8 +515,8 @@ export function syncSafeAreaInsets({
     }
 
     if (vpW >= 100 && vpH >= 100) {
-      const targetAppVw = `${isCssRotated ? Math.round(vpH) : Math.round(vpW)}px`;
-      const targetAppVh = `${isCssRotated ? Math.round(vpW) : Math.round(vpH)}px`;
+      const targetAppVw = `${Math.round(vpW)}px`;
+      const targetAppVh = `${Math.round(vpH)}px`;
       const prevVw = typeof style.getPropertyValue === 'function' ? style.getPropertyValue('--app-vw') : '';
       const prevVh = typeof style.getPropertyValue === 'function' ? style.getPropertyValue('--app-vh') : '';
       if (prevVw !== targetAppVw) {
@@ -690,19 +680,6 @@ function injectScreenCornersPromptStyles(doc = document) {
     }
     .m3d-corners-modal[hidden] {
       display: none;
-    }
-    html.is-mobile-landscape-90 .m3d-corners-modal {
-      top: 0;
-      left: 0;
-      right: auto;
-      bottom: auto;
-      width: var(--app-vw, 100vh);
-      height: var(--app-vh, 100vw);
-      transform-origin: top left;
-      transform: translate3d(100vw, 0, 0) rotate(90deg);
-      overflow: hidden;
-      backdrop-filter: none;
-      background: rgba(8, 10, 14, 0.86);
     }
     .m3d-corners-card {
       width: 100%;

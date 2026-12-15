@@ -1,5 +1,5 @@
-export function isCssLandscape90(doc = typeof document !== 'undefined' ? document : null) {
-  return Boolean(doc?.documentElement?.classList?.contains('is-mobile-landscape-90'));
+export function isCssLandscape90() {
+  return false;
 }
 
 export function getVisibleViewportSize(
@@ -96,44 +96,17 @@ export function getLogicalViewportSize(
   doc = typeof document !== 'undefined' ? document : null
 ) {
   const { width, height } = getVisibleViewportSize(win, doc);
-  if (isCssLandscape90(doc)) {
-    return { width: height, height: width };
-  }
   return { width, height };
 }
 
-export function clientToViewportPoint(
-  e,
-  win = typeof window !== 'undefined' ? window : null,
-  doc = typeof document !== 'undefined' ? document : null
-) {
-  const cx = Number(e?.clientX ?? 0);
-  const cy = Number(e?.clientY ?? 0);
-  if (isCssLandscape90(doc)) {
-    const { width } = getVisibleViewportSize(win, doc);
-    return { x: cy, y: width - cx };
-  }
-  return { x: cx, y: cy };
+export function clientToViewportPoint(e) {
+  return { x: Number(e?.clientX ?? 0), y: Number(e?.clientY ?? 0) };
 }
 
-export function clientToLocalPointFromRect(
-  rect,
-  e,
-  targetWidth = null,
-  targetHeight = null,
-  doc = typeof document !== 'undefined' ? document : null
-) {
+export function clientToLocalPointFromRect(rect, e, targetWidth = null, targetHeight = null) {
   if (!rect) return [Number(e?.clientX ?? 0), Number(e?.clientY ?? 0)];
   const cx = Number(e?.clientX ?? 0);
   const cy = Number(e?.clientY ?? 0);
-  if (isCssLandscape90(doc)) {
-    const w = targetWidth ?? (rect.height || 1);
-    const h = targetHeight ?? (rect.width || 1);
-    return [
-      ((cy - rect.top) / (rect.height || 1)) * w,
-      ((rect.right - cx) / (rect.width || 1)) * h,
-    ];
-  }
   const w = targetWidth ?? (rect.width || 1);
   const h = targetHeight ?? (rect.height || 1);
   return [
@@ -142,20 +115,14 @@ export function clientToLocalPointFromRect(
   ];
 }
 
-export function clientToLocalPoint(
-  el,
-  e,
-  targetWidth = null,
-  targetHeight = null,
-  doc = typeof document !== 'undefined' ? document : null
-) {
+export function clientToLocalPoint(el, e, targetWidth = null, targetHeight = null) {
   if (!el || typeof el.getBoundingClientRect !== 'function') {
     return [Number(e?.clientX ?? 0), Number(e?.clientY ?? 0)];
   }
   const rect = el.getBoundingClientRect();
-  const w = targetWidth ?? (el.clientWidth || (isCssLandscape90(doc) ? rect.height : rect.width) || 1);
-  const h = targetHeight ?? (el.clientHeight || (isCssLandscape90(doc) ? rect.width : rect.height) || 1);
-  return clientToLocalPointFromRect(rect, e, w, h, doc);
+  const w = targetWidth ?? (el.clientWidth || rect.width || 1);
+  const h = targetHeight ?? (el.clientHeight || rect.height || 1);
+  return clientToLocalPointFromRect(rect, e, w, h);
 }
 
 export function isMobilePhoneDevice(env = {}) {

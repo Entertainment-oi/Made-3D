@@ -57,13 +57,13 @@ const SETTINGS_TEXT = Object.freeze({
       'En modo normal no aparece el aviso de pantalla completa de Google Chrome. Si prefieres ocultar la barra del navegador, activa Pantalla completa.',
 
     'pref.orient.title': 'Orientación de la aplicación',
-    'pref.orient.sub': 'Cambia entre vista vertical u horizontal (90°) en teléfonos móviles.',
+    'pref.orient.sub': 'Cambia entre vista vertical u horizontal nativa en teléfonos móviles.',
     'pref.orient.vertical.title': 'Vertical',
     'pref.orient.vertical.desc': 'Vista estándar de arriba hacia abajo',
-    'pref.orient.horizontal.title': 'Horizontal (90°)',
-    'pref.orient.horizontal.desc': 'Gira la interfaz 90 grados en móvil',
+    'pref.orient.horizontal.title': 'Horizontal',
+    'pref.orient.horizontal.desc': 'Gira la PWA nativamente a horizontal',
     'pref.orient.hint':
-      'En laptops y escritorio la vista permanece siempre en vertical. El cambio entre horizontal y vertical solo se habilita en teléfonos móviles.',
+      'En laptops y escritorio la vista permanece estándar. El cambio entre horizontal y vertical solo se habilita en teléfonos móviles.',
 
     'pref.corners.title': 'Esquinas de la pantalla',
     'pref.corners.sub':
@@ -209,13 +209,13 @@ const SETTINGS_TEXT = Object.freeze({
       'In normal mode Google Chrome will not show the fullscreen prompt. Enable Fullscreen if you prefer hiding the browser bar.',
 
     'pref.orient.title': 'App orientation',
-    'pref.orient.sub': 'Switch between portrait or landscape (90°) view on mobile phones.',
+    'pref.orient.sub': 'Switch between portrait or native landscape view on mobile phones.',
     'pref.orient.vertical.title': 'Portrait',
     'pref.orient.vertical.desc': 'Standard top-to-bottom view',
-    'pref.orient.horizontal.title': 'Landscape (90°)',
-    'pref.orient.horizontal.desc': 'Rotates the interface 90 degrees on mobile',
+    'pref.orient.horizontal.title': 'Landscape',
+    'pref.orient.horizontal.desc': 'Rotates the PWA natively to landscape',
     'pref.orient.hint':
-      'On laptops and desktops the view always stays upright. Switching between landscape and portrait is only available on mobile phones.',
+      'On laptops and desktops the view always stays standard. Switching between landscape and portrait is only enabled on mobile phones.',
 
     'pref.corners.title': 'Screen corners',
     'pref.corners.sub':

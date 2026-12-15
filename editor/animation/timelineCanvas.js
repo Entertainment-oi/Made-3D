@@ -2,7 +2,6 @@ import { isCssLandscape90, getLogicalViewportSize } from '../../made3d.module.js
 import { dom, setStatus } from '../dom.js';
 import { viewport, sceneStore, cameraView, timeline, animState } from '../store.js';
 import { syncRangeVisual } from '../ui/rangeControls.js';
-import { prepareVirtualKeyboardInput } from '../ui/virtualKeyboard.js';
 import {
   RULER_H,
   VIDEO_ROW_H,
@@ -758,7 +757,6 @@ function startInlineClipRename(clip, nameSpan) {
   input.type = 'text';
   input.className = 'object-rename-input';
   input.value = clip.name || 'Animación';
-  prepareVirtualKeyboardInput(input);
   nameSpan.replaceWith(input);
   input.focus();
   input.select();

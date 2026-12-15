@@ -21,7 +21,9 @@ import {
 } from '../deviceStorage.js';
 import {
   DISPLAY_MODE_STORAGE_KEY,
+  MOBILE_LANDSCAPE_STORAGE_KEY,
   exitImmersiveFullscreen,
+  tryUnlockNativeOrientation,
 } from '../ui/pwa.js';
 import {
   clearAllProjects,
@@ -29,8 +31,6 @@ import {
   formatBytes,
 } from '../projectStorage.js';
 import { showToast, settingsRuntime } from './state.js';
-
-const MOBILE_LANDSCAPE_KEY = 'made3d_mobile_landscape_90';
 
 export const RESET_CATEGORY_KEYS = Object.freeze([
   'studioPrefs',
@@ -124,10 +124,11 @@ export async function performEditorReset(
   // 6. Modo de pantalla, orientación, esquinas de pantalla y ubicación de almacenamiento
   if (selection.displayStorage) {
     removeKey(storage, DISPLAY_MODE_STORAGE_KEY);
-    removeKey(storage, MOBILE_LANDSCAPE_KEY);
+    removeKey(storage, MOBILE_LANDSCAPE_STORAGE_KEY);
     removeKey(storage, SCREEN_CORNERS_STORAGE_KEY);
     removeKey(storage, SAFE_AREA_STORAGE_KEY);
     removeKey(storage, STORAGE_PREFS_KEY);
+    tryUnlockNativeOrientation();
     if (doc?.fullscreenElement) {
       try {
         await exitImmersiveFullscreen();

@@ -31,7 +31,6 @@ import {
 } from './shader/shaderLibrary.js';
 import { selectObject, resizeRenderer } from './viewport.js';
 import { hasAnyActiveSceneLight } from './scene/lighting.js';
-import { prepareVirtualKeyboardInput } from './ui/virtualKeyboard.js';
 import { bindScrollbar } from './ui/scrollbars.js';
 
 const SHADER_PENCIL_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
@@ -351,7 +350,6 @@ function startInlineShaderRename(asset, nameSpan) {
   input.type = 'text';
   input.className = 'object-rename-input';
   input.value = asset.name || 'Shader';
-  prepareVirtualKeyboardInput(input);
   nameSpan.replaceWith(input);
   input.focus();
   input.select();

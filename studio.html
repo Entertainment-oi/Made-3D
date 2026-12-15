@@ -108,10 +108,7 @@
               if (!fsVpRaw && typeof localStorage !== 'undefined') fsVpRaw = localStorage.getItem('made3d_pwa_fs_vp_v1');
               fsVpMap = fsVpRaw ? JSON.parse(fsVpRaw) : null;
             } catch (_) { fsVpMap = null; }
-            var isCssRot = !isLayoutEditorVert && (localStorage.getItem('made3d_mobile_landscape_90') === '1' || isLayoutEditorHoriz) && vpPortrait;
-            if (isCssRot) {
-              doc.classList.add('is-mobile-landscape-90');
-            }
+            var isCssRot = false;
             var initBucket = vpPortrait ? 'portrait' : 'landscape';
             var lockedFsInit = !isCssRot && (isStandaloneBoot || parentFsBoot) && fsVpMap && fsVpMap[initBucket];
             if (lockedFsInit && lockedFsInit.width >= 100 && lockedFsInit.height >= 100) {
@@ -138,7 +135,7 @@
                   var eH = eVvH >= 100 && eIh >= 100 ? Math.min(eVvH, eIh) : Math.max(eVvH, eIh);
                   if (eW >= 100 && eH >= 100) {
                     var ePort = eW <= eH;
-                    var eRot = doc.classList.contains('is-mobile-landscape-90') && ePort;
+                    var eRot = false;
                     var eBucket = ePort ? 'portrait' : 'landscape';
                     var curMap = {};
                     try {
@@ -1546,23 +1543,6 @@
                 </span>
                 <small id="studio-display-mode-state">Normal</small>
               </button>
-
-              <button
-                type="button"
-                id="btn-mobile-landscape"
-                class="menu-item-btn mobile-landscape-btn"
-                aria-pressed="false"
-                title="Solo disponible en teléfonos móviles"
-              >
-                <span class="mobile-landscape-label">
-                  <svg class="btn-inline-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
-                    <rect x="6" y="3" width="12" height="18" rx="2.5" />
-                    <path d="M12 17h.01" />
-                  </svg>
-                  <span>Móvil 90 grados</span>
-                </span>
-                <small id="mobile-landscape-state">Solo teléfono</small>
-              </button>
             </div>
           </section>
 
@@ -1584,28 +1564,6 @@
 
       </main>
     </div>
-
-          <!-- Pantalla de aviso: giro de 90 grados a modo horizontal móvil -->
-          <div id="mobile-rotate-modal" class="studio-modal" role="dialog" aria-modal="true" aria-labelledby="mobile-rotate-title" hidden>
-            <div class="studio-modal-card mobile-rotate-card">
-              <div class="mobile-rotate-visual" aria-hidden="true">
-                <div class="mobile-rotate-phone">
-                  <span class="mobile-rotate-screen"></span>
-                  <span class="mobile-rotate-dot"></span>
-                </div>
-                <span class="mobile-rotate-deg">90°</span>
-              </div>
-              <h2 id="mobile-rotate-title" class="mobile-rotate-title">La web girará 90 grados</h2>
-              <p class="mobile-rotate-desc">
-                La interfaz pasará a modo horizontal para que puedas usar el estudio cómodamente en tu teléfono.
-              </p>
-              <p id="mobile-rotate-countdown" class="mobile-rotate-countdown">Girando automáticamente en 2 s...</p>
-              <div class="studio-modal-foot mobile-rotate-foot">
-                <button type="button" id="btn-mobile-rotate-cancel" class="action-btn">Cancelar</button>
-                <button type="button" id="btn-mobile-rotate-now" class="action-btn is-accent">Girar ahora</button>
-              </div>
-            </div>
-          </div>
 
           <div id="drop-overlay" class="drop-overlay" hidden>
             <div class="drop-card">

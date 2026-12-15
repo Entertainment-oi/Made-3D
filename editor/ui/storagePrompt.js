@@ -46,19 +46,6 @@ function injectStoragePromptStyles(doc = document) {
     .m3d-storage-modal[hidden] {
       display: none;
     }
-    html.is-mobile-landscape-90 .m3d-storage-modal {
-      top: 0;
-      left: 0;
-      right: auto;
-      bottom: auto;
-      width: var(--app-vw, 100vh);
-      height: var(--app-vh, 100vw);
-      transform-origin: top left;
-      transform: translate3d(100vw, 0, 0) rotate(90deg);
-      overflow: hidden;
-      backdrop-filter: none;
-      background: rgba(8, 10, 14, 0.86);
-    }
     .m3d-storage-card {
       width: 100%;
       max-width: min(460px, calc(var(--app-vw, 100vw) - 28px - var(--safe-left, 0px) - var(--safe-right, 0px)));

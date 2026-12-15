@@ -231,21 +231,22 @@ function installBrowserEnv({
   };
 }
 
-test('pageTransition unlocks navigation on pageshow (bfcache), hides boot loader immediately, and preserves mobile 90° preference', async () => {
+test('pageTransition unlocks navigation on pageshow (bfcache), hides boot loader immediately, and avoids CSS 90° rotation', async () => {
   const env = installBrowserEnv({
-    initialStorage: { made3d_mobile_landscape_90: '1' },
+    initialStorage: {},
   });
 
   try {
     const mod = await import(`../editor/ui/pageTransition.js?t=${Date.now()}`);
 
-    // First check: phone with landscape_90='1' applies is-mobile-landscape-90
+    // Native landscape: never applies is-mobile-landscape-90 or shouldRotate
     const initOrient = mod.verifyOrientationBeforeSwitch();
     assert.equal(initOrient.isPhone, true);
-    assert.equal(initOrient.shouldRotate, true);
-    assert.equal(env.htmlEl.classList.contains('is-mobile-landscape-90'), true);
+    assert.equal(initOrient.shouldRotate, false);
+    assert.equal(initOrient.isPortrait, true);
+    assert.equal(env.htmlEl.classList.contains('is-mobile-landscape-90'), false);
 
-    // Transient desktop/non-phone check must NOT wipe localStorage preference
+    // Desktop check remains unrotated
     Object.defineProperty(globalThis, 'navigator', {
       configurable: true,
       value: { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', maxTouchPoints: 0 },
@@ -255,7 +256,7 @@ test('pageTransition unlocks navigation on pageshow (bfcache), hides boot loader
     env.windowObj.screen = { width: 1280, height: 800 };
     const desktopOrient = mod.verifyOrientationBeforeSwitch();
     assert.equal(desktopOrient.isPhone, false);
-    assert.equal(env.localStorageObj.getItem('made3d_mobile_landscape_90'), '1');
+    assert.equal(desktopOrient.shouldRotate, false);
 
     // Restore phone profile for navigation round-trip tests
     Object.defineProperty(globalThis, 'navigator', {
@@ -284,12 +285,11 @@ test('pageTransition unlocks navigation on pageshow (bfcache), hides boot loader
     assert.equal(env.loaderEl.hidden, false);
     assert.equal(env.htmlEl.classList.contains('is-booting'), true);
 
-    // Return via bfcache (pageshow persisted: true) -> must immediately unlock nav, hide loader, keep rotation
+    // Return via bfcache (pageshow persisted: true) -> unlocks nav, hides loader, stays unrotated
     env.windowObj.dispatch('pageshow', { persisted: true });
     assert.equal(env.loaderEl.hidden, true);
     assert.equal(env.htmlEl.classList.contains('is-booting'), false);
-    assert.equal(env.htmlEl.classList.contains('is-mobile-landscape-90'), true);
-    assert.equal(env.localStorageObj.getItem('made3d_mobile_landscape_90'), '1');
+    assert.equal(env.htmlEl.classList.contains('is-mobile-landscape-90'), false);
 
     // Trip 2: clicking another nav button MUST work again (not permanently locked)
     const nav2 = mod.navigateWithPreload('./settings.html', { targetKind: 'settings', timeoutMs: 200 });
@@ -309,76 +309,94 @@ test('pageTransition unlocks navigation on pageshow (bfcache), hides boot loader
   }
 });
 
-test('createMobileLandscapeController keeps preference on non-phone resize and resyncs from storage on pageshow/storage', async () => {
-  const env = installBrowserEnv({
-    initialStorage: { made3d_mobile_landscape_90: '1' },
+test('createMobileLandscapeController uses native Android orientation lock when enabled and iOS-only rotate overlay', async () => {
+  const androidEnv = installBrowserEnv({
+    initialStorage: {},
   });
 
   try {
+    const lockCalls = [];
+    let unlockCalls = 0;
+    androidEnv.windowObj.screen.orientation = {
+      lock: async (mode) => {
+        lockCalls.push(mode);
+      },
+      unlock: () => {
+        unlockCalls += 1;
+      },
+    };
+
     const { createMobileLandscapeController } = await import(
       `../editor/ui/mobileLandscape.js?t=${Date.now()}`
     );
+    const { tryLockNativeLandscape } = await import(
+      `../editor/ui/pwa.js?t=${Date.now()}`
+    );
 
-    const makeBtn = () => ({
-      disabled: false,
-      title: '',
-      attrs: {},
-      classList: createMockClassList(),
-      setAttribute(k, v) {
-        this.attrs[k] = v;
-      },
-      addEventListener() {},
-    });
+    const ctrl = createMobileLandscapeController();
 
-    const btnVertical = makeBtn();
-    const btnHorizontal = makeBtn();
-    const stateLabel = { textContent: '' };
-
-    const ctrl = createMobileLandscapeController({
-      btnVertical,
-      btnHorizontal,
-      stateLabel,
-    });
-
-    assert.equal(ctrl.isEnabled(), true);
-    assert.equal(env.htmlEl.classList.contains('is-mobile-landscape-90'), true);
-    assert.equal(btnHorizontal.classList.contains('is-active'), true);
-
-    // Transient non-phone state must NOT delete saved preference
-    Object.defineProperty(globalThis, 'navigator', {
-      configurable: true,
-      value: { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', maxTouchPoints: 0 },
-    });
-    env.windowObj.innerWidth = 1280;
-    env.windowObj.innerHeight = 800;
-    env.windowObj.screen = { width: 1280, height: 800 };
-    env.windowObj.dispatch('resize');
-    assert.equal(env.localStorageObj.getItem('made3d_mobile_landscape_90'), '1');
-    assert.equal(env.htmlEl.classList.contains('is-mobile-landscape-90'), false);
-
-    // Back to phone + pageshow -> resyncs from localStorage
-    Object.defineProperty(globalThis, 'navigator', {
-      configurable: true,
-      value: {
-        userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) Mobile Safari/537.36',
-        maxTouchPoints: 5,
-      },
-    });
-    env.windowObj.innerWidth = 390;
-    env.windowObj.innerHeight = 844;
-    env.windowObj.screen = { width: 390, height: 844 };
-    env.windowObj.dispatch('pageshow', { persisted: true });
-    assert.equal(ctrl.isEnabled(), true);
-    assert.equal(env.htmlEl.classList.contains('is-mobile-landscape-90'), true);
-
-    // External storage toggle off + storage event clears rotation cleanly
-    env.localStorageObj.removeItem('made3d_mobile_landscape_90');
-    env.windowObj.dispatch('storage', { key: 'made3d_mobile_landscape_90' });
+    // Default is vertical: no CSS 90°, no annoying rotate overlay, and no forced orientation lock
     assert.equal(ctrl.isEnabled(), false);
-    assert.equal(env.htmlEl.classList.contains('is-mobile-landscape-90'), false);
-    assert.equal(btnVertical.classList.contains('is-active'), true);
+    assert.equal(androidEnv.htmlEl.classList.contains('is-mobile-landscape-90'), false);
+    assert.equal(androidEnv.htmlEl.classList.contains('needs-native-rotate'), false);
+    assert.equal(ctrl.getDeviceState().isCssRotated, false);
+    assert.equal(ctrl.getDeviceState().preferenceEnabled, false);
+    assert.equal(await tryLockNativeLandscape(), false);
+    assert.deepEqual(lockCalls, []);
+
+    // Enabling horizontal mode on Android locks native landscape without showing the iOS rotate overlay
+    await ctrl.enable();
+    assert.ok(lockCalls.length >= 1);
+    assert.ok(lockCalls.every((m) => m === 'landscape'));
+    assert.equal(ctrl.getDeviceState().preferenceEnabled, true);
+    assert.equal(androidEnv.htmlEl.classList.contains('needs-native-rotate'), false);
+
+    // Disabling returns to portrait and unlocks native orientation
+    ctrl.disable();
+    assert.equal(ctrl.getDeviceState().preferenceEnabled, false);
+    assert.ok(unlockCalls >= 1);
+
+    // Switching to native landscape viewport updates isEnabled()
+    androidEnv.windowObj.innerWidth = 844;
+    androidEnv.windowObj.innerHeight = 390;
+    androidEnv.windowObj.screen.width = 844;
+    androidEnv.windowObj.screen.height = 390;
+    androidEnv.windowObj.dispatch('resize');
+    assert.equal(ctrl.isEnabled(), true);
+    assert.equal(androidEnv.htmlEl.classList.contains('needs-native-rotate'), false);
+    assert.equal(androidEnv.htmlEl.classList.contains('is-mobile-landscape-90'), false);
   } finally {
-    env.restore();
+    androidEnv.restore();
+  }
+
+  // On iPhone/iOS, the rotate prompt only appears when Horizontal mode is enabled in portrait
+  const iosEnv = installBrowserEnv({
+    userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1',
+    initialStorage: {},
+  });
+  try {
+    const { createMobileLandscapeController } = await import(
+      `../editor/ui/mobileLandscape.js?t=${Date.now()}_ios`
+    );
+    const iosCtrl = createMobileLandscapeController();
+    assert.equal(iosEnv.htmlEl.classList.contains('needs-native-rotate'), false);
+
+    await iosCtrl.enable();
+    assert.equal(iosEnv.htmlEl.classList.contains('needs-native-rotate'), true);
+
+    iosEnv.windowObj.innerWidth = 844;
+    iosEnv.windowObj.innerHeight = 390;
+    iosEnv.windowObj.screen = { width: 844, height: 390 };
+    iosEnv.windowObj.dispatch('resize');
+    assert.equal(iosEnv.htmlEl.classList.contains('needs-native-rotate'), false);
+
+    iosEnv.windowObj.innerWidth = 390;
+    iosEnv.windowObj.innerHeight = 844;
+    iosEnv.windowObj.screen = { width: 390, height: 844 };
+    iosCtrl.disable();
+    assert.equal(iosEnv.htmlEl.classList.contains('needs-native-rotate'), false);
+  } finally {
+    iosEnv.restore();
   }
 });
 
@@ -528,11 +546,11 @@ test('HTML pages hoist all modals/overlays out of rotated shells and do not dele
   }
 
   const settingsHtml = readRoot('settings.html');
-  const settingsShellEnd = settingsHtml.indexOf('<!-- Modal: Giro 90° en móvil -->');
+  const settingsShellEnd = settingsHtml.indexOf('<!-- Modal: Nuevo / Renombrar control personalizado -->');
   assert.ok(settingsShellEnd > 0);
   assert.match(settingsHtml.slice(0, settingsShellEnd), /<\/main>\s*<\/div>\s*<\/div>\s*$/);
+  assert.equal(settingsHtml.includes('id="mobile-rotate-modal"'), false);
   for (const id of [
-    'id="mobile-rotate-modal"',
     'id="editor-name-modal"',
     'id="editor-export-modal"',
     'id="editor-import-modal"',
@@ -542,15 +560,15 @@ test('HTML pages hoist all modals/overlays out of rotated shells and do not dele
   }
 
   const studioHtml = readRoot('studio.html');
-  const studioShellEnd = studioHtml.indexOf('<!-- Pantalla de aviso: giro de 90 grados');
+  const studioShellEnd = studioHtml.indexOf('<div id="drop-overlay"');
   assert.ok(studioShellEnd > 0);
   assert.match(studioHtml.slice(0, studioShellEnd), /<\/section>\s*<\/main>\s*<\/div>\s*$/);
+  assert.equal(studioHtml.includes('id="mobile-rotate-modal"'), false);
   for (const id of [
-    'id="mobile-rotate-modal"',
     'id="drop-overlay"',
     'id="webgl-fallback"',
   ]) {
-    assert.ok(studioHtml.indexOf(id) > studioShellEnd, `studio.html ${id} must be outside .app-shell`);
+    assert.ok(studioHtml.indexOf(id) >= studioShellEnd, `studio.html ${id} must be outside .app-shell`);
   }
 
   const lazyPanelsSrc = readRoot('editor/ui/lazyPanels.js');
@@ -572,29 +590,17 @@ test('HTML pages hoist all modals/overlays out of rotated shells and do not dele
   }
 });
 
-test('CSS rotated modals, topbar flex layout, and portrait media scoping prevent clipping and 180° flips', () => {
-  const projectsCss = readRoot('pages/projects.css');
-  assert.match(
-    projectsCss,
-    /html\.is-mobile-landscape-90 \.hub-modal,\s*html\.is-mobile-landscape-90 \.drop-overlay\s*\{[^}]*position:\s*fixed;[^}]*transform:\s*translate3d\(100vw,\s*0,\s*0\)\s*rotate\(90deg\);[^}]*backdrop-filter:\s*none;/s
-  );
-  assert.match(projectsCss, /html:not\(\.is-mobile-landscape-90\) \.hub-header-actions/);
-
-  const settingsCss = readRoot('pages/settings.css');
-  assert.match(
-    settingsCss,
-    /html\.is-mobile-landscape-90 \.hub-modal\s*\{[^}]*position:\s*fixed;[^}]*transform:\s*translate3d\(100vw,\s*0,\s*0\)\s*rotate\(90deg\);[^}]*backdrop-filter:\s*none;/s
-  );
-  assert.match(settingsCss, /html:not\(\.is-mobile-landscape-90\) \.settings-workspace/);
-
-  const mobileCss = readRoot('styles/mobile-landscape.css');
-  assert.match(
-    mobileCss,
-    /html\.is-mobile-landscape-90 \.studio-modal,\s*html\.is-mobile-landscape-90 \.drop-overlay,\s*html\.is-mobile-landscape-90 \.webgl-fallback\s*\{[^}]*position:\s*fixed;[^}]*transform:\s*translate3d\(100vw,\s*0,\s*0\)\s*rotate\(90deg\);[^}]*backdrop-filter:\s*none;/s
-  );
-
-  const webControlsCss = readRoot('styles/web-controls.css');
-  assert.match(webControlsCss, /html\.is-mobile-landscape-90 \.m3d-select-menu[\s\S]*backdrop-filter:\s*none;/);
+test('CSS omits rotate(90deg) rules and keeps topbar flex layout clean', () => {
+  for (const cssPath of [
+    'pages/projects.css',
+    'pages/settings.css',
+    'styles/base.css',
+    'styles/mobile-landscape.css',
+    'styles/web-controls.css',
+  ]) {
+    const css = readRoot(cssPath);
+    assert.equal(css.includes('rotate(90deg)'), false, `${cssPath} must not contain rotate(90deg)`);
+  }
 
   const layoutEditorCss = readRoot('styles/layout-editor.css');
   assert.equal(layoutEditorCss.includes('max-width: 56%'), false);
@@ -740,7 +746,7 @@ test('inline <head> boot scripts restore rounded-corner safe-area vars on phone 
     });
 
     assert.equal(classes.has('is-mobile-phone'), true, `${page} must add is-mobile-phone`);
-    assert.equal(classes.has('is-mobile-landscape-90'), true, `${page} must add is-mobile-landscape-90`);
+    assert.equal(classes.has('is-mobile-landscape-90'), false, `${page} must not add is-mobile-landscape-90`);
     assert.equal(props['--safe-env-top'], 'max(env(safe-area-inset-top, 0px), 32px)');
     assert.equal(props['--safe-env-right'], 'max(env(safe-area-inset-right, 0px), 12px)');
     assert.equal(props['--safe-env-bottom'], 'max(env(safe-area-inset-bottom, 0px), 26px)');
@@ -752,14 +758,8 @@ test('CSS safe-area rounded-corner minimums protect corner buttons on all pages'
   for (const cssPath of ['pages/projects.css', 'pages/settings.css', 'styles/base.css']) {
     const css = readRoot(cssPath);
     assert.match(css, /html\.is-mobile-phone\s*\{[\s\S]*--safe-bar-top:\s*max\(var\(--safe-env-top\),\s*12px\);/);
-    assert.match(css, /html\.is-mobile-landscape-90\s*\{[\s\S]*--safe-bar-top:\s*max\(var\(--safe-env-right\),\s*12px\);/);
     assert.match(css, /html\.is-mobile-phone\.is-rounded-corners\s*\{[\s\S]*--safe-top:\s*max\(var\(--safe-env-top\),\s*24px\);/);
-    assert.match(css, /html\.is-mobile-landscape-90\.is-rounded-corners\s*\{[\s\S]*--safe-right:\s*max\(var\(--safe-env-bottom\),\s*30px\);/);
     assert.match(css, /html\.is-mobile-phone\.is-square-corners\s*\{[\s\S]*--safe-top:\s*var\(--safe-env-top(?:,\s*0px)?\);/);
-    assert.match(
-      css,
-      /html:not\(\.is-mobile-landscape-90\):not\(\.is-display-fullscreen\)\s*\{[\s\S]*--safe-bar-top:\s*var\(--safe-env-top\);/
-    );
   }
 });
 
@@ -1107,23 +1107,23 @@ test('getVisibleViewportSize and syncSafeAreaInsets clamp WebAPK +56dp height in
     const cleanup = safeMod.bindSafeAreaSync();
 
     pageMod.verifyOrientationBeforeSwitch();
-    assert.equal(env.htmlEl.classList.contains('is-mobile-landscape-90'), true);
-    assert.equal(styleMap.get('--app-vw'), '767px');
-    assert.equal(styleMap.get('--app-vh'), '360px');
-    assert.deepEqual(getLogicalViewportSize(env.windowObj, env.documentObj), { width: 767, height: 360 });
+    assert.equal(env.htmlEl.classList.contains('is-mobile-landscape-90'), false);
+    assert.equal(styleMap.get('--app-vw'), '360px');
+    assert.equal(styleMap.get('--app-vh'), '767px');
+    assert.deepEqual(getLogicalViewportSize(env.windowObj, env.documentObj), { width: 360, height: 767 });
 
     // Simulated WebAPK visualViewport resize update (e.g. 748px)
     env.windowObj.visualViewport.height = 748;
     vvTarget.dispatch('resize', { target: env.windowObj.visualViewport });
-    assert.equal(styleMap.get('--app-vw'), '748px');
-    assert.equal(styleMap.get('--app-vh'), '360px');
+    assert.equal(styleMap.get('--app-vw'), '360px');
+    assert.equal(styleMap.get('--app-vh'), '748px');
 
-    // Simulated return via pageshow with inflated innerHeight keeps clamped --app-vw
+    // Simulated return via pageshow with inflated innerHeight keeps clamped --app-vh
     env.windowObj.visualViewport.height = 767;
     env.windowObj.innerHeight = 823;
     env.windowObj.dispatch('pageshow', { persisted: true });
-    assert.equal(styleMap.get('--app-vw'), '767px');
-    assert.equal(styleMap.get('--app-vh'), '360px');
+    assert.equal(styleMap.get('--app-vw'), '360px');
+    assert.equal(styleMap.get('--app-vh'), '767px');
 
     // Non-phone clears --app-vw / --app-vh inline overrides
     Object.defineProperty(globalThis, 'navigator', {
@@ -1192,9 +1192,9 @@ test('inline <head> boot scripts pre-clamp --app-vw and --app-vh when innerHeigh
       },
     });
 
-    assert.equal(classes.has('is-mobile-landscape-90'), true, `${page} must add is-mobile-landscape-90`);
-    assert.equal(props['--app-vw'], '767px', `${page} must clamp --app-vw to visible height 767px`);
-    assert.equal(props['--app-vh'], '360px', `${page} must set --app-vh to visible width 360px`);
+    assert.equal(classes.has('is-mobile-landscape-90'), false, `${page} must not add is-mobile-landscape-90`);
+    assert.equal(props['--app-vw'], '360px', `${page} must keep --app-vw matched to visible width 360px`);
+    assert.equal(props['--app-vh'], '767px', `${page} must clamp --app-vh to visible height 767px`);
   }
 });
 
@@ -1738,11 +1738,6 @@ test('menús horizontales móviles compactos y creación interactiva de textura 
   assert.match(dockCss, /\.top-popover\s*\{[\s\S]*?overflow:\s*clip;/);
   assert.match(dockCss, /#object-editor\s*\{[\s\S]*?overflow:\s*clip;/);
 
-  const vkJs = readRoot('editor/ui/virtualKeyboard.js');
-  assert.doesNotMatch(vkJs, /\.scrollIntoView\?\.\(/);
-  assert.match(vkJs, /scrollTargetSafelyInContainer/);
-  assert.match(vkJs, /resetClippedAncestorsScroll/);
-
   const objInspJs = readRoot('editor/ui/objectInspector.js');
   assert.match(objInspJs, /export function resetObjectInspectorShellScroll/);
 });
@@ -2070,6 +2065,7 @@ test('shell child safeArea, landscape disable(), and fresh pages avoid fullscree
     documentElement: {
       requestFullscreen: async () => {
         hostFsCalls += 1;
+        hostDoc.fullscreenElement = hostDoc.documentElement;
       },
     },
     addEventListener: () => {},
@@ -2093,17 +2089,12 @@ test('shell child safeArea, landscape disable(), and fresh pages avoid fullscree
     assert.equal(styleMap.get('--app-vh'), '844px');
 
     const entered = await pwaMod.requestImmersiveFullscreen();
-    assert.equal(entered, false);
-    assert.equal(hostFsCalls, 0, 'requestImmersiveFullscreen must not invoke requestFullscreen');
+    assert.equal(entered, true);
+    assert.equal(hostFsCalls, 1, 'requestImmersiveFullscreen enters host fullscreen by default when preference is fullscreen');
 
     const ctrl = landscapeMod.createMobileLandscapeController();
-    assert.equal(ctrl.isEnabled(), true);
-    assert.equal(styleMap.get('--app-vw'), '844px');
-    assert.equal(styleMap.get('--app-vh'), '390px');
-    await ctrl.activate({ fromUserClick: true, silent: true });
-    assert.equal(hostFsCalls, 0, 'mobileLandscape activate must not invoke requestFullscreen');
-    ctrl.disable({ silent: true });
     assert.equal(ctrl.isEnabled(), false);
+    assert.equal(ctrl.getDeviceState().isCssRotated, false);
     assert.equal(styleMap.get('--app-vw'), '390px');
     assert.equal(styleMap.get('--app-vh'), '844px');
     assert.equal(exitFsCalls, 0);
@@ -2166,12 +2157,15 @@ test('installed PWA display-mode detection, cutouts, and safeArea snapping work 
 
   try {
     const pwaMod = await import(`../editor/ui/pwa.js?nativefs=${Date.now()}`);
-    assert.equal(pwaMod.readDisplayModePreference(), 'normal');
+    assert.equal(pwaMod.readDisplayModePreference(), 'fullscreen');
     assert.equal(pwaMod.isNativeDisplayFullscreen(fsEnv.windowObj), true);
     const ok = await pwaMod.requestImmersiveFullscreen();
     assert.equal(ok, true);
     assert.equal(domFsCalls, 0);
 
+    // Explicit normal preference must never call DOM requestFullscreen
+    await pwaMod.applyDisplayModePreference('normal', { fromUserClick: false });
+    assert.equal(pwaMod.readDisplayModePreference(), 'normal');
     fsEnv.windowObj.innerHeight = 810;
     fsEnv.windowObj.screen = { width: 390, height: 915, availWidth: 390, availHeight: 840 };
     assert.equal(pwaMod.isNativeDisplayFullscreen(fsEnv.windowObj), false);
@@ -2327,9 +2321,9 @@ test('modo horizontal 90° en pantalla completa no infla --app-vw con caché blo
       sessionStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
     });
 
-    assert.equal(classList.contains('is-mobile-landscape-90'), true, `${page} should activate CSS 90° rotation`);
-    assert.equal(props['--app-vw'], '860px', `${page} must not inflate --app-vw past visible height`);
-    assert.equal(props['--app-vh'], '390px', `${page} must keep --app-vh matched to visible width`);
+    assert.equal(classList.contains('is-mobile-landscape-90'), false, `${page} must not activate CSS 90° rotation`);
+    assert.equal(props['--app-vw'], '390px', `${page} must keep --app-vw matched to visible width`);
+    assert.equal(props['--app-vh'], '915px', `${page} preserves locked fullscreen portrait height in native mode`);
   }
 
   const env = installBrowserEnv({
@@ -2342,7 +2336,6 @@ test('modo horizontal 90° en pantalla completa no infla --app-vw con caché blo
     getPropertyValue: (k) => props.get(k) || '',
     removeProperty: (k) => props.delete(k),
   };
-  env.htmlEl.classList.add('is-mobile-landscape-90');
   env.windowObj.screen = { width: 390, height: 915, availWidth: 390, availHeight: 844 };
   env.windowObj.matchMedia = (q) => ({
     matches: q.includes('display-mode: fullscreen') || q.includes('pointer: coarse'),
@@ -2376,19 +2369,19 @@ test('modo horizontal 90° en pantalla completa no infla --app-vw con caché blo
   try {
     const safeMod = await import(`../editor/ui/safeArea.js?horizclamp=${Date.now()}`);
     safeMod.syncSafeAreaInsets({ isPhoneOverride: true });
-    assert.equal(props.get('--app-vw'), '842px');
-    assert.equal(props.get('--app-vh'), '390px');
+    assert.equal(props.get('--app-vw'), '390px');
+    assert.equal(props.get('--app-vh'), '915px');
 
-    // Even if innerHeight jumps to 915 while the fixed viewport stays 842px, --app-vw stays clamped.
+    // Stale innerHeight changes do not break native fullscreen sizing
     env.windowObj.innerHeight = 915;
     safeMod.syncSafeAreaInsets({ isPhoneOverride: true });
-    assert.equal(props.get('--app-vw'), '842px');
+    assert.equal(props.get('--app-vh'), '915px');
 
-    // When the real fixed viewport grows to 860px, it still never inflates to stale locked 915px.
+    // In-memory fullscreen viewport lock keeps height stable during transient bar peeks
     fixedRect = { width: 390, height: 860 };
     env.windowObj.innerHeight = 860;
     safeMod.syncSafeAreaInsets({ isPhoneOverride: true });
-    assert.equal(props.get('--app-vw'), '860px');
+    assert.equal(props.get('--app-vh'), '915px');
   } finally {
     env.restore();
   }

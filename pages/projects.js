@@ -1,6 +1,6 @@
 import { bindRangeControls } from '../editor/ui/rangeControls.js';
 import { bindWebControls } from '../editor/ui/webControls.js';
-import { bindVirtualKeyboard } from '../editor/ui/virtualKeyboard.js';
+import { initNativeLandscapeGuard } from '../editor/ui/mobileLandscape.js';
 import { bindScrollbars } from '../editor/ui/scrollbars.js';
 import {
   isPreloadMode,
@@ -243,7 +243,6 @@ function bindEvents() {
     if (
       !e ||
       !e.key ||
-      e.key === 'made3d_mobile_landscape_90' ||
       e.key === SAFE_AREA_STORAGE_KEY ||
       e.key === SCREEN_CORNERS_STORAGE_KEY
     ) {
@@ -260,7 +259,6 @@ function bindEvents() {
 
   bindRangeControls();
   bindWebControls();
-  bindVirtualKeyboard();
   _scrollbarHandles = bindScrollbars(['.hub-scroll', '.hub-modal-card'], { axis: 'y' });
   return syncInitialPrompts;
 }
@@ -270,6 +268,7 @@ const _preload = isPreloadMode();
 if (!_preload) {
   initZoomGuard();
   initPWA();
+  initNativeLandscapeGuard();
 }
 await refreshProjects();
 if (_preload) {

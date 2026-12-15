@@ -740,9 +740,7 @@ export function isLayoutContainerVertical(config, containerId, doc = null) {
   const isDockVertical = pos === 'left' || pos === 'right';
   if (containerId === 'bottom-dock') return isDockVertical;
   if (containerId === 'undo-redo-bar') {
-    const isHorizLayout =
-      cfg.mode === 'horizontal' ||
-      Boolean(doc?.documentElement?.classList?.contains('is-mobile-landscape-90'));
+    const isHorizLayout = cfg.mode === 'horizontal';
     if (isHorizLayout && isDockVertical) return true;
   }
   return false;
@@ -1516,9 +1514,7 @@ export function applyLayoutConfigToDom(
     });
   }
 
-  const isHorizontalLayout =
-    cfg.mode === 'horizontal' ||
-    Boolean(doc.documentElement?.classList?.contains('is-mobile-landscape-90'));
+  const isHorizontalLayout = cfg.mode === 'horizontal';
 
   const shouldUnifyUndo =
     unifyHorizontalUndoRedo &&

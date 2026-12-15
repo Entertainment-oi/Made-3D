@@ -22,16 +22,6 @@ function injectPWAStyles() {
       background: rgba(0, 0, 0, 0.64);
       backdrop-filter: blur(6px);
     }
-    html.is-mobile-landscape-90 .pwa-ios-backdrop {
-      top: 0;
-      left: 0;
-      right: auto;
-      bottom: auto;
-      width: var(--app-vw, 100vh);
-      height: var(--app-vh, 100vw);
-      transform-origin: top left;
-      transform: translate3d(100vw, 0, 0) rotate(90deg);
-    }
     .pwa-ios-card {
       width: 100%;
       max-width: min(360px, calc(var(--app-vw, 100vw) - 32px - var(--safe-left, 0px) - var(--safe-right, 0px)));
@@ -71,7 +61,7 @@ function injectPWAStyles() {
 }
 
 const FULLSCREEN_SESSION_KEY = 'made3d_was_fullscreen';
-const MOBILE_LANDSCAPE_STORAGE_KEY = 'made3d_mobile_landscape_90';
+export const MOBILE_LANDSCAPE_STORAGE_KEY = 'made3d_mobile_landscape_90';
 export const DISPLAY_MODE_STORAGE_KEY = 'made3d_display_mode_v1';
 export const VALID_DISPLAY_MODES = Object.freeze(['normal', 'fullscreen']);
 let _inFlightFullscreenPromise = null;
@@ -95,7 +85,8 @@ export function readDisplayModePreference(storage = getDefaultDisplayStorage()) 
     return 'normal';
   }
   try {
-    return normalizeDisplayModePreference(storage.getItem(DISPLAY_MODE_STORAGE_KEY));
+    const raw = storage.getItem(DISPLAY_MODE_STORAGE_KEY);
+    return raw ? normalizeDisplayModePreference(raw) : 'fullscreen';
   } catch (_) {
     return 'normal';
   }
@@ -129,9 +120,9 @@ function writeSessionFullscreenFlag(enabled = false) {
   } catch (_) {}
 }
 
-function isMobileLandscapeStored() {
+export function isMobileLandscapeStored(storage = getDefaultDisplayStorage()) {
   try {
-    return typeof localStorage !== 'undefined' && localStorage.getItem(MOBILE_LANDSCAPE_STORAGE_KEY) === '1';
+    return Boolean(storage && typeof storage.getItem === 'function' && storage.getItem(MOBILE_LANDSCAPE_STORAGE_KEY) === '1');
   } catch (_) {
     return false;
   }
@@ -243,6 +234,38 @@ export function isFullscreenSupported(
   return true;
 }
 
+export async function tryLockNativeLandscape({ force = false } = {}) {
+  if (typeof window === 'undefined') return false;
+  if (detectIOS()) return false;
+  if (!force && !isMobileLandscapeStored()) return false;
+  const targetWin = getShellHostWindow(window) || window;
+  const targetScreen = targetWin?.screen || (typeof screen !== 'undefined' ? screen : null);
+  try {
+    if (targetScreen?.orientation && typeof targetScreen.orientation.lock === 'function') {
+      await targetScreen.orientation.lock('landscape');
+      return true;
+    }
+  } catch (_) {
+    /* Not supported or requires fullscreen/standalone gesture */
+  }
+  return false;
+}
+
+export function tryUnlockNativeOrientation() {
+  if (typeof window === 'undefined') return false;
+  const targetWin = getShellHostWindow(window) || window;
+  const targetScreen = targetWin?.screen || (typeof screen !== 'undefined' ? screen : null);
+  try {
+    if (targetScreen?.orientation && typeof targetScreen.orientation.unlock === 'function') {
+      targetScreen.orientation.unlock();
+      return true;
+    }
+  } catch (_) {
+    /* ignore unlock errors */
+  }
+  return false;
+}
+
 export async function requestImmersiveFullscreen({ force = false } = {}) {
   if (typeof document === 'undefined') return false;
   const targetWin =
@@ -282,6 +305,7 @@ export async function requestImmersiveFullscreen({ force = false } = {}) {
     if (active) {
       _userExitedFullscreenThisSession = false;
       writeSessionFullscreenFlag(true);
+      await tryLockNativeLandscape();
     }
     return active;
   })().finally(() => {
@@ -718,4 +742,12 @@ export function initPWA({ onInstalled } = {}) {
 
   syncInstallButtons();
   bindAndroidImmersiveFullscreen();
+  if (!_isIOS && isMobileLandscapeStored()) {
+    void tryLockNativeLandscape();
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && !_isIOS && isMobileLandscapeStored()) {
+      void tryLockNativeLandscape();
+    }
+  });
 }

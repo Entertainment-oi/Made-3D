@@ -793,29 +793,23 @@ test('viewportCoords detecta teléfonos móviles y transforma punteros en modo h
     false
   );
 
-  // 2. Transformación de coordenadas y tamaño lógico en rotación CSS de 90°
-  const fakeWin = { innerWidth: 400, innerHeight: 800 };
+  // 2. Orientación nativa: nunca se aplica rotación CSS de 90° ni transformación artificial de punteros
+  const fakeWin = { innerWidth: 800, innerHeight: 400 };
   const fakeDocOff = { documentElement: { classList: { contains: () => false } } };
   const fakeDocOn = { documentElement: { classList: { contains: (c) => c === 'is-mobile-landscape-90' } } };
 
   assert.equal(isCssLandscape90(fakeDocOff), false);
-  assert.equal(isCssLandscape90(fakeDocOn), true);
-  assert.deepEqual(getLogicalViewportSize(fakeWin, fakeDocOff), { width: 400, height: 800 });
+  assert.equal(isCssLandscape90(fakeDocOn), false);
+  assert.deepEqual(getLogicalViewportSize(fakeWin, fakeDocOff), { width: 800, height: 400 });
   assert.deepEqual(getLogicalViewportSize(fakeWin, fakeDocOn), { width: 800, height: 400 });
 
-  // Con rotate(90deg) + translateX(100vw):
-  // Esquina superior derecha de pantalla (clientX=400, clientY=0) -> origen local (0, 0)
-  assert.deepEqual(clientToViewportPoint({ clientX: 400, clientY: 0 }, fakeWin, fakeDocOn), { x: 0, y: 0 });
-  // Esquina inferior izquierda de pantalla (clientX=0, clientY=800) -> esquina opuesta local (800, 400)
-  assert.deepEqual(clientToViewportPoint({ clientX: 0, clientY: 800 }, fakeWin, fakeDocOn), { x: 800, y: 400 });
+  assert.deepEqual(clientToViewportPoint({ clientX: 120, clientY: 85 }, fakeWin, fakeDocOn), { x: 120, y: 85 });
+  assert.deepEqual(clientToViewportPoint({ clientX: 800, clientY: 400 }, fakeWin, fakeDocOn), { x: 800, y: 400 });
 
-  // Rectángulo del visor en pantalla vertical (42px de barra superior en lado derecho de pantalla):
-  // En local sin rotar: topbar = 42px -> viewport tiene x0=42..800 (W=758), y0=0..400 (H=400).
-  // En pantalla rotada: left=0, right=400 (width=400), top=42, bottom=800 (height=758).
-  const rotRect = { left: 0, right: 400, top: 42, bottom: 800, width: 400, height: 758 };
-  assert.deepEqual(clientToLocalPointFromRect(rotRect, { clientX: 400, clientY: 42 }, 758, 400, fakeDocOn), [0, 0]);
-  assert.deepEqual(clientToLocalPointFromRect(rotRect, { clientX: 0, clientY: 800 }, 758, 400, fakeDocOn), [758, 400]);
-  assert.deepEqual(clientToLocalPointFromRect(rotRect, { clientX: 200, clientY: 421 }, 758, 400, fakeDocOn), [379, 200]);
+  const nativeRect = { left: 42, right: 800, top: 0, bottom: 400, width: 758, height: 400 };
+  assert.deepEqual(clientToLocalPointFromRect(nativeRect, { clientX: 42, clientY: 0 }, 758, 400, fakeDocOn), [0, 0]);
+  assert.deepEqual(clientToLocalPointFromRect(nativeRect, { clientX: 800, clientY: 400 }, 758, 400, fakeDocOn), [758, 400]);
+  assert.deepEqual(clientToLocalPointFromRect(nativeRect, { clientX: 421, clientY: 200 }, 758, 400, fakeDocOn), [379, 200]);
 });
 
 test('Librería rigging: Rigger, pesos automáticos, pincel/borrador, espejo, imán y fijado con undo/redo', async () => {

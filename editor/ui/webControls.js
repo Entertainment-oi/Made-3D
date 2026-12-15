@@ -59,7 +59,7 @@ export function normalizeHex6(raw, fallback = '#ffffff') {
 
 /**
  * Convierte un DOMRect físico en coordenadas lógicas del viewport
- * cuando la interfaz está rotada +90° (translate3d(100vw, 0, 0) rotate(90deg)).
+ * (conserva compatibilidad opcional con isRot90 para utilidades internas).
  */
 export function rectToLogicalRect(rect, { isRot90 = false, innerWidth = 0 } = {}) {
   if (!rect) return { left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0 };

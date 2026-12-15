@@ -8,7 +8,6 @@ import {
   readDisplayModePreference,
 } from './pwa.js';
 
-const STORAGE_KEY = 'made3d_mobile_landscape_90';
 const TRANSITION_MSG_KEY = 'made3d_transition_msg';
 const FULLSCREEN_SESSION_KEY = 'made3d_was_fullscreen';
 const PRELOAD_PARAM = 'made3d_preload';
@@ -97,17 +96,6 @@ function getLayoutEditorPreviewMode() {
 
 export function verifyOrientationBeforeSwitch() {
   const isPhone = isMobilePhoneDevice();
-  let landscapeEnabled = false;
-  try {
-    if (isPhone) {
-      landscapeEnabled = localStorage.getItem(STORAGE_KEY) === '1';
-    }
-  } catch (_) {
-    landscapeEnabled = false;
-  }
-  const leMode = getLayoutEditorPreviewMode();
-  const forcePreview = isPhone && leMode === 'horizontal';
-  const forceVertical = isPhone && leMode === 'vertical';
   const vp =
     typeof window !== 'undefined'
       ? getVisibleViewportSize(window, typeof document !== 'undefined' ? document : null)
@@ -118,15 +106,12 @@ export function verifyOrientationBeforeSwitch() {
         ? vp.isPortrait
         : window.innerWidth <= window.innerHeight
       : false;
-  const shouldRotate = Boolean(isPhone && !forceVertical && (landscapeEnabled || forcePreview) && isPortrait);
-  if (typeof document !== 'undefined') {
-    document.documentElement.classList.toggle('is-mobile-landscape-90', shouldRotate);
-  }
   const safeRes = syncSafeAreaInsets({ isPhoneOverride: isPhone });
   return {
     isPhone,
-    landscapeEnabled: !forceVertical && (landscapeEnabled || forcePreview),
-    shouldRotate,
+    landscapeEnabled: !isPortrait,
+    shouldRotate: false,
+    isPortrait,
     viewportChanged: Boolean(safeRes?.changed),
   };
 }
@@ -256,18 +241,12 @@ bindPageLifecycle();
 export function notifyPreloadReady(targetKind, extra = {}) {
   if (!isPreloadMode()) return false;
   const isPhone = isMobilePhoneDevice();
-  let landscapeEnabled = false;
-  try {
-    landscapeEnabled = isPhone && localStorage.getItem(STORAGE_KEY) === '1';
-  } catch (_) {
-    landscapeEnabled = false;
-  }
   const payload = {
     type: READY_EVENT_TYPE,
     target: targetKind,
     isPhone,
-    landscapeEnabled,
-    isCssRotated: document.documentElement.classList.contains('is-mobile-landscape-90'),
+    landscapeEnabled: true,
+    isCssRotated: false,
     ...extra,
   };
   try {

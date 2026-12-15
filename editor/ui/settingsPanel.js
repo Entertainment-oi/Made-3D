@@ -1,5 +1,5 @@
 import { Renderer, Fog, Color, SHADOW_RESOLUTIONS, SHADOW_QUALITY } from '../../made3d.module.js';
-import { createMobileLandscapeController } from './mobileLandscape.js';
+import { initNativeLandscapeGuard } from './mobileLandscape.js';
 import {
   applyLayoutConfigToDom,
   readLayoutConfig,
@@ -431,32 +431,7 @@ export function bindSettingsPanel() {
   });
   dom.btnRetryWebgl?.addEventListener('click', () => window.location.reload());
 
-  createMobileLandscapeController({
-    btnToggle: dom.btnMobileLandscape,
-    stateLabel: dom.mobileLandscapeState,
-    modal: dom.mobileRotateModal,
-    countdownEl: dom.mobileRotateCountdown,
-    btnNow: dom.btnMobileRotateNow,
-    btnCancel: dom.btnMobileRotateCancel,
-    onStatus: (msg) => {
-      if (msg.includes('activado')) {
-        setStatus('Modo horizontal móvil (90°) activado. Toca de nuevo en Ajustes para desactivar.');
-      } else {
-        setStatus('Modo horizontal móvil (90°) desactivado.');
-      }
-    },
-    onSyncLayout: () => {
-      applyLayoutConfigToDom(readLayoutConfig(getEffectiveStudioLayoutMode()), document, {
-        isLayoutEditor: Boolean(viewport.isLayoutEditor),
-      });
-      if (viewport.gizmo) viewport.gizmo._rect = null;
-      resizeRenderer();
-      if (viewport.appMode === 'animacion') {
-        syncAnimationUI();
-        requestAnimationFrame(() => drawTimelineCanvas());
-      }
-    },
-  });
+  initNativeLandscapeGuard();
 
   const syncStudioDisplayModeUI = () => {
     const pref = readDisplayModePreference();

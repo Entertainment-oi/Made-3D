@@ -1,322 +1,567 @@
 import { isMobilePhoneDevice, getVisibleViewportSize } from '../../made3d.module.js';
 import { syncSafeAreaInsets } from './safeArea.js';
-import { readDisplayModePreference, requestImmersiveFullscreen } from './pwa.js';
+import {
+  MOBILE_LANDSCAPE_STORAGE_KEY,
+  isFullscreenSupported,
+  requestImmersiveFullscreen,
+  tryLockNativeLandscape,
+  tryUnlockNativeOrientation,
+  getShellHostWindow,
+} from './pwa.js';
+import { readLanguagePreference } from './languagePreferences.js';
 
-const STORAGE_KEY = 'made3d_mobile_landscape_90';
+export { MOBILE_LANDSCAPE_STORAGE_KEY };
 
-function readSavedPreference() {
+const PORTRAIT_OVERLAY_ID = 'm3d-rotate-phone-overlay';
+const PORTRAIT_STYLE_ID = 'm3d-rotate-phone-styles';
+
+let _overlayEl = null;
+let _styleInjected = false;
+let _guardBound = false;
+
+function getDefaultStorage() {
   try {
-    return localStorage.getItem(STORAGE_KEY) === '1';
+    return typeof localStorage !== 'undefined' ? localStorage : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+export function readMobileLandscapePreference(storage = getDefaultStorage()) {
+  if (!storage || typeof storage.getItem !== 'function') return false;
+  try {
+    return storage.getItem(MOBILE_LANDSCAPE_STORAGE_KEY) === '1';
   } catch (_) {
     return false;
   }
 }
 
-function writeSavedPreference(enabled) {
+export function writeMobileLandscapePreference(enabled, storage = getDefaultStorage()) {
+  const next = Boolean(enabled);
+  if (storage && typeof storage.setItem === 'function') {
+    try {
+      storage.setItem(MOBILE_LANDSCAPE_STORAGE_KEY, next ? '1' : '0');
+    } catch (_) {
+      /* ignore storage errors */
+    }
+  }
+  return next;
+}
+
+function isIOSDevice() {
+  if (typeof navigator === 'undefined') return false;
+  const ua = String(navigator.userAgent || '').toLowerCase();
+  const isTouchMac = ua.includes('macintosh') && Number(navigator.maxTouchPoints || 0) > 1;
+  return /iphone|ipod|ipad/.test(ua) || isTouchMac;
+}
+
+function canLockNativeLandscape() {
+  if (isIOSDevice()) return false;
+  const targetWin =
+    getShellHostWindow(typeof window !== 'undefined' ? window : null) ||
+    (typeof window !== 'undefined' ? window : null);
+  const targetScreen = targetWin?.screen || (typeof screen !== 'undefined' ? screen : null);
+  if (!targetScreen) return false;
+  return typeof targetScreen.orientation?.lock === 'function';
+}
+
+function isPreloadSearch() {
   try {
-    if (enabled) localStorage.setItem(STORAGE_KEY, '1');
-    else localStorage.removeItem(STORAGE_KEY);
+    return new URLSearchParams(window.location.search).get('made3d_preload') === '1';
   } catch (_) {
-    /* ignore */
+    return false;
   }
 }
 
-/**
- * Controlador compartido para el giro de 90° en dispositivos móviles (usado por Gestor de Proyectos y Estudio).
- */
+function getLayoutEditorMode() {
+  try {
+    const val = new URLSearchParams(window.location.search).get('layoutEditor');
+    return val === 'horizontal' || val === 'vertical' ? val : '';
+  } catch (_) {
+    return '';
+  }
+}
+
+function dispatchOrientationPreferenceEvent(enabled, { fromApply = false } = {}) {
+  try {
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+      window.dispatchEvent(
+        new CustomEvent('made3d:orientationchange', {
+          detail: { horizontal: Boolean(enabled), fromApply },
+        })
+      );
+    }
+  } catch (_) {}
+}
+
+function injectPortraitOverlayStyles(doc = document) {
+  if (_styleInjected || !doc?.head || doc.getElementById?.(PORTRAIT_STYLE_ID)) {
+    _styleInjected = true;
+    return;
+  }
+  _styleInjected = true;
+  const style = doc.createElement('style');
+  style.id = PORTRAIT_STYLE_ID;
+  style.textContent = `
+    .m3d-rotate-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding:
+        calc(24px + env(safe-area-inset-top, 0px))
+        calc(24px + env(safe-area-inset-right, 0px))
+        calc(24px + env(safe-area-inset-bottom, 0px))
+        calc(24px + env(safe-area-inset-left, 0px));
+      background:
+        radial-gradient(circle at 50% 35%, var(--accent-soft, rgba(245, 158, 11, 0.14)), transparent 60%),
+        var(--bg, #0d0e12);
+      color: var(--text, #eef0f4);
+      font-family: var(--font, 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif);
+      text-align: center;
+      opacity: 1;
+      transition: opacity 0.2s ease;
+    }
+    .m3d-rotate-overlay[hidden] {
+      display: none !important;
+    }
+    @media (orientation: landscape) {
+      .m3d-rotate-overlay {
+        display: none !important;
+      }
+    }
+    .m3d-rotate-card {
+      width: 100%;
+      max-width: 340px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 14px;
+      padding: 26px 22px 22px;
+      border-radius: 20px;
+      background: var(--panel-solid, #16181f);
+      border: 1px solid var(--border-strong, rgba(255, 255, 255, 0.14));
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+    }
+    .m3d-rotate-stage {
+      width: 90px;
+      height: 90px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 24px;
+      background: var(--accent-soft, rgba(245, 158, 11, 0.14));
+      border: 1px solid var(--accent-border, rgba(245, 158, 11, 0.35));
+      color: var(--accent, #f59e0b);
+    }
+    .m3d-rotate-phone-svg {
+      width: 50px;
+      height: 50px;
+      transform-origin: center center;
+      animation: m3d-rotate-phone-hint 2.4s cubic-bezier(0.45, 0.05, 0.25, 1) infinite;
+    }
+    @keyframes m3d-rotate-phone-hint {
+      0%, 16% {
+        transform: rotate(0deg);
+      }
+      45%, 76% {
+        transform: rotate(-90deg);
+      }
+      100% {
+        transform: rotate(0deg);
+      }
+    }
+    .m3d-rotate-title {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--text, #eef0f4);
+      line-height: 1.2;
+    }
+    .m3d-rotate-desc {
+      margin: 0;
+      font-size: 13.5px;
+      line-height: 1.5;
+      color: var(--text-dim, #a0a7b5);
+    }
+    .m3d-rotate-tip {
+      margin: 0;
+      font-size: 12px;
+      line-height: 1.45;
+      color: var(--text-dim, #8d95a6);
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.07);
+    }
+    .m3d-rotate-btn {
+      width: 100%;
+      min-height: 42px;
+      padding: 10px 16px;
+      border-radius: 12px;
+      border: 1px solid var(--border-strong, rgba(255, 255, 255, 0.16));
+      background: var(--panel-hover, rgba(255, 255, 255, 0.08));
+      color: var(--text, #eef0f4);
+      font-family: inherit;
+      font-size: 13.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: transform 0.14s ease, background 0.14s ease;
+    }
+    .m3d-rotate-btn:active {
+      transform: scale(0.98);
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .m3d-rotate-phone-svg {
+        animation: none;
+        transform: rotate(-90deg);
+      }
+    }
+  `;
+  doc.head.appendChild(style);
+}
+
+function getCopy() {
+  const isEn = readLanguagePreference() === 'en';
+  return isEn
+    ? {
+        title: 'Turn your phone sideways',
+        desc: 'Landscape mode is enabled. Rotate your iPhone sideways to use Made3D Studio in native landscape.',
+        tip: 'Make sure Orientation Lock is turned off in iPhone Control Center.',
+        portraitBtn: 'Use in portrait',
+      }
+    : {
+        title: 'Voltea tu teléfono',
+        desc: 'Tienes activado el modo horizontal. Gira tu iPhone de lado para usar Made3D Studio en horizontal nativo.',
+        tip: 'Asegúrate de no tener activado el bloqueo de orientación en el Centro de control de iPhone.',
+        portraitBtn: 'Usar en vertical',
+      };
+}
+
+function ensureOverlayElement() {
+  if (typeof document === 'undefined' || !document.body) return null;
+  if (_overlayEl && _overlayEl.isConnected) return _overlayEl;
+  injectPortraitOverlayStyles(document);
+
+  let el = document.getElementById(PORTRAIT_OVERLAY_ID);
+  if (!el) {
+    el = document.createElement('div');
+    el.id = PORTRAIT_OVERLAY_ID;
+    el.className = 'm3d-rotate-overlay';
+    el.setAttribute('role', 'dialog');
+    el.setAttribute('aria-modal', 'true');
+    el.setAttribute('aria-labelledby', 'm3d-rotate-title');
+    el.hidden = true;
+    el.innerHTML = `
+      <div class="m3d-rotate-card">
+        <div class="m3d-rotate-stage" aria-hidden="true">
+          <svg class="m3d-rotate-phone-svg" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="18" y="8" width="28" height="48" rx="6" />
+            <line x1="27" y1="14" x2="37" y2="14" stroke-width="2.5" />
+            <circle cx="32" cy="49" r="1.8" fill="currentColor" stroke="none" />
+          </svg>
+        </div>
+        <h2 id="m3d-rotate-title" class="m3d-rotate-title"></h2>
+        <p id="m3d-rotate-desc" class="m3d-rotate-desc"></p>
+        <p id="m3d-rotate-tip" class="m3d-rotate-tip"></p>
+        <button type="button" id="m3d-rotate-portrait-btn" class="m3d-rotate-btn"></button>
+      </div>
+    `;
+    const portraitBtn = el.querySelector?.('#m3d-rotate-portrait-btn');
+    portraitBtn?.addEventListener?.('click', () => {
+      writeMobileLandscapePreference(false);
+      tryUnlockNativeOrientation();
+      dispatchOrientationPreferenceEvent(false);
+      syncPortraitRotateOverlay();
+    });
+    document.body.appendChild(el);
+  }
+  _overlayEl = el;
+  return el;
+}
+
+export function syncPortraitRotateOverlay() {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return false;
+  if (isPreloadSearch()) return false;
+
+  const isPhone = isMobilePhoneDevice();
+  const horizontalEnabled = readMobileLandscapePreference();
+  const isIOS = isIOSDevice();
+  const leMode = getLayoutEditorMode();
+  const vp = getVisibleViewportSize(window, document);
+  const isPortrait =
+    vp.width > 0 && vp.height > 0 ? vp.isPortrait : window.innerWidth <= window.innerHeight;
+
+  // El aviso de girar el teléfono solo aparece en iPhone/iOS cuando el usuario activó el modo horizontal
+  // y sigue en vertical (Android gira nativamente vía screen.orientation.lock / PWA).
+  const shouldShow = Boolean(
+    isPhone && isIOS && horizontalEnabled && isPortrait && leMode !== 'vertical'
+  );
+
+  if (!shouldShow) {
+    if (_overlayEl) _overlayEl.hidden = true;
+    document.documentElement?.classList?.remove('needs-native-rotate');
+    return false;
+  }
+
+  const el = ensureOverlayElement();
+  if (!el) return false;
+  const copy = getCopy();
+  const titleEl = el.querySelector?.('#m3d-rotate-title');
+  const descEl = el.querySelector?.('#m3d-rotate-desc');
+  const tipEl = el.querySelector?.('#m3d-rotate-tip');
+  const portraitBtnEl = el.querySelector?.('#m3d-rotate-portrait-btn');
+  if (titleEl) titleEl.textContent = copy.title;
+  if (descEl) descEl.textContent = copy.desc;
+  if (tipEl) tipEl.textContent = copy.tip;
+  if (portraitBtnEl) portraitBtnEl.textContent = copy.portraitBtn;
+
+  el.hidden = false;
+  document.documentElement?.classList?.add('needs-native-rotate');
+  return true;
+}
+
+export function initNativeLandscapeGuard() {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+
+  const applyStoredOrientation = () => {
+    const isPhone = isMobilePhoneDevice();
+    if (isPhone && readMobileLandscapePreference()) {
+      if (canLockNativeLandscape()) {
+        void tryLockNativeLandscape();
+      }
+    } else if (isPhone && !readMobileLandscapePreference()) {
+      tryUnlockNativeOrientation();
+    }
+  };
+
+  if (_guardBound) {
+    applyStoredOrientation();
+    syncPortraitRotateOverlay();
+    return;
+  }
+  _guardBound = true;
+
+  const onSync = () => {
+    syncSafeAreaInsets({ isPhoneOverride: isMobilePhoneDevice() });
+    syncPortraitRotateOverlay();
+  };
+
+  const onResume = (ev) => {
+    if (!ev?.detail?.fromApply) {
+      applyStoredOrientation();
+    }
+    onSync();
+  };
+
+  window.addEventListener('resize', onSync);
+  window.addEventListener('orientationchange', onSync);
+  window.visualViewport?.addEventListener?.('resize', onSync);
+  window.addEventListener('made3d:languagechange', syncPortraitRotateOverlay);
+  window.addEventListener('made3d:orientationchange', onResume);
+  window.addEventListener('pageshow', onResume);
+  window.addEventListener('storage', (e) => {
+    if (!e || !e.key || e.key === MOBILE_LANDSCAPE_STORAGE_KEY) {
+      onResume();
+    }
+  });
+  document.addEventListener('fullscreenchange', onResume);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      onResume();
+    }
+  });
+
+  applyStoredOrientation();
+  syncPortraitRotateOverlay();
+}
+
 export function createMobileLandscapeController({
-  btnToggle = null,
   btnVertical = null,
   btnHorizontal = null,
   stateLabel = null,
   deviceHintEl = null,
-  modal = null,
-  countdownEl = null,
-  btnNow = null,
-  btnCancel = null,
-  beforeActivateNotice = null,
   onSyncLayout = null,
   onStatus = null,
-  desktopTitle = 'Solo disponible en teléfonos móviles',
-  activeTitle = 'Volver al modo vertical normal',
-  inactiveTitle = 'Girar la web 90 grados a modo horizontal',
 } = {}) {
-  let mobileLandscapeEnabled = isMobilePhoneDevice() && readSavedPreference();
-  let rotateTimer = 0;
-  let countdownInterval = 0;
+  initNativeLandscapeGuard();
 
-  const clearRotateNoticeTimers = () => {
-    if (rotateTimer) {
-      clearTimeout(rotateTimer);
-      rotateTimer = 0;
-    }
-    if (countdownInterval) {
-      clearInterval(countdownInterval);
-      countdownInterval = 0;
-    }
-  };
-
-  const closeNotice = () => {
-    clearRotateNoticeTimers();
-    if (modal) modal.hidden = true;
-  };
-
-  const getLayoutEditorPreviewMode = () => {
-    try {
-      const val = new URLSearchParams(window.location.search).get('layoutEditor');
-      return val === 'horizontal' || val === 'vertical' ? val : '';
-    } catch (_) {
-      return '';
-    }
-  };
-
-  const syncCssRotation = ({ notifyLayout = true } = {}) => {
-    const html = document.documentElement;
+  const syncUI = () => {
     const isPhone = isMobilePhoneDevice();
-    if (!isPhone && mobileLandscapeEnabled) {
-      mobileLandscapeEnabled = false;
-    }
-    const leMode = getLayoutEditorPreviewMode();
-    const forceHorizontal = isPhone && leMode === 'horizontal';
-    const forceVertical = isPhone && leMode === 'vertical';
-    const vp = getVisibleViewportSize(window, document);
-    const isPortrait = vp.width > 0 && vp.height > 0 ? vp.isPortrait : window.innerWidth <= window.innerHeight;
-    const shouldCssRotate = Boolean(
-      isPhone && !forceVertical && (mobileLandscapeEnabled || forceHorizontal) && isPortrait
-    );
-    const hadRotate = html.classList.contains('is-mobile-landscape-90');
-    html.classList.toggle('is-mobile-landscape-90', shouldCssRotate);
-    syncSafeAreaInsets({ isPhoneOverride: isPhone });
+    const prefEnabled = readMobileLandscapePreference();
+    const ios = isIOSDevice();
+    const isEn = readLanguagePreference() === 'en';
+    const horizontalActive = isPhone && prefEnabled;
 
-    if (notifyLayout && typeof onSyncLayout === 'function') {
-      onSyncLayout(shouldCssRotate, hadRotate);
-    }
-    if (hadRotate !== shouldCssRotate) {
-      window.dispatchEvent(new Event('resize'));
-    }
-    return shouldCssRotate;
-  };
-
-  const syncButtonAvailability = () => {
-    const isPhone = isMobilePhoneDevice();
-    if (!isPhone && mobileLandscapeEnabled) {
-      mobileLandscapeEnabled = false;
-      closeNotice();
-      document.documentElement.classList.remove('is-mobile-landscape-90');
-      if (typeof onSyncLayout === 'function') {
-        onSyncLayout(false, true);
-      }
-    }
-    if (btnToggle) {
-      btnToggle.disabled = !isPhone;
-      btnToggle.classList.toggle('is-active', isPhone && mobileLandscapeEnabled);
-      btnToggle.setAttribute('aria-pressed', isPhone && mobileLandscapeEnabled ? 'true' : 'false');
-      btnToggle.title = !isPhone ? desktopTitle : mobileLandscapeEnabled ? activeTitle : inactiveTitle;
-    }
     if (btnVertical) {
       btnVertical.disabled = !isPhone;
-      const isVerticalActive = !isPhone || !mobileLandscapeEnabled;
-      btnVertical.classList.toggle('is-active', isVerticalActive);
-      btnVertical.setAttribute('aria-pressed', isVerticalActive ? 'true' : 'false');
-      btnVertical.title = !isPhone ? 'En laptops permanece siempre en vertical' : 'Usar modo vertical';
+      btnVertical.classList.toggle('is-active', !isPhone || !prefEnabled);
+      btnVertical.setAttribute('aria-pressed', !isPhone || !prefEnabled ? 'true' : 'false');
     }
     if (btnHorizontal) {
       btnHorizontal.disabled = !isPhone;
-      const isHorizontalActive = isPhone && mobileLandscapeEnabled;
-      btnHorizontal.classList.toggle('is-active', isHorizontalActive);
-      btnHorizontal.setAttribute('aria-pressed', isHorizontalActive ? 'true' : 'false');
-      btnHorizontal.title = !isPhone ? desktopTitle : inactiveTitle;
+      btnHorizontal.classList.toggle('is-active', horizontalActive);
+      btnHorizontal.setAttribute('aria-pressed', horizontalActive ? 'true' : 'false');
     }
     if (stateLabel) {
-      stateLabel.textContent = !isPhone
-        ? 'Solo teléfono'
-        : mobileLandscapeEnabled
-        ? 'Horizontal (90°)'
-        : 'Vertical';
+      if (!isPhone) {
+        stateLabel.textContent = isEn ? 'Phone only' : 'Solo teléfono';
+      } else if (prefEnabled) {
+        stateLabel.textContent = isEn ? 'Landscape' : 'Horizontal';
+      } else {
+        stateLabel.textContent = isEn ? 'Portrait' : 'Vertical';
+      }
     }
     if (deviceHintEl) {
-      deviceHintEl.textContent = !isPhone
-        ? 'En laptops y escritorio la vista permanece siempre en vertical. El cambio entre horizontal y vertical solo se habilita en teléfonos móviles.'
-        : mobileLandscapeEnabled
-        ? 'Modo horizontal móvil (90°) activo. Puedes volver a vertical cuando quieras.'
-        : 'Teléfono detectado: elige vertical u horizontal (90°).';
+      if (!isPhone) {
+        deviceHintEl.textContent = isEn
+          ? 'On laptops and desktops the view always stays standard. Switching between landscape and portrait is only enabled on mobile phones.'
+          : 'En laptops y escritorio la vista permanece estándar. El cambio entre horizontal y vertical solo se habilita en teléfonos móviles.';
+      } else if (ios) {
+        deviceHintEl.textContent = prefEnabled
+          ? isEn
+            ? 'Landscape enabled: turn your iPhone sideways (with Orientation Lock off) for native landscape.'
+            : 'Modo horizontal activado: gira tu iPhone de lado (sin bloqueo de orientación) para usar horizontal nativo.'
+          : isEn
+            ? 'Portrait mode active. Select Landscape if you want Made3D Studio to prompt for sideways orientation on iPhone.'
+            : 'Modo vertical activo. Elige Horizontal si quieres que Made3D use orientación horizontal en tu iPhone.';
+      } else {
+        deviceHintEl.textContent = prefEnabled
+          ? isEn
+            ? 'Native landscape enabled: the Android PWA and fullscreen view rotate horizontally with your system status bar and keyboard.'
+            : 'Horizontal nativo activado: la PWA y pantalla completa giran nativamente a horizontal con la hora y teclado en horizontal.'
+          : isEn
+            ? 'Portrait mode active. Enable Landscape to rotate the installed PWA natively to horizontal.'
+            : 'Modo vertical activo. Activa Horizontal para que la PWA gire nativamente a horizontal.';
+      }
     }
   };
 
-  const activate = async ({ fromUserClick = false, silent = false } = {}) => {
-    if (!isMobilePhoneDevice()) {
-      closeNotice();
-      syncButtonAvailability();
-      return;
-    }
-    closeNotice();
-    mobileLandscapeEnabled = true;
-    writeSavedPreference(true);
-    syncButtonAvailability();
+  const enable = async () => {
+    const isPhone = isMobilePhoneDevice();
+    if (!isPhone) return false;
 
-    if (fromUserClick) {
-      if (readDisplayModePreference() === 'fullscreen') {
-        await requestImmersiveFullscreen();
-      }
-      try {
-        if (screen.orientation && typeof screen.orientation.lock === 'function') {
-          await screen.orientation.lock('landscape');
+    writeMobileLandscapePreference(true);
+    let locked = false;
+    if (!isIOSDevice()) {
+      locked = await tryLockNativeLandscape({ force: true });
+      if (!locked && isFullscreenSupported()) {
+        const fsOk = await requestImmersiveFullscreen({ force: true });
+        if (fsOk) {
+          locked = await tryLockNativeLandscape({ force: true });
         }
-      } catch (_) {}
+      }
     }
 
-    syncCssRotation();
-    if (fromUserClick && typeof window !== 'undefined') {
-      if (typeof window.requestAnimationFrame === 'function') {
-        window.requestAnimationFrame(() => syncSafeAreaInsets({ isPhoneOverride: true }));
-      }
-      if (typeof setTimeout === 'function') {
-        setTimeout(() => syncSafeAreaInsets({ isPhoneOverride: true }), 250);
+    dispatchOrientationPreferenceEvent(true, { fromApply: true });
+    syncPortraitRotateOverlay();
+    syncUI();
+    if (typeof onSyncLayout === 'function') onSyncLayout(true, false);
+
+    if (typeof onStatus === 'function') {
+      const isEn = readLanguagePreference() === 'en';
+      if (isIOSDevice()) {
+        onStatus(
+          isEn
+            ? 'Landscape enabled: turn your iPhone sideways to continue.'
+            : 'Modo horizontal activado: gira tu iPhone de lado.'
+        );
+      } else if (locked) {
+        onStatus(isEn ? 'Native landscape enabled.' : 'Modo horizontal nativo activado.');
+      } else {
+        onStatus(
+          isEn
+            ? 'Landscape preference saved (install PWA or rotate device for native lock).'
+            : 'Preferencia horizontal guardada (en la PWA instalada gira automáticamente).'
+        );
       }
     }
-    if (!silent && typeof onStatus === 'function') {
-      onStatus('Modo horizontal móvil (90°) activado.');
-    }
+    return true;
   };
 
-  const disable = ({ silent = false } = {}) => {
-    closeNotice();
-    mobileLandscapeEnabled = false;
-    writeSavedPreference(false);
-    try {
-      if (screen.orientation && typeof screen.orientation.unlock === 'function') {
-        screen.orientation.unlock();
-      }
-    } catch (_) {}
-    syncButtonAvailability();
-    syncCssRotation();
-    if (!silent && typeof onStatus === 'function') {
-      onStatus('Modo vertical activado.');
+  const disable = () => {
+    writeMobileLandscapePreference(false);
+    tryUnlockNativeOrientation();
+    dispatchOrientationPreferenceEvent(false, { fromApply: true });
+    syncPortraitRotateOverlay();
+    syncUI();
+    if (typeof onSyncLayout === 'function') onSyncLayout(false, false);
+
+    if (typeof onStatus === 'function') {
+      const isEn = readLanguagePreference() === 'en';
+      onStatus(isEn ? 'Portrait mode enabled.' : 'Modo vertical activado.');
     }
+    return false;
   };
 
-  const openNotice = () => {
-    if (!isMobilePhoneDevice()) return;
-    if (typeof beforeActivateNotice === 'function') {
-      beforeActivateNotice();
-    }
-    clearRotateNoticeTimers();
-    if (!modal) {
-      void activate({ fromUserClick: true });
-      return;
-    }
-    let secondsLeft = 2;
-    if (countdownEl) {
-      countdownEl.textContent = `Girando automáticamente en ${secondsLeft} s...`;
-    }
-    modal.hidden = false;
-    countdownInterval = setInterval(() => {
-      secondsLeft = Math.max(0, secondsLeft - 1);
-      if (countdownEl) {
-        countdownEl.textContent =
-          secondsLeft > 0 ? `Girando automáticamente en ${secondsLeft} s...` : 'Girando a modo horizontal...';
-      }
-    }, 850);
-    rotateTimer = setTimeout(() => {
-      void activate({ fromUserClick: false });
-    }, 1700);
-  };
+  const toggle = () => (readMobileLandscapePreference() ? disable() : enable());
 
-  btnToggle?.addEventListener('click', () => {
-    if (!isMobilePhoneDevice()) {
-      syncButtonAvailability();
-      return;
+  const syncFromStorage = () => {
+    const prefEnabled = readMobileLandscapePreference();
+    if (isMobilePhoneDevice()) {
+      if (prefEnabled && canLockNativeLandscape()) {
+        void tryLockNativeLandscape();
+      } else if (!prefEnabled) {
+        tryUnlockNativeOrientation();
+      }
     }
-    if (mobileLandscapeEnabled) {
-      disable();
-    } else {
-      openNotice();
-    }
-  });
+    syncPortraitRotateOverlay();
+    syncUI();
+    if (typeof onSyncLayout === 'function') onSyncLayout(prefEnabled, false);
+  };
 
   btnVertical?.addEventListener('click', () => {
-    if (!isMobilePhoneDevice()) {
-      syncButtonAvailability();
-      return;
-    }
-    if (mobileLandscapeEnabled) {
-      disable();
-    } else {
-      syncButtonAvailability();
-    }
+    disable();
   });
-
   btnHorizontal?.addEventListener('click', () => {
-    if (!isMobilePhoneDevice()) {
-      syncButtonAvailability();
-      return;
-    }
-    if (!mobileLandscapeEnabled) {
-      openNotice();
-    }
+    void enable();
   });
 
-  btnNow?.addEventListener('click', () => {
-    void activate({ fromUserClick: true });
-  });
-  btnCancel?.addEventListener('click', closeNotice);
-  modal?.addEventListener('click', (e) => {
-    if (e.target === modal) closeNotice();
-  });
-  window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && modal && !modal.hidden) {
-      closeNotice();
-    }
-  });
-
-  const syncFromStorage = ({ syncLayout = true } = {}) => {
-    const nextEnabled = isMobilePhoneDevice() && readSavedPreference();
-    mobileLandscapeEnabled = nextEnabled;
-    syncButtonAvailability();
-    return syncCssRotation({ notifyLayout: syncLayout });
-  };
-
-  const handleViewportChange = () => {
-    syncButtonAvailability();
-    syncCssRotation();
-  };
-  window.addEventListener('resize', handleViewportChange);
-  window.addEventListener('orientationchange', handleViewportChange);
-  window.visualViewport?.addEventListener?.('resize', handleViewportChange);
-  window.addEventListener('pageshow', () => syncFromStorage());
-  window.addEventListener('focus', () => syncFromStorage());
-  window.addEventListener('pagehide', () => clearRotateNoticeTimers());
-  document.addEventListener?.('visibilitychange', () => {
-    if (document.visibilityState === 'visible') {
-      syncFromStorage();
-    }
-  });
-  window.addEventListener('storage', (e) => {
-    if (!e || !e.key || e.key === STORAGE_KEY) {
-      syncFromStorage();
-    }
-  });
-  if (typeof window.matchMedia === 'function') {
-    const coarseMq = window.matchMedia('(pointer: coarse)');
-    coarseMq.addEventListener?.('change', handleViewportChange);
+  if (typeof window !== 'undefined') {
+    const onWindowSync = () => {
+      syncPortraitRotateOverlay();
+      syncUI();
+    };
+    window.addEventListener('resize', onWindowSync);
+    window.addEventListener('orientationchange', onWindowSync);
+    window.addEventListener('made3d:languagechange', onWindowSync);
+    window.addEventListener('made3d:orientationchange', syncUI);
+    window.addEventListener('storage', (e) => {
+      if (!e || !e.key || e.key === MOBILE_LANDSCAPE_STORAGE_KEY) {
+        syncFromStorage();
+      }
+    });
   }
 
-  syncButtonAvailability();
-  syncCssRotation();
+  syncUI();
 
   return {
-    isEnabled: () => mobileLandscapeEnabled,
-    getDeviceState: () => ({
-      isPhone: isMobilePhoneDevice(),
-      landscape90: mobileLandscapeEnabled,
-      isCssRotated: document.documentElement.classList.contains('is-mobile-landscape-90'),
-    }),
-    syncCssRotation,
-    syncButtonAvailability,
-    syncFromStorage,
-    activate,
+    isEnabled: () => {
+      if (typeof window === 'undefined') return false;
+      const vp = getVisibleViewportSize(window, typeof document !== 'undefined' ? document : null);
+      return !vp.isPortrait;
+    },
+    enable,
     disable,
-    openNotice,
-    closeNotice,
+    toggle,
+    syncUI,
+    syncFromStorage,
+    getDeviceState: () => {
+      const vp =
+        typeof window !== 'undefined'
+          ? getVisibleViewportSize(window, typeof document !== 'undefined' ? document : null)
+          : { isPortrait: false };
+      return {
+        isPhone: isMobilePhoneDevice(),
+        isIOS: isIOSDevice(),
+        preferenceEnabled: readMobileLandscapePreference(),
+        landscape90: false,
+        isCssRotated: false,
+        isPortrait: vp.isPortrait,
+      };
+    },
   };
 }

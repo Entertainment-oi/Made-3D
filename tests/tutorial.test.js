@@ -273,7 +273,7 @@ test('tutorial state reads defaults, persists section completions, and resets cl
   assert.ok(storage.getItem(TUTORIAL_STORAGE_KEY));
 });
 
-test('rectToLogicalTutorialRect converts physical bounding rects accurately in 0° and 90° CSS landscape', () => {
+test('rectToLogicalTutorialRect preserves native bounding rects without CSS 90° rotation', () => {
   const env0 = createFakeDomEnv({ width: 1000, height: 700, rotated90: false });
   const r0 = rectToLogicalTutorialRect(
     { left: 40, top: 12, right: 120, bottom: 44, width: 80, height: 32 },
@@ -286,7 +286,7 @@ test('rectToLogicalTutorialRect converts physical bounding rects accurately in 0
     { left: 342, top: 10, right: 382, bottom: 60, width: 40, height: 50 },
     { win: env90.win, doc: env90.doc }
   );
-  assert.deepEqual(r90, { left: 10, top: 8, right: 60, bottom: 48, width: 50, height: 40 });
+  assert.deepEqual(r90, { left: 342, top: 10, right: 382, bottom: 60, width: 40, height: 50 });
 });
 
 test('computeTutorialCalloutLayout aims arrows directly at topbar, dock, sidebars, and viewport center', () => {

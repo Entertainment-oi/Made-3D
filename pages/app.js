@@ -488,10 +488,8 @@ const resyncStudioOnReturn = (ev) => {
     void recoverFullscreenAfterDownload();
   }
 
-  const hadRotate = document.documentElement.classList.contains('is-mobile-landscape-90');
   const orientRes = verifyOrientationBeforeSwitch();
   syncSafeAreaInsets();
-  const hasRotate = document.documentElement.classList.contains('is-mobile-landscape-90');
   applyThemeToDocument();
   applyLanguageToDocument();
   if (ev?.type === 'storage' && (!ev.key || ev.key === STUDIO_PREFERENCES_STORAGE_KEY)) {
@@ -501,7 +499,6 @@ const resyncStudioOnReturn = (ev) => {
     syncStudioInitialPrompts();
   }
   const shouldUpdateLayout =
-    hadRotate !== hasRotate ||
     Boolean(orientRes?.viewportChanged) ||
     isRecoverEvent ||
     ev?.type === 'fullscreenchange' ||
@@ -546,7 +543,6 @@ if (!_preload) {
       !e.key ||
       e.key.startsWith(LAYOUT_CONFIG_STORAGE_PREFIX) ||
       e.key.startsWith(LAYOUT_PROFILES_STORAGE_PREFIX) ||
-      e.key === 'made3d_mobile_landscape_90' ||
       e.key === SAFE_AREA_STORAGE_KEY ||
       e.key === SCREEN_CORNERS_STORAGE_KEY ||
       e.key === STUDIO_PREFERENCES_STORAGE_KEY
@@ -558,7 +554,7 @@ if (!_preload) {
     let prevClassSig = '';
     const readSig = () => {
       const cl = document.documentElement.classList;
-      return `${cl.contains('is-mobile-landscape-90')}|${cl.contains('is-mobile-phone')}|${cl.contains('is-rounded-corners')}|${cl.contains('is-square-corners')}`;
+      return `${cl.contains('is-mobile-phone')}|${cl.contains('is-rounded-corners')}|${cl.contains('is-square-corners')}`;
     };
     prevClassSig = readSig();
     const docObs = new MutationObserver(() => {

@@ -64,7 +64,6 @@ test('performEditorReset resets only selected categories and leaves unselected d
     [THEME_STORAGE_KEY]: JSON.stringify({ presetId: 'ocean', customHex: '#38bdf8' }),
     [EDITOR_LAYOUT_MODE_KEY]: 'vertical',
     [TUTORIAL_STORAGE_KEY]: JSON.stringify({ welcomeAsked: true, completed: { studio: true } }),
-    made3d_mobile_landscape_90: '1',
     [SCREEN_CORNERS_STORAGE_KEY]: 'rounded',
     [SAFE_AREA_STORAGE_KEY]: JSON.stringify({ portrait: { top: 24 } }),
     [STORAGE_PREFS_KEY]: JSON.stringify({ mode: 'folder', folderName: 'Made3D' }),
@@ -117,7 +116,6 @@ test('performEditorReset resets only selected categories and leaves unselected d
   // Unselected categories remain intact
   assert.ok(storage.getItem(THEME_STORAGE_KEY));
   assert.ok(storage.getItem(TUTORIAL_STORAGE_KEY));
-  assert.equal(storage.getItem('made3d_mobile_landscape_90'), '1');
   assert.equal(storage.getItem(SCREEN_CORNERS_STORAGE_KEY), 'rounded');
   assert.ok(storage.getItem(STORAGE_PREFS_KEY));
 });
@@ -127,7 +125,6 @@ test('performEditorReset deletes projects before clearing device folder handle w
     [THEME_STORAGE_KEY]: JSON.stringify({ presetId: 'violet', customHex: '#a78bfa' }),
     [TUTORIAL_STORAGE_KEY]: JSON.stringify({ welcomeAsked: true }),
     made3d_display_mode_v1: 'fullscreen',
-    made3d_mobile_landscape_90: '1',
     [SCREEN_CORNERS_STORAGE_KEY]: 'square',
     [SAFE_AREA_STORAGE_KEY]: '{}',
     [STORAGE_PREFS_KEY]: JSON.stringify({ mode: 'folder', folderName: 'Made3D' }),
@@ -179,7 +176,6 @@ test('performEditorReset deletes projects before clearing device folder handle w
   // Display, storage, and tutorials cleared
   assert.equal(storage.getItem(TUTORIAL_STORAGE_KEY), null);
   assert.equal(storage.getItem('made3d_display_mode_v1'), null);
-  assert.equal(storage.getItem('made3d_mobile_landscape_90'), null);
   assert.equal(storage.getItem(SCREEN_CORNERS_STORAGE_KEY), null);
   assert.equal(storage.getItem(SAFE_AREA_STORAGE_KEY), null);
   assert.equal(storage.getItem(STORAGE_PREFS_KEY), null);
@@ -194,7 +190,7 @@ test('settings.html places Restablecer editor at the bottom of Editor section an
   const sectionInfoStart = settingsHtml.indexOf('id="section-informacion"');
   const profilesCardPos = settingsHtml.indexOf('id="editor-studio-profiles-card"');
   const resetCardPos = settingsHtml.indexOf('id="editor-factory-reset-card"');
-  const settingsShellEnd = settingsHtml.indexOf('<!-- Modal: Giro 90° en móvil -->');
+  const settingsShellEnd = settingsHtml.indexOf('<!-- Modal: Nuevo / Renombrar control personalizado -->');
   const resetModalPos = settingsHtml.indexOf('id="editor-factory-reset-modal"');
 
   assert.ok(sectionEditorStart > 0 && sectionInfoStart > sectionEditorStart);

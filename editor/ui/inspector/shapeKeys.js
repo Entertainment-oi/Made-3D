@@ -7,7 +7,6 @@ import { setSculptMode } from '../../sculptController.js';
 import { setEditMode } from '../../editController.js';
 import { recordAutoKeyframeIfNeeded, insertKeyframeAt } from '../../animationController.js';
 import { syncRangeVisual } from '../rangeControls.js';
-import { prepareVirtualKeyboardInput } from '../virtualKeyboard.js';
 
 export const MAX_SHAPE_KEYS = 32;
 
@@ -727,9 +726,6 @@ export function syncShapeKeysUI() {
 }
 
 export function bindShapeKeysUI() {
-  if (dom.shapeNewName) prepareVirtualKeyboardInput(dom.shapeNewName);
-  if (dom.shapeDetailName) prepareVirtualKeyboardInput(dom.shapeDetailName);
-
   const getMesh = () => (isShapeKeySupported(sceneStore.selected) ? sceneStore.selected : null);
 
   dom.btnShapeAdd?.addEventListener('click', () => {

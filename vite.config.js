@@ -119,6 +119,7 @@ export default defineConfig(() => {
           background_color: '#0d0e12',
           display: 'standalone',
           display_override: ['standalone'],
+          orientation: 'any',
           start_url: './',
           scope: './',
           lang: 'es',

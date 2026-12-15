@@ -56,7 +56,6 @@ import {
   undoShaderGraph,
   redoShaderGraph,
 } from '../shaderController.js';
-import { isVirtualKeyboardOpen } from './virtualKeyboard.js';
 import { cancelIkSetupMode, isIkSetupActive } from '../rig/ikSetup.js';
 import { updateStudioPreferences } from './studioPreferences.js';
 import { registerLazyPanelBinder } from './lazyPanels.js';
@@ -516,7 +515,6 @@ export function bindShortcutsAndModes() {
       hasOpenShaderModal()
     ) return;
 
-    if (isVirtualKeyboardOpen()) return;
     const activeEl = document.activeElement;
     const tag = activeEl?.tagName;
     if (

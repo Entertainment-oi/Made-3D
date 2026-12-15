@@ -112,10 +112,7 @@
               if (!fsVpRaw && typeof localStorage !== 'undefined') fsVpRaw = localStorage.getItem('made3d_pwa_fs_vp_v1');
               fsVpMap = fsVpRaw ? JSON.parse(fsVpRaw) : null;
             } catch (_) { fsVpMap = null; }
-            var isCssRot = localStorage.getItem('made3d_mobile_landscape_90') === '1' && vpPortrait;
-            if (isCssRot) {
-              doc.classList.add('is-mobile-landscape-90');
-            }
+            var isCssRot = false;
             var initBucket = vpPortrait ? 'portrait' : 'landscape';
             var lockedFsInit = !isCssRot && (isStandaloneBoot || parentFsBoot) && fsVpMap && fsVpMap[initBucket];
             if (lockedFsInit && lockedFsInit.width >= 100 && lockedFsInit.height >= 100) {
@@ -142,7 +139,7 @@
                   var eH = eVvH >= 100 && eIh >= 100 ? Math.min(eVvH, eIh) : Math.max(eVvH, eIh);
                   if (eW >= 100 && eH >= 100) {
                     var ePort = eW <= eH;
-                    var eRot = doc.classList.contains('is-mobile-landscape-90') && ePort;
+                    var eRot = false;
                     var eBucket = ePort ? 'portrait' : 'landscape';
                     var curMap = {};
                     try {

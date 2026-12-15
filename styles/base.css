@@ -27,6 +27,7 @@
   --shadow: 0 14px 36px rgba(0, 0, 0, 0.58);
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --font: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-display: var(--font);
   --mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --app-vw: 100vw;
   --app-vh: 100vh;
@@ -726,3 +727,51 @@ textarea:focus-visible {
   border-color: var(--accent);
   color: var(--accent-ink);
 }
+
+.boot-loader-title,
+.top-menu-btn,
+.popover-tabs .subtab-btn,
+.modal-head h2,
+.inspector-head,
+.outliner-head,
+.dock-label,
+.viewport-menu-title,
+.timeline-head,
+.mode-panel-title {
+  font-family: var(--font-display, var(--font));
+}
+
+html[data-theme-preset='gta6'] .boot-loader-title,
+html[data-theme-preset='gta6'] .top-menu-btn,
+html[data-theme-preset='gta6'] .popover-tabs .subtab-btn,
+html[data-theme-preset='gta6'] .modal-head h2,
+html[data-theme-preset='gta6'] .inspector-head,
+html[data-theme-preset='gta6'] .outliner-head,
+html[data-theme-preset='gta6'] .dock-label,
+html[data-theme-preset='gta6'] .viewport-menu-title,
+html[data-theme-preset='gta6'] .timeline-head,
+html[data-theme-preset='gta6'] .mode-panel-title {
+  font-weight: 400;
+  letter-spacing: 0.03em;
+  font-synthesis-weight: none;
+}
+
+html[data-theme-preset='gta6'] .topbar {
+  border-bottom-color: rgba(255, 77, 166, 0.28);
+  box-shadow: 0 2px 18px rgba(192, 38, 211, 0.14);
+}
+
+html[data-theme-preset='gta6'] .bottom-dock {
+  border-color: rgba(255, 77, 166, 0.34);
+  box-shadow: 0 12px 30px rgba(12, 8, 20, 0.65), 0 0 0 1px rgba(255, 158, 68, 0.14);
+}
+
+html[data-theme-preset='christmas'] .topbar {
+  border-bottom-color: rgba(239, 68, 68, 0.28);
+  box-shadow: 0 2px 16px rgba(21, 128, 61, 0.16);
+}
+
+html[data-theme-preset='christmas'] .bottom-dock {
+  border-color: rgba(253, 224, 142, 0.24);
+}
+

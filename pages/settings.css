@@ -23,6 +23,7 @@
   --radius-lg: 15px;
   --shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
   --font: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-display: var(--font);
   --mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --app-vw: 100vw;
   --app-vh: 100vh;
@@ -2973,4 +2974,51 @@ html.is-mobile-landscape-90 .m3d-has-scrollbar {
     padding: 0 10px;
   }
 }
+
+.boot-loader-title,
+.settings-title,
+.settings-panel-title,
+.settings-card-title,
+.settings-nav-item,
+.theme-preset-meta strong,
+.theme-preview-pill,
+.info-hero-title-row h3,
+.modal-title {
+  font-family: var(--font-display, var(--font));
+}
+
+html[data-theme-preset='gta6'] .boot-loader-title,
+html[data-theme-preset='gta6'] .settings-title,
+html[data-theme-preset='gta6'] .settings-panel-title,
+html[data-theme-preset='gta6'] .settings-card-title,
+html[data-theme-preset='gta6'] .settings-nav-item,
+html[data-theme-preset='gta6'] .theme-preset-meta strong,
+html[data-theme-preset='gta6'] .theme-preview-pill,
+html[data-theme-preset='gta6'] .info-hero-title-row h3,
+html[data-theme-preset='gta6'] .modal-title {
+  font-weight: 400;
+  letter-spacing: 0.03em;
+  font-synthesis-weight: none;
+}
+
+html[data-theme-preset='gta6'] .settings-header {
+  background-image: linear-gradient(90deg, rgba(255, 77, 166, 0.12), rgba(139, 92, 246, 0.1), rgba(255, 158, 68, 0.1));
+  border-bottom-color: rgba(255, 77, 166, 0.3);
+}
+
+html[data-theme-preset='gta6'] .theme-preview-box {
+  background-image: linear-gradient(180deg, rgba(20, 13, 34, 0.92) 60%, rgba(255, 77, 166, 0.14) 85%, rgba(255, 158, 68, 0.16) 100%);
+  border-color: rgba(255, 77, 166, 0.34);
+}
+
+html[data-theme-preset='christmas'] .settings-header {
+  background-image: linear-gradient(90deg, rgba(239, 68, 68, 0.12), rgba(21, 128, 61, 0.14), rgba(253, 224, 142, 0.08));
+  border-bottom-color: rgba(239, 68, 68, 0.28);
+}
+
+html[data-theme-preset='christmas'] .theme-preview-box {
+  background-image: linear-gradient(180deg, rgba(13, 29, 22, 0.94) 62%, rgba(239, 68, 68, 0.14) 100%);
+  border-color: rgba(253, 224, 142, 0.28);
+}
+
 

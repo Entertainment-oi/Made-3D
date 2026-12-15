@@ -29,14 +29,14 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Anton&family=Chakra+Petch:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Lora:wght@400;500;600;700&family=Mountains+of+Christmas:wght@400;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
       rel="stylesheet"
       media="print"
       onload="this.media='all'"
     />
     <noscript>
       <link
-        href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+        href="https://fonts.googleapis.com/css2?family=Anton&family=Chakra+Petch:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Lora:wght@400;500;600;700&family=Mountains+of+Christmas:wght@400;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
         rel="stylesheet"
       />
     </noscript>
@@ -230,13 +230,25 @@
               }
             }
           }
+          var defaultFontUi = "'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+          var defaultFontMono = "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
           var presets = {
             amber: { a: '#f59e0b', st: '#d97706', ink: '#fde68a', bg: '#0d0e12', be: '#14161d', pn: 'rgba(20, 22, 28, 0.94)', ps: '#16181f', ph: '#1c1f29', pe: '#1e212b' },
             ocean: { a: '#38bdf8', st: '#0284c7', ink: '#bae6fd', bg: '#0a0f16', be: '#101723', pn: 'rgba(17, 24, 36, 0.94)', ps: '#131b29', ph: '#192335', pe: '#1c273b' },
             emerald: { a: '#34d399', st: '#059669', ink: '#a7f3d0', bg: '#0a100e', be: '#101916', pn: 'rgba(17, 27, 23, 0.94)', ps: '#131f1b', ph: '#192823', pe: '#1c2d27' },
             violet: { a: '#a78bfa', st: '#7c3aed', ink: '#ddd6fe', bg: '#0e0c14', be: '#151220', pn: 'rgba(22, 18, 34, 0.94)', ps: '#181425', ph: '#201a31', pe: '#241e38' },
             crimson: { a: '#fb7185', st: '#e11d48', ink: '#fecdd3', bg: '#120c10', be: '#1a1217', pn: 'rgba(28, 19, 24, 0.94)', ps: '#1f151b', ph: '#281b23', pe: '#2c1e27' },
-            graphite: { a: '#94a3b8', st: '#64748b', ink: '#e2e8f0', bg: '#0c0d10', be: '#13151a', pn: 'rgba(20, 22, 27, 0.94)', ps: '#17191f', ph: '#1e2129', pe: '#222630' }
+            graphite: { a: '#94a3b8', st: '#64748b', ink: '#e2e8f0', bg: '#0c0d10', be: '#13151a', pn: 'rgba(20, 22, 27, 0.94)', ps: '#17191f', ph: '#1e2129', pe: '#222630' },
+            christmas: {
+              a: '#ef4444', st: '#b91c1c', ink: '#fde08e', bg: '#07120d', be: '#0d1e17', pn: 'rgba(13, 29, 22, 0.94)', ps: '#0f221a', ph: '#152e23', pe: '#193629',
+              fn: "'Lora', Georgia, 'Times New Roman', serif",
+              fd: "'Mountains of Christmas', 'Lora', Georgia, serif"
+            },
+            gta6: {
+              a: '#ff4da6', st: '#c026d3', ink: '#ffd6a5', bg: '#0c0814', be: '#140d22', pn: 'rgba(20, 13, 34, 0.94)', ps: '#170f26', ph: '#221638', pe: '#281a42',
+              fn: "'Chakra Petch', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif",
+              fd: "'Anton', 'Chakra Petch', Impact, sans-serif"
+            }
           };
           var vars = null;
           var savedThemeRaw = localStorage.getItem('made3d_theme_config_v1');
@@ -277,7 +289,10 @@
                 '--panel': p.pn,
                 '--panel-solid': p.ps,
                 '--panel-hover': p.ph,
-                '--panel-elev': p.pe
+                '--panel-elev': p.pe,
+                '--font': p.fn || defaultFontUi,
+                '--font-display': p.fd || p.fn || defaultFontUi,
+                '--mono': p.mn || defaultFontMono
               };
               doc.dataset.themePreset = pid;
             } else if (pid === 'custom') {
@@ -318,7 +333,10 @@
                 '--panel': 'rgba(' + psRgb[0] + ', ' + psRgb[1] + ', ' + psRgb[2] + ', 0.94)',
                 '--panel-solid': psHex,
                 '--panel-hover': mixHex([28, 31, 41], 0.08),
-                '--panel-elev': mixHex([30, 33, 43], 0.085)
+                '--panel-elev': mixHex([30, 33, 43], 0.085),
+                '--font': defaultFontUi,
+                '--font-display': defaultFontUi,
+                '--mono': defaultFontMono
               };
               doc.dataset.themePreset = 'custom';
             }

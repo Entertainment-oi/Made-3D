@@ -24,6 +24,7 @@
   --radius-lg: 15px;
   --shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
   --font: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-display: var(--font);
   --mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --app-vw: 100vw;
   --app-vh: 100vh;
@@ -2218,4 +2219,35 @@ html.is-mobile-landscape-90 .m3d-has-scrollbar {
     padding: 0;
   }
 }
+
+.boot-loader-title,
+.hub-title,
+.project-name,
+.modal-title,
+.empty-state h2,
+.hub-btn.is-primary {
+  font-family: var(--font-display, var(--font));
+}
+
+html[data-theme-preset='gta6'] .boot-loader-title,
+html[data-theme-preset='gta6'] .hub-title,
+html[data-theme-preset='gta6'] .project-name,
+html[data-theme-preset='gta6'] .modal-title,
+html[data-theme-preset='gta6'] .empty-state h2,
+html[data-theme-preset='gta6'] .hub-btn.is-primary {
+  font-weight: 400;
+  letter-spacing: 0.03em;
+  font-synthesis-weight: none;
+}
+
+html[data-theme-preset='gta6'] .hub-header {
+  background-image: linear-gradient(90deg, rgba(255, 77, 166, 0.12), rgba(139, 92, 246, 0.1), rgba(255, 158, 68, 0.1));
+  border-bottom-color: rgba(255, 77, 166, 0.3);
+}
+
+html[data-theme-preset='christmas'] .hub-header {
+  background-image: linear-gradient(90deg, rgba(239, 68, 68, 0.12), rgba(21, 128, 61, 0.14), rgba(253, 224, 142, 0.08));
+  border-bottom-color: rgba(239, 68, 68, 0.28);
+}
+
 

@@ -125,14 +125,25 @@ export function initThemeSection() {
 
       const sw = document.createElement('span');
       sw.className = 'theme-preset-swatch';
-      sw.style.background = `linear-gradient(135deg, ${preset.accent} 0%, ${preset.accentStrong} 100%)`;
+      sw.style.background =
+        preset.swatchGradient || `linear-gradient(135deg, ${preset.accent} 0%, ${preset.accentStrong} 100%)`;
 
       const meta = document.createElement('div');
       meta.className = 'theme-preset-meta';
       const title = document.createElement('strong');
       title.textContent = preset.name;
+      if (preset.fontDisplay || preset.font) {
+        title.style.fontFamily = preset.fontDisplay || preset.font;
+      }
+      if (preset.id === 'gta6') {
+        title.style.fontWeight = '400';
+        title.style.letterSpacing = '0.03em';
+      }
       const desc = document.createElement('small');
       desc.textContent = preset.description;
+      if (preset.font) {
+        desc.style.fontFamily = preset.font;
+      }
       meta.append(title, desc);
 
       btn.append(sw, meta);

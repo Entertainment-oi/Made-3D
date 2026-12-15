@@ -10,6 +10,12 @@ export const THEME_STORAGE_KEY = 'made3d_theme_config_v1';
 export const APP_ICON_STORAGE_KEY = 'made3d_app_icon_v1';
 export const EDITOR_LAYOUT_MODE_KEY = 'made3d_editor_layout_target_v1';
 
+export const DEFAULT_FONT_UI =
+  "'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+export const DEFAULT_FONT_DISPLAY = DEFAULT_FONT_UI;
+export const DEFAULT_FONT_MONO =
+  "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+
 export const THEME_PRESETS = [
   {
     id: 'amber',
@@ -24,6 +30,9 @@ export const THEME_PRESETS = [
     panelSolid: '#16181f',
     panelHover: '#1c1f29',
     panelElev: '#1e212b',
+    font: DEFAULT_FONT_UI,
+    fontDisplay: DEFAULT_FONT_DISPLAY,
+    mono: DEFAULT_FONT_MONO,
   },
   {
     id: 'ocean',
@@ -38,6 +47,9 @@ export const THEME_PRESETS = [
     panelSolid: '#131b29',
     panelHover: '#192335',
     panelElev: '#1c273b',
+    font: DEFAULT_FONT_UI,
+    fontDisplay: DEFAULT_FONT_DISPLAY,
+    mono: DEFAULT_FONT_MONO,
   },
   {
     id: 'emerald',
@@ -52,6 +64,9 @@ export const THEME_PRESETS = [
     panelSolid: '#131f1b',
     panelHover: '#192823',
     panelElev: '#1c2d27',
+    font: DEFAULT_FONT_UI,
+    fontDisplay: DEFAULT_FONT_DISPLAY,
+    mono: DEFAULT_FONT_MONO,
   },
   {
     id: 'violet',
@@ -66,6 +81,9 @@ export const THEME_PRESETS = [
     panelSolid: '#181425',
     panelHover: '#201a31',
     panelElev: '#241e38',
+    font: DEFAULT_FONT_UI,
+    fontDisplay: DEFAULT_FONT_DISPLAY,
+    mono: DEFAULT_FONT_MONO,
   },
   {
     id: 'crimson',
@@ -80,6 +98,9 @@ export const THEME_PRESETS = [
     panelSolid: '#1f151b',
     panelHover: '#281b23',
     panelElev: '#2c1e27',
+    font: DEFAULT_FONT_UI,
+    fontDisplay: DEFAULT_FONT_DISPLAY,
+    mono: DEFAULT_FONT_MONO,
   },
   {
     id: 'graphite',
@@ -94,6 +115,45 @@ export const THEME_PRESETS = [
     panelSolid: '#17191f',
     panelHover: '#1e2129',
     panelElev: '#222630',
+    font: DEFAULT_FONT_UI,
+    fontDisplay: DEFAULT_FONT_DISPLAY,
+    mono: DEFAULT_FONT_MONO,
+  },
+  {
+    id: 'christmas',
+    name: 'Navidad',
+    description: 'Rojo festivo, pino y tipografía navideña',
+    accent: '#ef4444',
+    accentStrong: '#b91c1c',
+    accentInk: '#fde08e',
+    bg: '#07120d',
+    bgElev: '#0d1e17',
+    panel: 'rgba(13, 29, 22, 0.94)',
+    panelSolid: '#0f221a',
+    panelHover: '#152e23',
+    panelElev: '#193629',
+    swatchGradient: 'linear-gradient(135deg, #ef4444 0%, #15803d 55%, #fbbf24 100%)',
+    font: "'Lora', Georgia, 'Times New Roman', serif",
+    fontDisplay: "'Mountains of Christmas', 'Lora', Georgia, serif",
+    mono: DEFAULT_FONT_MONO,
+  },
+  {
+    id: 'gta6',
+    name: 'GTA VI',
+    description: 'Vice neón, atardecer y fuente urbana',
+    accent: '#ff4da6',
+    accentStrong: '#c026d3',
+    accentInk: '#ffd6a5',
+    bg: '#0c0814',
+    bgElev: '#140d22',
+    panel: 'rgba(20, 13, 34, 0.94)',
+    panelSolid: '#170f26',
+    panelHover: '#221638',
+    panelElev: '#281a42',
+    swatchGradient: 'linear-gradient(135deg, #ff4da6 0%, #8b5cf6 52%, #ff9e44 100%)',
+    font: "'Chakra Petch', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif",
+    fontDisplay: "'Anton', 'Chakra Petch', Impact, sans-serif",
+    mono: DEFAULT_FONT_MONO,
   },
 ];
 
@@ -176,6 +236,9 @@ export function buildThemeCssVars(rawConfig = null) {
         '--panel-solid': preset.panelSolid,
         '--panel-hover': preset.panelHover,
         '--panel-elev': preset.panelElev,
+        '--font': preset.font || DEFAULT_FONT_UI,
+        '--font-display': preset.fontDisplay || preset.font || DEFAULT_FONT_DISPLAY,
+        '--mono': preset.mono || DEFAULT_FONT_MONO,
       },
     };
   }
@@ -211,6 +274,9 @@ export function buildThemeCssVars(rawConfig = null) {
       '--panel-solid': panelSolid,
       '--panel-hover': panelHover,
       '--panel-elev': panelElev,
+      '--font': DEFAULT_FONT_UI,
+      '--font-display': DEFAULT_FONT_DISPLAY,
+      '--mono': DEFAULT_FONT_MONO,
     },
   };
 }

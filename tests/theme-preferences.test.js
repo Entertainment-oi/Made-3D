@@ -244,3 +244,20 @@ test('app icon adapts SVG 4 to active theme or selected preset and updates icon/
   assert.equal(themeMeta.content, customTheme.vars['--bg']);
 });
 
+test('christmas and gta6 presets configure custom UI and display fonts', () => {
+  const christmas = buildThemeCssVars({ presetId: 'christmas' });
+  assert.equal(christmas.presetId, 'christmas');
+  assert.match(christmas.vars['--font'], /Lora/);
+  assert.match(christmas.vars['--font-display'], /Mountains of Christmas/);
+
+  const gta6 = buildThemeCssVars({ presetId: 'gta6' });
+  assert.equal(gta6.presetId, 'gta6');
+  assert.match(gta6.vars['--font'], /Chakra Petch/);
+  assert.match(gta6.vars['--font-display'], /Anton/);
+
+  const amber = buildThemeCssVars({ presetId: 'amber' });
+  assert.match(amber.vars['--font'], /Plus Jakarta Sans/);
+  assert.match(amber.vars['--font-display'], /Plus Jakarta Sans/);
+});
+
+

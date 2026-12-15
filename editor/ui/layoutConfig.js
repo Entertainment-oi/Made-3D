@@ -1,4 +1,4 @@
-import { isCssLandscape90, isMobilePhoneDevice } from '../../src/core/viewportCoords.js';
+import { isCssLandscape90, isMobilePhoneDevice, getVisibleViewportSize } from '../../src/core/viewportCoords.js';
 import { scheduleControlsSyncToDeviceFolder } from '../deviceStorage.js';
 
 export const LAYOUT_CONFIG_VERSION = 1;
@@ -1433,10 +1433,11 @@ export function isDefaultLayoutStructure(config) {
 export function getEffectiveStudioLayoutMode() {
   if (!isMobilePhoneDevice()) return 'horizontal';
   if (typeof window === 'undefined') return 'vertical';
-  if (isCssLandscape90() || window.innerWidth > window.innerHeight) {
-    return 'horizontal';
-  }
-  return 'vertical';
+  if (isCssLandscape90()) return 'horizontal';
+  const vp = getVisibleViewportSize(window, typeof document !== 'undefined' ? document : null);
+  const isLandscape =
+    vp.width > 0 && vp.height > 0 ? !vp.isPortrait : window.innerWidth > window.innerHeight;
+  return isLandscape ? 'horizontal' : 'vertical';
 }
 
 export function ensureLayoutIdsOnDom(doc = typeof document !== 'undefined' ? document : null) {

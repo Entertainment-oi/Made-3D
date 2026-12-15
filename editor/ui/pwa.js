@@ -8,6 +8,7 @@ let _iosModalEl = null;
 let _styleInjected = false;
 let _lastWindowBlurOrHideAt = 0;
 let _lastGestureLandscapeTryAt = 0;
+let _hasUserInteracted = false;
 
 function injectPWAStyles() {
   if (_styleInjected || typeof document === 'undefined') return;
@@ -483,7 +484,12 @@ function bindAndroidImmersiveFullscreen() {
     }
   });
 
+  const markUserInteracted = () => {
+    _hasUserInteracted = true;
+  };
+
   const maybeRestoreFullscreenOnGesture = (e) => {
+    _hasUserInteracted = true;
     if (isFileImportOrPickerActive()) return;
     const isTogglingDisplayMode = Boolean(
       e?.target?.closest?.('#btn-pref-display-normal, #btn-studio-display-mode')
@@ -491,24 +497,43 @@ function bindAndroidImmersiveFullscreen() {
     const activeDoc = getShellHostDocument(window) || document;
     const activeWin = getShellHostWindow(window) || window;
     const wantsLandscape = !_isIOS && isMobileLandscapeStored();
+    const alreadyFs = Boolean(activeDoc?.fullscreenElement || isNativeDisplayFullscreen(activeWin));
+    const wantsFs =
+      readDisplayModePreference() === 'fullscreen' &&
+      !_userExitedFullscreenThisSession &&
+      !isTogglingDisplayMode &&
+      !alreadyFs &&
+      isFullscreenSupported(window, document);
 
-    if (wantsLandscape && !isTogglingDisplayMode) {
+    const tryLockIfPortrait = () => {
+      if (!wantsLandscape || isTogglingDisplayMode) return;
       const vp = getVisibleViewportSize(activeWin, activeDoc);
       const now = Date.now();
       if ((!vp.width || !vp.height || vp.isPortrait) && now - _lastGestureLandscapeTryAt > 80) {
         _lastGestureLandscapeTryAt = now;
         void tryLockNativeLandscape();
       }
+    };
+
+    if (wantsFs) {
+      const vp = getVisibleViewportSize(activeWin, activeDoc);
+      if (wantsLandscape && (!vp.width || !vp.height || vp.isPortrait)) {
+        _lastGestureLandscapeTryAt = Date.now();
+      }
+      void requestImmersiveFullscreen().then((entered) => {
+        if (!entered) {
+          tryLockIfPortrait();
+        }
+      });
+      return;
     }
 
-    if (readDisplayModePreference() !== 'fullscreen') return;
-    if (_userExitedFullscreenThisSession) return;
-    if (isTogglingDisplayMode) return;
-    if (activeDoc?.fullscreenElement || isNativeDisplayFullscreen(activeWin)) return;
-    void requestImmersiveFullscreen();
+    tryLockIfPortrait();
   };
 
   for (const d of docs) {
+    d?.addEventListener?.('pointerdown', markUserInteracted, { capture: true, passive: true });
+    d?.addEventListener?.('keydown', markUserInteracted, { capture: true, passive: true });
     d?.addEventListener?.('pointerup', maybeRestoreFullscreenOnGesture, {
       capture: true,
       passive: true,
@@ -711,6 +736,22 @@ export function initPWA({ onInstalled } = {}) {
     }
   });
 
+  const shouldSuppressBackgroundSwReload = () => {
+    const activeWin = getShellHostWindow(window) || window;
+    const activeDoc = getShellHostDocument(window) || document;
+    return Boolean(
+      isFileImportOrPickerActive() ||
+        isStudioRuntimePage() ||
+        window.__MADE3D_SHELL_HOST__ ||
+        isShellChildWindow(window) ||
+        window.__made3dNavigating ||
+        _hasUserInteracted ||
+        _lastGestureLandscapeTryAt > 0 ||
+        activeDoc?.fullscreenElement ||
+        isNativeDisplayFullscreen(activeWin)
+    );
+  };
+
   if ('serviceWorker' in navigator) {
     const hadController = Boolean(navigator.serviceWorker.controller);
     let reloadedForController = false;
@@ -721,10 +762,7 @@ export function initPWA({ onInstalled } = {}) {
         reloadedForController ||
         navigator.onLine === false ||
         (document.visibilityState && document.visibilityState !== 'visible') ||
-        isFileImportOrPickerActive() ||
-        isStudioRuntimePage() ||
-        window.__MADE3D_SHELL_HOST__ ||
-        isShellChildWindow(window)
+        shouldSuppressBackgroundSwReload()
       ) {
         return;
       }
@@ -746,7 +784,7 @@ export function initPWA({ onInstalled } = {}) {
     });
 
     const activateWaitingWorker = (registration) => {
-      if (registration?.waiting && !isFileImportOrPickerActive() && !isStudioRuntimePage()) {
+      if (registration?.waiting && !shouldSuppressBackgroundSwReload()) {
         registration.waiting.postMessage?.({ type: 'SKIP_WAITING' });
       }
     };
@@ -794,8 +832,7 @@ export function initPWA({ onInstalled } = {}) {
                 if (
                   installing.state === 'installed' &&
                   navigator.serviceWorker.controller &&
-                  !isFileImportOrPickerActive() &&
-                  !isStudioRuntimePage()
+                  !shouldSuppressBackgroundSwReload()
                 ) {
                   installing.postMessage?.({ type: 'SKIP_WAITING' });
                 }

@@ -114,11 +114,11 @@
             } catch (_) { fsVpMap = null; }
             var isCssRot = false;
             var initBucket = vpPortrait ? 'portrait' : 'landscape';
-            var lockedFsInit = !isCssRot && (isStandaloneBoot || parentFsBoot) && fsVpMap && fsVpMap[initBucket];
+            var lockedFsInit = !isCssRot && (nativeDisplayFsBoot || parentFsBoot) && fsVpMap && fsVpMap[initBucket];
             if (lockedFsInit && lockedFsInit.width >= 100 && lockedFsInit.height >= 100) {
               var initDw = lockedFsInit.width - vpW, initDh = lockedFsInit.height - vpH;
               var initSmallDip = initBucket === 'portrait' ? (initDw >= 0 && initDh >= 0 && initDh <= 180 && initDw <= 96) : (initDw >= 0 && initDh >= 0 && initDw <= 180 && initDh <= 96);
-              if ((initDw > 0 || initDh > 0) && initSmallDip && (isDisplayFsBoot || parentFsBoot)) {
+              if ((initDw > 0 || initDh > 0) && initSmallDip && (nativeDisplayFsBoot || parentFsBoot)) {
                 vpW = Math.round(lockedFsInit.width);
                 vpH = Math.round(lockedFsInit.height);
               }
@@ -129,6 +129,7 @@
             }
             if (!isPreloadBoot && !isShellChildBoot && isAndroidMobile && typeof document.addEventListener === 'function') {
               var earlyFsEnterTs = 0;
+              var lastEarlyPort = vpPortrait;
               var syncEarlyViewport = function () {
                 try {
                   var eIw = Number(window.innerWidth || 0), eIh = Number(window.innerHeight || 0);
@@ -141,6 +142,10 @@
                     var ePort = eW <= eH;
                     var eRot = false;
                     var eBucket = ePort ? 'portrait' : 'landscape';
+                    var eScrH = sw > 0 && sh > 0 ? (ePort ? Math.max(sw, sh) : Math.min(sw, sh)) : 0;
+                    var eAvH = saw > 0 && sah > 0 ? (ePort ? Math.max(saw, sah) : Math.min(saw, sah)) : 0;
+                    var eSysBars = eAvH >= 200 && eScrH >= 200 && eAvH < eScrH - 24 && eH <= eAvH + 16;
+                    var eNativeFsNow = isDisplayFsBoot && !eSysBars && (eScrH < 200 || eH >= eScrH - 64 || (eAvH >= 200 && eAvH < eScrH - 24 && eH > eAvH + 16));
                     var curMap = {};
                     try {
                       var sRaw = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('made3d_fs_vp_v1') : null;
@@ -148,7 +153,7 @@
                       curMap = JSON.parse(sRaw || lRaw || '{}') || {};
                     } catch (_) {}
                     var lck = curMap && curMap[eBucket];
-                    if (document.fullscreenElement || nativeDisplayFsBoot) {
+                    if (document.fullscreenElement || eNativeFsNow) {
                       earlySeenFs = true;
                       if (!earlyFsEnterTs) earlyFsEnterTs = Date.now();
                       if (!eRot) {
@@ -170,16 +175,17 @@
                           try { if (typeof localStorage !== 'undefined') localStorage.setItem('made3d_pwa_fs_vp_v1', serializedFs); } catch (_) {}
                         }
                       }
-                    } else if (!eRot && (earlySeenFs || isStandaloneBoot)) {
+                    } else if (!eRot && earlySeenFs && !eSysBars && ePort === lastEarlyPort) {
                       if (lck && lck.width >= 100 && lck.height >= 100) {
                         var dW = lck.width - eW, dH = lck.height - eH;
-                        var sDip = eBucket === 'portrait' ? (dW >= 0 && dH >= 0 && dH <= 180 && dW <= 96) : (dW >= 0 && dH >= 0 && dW <= 180 && dH <= 96);
+                        var sDip = dW >= 0 && dH >= 0 && dH <= 72 && dW <= 72;
                         if ((dW > 0 || dH > 0) && sDip) {
                           eW = lck.width;
                           eH = lck.height;
                         }
                       }
                     }
+                    lastEarlyPort = ePort;
                     doc.style.setProperty('--app-vw', Math.round(eRot ? eH : eW) + 'px');
                     doc.style.setProperty('--app-vh', Math.round(eRot ? eW : eH) + 'px');
                   }

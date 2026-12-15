@@ -3,10 +3,13 @@ import { syncSafeAreaInsets } from './safeArea.js';
 import {
   MOBILE_LANDSCAPE_STORAGE_KEY,
   isFullscreenSupported,
+  isNativeDisplayFullscreen,
+  readDisplayModePreference,
   requestImmersiveFullscreen,
   tryLockNativeLandscape,
   tryUnlockNativeOrientation,
   getShellHostWindow,
+  getShellHostDocument,
 } from './pwa.js';
 import { readLanguagePreference } from './languagePreferences.js';
 
@@ -373,6 +376,13 @@ export function initNativeLandscapeGuard() {
     const isPortrait =
       vp.width > 0 && vp.height > 0 ? vp.isPortrait : window.innerWidth <= window.innerHeight;
     if (!isPortrait) return;
+    const activeWin = getShellHostWindow(window) || window;
+    const activeDoc = getShellHostDocument(window) || document;
+    const isFsActive = Boolean(activeDoc?.fullscreenElement || isNativeDisplayFullscreen(activeWin));
+    if (!isFsActive && readDisplayModePreference() === 'fullscreen' && isFullscreenSupported(window, document)) {
+      // pwa.js enters fullscreen on the same user gesture and immediately awaits landscape lock
+      return;
+    }
     const now = Date.now();
     if (now - _lastGestureTryAt < 80) return;
     _lastGestureTryAt = now;

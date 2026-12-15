@@ -2689,6 +2689,115 @@ test('landscape topbar removes extra top inset spacing and safeArea avoids downw
   }
 });
 
+test('first tap and landscape/fullscreen sessions suppress mid-session SW reloads, and portrait uses vertical layout without downward stretch', async () => {
+  // 1) Once user taps or locks landscape on hub/settings, waiting/installing SW must NOT skipWaiting or reload mid-session
+  const swTarget = createEventTarget();
+  let reloadCount = 0;
+  let waitingMessages = 0;
+  const env = installBrowserEnv({
+    innerWidth: 390,
+    innerHeight: 844,
+    initialStorage: {
+      made3d_mobile_landscape_90: '1',
+      made3d_display_mode_v1: 'fullscreen',
+    },
+  });
+  env.windowObj.location = {
+    origin: 'https://entertainment-oi.github.io',
+    pathname: '/Made-3D/index.html',
+    search: '',
+    href: 'https://entertainment-oi.github.io/Made-3D/index.html',
+    reload: () => { reloadCount += 1; },
+  };
+  env.documentObj.querySelectorAll = () => [];
+  env.documentObj.head = { appendChild: () => {} };
+  const fakeReg = {
+    waiting: { postMessage: () => { waitingMessages += 1; } },
+    installing: null,
+    addEventListener: () => {},
+    update: async () => {},
+  };
+  const prevNav = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: {
+      userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) Mobile Safari/537.36',
+      maxTouchPoints: 5,
+      onLine: true,
+      serviceWorker: {
+        controller: { scriptURL: 'https://entertainment-oi.github.io/Made-3D/sw.js' },
+        addEventListener: swTarget.addEventListener,
+        removeEventListener: swTarget.removeEventListener,
+        getRegistrations: async () => [],
+        register: async () => fakeReg,
+      },
+    },
+  });
 
+  try {
+    const pwaMod = await import(`../editor/ui/pwa.js?tapreload=${Date.now()}`);
+    pwaMod.initPWA();
+    // Simulate user first tap before background SW finishes registering/skipping waiting
+    env.documentObj.dispatch('pointerdown', { target: env.documentObj.documentElement });
+    env.documentObj.dispatch('pointerup', { target: env.documentObj.documentElement });
+    await new Promise((r) => setTimeout(r, 15));
 
+    swTarget.dispatch('controllerchange');
+    assert.equal(waitingMessages, 0, 'Must not send SKIP_WAITING after user already interacted');
+    assert.equal(reloadCount, 0, 'Must not trigger window.location.reload() mid-session after user tap');
+  } finally {
+    if (prevNav) Object.defineProperty(globalThis, 'navigator', prevNav);
+    else delete globalThis.navigator;
+    env.restore();
+  }
 
+  // 2) While waiting in portrait before tapping (even with landscape pref ON), Studio uses vertical layout and safeArea stays within visible portrait height
+  const portEnv = installBrowserEnv({
+    innerWidth: 390,
+    innerHeight: 840,
+    initialStorage: {
+      made3d_mobile_landscape_90: '1',
+      made3d_display_mode_v1: 'fullscreen',
+      made3d_pwa_fs_vp_v1: JSON.stringify({ portrait: { width: 390, height: 915 } }),
+    },
+  });
+  const portProps = new Map();
+  portEnv.htmlEl.style = {
+    setProperty: (k, v) => portProps.set(k, v),
+    getPropertyValue: (k) => portProps.get(k) || '',
+    removeProperty: (k) => portProps.delete(k),
+  };
+  portEnv.windowObj.screen = { width: 390, height: 915, availWidth: 390, availHeight: 840 };
+  portEnv.windowObj.matchMedia = (q) => ({
+    matches: q.includes('display-mode: fullscreen') || q.includes('pointer: coarse'),
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  });
+
+  try {
+    const layoutMod = await import(`../editor/ui/layoutConfig.js?portmode=${Date.now()}`);
+    assert.equal(layoutMod.getEffectiveStudioLayoutMode(), 'vertical', 'Portrait phone uses vertical Studio layout even when horizontal pref is stored');
+
+    const safeMod = await import(`../editor/ui/safeArea.js?snapback=${Date.now()}`);
+    safeMod.syncSafeAreaInsets({ isPhoneOverride: true });
+    assert.equal(portProps.get('--app-vh'), '840px', 'Non-fullscreen portrait boot with visible system bars must not stretch down to 915px');
+
+    // Enter fullscreen + rotate to landscape -> snap back to non-fullscreen portrait (screenshot/OS drop)
+    portEnv.documentObj.fullscreenElement = portEnv.htmlEl;
+    portEnv.windowObj.innerWidth = 915;
+    portEnv.windowObj.innerHeight = 390;
+    portEnv.windowObj.screen = { width: 915, height: 390, availWidth: 915, availHeight: 390 };
+    safeMod.syncSafeAreaInsets({ isPhoneOverride: true });
+    assert.equal(layoutMod.getEffectiveStudioLayoutMode(), 'horizontal');
+
+    portEnv.documentObj.fullscreenElement = null;
+    portEnv.windowObj.innerWidth = 390;
+    portEnv.windowObj.innerHeight = 840;
+    portEnv.windowObj.screen = { width: 390, height: 915, availWidth: 390, availHeight: 840 };
+    safeMod.syncSafeAreaInsets({ isPhoneOverride: true });
+    assert.equal(portProps.get('--app-vh'), '840px', 'Snap-back from landscape to portrait must use live visible height with zero downward stretch');
+    assert.equal(layoutMod.getEffectiveStudioLayoutMode(), 'vertical', 'Snap-back to portrait immediately reverts Studio layout to vertical');
+  } finally {
+    portEnv.restore();
+  }
+});

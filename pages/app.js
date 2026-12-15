@@ -351,9 +351,12 @@ if (_layoutEditorMode) {
   viewport.isLayoutEditor = true;
 }
 
+let lastAppliedStudioLayoutMode = '';
 const syncSavedStudioLayout = () => {
   if (_preload || _layoutEditorMode) return;
-  applyLayoutConfigToDom(readLayoutConfig(getEffectiveStudioLayoutMode()), document, {
+  const nextMode = getEffectiveStudioLayoutMode();
+  lastAppliedStudioLayoutMode = nextMode;
+  applyLayoutConfigToDom(readLayoutConfig(nextMode), document, {
     isLayoutEditor: false,
   });
 };
@@ -502,7 +505,9 @@ const resyncStudioOnReturn = (ev) => {
   }
   const shouldUpdateLayout =
     Boolean(orientRes?.viewportChanged) ||
+    getEffectiveStudioLayoutMode() !== lastAppliedStudioLayoutMode ||
     isRecoverEvent ||
+    ev?.type === 'made3d:orientationchange' ||
     ev?.type === 'fullscreenchange' ||
     ev?.type === 'resize' ||
     ev?.type === 'focus' ||
@@ -525,6 +530,7 @@ if (!_preload) {
   bindSafeAreaSync(handleCornerPromptChange);
   window.addEventListener('resize', resyncStudioOnReturn);
   window.addEventListener('orientationchange', resyncStudioOnReturn);
+  window.addEventListener('made3d:orientationchange', resyncStudioOnReturn);
   window.visualViewport?.addEventListener?.('resize', resyncStudioOnReturn);
   window.addEventListener('pageshow', resyncStudioOnReturn);
   window.addEventListener('focus', resyncStudioOnReturn);

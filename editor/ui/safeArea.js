@@ -21,6 +21,7 @@ let _cornersModalEl = null;
 let _seenFullscreenInPage = false;
 let _wasFullscreenLastSync = false;
 let _lastFsEnterAt = 0;
+let _lastSyncBucket = '';
 let _fullscreenVpCache = { portrait: null, landscape: null };
 
 function createZeroInsets() {
@@ -315,6 +316,7 @@ export function syncSafeAreaInsets({
     _seenFullscreenInPage = false;
     _wasFullscreenLastSync = false;
     _lastFsEnterAt = 0;
+    _lastSyncBucket = '';
     _fullscreenVpCache = { portrait: null, landscape: null };
     classChanged = syncClassToggle(root?.classList, 'is-rounded-corners', false) || classChanged;
     classChanged = syncClassToggle(root?.classList, 'is-square-corners', false) || classChanged;
@@ -385,28 +387,35 @@ export function syncSafeAreaInsets({
   }
   _wasFullscreenLastSync = isFullscreenNow;
 
+  let sw = Number(win?.screen?.width || 0);
+  let sh = Number(win?.screen?.height || 0);
+  let saw = Number(win?.screen?.availWidth || 0);
+  let sah = Number(win?.screen?.availHeight || 0);
+  const iw = Number(win?.innerWidth || 0);
+  const ih = Number(win?.innerHeight || 0);
+  const dpr = Number(win?.devicePixelRatio || 1);
+  if (
+    Number.isFinite(dpr) &&
+    dpr > 1 &&
+    sw > 0 &&
+    sh > 0 &&
+    iw > 0 &&
+    ih > 0 &&
+    Math.min(sw, sh) > Math.min(iw, ih) * 1.4
+  ) {
+    sw /= dpr;
+    sh /= dpr;
+    saw /= dpr;
+    sah /= dpr;
+  }
+  const scrW = sw > 0 && sh > 0 ? (bucket === 'portrait' ? Math.min(sw, sh) : Math.max(sw, sh)) : 0;
+  const scrH = sw > 0 && sh > 0 ? (bucket === 'portrait' ? Math.max(sw, sh) : Math.min(sw, sh)) : 0;
+  const avH = saw > 0 && sah > 0 ? (bucket === 'portrait' ? Math.max(saw, sah) : Math.min(saw, sah)) : 0;
+  const systemBarsVisible = avH >= 200 && scrH >= 200 && avH < scrH - 24 && vpH <= avH + 16;
+
   const isLockedWithinScreen = (locked) => {
     if (!locked || locked.width < 100 || locked.height < 100) return false;
-    let sw = Number(win?.screen?.width || 0);
-    let sh = Number(win?.screen?.height || 0);
-    const iw = Number(win?.innerWidth || 0);
-    const ih = Number(win?.innerHeight || 0);
-    const dpr = Number(win?.devicePixelRatio || 1);
-    if (
-      Number.isFinite(dpr) &&
-      dpr > 1 &&
-      sw > 0 &&
-      sh > 0 &&
-      iw > 0 &&
-      ih > 0 &&
-      Math.min(sw, sh) > Math.min(iw, ih) * 1.4
-    ) {
-      sw /= dpr;
-      sh /= dpr;
-    }
     if (sw < 200 || sh < 200) return true;
-    const scrW = bucket === 'portrait' ? Math.min(sw, sh) : Math.max(sw, sh);
-    const scrH = bucket === 'portrait' ? Math.max(sw, sh) : Math.min(sw, sh);
     return locked.width <= Math.round(scrW) + 2 && locked.height <= Math.round(scrH) + 2;
   };
 
@@ -437,7 +446,10 @@ export function syncSafeAreaInsets({
     !nativeTyping &&
     vpW >= 100 &&
     vpH >= 100 &&
-    (_seenFullscreenInPage || isDisplayFs)
+    displayModePref !== 'normal' &&
+    !systemBarsVisible &&
+    (_lastSyncBucket === '' || _lastSyncBucket === bucket) &&
+    (_seenFullscreenInPage || isNativeDisplayFs)
   ) {
     const savedFs = readFullscreenSessionViewport(win, storage);
     const locked = savedFs[bucket];
@@ -456,6 +468,7 @@ export function syncSafeAreaInsets({
       }
     }
   }
+  _lastSyncBucket = bucket;
 
   classChanged =
     syncClassToggle(root?.classList, 'is-rounded-corners', cornersPref === 'rounded') || classChanged;

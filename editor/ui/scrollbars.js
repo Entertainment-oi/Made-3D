@@ -2,7 +2,7 @@ import {
   clientToLocalPoint,
   clientToViewportPoint,
   isCssLandscape90,
-} from '../../made3d.module.js';
+} from '../../src/core/viewportCoords.js';
 
 const _boundContainersByAxis = {
   x: new WeakMap(),

@@ -1,4 +1,4 @@
-import { getVisibleViewportSize } from '../../made3d.module.js';
+import { getVisibleViewportSize } from '../../src/core/viewportCoords.js';
 
 let _initialized = false;
 let _deferredPrompt = null;

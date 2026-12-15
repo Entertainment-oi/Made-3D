@@ -1,4 +1,6 @@
-const CACHE_NAME = 'made3d-studio-static-v29';
+const CACHE_NAME = 'made3d-studio-static-v30';
+const NETWORK_FETCH_TIMEOUT_MS = 4500;
+const PRECACHE_FETCH_TIMEOUT_MS = 8000;
 
 const CORE_PRECACHE_ASSETS = [
   './',
@@ -344,6 +346,29 @@ function isCacheableStaticRequest(url) {
   return true;
 }
 
+async function fetchWithTimeout(request, timeoutMs = NETWORK_FETCH_TIMEOUT_MS) {
+  if (
+    typeof AbortController !== 'function' ||
+    typeof setTimeout !== 'function' ||
+    !timeoutMs ||
+    timeoutMs <= 0
+  ) {
+    return fetch(request);
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => {
+    try {
+      controller.abort();
+    } catch (_) {}
+  }, timeoutMs);
+  timer?.unref?.();
+  try {
+    return await fetch(request, { signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function precacheAsset(cache, asset) {
   const reqUrl = new URL(asset, self.location.href);
   const headers = new Headers();
@@ -358,7 +383,7 @@ async function precacheAsset(cache, asset) {
     headers,
     credentials: 'same-origin',
   });
-  const response = await fetch(req);
+  const response = await fetchWithTimeout(req, PRECACHE_FETCH_TIMEOUT_MS);
   if (
     response &&
     response.ok &&
@@ -534,24 +559,45 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(
     (async () => {
       try {
-        let response = await fetch(networkRequest);
+        let response = await fetchWithTimeout(networkRequest, NETWORK_FETCH_TIMEOUT_MS);
         if (isStyleReq && response && response.ok && !hasCompatibleMime(request, response, url)) {
           const directUrl = new URL(url.href);
           if (!directUrl.searchParams.has('direct')) {
             directUrl.searchParams.set('direct', '');
-            const directResponse = await fetch(
+            const directResponse = await fetchWithTimeout(
               new Request(directUrl.href, {
                 method: 'GET',
                 headers: networkHeaders,
                 cache: 'no-store',
                 credentials: 'same-origin',
                 redirect: 'follow',
-              })
+              }),
+              NETWORK_FETCH_TIMEOUT_MS
             );
             if (directResponse && directResponse.ok && hasCompatibleMime(request, directResponse, url)) {
               response = directResponse;
             }
           }
+        }
+        if (response && response.status >= 500) {
+          try {
+            const cache = await caches.open(CACHE_NAME);
+            if (request.mode === 'navigate') {
+              const cachedNav = await resolveOfflineNavigation(cache, request, url);
+              if (cachedNav && cachedNav.status && cachedNav.status < 500) {
+                return cachedNav;
+              }
+            } else {
+              const cached =
+                (await cache.match(request)) ||
+                (await cache.match(request, { ignoreSearch: true })) ||
+                (await cache.match(url.origin + url.pathname));
+              if (cached && hasCompatibleMime(request, cached, url)) {
+                return cached;
+              }
+            }
+          } catch (_) {}
+          return response;
         }
         if (!isPreloadReq) {
           void cacheResponseSafely(request, response, url);

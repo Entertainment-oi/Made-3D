@@ -182,14 +182,36 @@ if (_preload) {
     orientState: mobileOrientCtrl.getDeviceState(),
   });
 } else {
-  await settleFullscreenBeforeBoot();
-  settingsRuntime.syncScrollbars();
-  if (settingsRuntime.activeSection === 'tema') settingsRuntime.renderThemeWheel();
-  ensureScreenCornersPrompt({
-    onChange: () => {
-      screenCornersCtrl.syncUI();
-      requestAnimationFrame(() => settingsRuntime.syncScrollbars());
-    },
-  });
-  requestAnimationFrame(() => finishPageBoot());
+  try {
+    await settleFullscreenBeforeBoot();
+    settingsRuntime.syncScrollbars();
+    if (settingsRuntime.activeSection === 'tema') settingsRuntime.renderThemeWheel();
+    ensureScreenCornersPrompt({
+      onChange: () => {
+        screenCornersCtrl.syncUI();
+        requestAnimationFrame(() => settingsRuntime.syncScrollbars());
+      },
+    });
+  } catch (_) {}
+  let bootDone = false;
+  let bootFallback = 0;
+  const complete = () => {
+    if (bootDone) return;
+    bootDone = true;
+    if (bootFallback && typeof clearTimeout === 'function') {
+      clearTimeout(bootFallback);
+      bootFallback = 0;
+    }
+    finishPageBoot();
+  };
+  if (typeof requestAnimationFrame === 'function') {
+    requestAnimationFrame(complete);
+  }
+  if (typeof setTimeout === 'function') {
+    bootFallback = setTimeout(complete, 140);
+    bootFallback?.unref?.();
+  }
+  if (typeof requestAnimationFrame !== 'function' && typeof setTimeout !== 'function') {
+    complete();
+  }
 }

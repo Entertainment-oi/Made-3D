@@ -266,15 +266,70 @@ function bindEvents() {
 const syncInitialPrompts = bindEvents();
 const _preload = isPreloadMode();
 if (!_preload) {
-  initZoomGuard();
-  initPWA();
-  initNativeLandscapeGuard();
+  try {
+    initZoomGuard();
+  } catch (_) {}
+  try {
+    initPWA();
+  } catch (_) {}
+  try {
+    initNativeLandscapeGuard();
+  } catch (_) {}
 }
-await refreshProjects();
+
+try {
+  const refreshRace =
+    typeof setTimeout === 'function'
+      ? new Promise((resolve) => {
+          const t = setTimeout(() => resolve('timeout'), 5000);
+          t?.unref?.();
+          Promise.resolve(refreshProjects()).then(
+            () => {
+              clearTimeout(t);
+              resolve('ok');
+            },
+            () => {
+              clearTimeout(t);
+              resolve('err');
+            }
+          );
+        })
+      : refreshProjects();
+  await refreshRace;
+} catch (_) {
+  try {
+    renderProjects();
+  } catch (__) {}
+}
+
 if (_preload) {
   notifyPreloadReady('projects');
 } else {
-  await settleFullscreenBeforeBoot();
-  syncInitialPrompts();
-  requestAnimationFrame(() => finishPageBoot());
+  try {
+    await settleFullscreenBeforeBoot();
+  } catch (_) {}
+  try {
+    syncInitialPrompts();
+  } catch (_) {}
+  let bootFinished = false;
+  let bootFallbackTimer = 0;
+  const completeBoot = () => {
+    if (bootFinished) return;
+    bootFinished = true;
+    if (bootFallbackTimer && typeof clearTimeout === 'function') {
+      clearTimeout(bootFallbackTimer);
+      bootFallbackTimer = 0;
+    }
+    finishPageBoot();
+  };
+  if (typeof requestAnimationFrame === 'function') {
+    requestAnimationFrame(completeBoot);
+  }
+  if (typeof setTimeout === 'function') {
+    bootFallbackTimer = setTimeout(completeBoot, 140);
+    bootFallbackTimer?.unref?.();
+  }
+  if (typeof requestAnimationFrame !== 'function' && typeof setTimeout !== 'function') {
+    completeBoot();
+  }
 }

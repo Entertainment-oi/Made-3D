@@ -1,4 +1,4 @@
-import { isMobilePhoneDevice, getVisibleViewportSize } from '../../made3d.module.js';
+import { isMobilePhoneDevice, getVisibleViewportSize } from '../../src/core/viewportCoords.js';
 import {
   getShellHostWindow,
   getShellHostDocument,

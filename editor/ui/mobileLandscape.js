@@ -1,4 +1,4 @@
-import { isMobilePhoneDevice, getVisibleViewportSize } from '../../made3d.module.js';
+import { isMobilePhoneDevice, getVisibleViewportSize } from '../../src/core/viewportCoords.js';
 import { syncSafeAreaInsets } from './safeArea.js';
 import {
   MOBILE_LANDSCAPE_STORAGE_KEY,

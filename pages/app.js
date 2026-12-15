@@ -619,7 +619,24 @@ if (await initEngine()) {
     }
     scheduler.start();
     syncStudioInitialPrompts();
-    requestAnimationFrame(() => finishPageBoot());
+    let studioBootDone = false;
+    let studioBootTimer = 0;
+    const completeStudioBoot = () => {
+      if (studioBootDone) return;
+      studioBootDone = true;
+      if (studioBootTimer && typeof clearTimeout === 'function') {
+        clearTimeout(studioBootTimer);
+        studioBootTimer = 0;
+      }
+      finishPageBoot();
+    };
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(completeStudioBoot);
+    }
+    if (typeof setTimeout === 'function') {
+      studioBootTimer = setTimeout(completeStudioBoot, 140);
+      studioBootTimer?.unref?.();
+    }
   }
 } else if (_preload) {
   notifyPreloadReady('studio', { engineOk: false });

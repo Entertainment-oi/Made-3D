@@ -1,4 +1,4 @@
-import { isMobilePhoneDevice, getVisibleViewportSize } from '../../made3d.module.js';
+import { isMobilePhoneDevice, getVisibleViewportSize } from '../../src/core/viewportCoords.js';
 import { syncSafeAreaInsets } from './safeArea.js';
 import {
   getShellHostWindow,
@@ -131,6 +131,9 @@ export function showBootLoader(message = 'Cargando...') {
     clearTimeout(_bootHideTimer);
     _bootHideTimer = 0;
   }
+  if (typeof window !== 'undefined') {
+    window.__made3dBootCompleted = false;
+  }
   if (typeof document === 'undefined') return;
   const loader = document.getElementById('app-boot-loader');
   const textEl = document.getElementById('app-boot-loader-text');
@@ -149,6 +152,13 @@ export function finishPageBoot({ immediate = false } = {}) {
   if (_bootHideTimer) {
     clearTimeout(_bootHideTimer);
     _bootHideTimer = 0;
+  }
+  if (typeof window !== 'undefined') {
+    window.__made3dBootCompleted = true;
+    if (window.__made3dBootWatchdogTimer) {
+      clearTimeout(window.__made3dBootWatchdogTimer);
+      window.__made3dBootWatchdogTimer = 0;
+    }
   }
   try {
     sessionStorage.removeItem(TRANSITION_MSG_KEY);

@@ -3,7 +3,7 @@ import {
   getVisibleViewportSize,
   getLogicalViewportSize,
   getLogicalSafeAreaInsets,
-} from '../../made3d.module.js';
+} from '../../src/core/viewportCoords.js';
 
 export const TUTORIAL_STORAGE_KEY = 'made3d_tutorial_state_v1';
 

@@ -3,10 +3,16 @@ import {
   createProject,
   generateProjectId,
 } from '../projectStorage.js';
-import {
-  renderThumbnailFromSceneData,
-  buildProjectFromModelFiles,
-} from '../projectSerializer.js';
+let _serializerPromise = null;
+function loadProjectSerializer() {
+  if (!_serializerPromise) {
+    _serializerPromise = import('../projectSerializer.js').catch((err) => {
+      _serializerPromise = null;
+      throw err;
+    });
+  }
+  return _serializerPromise;
+}
 import { ui, state, showToast } from './state.js';
 import { refreshProjects } from './cards.js';
 import { setFileImportBusy } from '../ui/pwa.js';
@@ -30,7 +36,11 @@ export async function importMade3dFile(file) {
   const name = String(p?.name || fallbackName).trim() || fallbackName;
   const objectCount = Math.max(0, Number(p?.objectCount) || (sceneData.nodes || []).length);
   const clipCount = Math.max(0, Number(p?.clipCount) || (sceneData.clips || []).length);
-  const thumbnail = p?.thumbnail || (await renderThumbnailFromSceneData(sceneData));
+  let thumbnail = p?.thumbnail || null;
+  if (!thumbnail) {
+    const { renderThumbnailFromSceneData } = await loadProjectSerializer();
+    thumbnail = await renderThumbnailFromSceneData(sceneData);
+  }
 
   return saveProject({
     id: generateProjectId(),
@@ -66,6 +76,7 @@ export async function handleImportFiles(fileList) {
     }
 
     if (assetFiles.length > 0) {
+      const { buildProjectFromModelFiles } = await loadProjectSerializer();
       const hasSplitScene = assetFiles.some((f) => /\.(gltf|obj|proj)$/i.test(f.name));
       const standaloneModels = assetFiles.filter((f) => /\.(glb|fbx|zip|drc|prisma|prisma3d)$/i.test(f.name));
 

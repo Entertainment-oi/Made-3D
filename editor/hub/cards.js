@@ -203,29 +203,68 @@ export function renderProjects() {
   ui.grid.appendChild(frag);
 }
 
+const FOLDER_SYNC_TIMEOUT_MS = 2500;
+
+function raceWithTimeout(promise, timeoutMs) {
+  if (typeof setTimeout !== 'function' || !timeoutMs || timeoutMs <= 0) {
+    return promise;
+  }
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      resolve({ timedOut: true });
+    }, timeoutMs);
+    timer?.unref?.();
+    Promise.resolve(promise).then(
+      (value) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve({ timedOut: false, value });
+      },
+      (err) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
+
+async function syncProjectsFromDeviceFolderSafe() {
+  const status = await getDeviceStorageStatus({ requestPermission: false }).catch(() => null);
+  if (status?.permission !== 'granted' || !status?.handle) return false;
+  const folderProjects = await readProjectsFromDeviceFolder(status.handle);
+  const knownIds = new Set(state.projects.map((p) => p.id));
+  let importedAny = false;
+  for (const fp of folderProjects) {
+    if (fp?.id && !knownIds.has(fp.id)) {
+      await saveProject(fp, { skipDeviceSync: true });
+      knownIds.add(fp.id);
+      importedAny = true;
+    }
+  }
+  if (importedAny) {
+    state.projects = await listProjects();
+    renderProjects();
+  }
+  return importedAny;
+}
+
 export async function refreshProjects() {
   try {
     state.projects = await listProjects();
-    if (readStoragePreferences().mode === 'folder') {
-      const status = await getDeviceStorageStatus({ requestPermission: false }).catch(() => null);
-      if (status?.permission === 'granted' && status?.handle) {
-        const folderProjects = await readProjectsFromDeviceFolder(status.handle);
-        const knownIds = new Set(state.projects.map((p) => p.id));
-        let importedAny = false;
-        for (const fp of folderProjects) {
-          if (fp?.id && !knownIds.has(fp.id)) {
-            await saveProject(fp, { skipDeviceSync: true });
-            knownIds.add(fp.id);
-            importedAny = true;
-          }
-        }
-        if (importedAny) {
-          state.projects = await listProjects();
-        }
-      }
-    }
     renderProjects();
+    if (readStoragePreferences().mode === 'folder') {
+      const folderSyncPromise = syncProjectsFromDeviceFolderSafe().catch(() => false);
+      await raceWithTimeout(folderSyncPromise, FOLDER_SYNC_TIMEOUT_MS).catch(() => null);
+    }
   } catch (err) {
+    if (!Array.isArray(state.projects)) state.projects = [];
+    renderProjects();
     showToast(`Error al cargar proyectos: ${err?.message || err}`, true);
   }
 }

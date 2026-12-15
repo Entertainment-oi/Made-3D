@@ -151,7 +151,7 @@ export default defineConfig(() => {
           navigateFallback: 'index.html',
           navigateFallbackDenylist: [
             /\.(?:js|css|wasm|png|svg|ico|json|map|txt)$/i,
-            /(?:^|\/)(?:studio|settings)\.html$/i,
+            /(?:^|\/)(?:studio|settings)\.html(?:$|[?#])/i,
             /\/__/,
           ],
           skipWaiting: true,

@@ -358,17 +358,122 @@
       </div>
     </div>
     <script>
-      try {
-        var msg = sessionStorage.getItem('made3d_transition_msg');
-        if (msg) {
-          var el = document.getElementById('app-boot-loader-text');
-          if (el) el.textContent = msg;
+      (function () {
+        try {
+          var msg = sessionStorage.getItem('made3d_transition_msg');
+          if (msg) {
+            var el = document.getElementById('app-boot-loader-text');
+            if (el) el.textContent = msg;
+          }
+          if (window.__made3dBootIconUri) {
+            var bootLogo = document.querySelector('#app-boot-loader .boot-loader-logo');
+            if (bootLogo) bootLogo.setAttribute('src', window.__made3dBootIconUri);
+          }
+        } catch (_) {}
+
+        var isPreload = String(window.location && window.location.search || '').indexOf('made3d_preload=1') !== -1;
+        if (isPreload) return;
+
+        var recoveryShown = false;
+        function dismissBootLoader() {
+          try {
+            window.__made3dBootCompleted = true;
+            if (window.__made3dBootWatchdogTimer) {
+              clearTimeout(window.__made3dBootWatchdogTimer);
+              window.__made3dBootWatchdogTimer = 0;
+            }
+          } catch (_) {}
+          try { document.documentElement.classList.remove('is-booting'); } catch (_) {}
+          var loader = document.getElementById('app-boot-loader');
+          if (loader) {
+            loader.hidden = true;
+            loader.classList.remove('is-leaving');
+          }
+          var stats = document.getElementById('hub-stats');
+          if (stats && /cargando proyectos/i.test(String(stats.textContent || ''))) {
+            stats.textContent = '0 proyectos · 0 B';
+          }
         }
-        if (window.__made3dBootIconUri) {
-          var bootLogo = document.querySelector('#app-boot-loader .boot-loader-logo');
-          if (bootLogo) bootLogo.setAttribute('src', window.__made3dBootIconUri);
+
+        function showBootRecovery(reasonText) {
+          if (window.__made3dBootCompleted) return;
+          if (!document.documentElement.classList.contains('is-booting')) return;
+          var loader = document.getElementById('app-boot-loader');
+          var card = loader && loader.querySelector('.boot-loader-card');
+          var textEl = document.getElementById('app-boot-loader-text');
+          if (textEl) {
+            textEl.textContent = reasonText || 'La carga está tardando más de lo normal.';
+          }
+          if (!card || recoveryShown) return;
+          recoveryShown = true;
+          var actions = document.createElement('div');
+          actions.style.cssText = 'display:flex;gap:8px;justify-content:center;margin-top:8px;flex-wrap:wrap;';
+          var retryBtn = document.createElement('button');
+          retryBtn.type = 'button';
+          retryBtn.textContent = 'Reintentar';
+          retryBtn.style.cssText = 'height:32px;padding:0 12px;border-radius:8px;border:1px solid var(--accent,#f59e0b);background:var(--accent,#f59e0b);color:var(--accent-contrast,#111215);font-size:12px;font-weight:600;cursor:pointer;';
+          retryBtn.addEventListener('click', function () {
+            try {
+              if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {
+                navigator.serviceWorker.getRegistrations().then(function (regs) {
+                  return Promise.all((regs || []).map(function (r) { return r.update ? r.update().catch(function () {}) : null; }));
+                }).finally(function () { window.location.reload(); });
+                return;
+              }
+            } catch (_) {}
+            window.location.reload();
+          });
+          var continueBtn = document.createElement('button');
+          continueBtn.type = 'button';
+          continueBtn.textContent = 'Continuar';
+          continueBtn.style.cssText = 'height:32px;padding:0 12px;border-radius:8px;border:1px solid var(--border-strong,rgba(255,255,255,0.2));background:transparent;color:var(--text,#eef0f4);font-size:12px;font-weight:600;cursor:pointer;';
+          continueBtn.addEventListener('click', dismissBootLoader);
+          actions.appendChild(retryBtn);
+          actions.appendChild(continueBtn);
+          card.appendChild(actions);
         }
-      } catch (_) {}
+
+        function tryAutoRecoverFromModuleFailure() {
+          try {
+            if (navigator.onLine === false) return false;
+            var last = Number(sessionStorage.getItem('made3d_boot_recover_ts') || 0);
+            if (Date.now() - last < 15000) return false;
+            sessionStorage.setItem('made3d_boot_recover_ts', String(Date.now()));
+            if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {
+              navigator.serviceWorker.getRegistrations().then(function (regs) {
+                return Promise.all((regs || []).map(function (r) { return r.update ? r.update().catch(function () {}) : null; }));
+              }).finally(function () { window.location.reload(); });
+            } else {
+              window.location.reload();
+            }
+            return true;
+          } catch (_) {
+            return false;
+          }
+        }
+
+        function onBootFailure(ev) {
+          if (window.__made3dBootCompleted) return;
+          if (!document.documentElement.classList.contains('is-booting')) return;
+          var target = ev && ev.target;
+          var isScriptErr = target && target.tagName === 'SCRIPT';
+          if (isScriptErr && tryAutoRecoverFromModuleFailure()) return;
+          showBootRecovery('No se pudieron cargar los proyectos correctamente.');
+        }
+
+        if (typeof window.addEventListener === 'function') {
+          window.addEventListener('error', onBootFailure, true);
+          window.addEventListener('unhandledrejection', onBootFailure);
+        }
+
+        if (typeof setTimeout === 'function') {
+          window.__made3dBootWatchdogTimer = setTimeout(function () {
+            if (!window.__made3dBootCompleted && document.documentElement.classList.contains('is-booting')) {
+              showBootRecovery('La carga está tardando más de lo normal.');
+            }
+          }, 9000);
+        }
+      })();
     </script>
     <div class="hub-shell">
       <header class="hub-header">

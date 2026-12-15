@@ -3,7 +3,7 @@ import {
   getLogicalViewportSize,
   getLogicalSafeAreaInsets,
   clientToLocalPoint,
-} from '../../made3d.module.js';
+} from '../../src/core/viewportCoords.js';
 import {
   PAINT_DEFAULT_PALETTE,
   parseHexColor,
@@ -13,7 +13,7 @@ import {
   generateColorWheelBuffer,
   polarPointOnColorWheel,
   sampleColorWheelPoint,
-} from '../../src/modules/paint.js';
+} from '../../src/paint/colorUtils.js';
 import { syncRangeVisual } from './rangeControls.js';
 import { bindScrollbar } from './scrollbars.js';
 

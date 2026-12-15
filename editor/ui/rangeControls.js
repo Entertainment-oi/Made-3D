@@ -1,4 +1,4 @@
-import { isCssLandscape90 } from '../../made3d.module.js';
+import { isCssLandscape90 } from '../../src/core/viewportCoords.js';
 
 export function computeRangeRatio(rect, e, { isVertical = false, isRot90 = false, localLen = null } = {}) {
   if (!rect) return 0;

@@ -2801,3 +2801,126 @@ test('first tap and landscape/fullscreen sessions suppress mid-session SW reload
     portEnv.restore();
   }
 });
+
+test('PWA projects hub boot stays decoupled from 3D serializer, denylists query HTML routes, and recovers cleanly from storage/rAF/SW stalls', async () => {
+  // 1) vite.config.js navigateFallbackDenylist must exclude studio.html?project=... and settings.html?section=...
+  const viteCfg = readRoot('vite.config.js');
+  assert.match(viteCfg, /\(\?:studio\|settings\)\\\.html\(\?:\$\|\[\?#\]\)/);
+  const queryHtmlDenylist = /(?:^|\/)(?:studio|settings)\.html(?:$|[?#])/i;
+  assert.equal(queryHtmlDenylist.test('/Made-3D/studio.html?project=abc'), true);
+  assert.equal(queryHtmlDenylist.test('/settings.html?section=tema#top'), true);
+  assert.equal(queryHtmlDenylist.test('/Made-3D/index.html'), false);
+
+  // 2) Hub modals & importExport load projectSerializer dynamically instead of pulling heavy WebGL/WebGPU/WASM into initial boot
+  for (const hubFile of ['editor/hub/modals.js', 'editor/hub/importExport.js']) {
+    const src = readRoot(hubFile);
+    assert.equal(/^\s*import\s+[\s\S]*from\s+['"]\.\.\/projectSerializer\.js['"]/m.test(src), false, `${hubFile} must not statically import projectSerializer.js`);
+    assert.match(src, /import\(\s*['"]\.\.\/projectSerializer\.js['"]\s*\)/, `${hubFile} should dynamically import projectSerializer.js`);
+  }
+
+  // 3) index.html has boot watchdog + recovery actions and pages/projects.js has rAF/setTimeout fallback
+  const indexHtml = readRoot('index.html');
+  assert.match(indexHtml, /__made3dBootWatchdogTimer/);
+  assert.match(indexHtml, /dismissBootLoader/);
+  const projectsJs = readRoot('pages/projects.js');
+  assert.match(projectsJs, /refreshRace/);
+  assert.match(projectsJs, /bootFallbackTimer\s*=\s*setTimeout\(completeBoot,\s*140\)/);
+
+  // 4) projectStorage & deviceStorage include timeout/onblocked guards so hung IDB never freezes "Cargando proyectos..."
+  for (const storageFile of ['editor/projectStorage.js', 'editor/deviceStorage.js']) {
+    const src = readRoot(storageFile);
+    assert.match(src, /req\.onblocked\s*=/, `${storageFile} must guard IndexedDB onblocked`);
+    assert.match(src, /onversionchange/, `${storageFile} must handle IndexedDB versionchange`);
+    assert.match(src, /setTimeout\(/, `${storageFile} must bound IndexedDB open/tx waits with timeouts`);
+  }
+
+  // 5) sw.js falls back to cached response when fetch rejects or upstream returns HTTP 503
+  const swCode = readRoot('sw.js');
+  const fetchListeners = [];
+  const memCache = new Map();
+  const fakeCache = {
+    async put(req, res) {
+      const key = typeof req === 'string' ? req : req.url;
+      memCache.set(key, res);
+    },
+    async match(req, opts) {
+      const key = typeof req === 'string' ? req : req.url;
+      if (memCache.has(key)) return memCache.get(key);
+      if (opts?.ignoreSearch) {
+        const clean = key.split('?')[0];
+        for (const [k, v] of memCache.entries()) {
+          if (k.split('?')[0] === clean) return v;
+        }
+      }
+      return undefined;
+    },
+    async keys() {
+      return [...memCache.keys()];
+    },
+  };
+  await fakeCache.put(
+    'https://entertainment-oi.github.io/Made-3D/index.html',
+    new Response('<!doctype html><title>Made3D</title>', {
+      status: 200,
+      headers: { 'content-type': 'text/html; charset=utf-8' },
+    })
+  );
+
+  let mode = '503';
+  const swCtx = {
+    self: {
+      location: { origin: 'https://entertainment-oi.github.io', href: 'https://entertainment-oi.github.io/Made-3D/sw.js' },
+      addEventListener(type, fn) {
+        if (type === 'fetch') fetchListeners.push(fn);
+      },
+      skipWaiting: async () => {},
+      clients: { claim: async () => {} },
+    },
+    caches: {
+      open: async () => fakeCache,
+      keys: async () => [],
+      delete: async () => true,
+    },
+    fetch: async () => {
+      if (mode === 'reject') throw new Error('network down');
+      return new Response('Service Unavailable', {
+        status: 503,
+        headers: { 'content-type': 'text/html' },
+      });
+    },
+    URL,
+    Headers,
+    Request,
+    Response,
+    AbortController,
+    setTimeout,
+    clearTimeout,
+  };
+  vm.runInNewContext(swCode, swCtx);
+  assert.equal(fetchListeners.length, 1);
+
+  const navReq = new Request('https://entertainment-oi.github.io/Made-3D/');
+  Object.defineProperty(navReq, 'mode', { value: 'navigate' });
+
+  let responded = null;
+  await fetchListeners[0]({
+    request: navReq,
+    respondWith(p) {
+      responded = p;
+    },
+  });
+  const res503Fallback = await responded;
+  assert.equal(res503Fallback.status, 200, 'sw.js must serve cached HTML instead of HTTP 503');
+
+  mode = 'reject';
+  responded = null;
+  await fetchListeners[0]({
+    request: navReq,
+    respondWith(p) {
+      responded = p;
+    },
+  });
+  const resOfflineFallback = await responded;
+  assert.equal(resOfflineFallback.status, 200, 'sw.js must serve cached HTML when fetch rejects/aborts');
+});
+

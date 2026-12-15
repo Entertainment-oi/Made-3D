@@ -200,22 +200,75 @@ export function buildMyThingStorageFilename(record) {
   return `${base}__${safeId}.m3dthing.json`;
 }
 
+const HANDLE_DB_TIMEOUT_MS = 3000;
+
 function openHandleDatabase() {
   if (_handleDbPromise) return _handleDbPromise;
   _handleDbPromise = new Promise((resolve, reject) => {
-    if (typeof indexedDB === 'undefined') {
+    if (typeof indexedDB === 'undefined' || !indexedDB || typeof indexedDB.open !== 'function') {
+      _handleDbPromise = null;
       reject(new Error('IndexedDB no disponible.'));
       return;
     }
-    const req = indexedDB.open(HANDLE_DB_NAME, HANDLE_DB_VERSION);
+    let settled = false;
+    let timer = null;
+    const cleanup = () => {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    };
+    const fail = (err) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      _handleDbPromise = null;
+      reject(err);
+    };
+    if (typeof setTimeout === 'function') {
+      timer = setTimeout(() => {
+        fail(new Error('Tiempo agotado al abrir almacenamiento de carpeta.'));
+      }, HANDLE_DB_TIMEOUT_MS);
+      timer?.unref?.();
+    }
+    let req;
+    try {
+      req = indexedDB.open(HANDLE_DB_NAME, HANDLE_DB_VERSION);
+    } catch (err) {
+      fail(err || new Error('No se pudo abrir almacenamiento de carpeta.'));
+      return;
+    }
     req.onupgradeneeded = () => {
       const db = req.result;
       if (!db.objectStoreNames.contains(HANDLE_STORE_NAME)) {
         db.createObjectStore(HANDLE_STORE_NAME);
       }
     };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error || new Error('No se pudo abrir almacenamiento de carpeta.'));
+    req.onsuccess = () => {
+      if (settled) {
+        try {
+          req.result?.close?.();
+        } catch (_) {}
+        return;
+      }
+      settled = true;
+      cleanup();
+      const db = req.result;
+      if (db) {
+        db.onversionchange = () => {
+          try {
+            db.close();
+          } catch (_) {}
+          _handleDbPromise = null;
+        };
+        db.onclose = () => {
+          _handleDbPromise = null;
+        };
+      }
+      resolve(db);
+    };
+    req.onerror = () => fail(req.error || new Error('No se pudo abrir almacenamiento de carpeta.'));
+    req.onblocked = () => fail(new Error('El almacenamiento de carpeta está bloqueado.'));
   });
   return _handleDbPromise;
 }
@@ -225,11 +278,22 @@ export async function saveDirectoryHandle(handle) {
   try {
     const db = await openHandleDatabase();
     return await new Promise((resolve) => {
+      let settled = false;
+      const done = (val) => {
+        if (settled) return;
+        settled = true;
+        if (timer) clearTimeout(timer);
+        resolve(val);
+      };
+      const timer = typeof setTimeout === 'function' ? setTimeout(() => done(false), HANDLE_DB_TIMEOUT_MS) : null;
+      timer?.unref?.();
       const tx = db.transaction(HANDLE_STORE_NAME, 'readwrite');
+      tx.onerror = () => done(false);
+      tx.onabort = () => done(false);
       const store = tx.objectStore(HANDLE_STORE_NAME);
       const req = store.put(handle, ROOT_HANDLE_KEY);
-      req.onsuccess = () => resolve(true);
-      req.onerror = () => resolve(false);
+      req.onsuccess = () => done(true);
+      req.onerror = () => done(false);
     });
   } catch (_) {
     return false;
@@ -241,11 +305,22 @@ export async function getSavedDirectoryHandle() {
   try {
     const db = await openHandleDatabase();
     return await new Promise((resolve) => {
+      let settled = false;
+      const done = (val) => {
+        if (settled) return;
+        settled = true;
+        if (timer) clearTimeout(timer);
+        resolve(val);
+      };
+      const timer = typeof setTimeout === 'function' ? setTimeout(() => done(null), HANDLE_DB_TIMEOUT_MS) : null;
+      timer?.unref?.();
       const tx = db.transaction(HANDLE_STORE_NAME, 'readonly');
+      tx.onerror = () => done(null);
+      tx.onabort = () => done(null);
       const store = tx.objectStore(HANDLE_STORE_NAME);
       const req = store.get(ROOT_HANDLE_KEY);
-      req.onsuccess = () => resolve(req.result || null);
-      req.onerror = () => resolve(null);
+      req.onsuccess = () => done(req.result || null);
+      req.onerror = () => done(null);
     });
   } catch (_) {
     return null;
@@ -257,11 +332,22 @@ export async function clearSavedDirectoryHandle() {
   try {
     const db = await openHandleDatabase();
     return await new Promise((resolve) => {
+      let settled = false;
+      const done = (val) => {
+        if (settled) return;
+        settled = true;
+        if (timer) clearTimeout(timer);
+        resolve(val);
+      };
+      const timer = typeof setTimeout === 'function' ? setTimeout(() => done(false), HANDLE_DB_TIMEOUT_MS) : null;
+      timer?.unref?.();
       const tx = db.transaction(HANDLE_STORE_NAME, 'readwrite');
+      tx.onerror = () => done(false);
+      tx.onabort = () => done(false);
       const store = tx.objectStore(HANDLE_STORE_NAME);
       const req = store.delete(ROOT_HANDLE_KEY);
-      req.onsuccess = () => resolve(true);
-      req.onerror = () => resolve(false);
+      req.onsuccess = () => done(true);
+      req.onerror = () => done(false);
     });
   } catch (_) {
     return false;

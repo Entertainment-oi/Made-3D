@@ -5,13 +5,16 @@ import {
   duplicateProject,
   deleteProject,
 } from '../projectStorage.js';
-import {
-  ensureJsonSerializableSceneData,
-  createBlankProjectSceneData,
-  renderThumbnailFromSceneData,
-  exportProjectToGlbBlob,
-  exportProjectToGltfBlob,
-} from '../projectSerializer.js';
+let _serializerPromise = null;
+function loadProjectSerializer() {
+  if (!_serializerPromise) {
+    _serializerPromise = import('../projectSerializer.js').catch((err) => {
+      _serializerPromise = null;
+      throw err;
+    });
+  }
+  return _serializerPromise;
+}
 import {
   ui,
   state,
@@ -57,6 +60,10 @@ export async function handleCreateNewProject(e) {
     const customName = ui.newName?.value.trim() || '';
     const openNow = ui.newOpenNow ? ui.newOpenNow.checked : true;
     const template = state.selectedTemplate || 'cube';
+    const {
+      createBlankProjectSceneData,
+      renderThumbnailFromSceneData,
+    } = await loadProjectSerializer();
     const sceneData = createBlankProjectSceneData(template);
     const objectCount = (sceneData.nodes || []).length;
     const clipCount = (sceneData.clips || []).length;
@@ -153,6 +160,7 @@ export async function handleExportMade3d() {
   try {
     const record = await getProject(state.targetProjectId);
     if (!record) throw new Error('Proyecto no encontrado.');
+    const { ensureJsonSerializableSceneData } = await loadProjectSerializer();
     const payload = {
       format: 'made3d-project',
       version: 1,
@@ -184,6 +192,7 @@ export async function handleExportGlb() {
     const record = await getProject(state.targetProjectId);
     if (!record) throw new Error('Proyecto no encontrado.');
     showToast('Generando archivo .glb...', false, 0);
+    const { exportProjectToGlbBlob } = await loadProjectSerializer();
     const blob = await exportProjectToGlbBlob(record);
     downloadBlob(blob, `${sanitizeFileName(record.name)}.glb`);
     closeAllModals();
@@ -202,6 +211,7 @@ export async function handleExportGltf() {
     const record = await getProject(state.targetProjectId);
     if (!record) throw new Error('Proyecto no encontrado.');
     showToast('Generando archivo .gltf...', false, 0);
+    const { exportProjectToGltfBlob } = await loadProjectSerializer();
     const blob = await exportProjectToGltfBlob(record);
     downloadBlob(blob, `${sanitizeFileName(record.name)}.gltf`);
     closeAllModals();

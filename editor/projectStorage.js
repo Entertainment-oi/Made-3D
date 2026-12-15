@@ -8,16 +8,47 @@ const DB_VERSION = 1;
 const STORE_NAME = 'projects';
 const ACTIVE_PROJECT_KEY = 'made3d_active_project_id';
 
+const IDB_OPEN_TIMEOUT_MS = 4000;
+const IDB_TX_TIMEOUT_MS = 4000;
+
 let _dbPromise = null;
 
 function openDatabase() {
   if (_dbPromise) return _dbPromise;
   _dbPromise = new Promise((resolve, reject) => {
-    if (typeof indexedDB === 'undefined') {
+    if (typeof indexedDB === 'undefined' || !indexedDB || typeof indexedDB.open !== 'function') {
+      _dbPromise = null;
       reject(new Error('IndexedDB no está disponible en este navegador.'));
       return;
     }
-    const req = indexedDB.open(DB_NAME, DB_VERSION);
+    let settled = false;
+    let timer = null;
+    const cleanup = () => {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    };
+    const fail = (err) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      _dbPromise = null;
+      reject(err);
+    };
+    if (typeof setTimeout === 'function') {
+      timer = setTimeout(() => {
+        fail(new Error('Tiempo de espera agotado al abrir la base de datos de proyectos.'));
+      }, IDB_OPEN_TIMEOUT_MS);
+      timer?.unref?.();
+    }
+    let req;
+    try {
+      req = indexedDB.open(DB_NAME, DB_VERSION);
+    } catch (err) {
+      fail(err || new Error('No se pudo abrir la base de datos de proyectos.'));
+      return;
+    }
     req.onupgradeneeded = () => {
       const db = req.result;
       if (!db.objectStoreNames.contains(STORE_NAME)) {
@@ -26,8 +57,31 @@ function openDatabase() {
         store.createIndex('name', 'name', { unique: false });
       }
     };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error || new Error('No se pudo abrir la base de datos de proyectos.'));
+    req.onsuccess = () => {
+      if (settled) {
+        try {
+          req.result?.close?.();
+        } catch (_) {}
+        return;
+      }
+      settled = true;
+      cleanup();
+      const db = req.result;
+      if (db) {
+        db.onversionchange = () => {
+          try {
+            db.close();
+          } catch (_) {}
+          _dbPromise = null;
+        };
+        db.onclose = () => {
+          _dbPromise = null;
+        };
+      }
+      resolve(db);
+    };
+    req.onerror = () => fail(req.error || new Error('No se pudo abrir la base de datos de proyectos.'));
+    req.onblocked = () => fail(new Error('La base de datos de proyectos está bloqueada por otra pestaña.'));
   });
   return _dbPromise;
 }
@@ -122,17 +176,50 @@ export function formatRelativeTime(timestamp) {
 export async function listProjects() {
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE_NAME, 'readonly');
-    const store = tx.objectStore(STORE_NAME);
-    const req = store.getAll();
-    req.onsuccess = () => {
-      const rows = (Array.isArray(req.result) ? req.result : []).filter(
-        (row) => String(row?.editorType || '').trim().toLowerCase() !== 'boxel'
-      );
-      rows.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    let settled = false;
+    let timer = null;
+    const finishOk = (rows) => {
+      if (settled) return;
+      settled = true;
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
       resolve(rows);
     };
-    req.onerror = () => reject(req.error || new Error('Error listando proyectos.'));
+    const finishErr = (err) => {
+      if (settled) return;
+      settled = true;
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      reject(err);
+    };
+    if (typeof setTimeout === 'function') {
+      timer = setTimeout(() => {
+        finishErr(new Error('Tiempo de espera agotado leyendo los proyectos.'));
+      }, IDB_TX_TIMEOUT_MS);
+      timer?.unref?.();
+    }
+    try {
+      const tx = db.transaction(STORE_NAME, 'readonly');
+      tx.onerror = () => finishErr(tx.error || new Error('Error listando proyectos.'));
+      tx.onabort = () => finishErr(tx.error || new Error('Transacción cancelada listando proyectos.'));
+      const store = tx.objectStore(STORE_NAME);
+      const req = store.getAll();
+      req.onsuccess = () => {
+        const rows = (Array.isArray(req.result) ? req.result : []).filter(
+          (row) => String(row?.editorType || '').trim().toLowerCase() !== 'boxel'
+        );
+        rows.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+        finishOk(rows);
+      };
+      req.onerror = () => finishErr(req.error || new Error('Error listando proyectos.'));
+    } catch (err) {
+      _dbPromise = null;
+      finishErr(err || new Error('Error listando proyectos.'));
+    }
   });
 }
 

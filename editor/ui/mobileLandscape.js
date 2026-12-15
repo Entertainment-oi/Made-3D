@@ -2,6 +2,7 @@ import { isMobilePhoneDevice, getVisibleViewportSize } from '../../src/core/view
 import { syncSafeAreaInsets } from './safeArea.js';
 import {
   MOBILE_LANDSCAPE_STORAGE_KEY,
+  applyDisplayModePreference,
   isFullscreenSupported,
   isNativeDisplayFullscreen,
   readDisplayModePreference,
@@ -200,6 +201,13 @@ function injectPortraitOverlayStyles(doc = document) {
       background: rgba(255, 255, 255, 0.04);
       border: 1px solid rgba(255, 255, 255, 0.07);
     }
+    .m3d-rotate-actions {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-top: 2px;
+    }
     .m3d-rotate-btn {
       width: 100%;
       min-height: 42px;
@@ -213,6 +221,12 @@ function injectPortraitOverlayStyles(doc = document) {
       font-weight: 600;
       cursor: pointer;
       transition: transform 0.14s ease, background 0.14s ease;
+    }
+    .m3d-rotate-btn.is-primary {
+      background: var(--accent, #f59e0b);
+      border-color: var(--accent, #f59e0b);
+      color: var(--accent-contrast, #111215);
+      font-weight: 700;
     }
     .m3d-rotate-btn:active {
       transform: scale(0.98);
@@ -232,15 +246,17 @@ function getCopy({ androidExitFlip = false } = {}) {
   if (androidExitFlip) {
     return isEn
       ? {
-          title: 'Turn your phone sideways',
-          desc: 'Your browser released the landscape lock when leaving fullscreen. Rotate your phone sideways to continue in landscape.',
-          tip: 'You can also keep auto-rotate on, return to fullscreen, or switch to portrait below.',
+          title: 'Left landscape mode',
+          desc: 'Your browser released the landscape lock when leaving fullscreen. Tap below to return to landscape or continue in portrait.',
+          tip: 'If required by your browser, returning to landscape will also re-enable fullscreen.',
+          landscapeBtn: 'Return to landscape',
           portraitBtn: 'Use in portrait',
         }
       : {
-          title: 'Gira tu teléfono en horizontal',
-          desc: 'Tu navegador quitó el bloqueo horizontal al salir de pantalla completa. Gira el teléfono de lado para seguir en horizontal.',
-          tip: 'También puedes activar la rotación automática, volver a pantalla completa o usar la app en vertical.',
+          title: 'Se salió del modo horizontal',
+          desc: 'Tu navegador quitó el bloqueo horizontal al salir de pantalla completa. Pulsa abajo para volver a horizontal o continuar en vertical.',
+          tip: 'Si tu navegador lo requiere, al volver a horizontal también se activará pantalla completa.',
+          landscapeBtn: 'Volver a horizontal',
           portraitBtn: 'Usar en vertical',
         };
   }
@@ -249,12 +265,14 @@ function getCopy({ androidExitFlip = false } = {}) {
         title: 'Turn your phone sideways',
         desc: 'Landscape mode is enabled. Rotate your iPhone sideways to use Made3D Studio in native landscape.',
         tip: 'Make sure Orientation Lock is turned off in iPhone Control Center.',
+        landscapeBtn: 'Return to landscape',
         portraitBtn: 'Use in portrait',
       }
     : {
         title: 'Voltea tu teléfono',
         desc: 'Tienes activado el modo horizontal. Gira tu iPhone de lado para usar Made3D Studio en horizontal nativo.',
         tip: 'Asegúrate de no tener activado el bloqueo de orientación en el Centro de control de iPhone.',
+        landscapeBtn: 'Volver a horizontal',
         portraitBtn: 'Usar en vertical',
       };
 }
@@ -285,9 +303,27 @@ function ensureOverlayElement() {
         <h2 id="m3d-rotate-title" class="m3d-rotate-title"></h2>
         <p id="m3d-rotate-desc" class="m3d-rotate-desc"></p>
         <p id="m3d-rotate-tip" class="m3d-rotate-tip"></p>
-        <button type="button" id="m3d-rotate-portrait-btn" class="m3d-rotate-btn"></button>
+        <div class="m3d-rotate-actions">
+          <button type="button" id="m3d-rotate-landscape-btn" class="m3d-rotate-btn is-primary" hidden></button>
+          <button type="button" id="m3d-rotate-portrait-btn" class="m3d-rotate-btn"></button>
+        </div>
       </div>
     `;
+    const landscapeBtn = el.querySelector?.('#m3d-rotate-landscape-btn');
+    landscapeBtn?.addEventListener?.('click', async () => {
+      _androidNormalExitFlip = false;
+      writeMobileLandscapePreference(true);
+      let locked = await tryLockNativeLandscape({ force: true });
+      if (!locked && isFullscreenSupported()) {
+        const fsRes = await applyDisplayModePreference('fullscreen', { fromUserClick: true });
+        if (fsRes?.active) {
+          locked = await tryLockNativeLandscape({ force: true });
+        }
+      }
+      dispatchOrientationPreferenceEvent(true, { fromApply: true });
+      syncSafeAreaInsets({ isPhoneOverride: isMobilePhoneDevice() });
+      syncPortraitRotateOverlay();
+    });
     const portraitBtn = el.querySelector?.('#m3d-rotate-portrait-btn');
     portraitBtn?.addEventListener?.('click', () => {
       _androidNormalExitFlip = false;
@@ -338,10 +374,15 @@ export function syncPortraitRotateOverlay() {
   const titleEl = el.querySelector?.('#m3d-rotate-title');
   const descEl = el.querySelector?.('#m3d-rotate-desc');
   const tipEl = el.querySelector?.('#m3d-rotate-tip');
+  const landscapeBtnEl = el.querySelector?.('#m3d-rotate-landscape-btn');
   const portraitBtnEl = el.querySelector?.('#m3d-rotate-portrait-btn');
   if (titleEl) titleEl.textContent = copy.title;
   if (descEl) descEl.textContent = copy.desc;
   if (tipEl) tipEl.textContent = copy.tip;
+  if (landscapeBtnEl) {
+    landscapeBtnEl.textContent = copy.landscapeBtn;
+    landscapeBtnEl.hidden = !showForAndroidExit;
+  }
   if (portraitBtnEl) portraitBtnEl.textContent = copy.portraitBtn;
 
   el.hidden = false;

@@ -74,7 +74,7 @@ export const SHADER_EDITOR_HTML = `
                 <span class="sn-popover-drag-title">Añadir nodo</span>
                 <button type="button" class="sn-popover-close" aria-label="Cerrar panel">×</button>
               </div>
-              <input type="search" id="shader-add-search" class="sn-picker-search" placeholder="Buscar nodo (Ruido, Fresnel, Ondas...)" />
+              <input type="search" id="shader-add-search" class="sn-picker-search" placeholder="Buscar nodo (Ruido, Fresnel, Ondas...)" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" writingsuggestions="false" />
               <div id="shader-add-node-list" class="sn-picker-scroll"></div>
             </div>
 

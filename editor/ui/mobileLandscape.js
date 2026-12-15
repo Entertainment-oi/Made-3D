@@ -345,9 +345,18 @@ export function initNativeLandscapeGuard() {
   }
   _guardBound = true;
 
+  let _settleTimer = null;
+  let _lastGestureTryAt = 0;
+
   const onSync = () => {
     syncSafeAreaInsets({ isPhoneOverride: isMobilePhoneDevice() });
     syncPortraitRotateOverlay();
+    if (_settleTimer) clearTimeout(_settleTimer);
+    _settleTimer = setTimeout(() => {
+      _settleTimer = null;
+      syncSafeAreaInsets({ isPhoneOverride: isMobilePhoneDevice() });
+      syncPortraitRotateOverlay();
+    }, 180);
   };
 
   const onResume = (ev) => {
@@ -357,9 +366,25 @@ export function initNativeLandscapeGuard() {
     onSync();
   };
 
+  const onGestureLock = () => {
+    const isPhone = isMobilePhoneDevice();
+    if (!isPhone || isIOSDevice() || !readMobileLandscapePreference()) return;
+    const vp = getVisibleViewportSize(window, document);
+    const isPortrait =
+      vp.width > 0 && vp.height > 0 ? vp.isPortrait : window.innerWidth <= window.innerHeight;
+    if (!isPortrait) return;
+    const now = Date.now();
+    if (now - _lastGestureTryAt < 80) return;
+    _lastGestureTryAt = now;
+    if (canLockNativeLandscape()) {
+      void tryLockNativeLandscape();
+    }
+  };
+
   window.addEventListener('resize', onSync);
   window.addEventListener('orientationchange', onSync);
   window.visualViewport?.addEventListener?.('resize', onSync);
+  window.addEventListener('focus', onResume);
   window.addEventListener('made3d:languagechange', syncPortraitRotateOverlay);
   window.addEventListener('made3d:orientationchange', onResume);
   window.addEventListener('pageshow', onResume);
@@ -369,6 +394,8 @@ export function initNativeLandscapeGuard() {
     }
   });
   document.addEventListener('fullscreenchange', onResume);
+  document.addEventListener('pointerup', onGestureLock, { capture: true, passive: true });
+  document.addEventListener('click', onGestureLock, { capture: true, passive: true });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
       onResume();

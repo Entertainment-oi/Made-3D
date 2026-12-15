@@ -57,6 +57,9 @@ function getWrapSize() {
 
 export function resizeRenderer() {
   if (!viewport.renderer || !dom.viewportWrap) return;
+  if (viewport.gizmo) {
+    viewport.gizmo._rect = null;
+  }
   const { w, h } = getWrapSize();
   viewport.renderer.setSize(w, h, false);
   const aspect = w / h;
@@ -75,6 +78,29 @@ export function resizeRenderer() {
   if (cameraView.activeSceneCam) {
     updateViewfinderOverlay();
   }
+}
+
+let _settledResizeRaf = 0;
+let _settledResizeTimers = [];
+
+export function scheduleSettledResize() {
+  if (viewport.gizmo) {
+    viewport.gizmo._rect = null;
+  }
+  resizeRenderer();
+  if (!_settledResizeRaf && typeof requestAnimationFrame === 'function') {
+    _settledResizeRaf = requestAnimationFrame(() => {
+      _settledResizeRaf = 0;
+      resizeRenderer();
+    });
+  }
+  for (const id of _settledResizeTimers) {
+    clearTimeout(id);
+  }
+  _settledResizeTimers = [
+    setTimeout(() => resizeRenderer(), 120),
+    setTimeout(() => resizeRenderer(), 320),
+  ];
 }
 
 export function syncShadowResolutionUI() {
@@ -721,17 +747,12 @@ export async function initEngine(backendPref = null) {
   syncShadowResolutionUI();
   applyStudioPreferencesToUI(prefs);
 
-  let resizeRaf = 0;
-  const scheduleResize = () => {
-    if (resizeRaf) return;
-    resizeRaf = requestAnimationFrame(() => {
-      resizeRaf = 0;
-      resizeRenderer();
-    });
-  };
-  const ro = new ResizeObserver(scheduleResize);
+  const ro = new ResizeObserver(scheduleSettledResize);
   ro.observe(dom.viewportWrap);
-  window.addEventListener('resize', resizeRenderer);
+  window.addEventListener('resize', scheduleSettledResize);
+  window.addEventListener('orientationchange', scheduleSettledResize);
+  window.visualViewport?.addEventListener?.('resize', scheduleSettledResize);
+  document.addEventListener('fullscreenchange', scheduleSettledResize);
 
   return true;
 }

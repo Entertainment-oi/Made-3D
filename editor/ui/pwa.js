@@ -1,9 +1,13 @@
+import { getVisibleViewportSize } from '../../made3d.module.js';
+
 let _initialized = false;
 let _deferredPrompt = null;
 let _isInstalled = false;
 let _isIOS = false;
 let _iosModalEl = null;
 let _styleInjected = false;
+let _lastWindowBlurOrHideAt = 0;
+let _lastGestureLandscapeTryAt = 0;
 
 function injectPWAStyles() {
   if (_styleInjected || typeof document === 'undefined') return;
@@ -238,15 +242,18 @@ export async function tryLockNativeLandscape({ force = false } = {}) {
   if (typeof window === 'undefined') return false;
   if (detectIOS()) return false;
   if (!force && !isMobileLandscapeStored()) return false;
-  const targetWin = getShellHostWindow(window) || window;
-  const targetScreen = targetWin?.screen || (typeof screen !== 'undefined' ? screen : null);
-  try {
-    if (targetScreen?.orientation && typeof targetScreen.orientation.lock === 'function') {
-      await targetScreen.orientation.lock('landscape');
-      return true;
+  const hostWin = getShellHostWindow(window);
+  const candidates = hostWin && hostWin !== window ? [hostWin, window] : [window];
+  for (const targetWin of candidates) {
+    const targetScreen = targetWin?.screen || (typeof screen !== 'undefined' ? screen : null);
+    try {
+      if (targetScreen?.orientation && typeof targetScreen.orientation.lock === 'function') {
+        await targetScreen.orientation.lock('landscape');
+        return true;
+      }
+    } catch (_) {
+      /* Not supported or requires fullscreen/standalone gesture */
     }
-  } catch (_) {
-    /* Not supported or requires fullscreen/standalone gesture */
   }
   return false;
 }
@@ -275,6 +282,12 @@ export async function requestImmersiveFullscreen({ force = false } = {}) {
   const pref = readDisplayModePreference();
   if (targetDoc?.fullscreenElement || isNativeDisplayFullscreen(targetWin)) {
     writeSessionFullscreenFlag(pref === 'fullscreen');
+    if (!detectIOS() && isMobileLandscapeStored()) {
+      const vp = getVisibleViewportSize(targetWin, targetDoc);
+      if (!vp.width || !vp.height || vp.isPortrait) {
+        void tryLockNativeLandscape();
+      }
+    }
     return true;
   }
   if (!force && pref !== 'fullscreen') {
@@ -373,6 +386,20 @@ function bindAndroidImmersiveFullscreen() {
   const hostDoc = getShellHostDocument(window);
   const docs = hostDoc && hostDoc !== document ? [document, hostDoc] : [document];
 
+  const onWindowInterrupted = () => {
+    _lastWindowBlurOrHideAt = Date.now();
+  };
+
+  const dispatchViewportRecover = (detail) => {
+    try {
+      window.dispatchEvent(
+        new CustomEvent('made3d:recover-viewport-layout', {
+          detail,
+        })
+      );
+    } catch (_) {}
+  };
+
   const onFullscreenChange = () => {
     const activeDoc = getShellHostDocument(window) || document;
     const activeWin = getShellHostWindow(window) || window;
@@ -382,6 +409,10 @@ function bindAndroidImmersiveFullscreen() {
       if (readDisplayModePreference() === 'fullscreen') {
         writeSessionFullscreenFlag(true);
       }
+      if (!_isIOS && isMobileLandscapeStored()) {
+        void tryLockNativeLandscape();
+      }
+      dispatchViewportRecover({ restoreFullscreen: false, reason: 'fullscreen-enter' });
     } else if (!_programmaticFullscreenExit && !isFileImportOrPickerActive()) {
       if (isBrowserDownloadActive()) {
         if (readDisplayModePreference() === 'fullscreen') {
@@ -390,37 +421,103 @@ function bindAndroidImmersiveFullscreen() {
             void recoverFullscreenAfterDownload({ force: true });
           }, 320);
         }
-        try {
-          window.dispatchEvent(
-            new CustomEvent('made3d:recover-viewport-layout', {
-              detail: { restoreFullscreen: true, reason: 'download-fullscreenchange' },
-            })
-          );
-        } catch (_) {}
+        dispatchViewportRecover({ restoreFullscreen: true, reason: 'download-fullscreenchange' });
+        return;
+      }
+      const droppedBySystemOverlay =
+        document.visibilityState !== 'visible' ||
+        Date.now() - _lastWindowBlurOrHideAt < 2500;
+      if (droppedBySystemOverlay && readDisplayModePreference() === 'fullscreen') {
+        _userExitedFullscreenThisSession = false;
+        dispatchViewportRecover({ restoreFullscreen: true, reason: 'system-ui-fullscreen-drop' });
         return;
       }
       writeSessionFullscreenFlag(false);
       if (readDisplayModePreference() === 'fullscreen') {
         _userExitedFullscreenThisSession = true;
       }
+      dispatchViewportRecover({ restoreFullscreen: false, reason: 'fullscreen-exit' });
+    }
+  };
+
+  const onWindowResumeFromSystemUI = () => {
+    const interruptedRecently =
+      _lastWindowBlurOrHideAt > 0 && Date.now() - _lastWindowBlurOrHideAt < 15000;
+    if (
+      interruptedRecently &&
+      readDisplayModePreference() === 'fullscreen' &&
+      !isFileImportOrPickerActive()
+    ) {
+      _userExitedFullscreenThisSession = false;
+    }
+    if (!_isIOS && isMobileLandscapeStored()) {
+      void tryLockNativeLandscape();
+    }
+    if (
+      readDisplayModePreference() === 'fullscreen' &&
+      !_userExitedFullscreenThisSession &&
+      !isFileImportOrPickerActive()
+    ) {
+      const activeDoc = getShellHostDocument(window) || document;
+      const activeWin = getShellHostWindow(window) || window;
+      if (!activeDoc?.fullscreenElement && !isNativeDisplayFullscreen(activeWin)) {
+        void requestImmersiveFullscreen();
+      }
+    }
+    if (interruptedRecently) {
+      dispatchViewportRecover({ restoreFullscreen: false, reason: 'window-resume' });
     }
   };
 
   for (const d of docs) {
     d?.addEventListener?.('fullscreenchange', onFullscreenChange);
   }
+  window.addEventListener('blur', onWindowInterrupted);
+  window.addEventListener('focus', onWindowResumeFromSystemUI);
+  window.addEventListener('pageshow', onWindowResumeFromSystemUI);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      onWindowInterrupted();
+    } else if (document.visibilityState === 'visible') {
+      onWindowResumeFromSystemUI();
+    }
+  });
 
   const maybeRestoreFullscreenOnGesture = (e) => {
-    if (readDisplayModePreference() !== 'fullscreen') return;
-    if (_userExitedFullscreenThisSession || isFileImportOrPickerActive()) return;
-    if (e?.target?.closest?.('#btn-pref-display-normal, #btn-studio-display-mode')) return;
+    if (isFileImportOrPickerActive()) return;
+    const isTogglingDisplayMode = Boolean(
+      e?.target?.closest?.('#btn-pref-display-normal, #btn-studio-display-mode')
+    );
     const activeDoc = getShellHostDocument(window) || document;
     const activeWin = getShellHostWindow(window) || window;
+    const wantsLandscape = !_isIOS && isMobileLandscapeStored();
+
+    if (wantsLandscape && !isTogglingDisplayMode) {
+      const vp = getVisibleViewportSize(activeWin, activeDoc);
+      const now = Date.now();
+      if ((!vp.width || !vp.height || vp.isPortrait) && now - _lastGestureLandscapeTryAt > 80) {
+        _lastGestureLandscapeTryAt = now;
+        void tryLockNativeLandscape();
+      }
+    }
+
+    if (readDisplayModePreference() !== 'fullscreen') return;
+    if (_userExitedFullscreenThisSession) return;
+    if (isTogglingDisplayMode) return;
     if (activeDoc?.fullscreenElement || isNativeDisplayFullscreen(activeWin)) return;
     void requestImmersiveFullscreen();
   };
 
-  document.addEventListener('click', maybeRestoreFullscreenOnGesture, { passive: true });
+  for (const d of docs) {
+    d?.addEventListener?.('pointerup', maybeRestoreFullscreenOnGesture, {
+      capture: true,
+      passive: true,
+    });
+    d?.addEventListener?.('click', maybeRestoreFullscreenOnGesture, {
+      capture: true,
+      passive: true,
+    });
+  }
 }
 
 function syncInstallButtons() {

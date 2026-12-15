@@ -451,6 +451,11 @@
                 class="hub-search-input"
                 placeholder="Buscar proyectos..."
                 aria-label="Buscar proyectos"
+                autocomplete="off"
+                autocorrect="off"
+                autocapitalize="off"
+                spellcheck="false"
+                writingsuggestions="false"
               />
             </div>
             <select id="project-sort" class="hub-select" aria-label="Ordenar proyectos">
@@ -489,7 +494,7 @@
     </div>
     <!-- Modal: Nuevo proyecto -->
     <div id="modal-new-project" class="hub-modal" role="dialog" aria-modal="true" aria-labelledby="modal-new-title" hidden>
-      <form id="form-new-project" class="hub-modal-card">
+      <form id="form-new-project" class="hub-modal-card" autocomplete="off">
         <div class="hub-modal-head">
           <h2 id="modal-new-title">Nuevo proyecto</h2>
           <button type="button" class="modal-close-btn" data-close-modal="modal-new-project" aria-label="Cerrar">&times;</button>
@@ -502,6 +507,11 @@
             class="modal-input"
             placeholder="Ej. Personaje sci-fi"
             maxlength="80"
+            autocomplete="off"
+            autocorrect="off"
+            autocapitalize="off"
+            spellcheck="false"
+            writingsuggestions="false"
           />
         </div>
         <div class="modal-field">
@@ -541,7 +551,7 @@
     </div>
     <!-- Modal: Renombrar proyecto -->
     <div id="modal-rename-project" class="hub-modal" role="dialog" aria-modal="true" aria-labelledby="modal-rename-title" hidden>
-      <form id="form-rename-project" class="hub-modal-card">
+      <form id="form-rename-project" class="hub-modal-card" autocomplete="off">
         <div class="hub-modal-head">
           <h2 id="modal-rename-title">Renombrar proyecto</h2>
           <button type="button" class="modal-close-btn" data-close-modal="modal-rename-project" aria-label="Cerrar">&times;</button>
@@ -554,6 +564,11 @@
             class="modal-input"
             maxlength="80"
             required
+            autocomplete="off"
+            autocorrect="off"
+            autocapitalize="off"
+            spellcheck="false"
+            writingsuggestions="false"
           />
         </div>
         <div class="hub-modal-foot">

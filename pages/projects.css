@@ -91,6 +91,17 @@ html.is-mobile-phone.is-display-fullscreen.is-rounded-corners:not(.is-mobile-lan
   --safe-bar-top: max(var(--safe-env-top), 6px);
 }
 
+@media (max-height: 540px) and (pointer: coarse) and (orientation: landscape) {
+  :root,
+  html.is-mobile-phone,
+  html.is-mobile-phone.is-rounded-corners,
+  html.is-mobile-phone.is-display-fullscreen:not(.is-mobile-landscape-90):not(.is-square-corners),
+  html.is-mobile-phone.is-display-fullscreen.is-rounded-corners:not(.is-mobile-landscape-90) {
+    --safe-top: env(safe-area-inset-top, 0px);
+    --safe-bar-top: env(safe-area-inset-top, 0px);
+  }
+}
+
 @supports (height: 100lvh) {
   :root {
     --app-vh: 100lvh;
@@ -2168,5 +2179,22 @@ html.is-mobile-landscape-90 .m3d-has-scrollbar {
 
 .m3d-scrollbar-rail.is-dragging::before {
   background: rgba(255, 255, 255, 0.14);
+}
+
+@media (max-height: 540px) and (pointer: coarse) and (orientation: landscape) {
+  .hub-header {
+    padding: calc(7px + var(--safe-top)) calc(14px + var(--safe-right)) 7px calc(14px + var(--safe-left));
+    gap: 8px;
+  }
+
+  .hub-btn {
+    height: 30px;
+    padding: 0 10px;
+  }
+
+  .hub-gear-btn {
+    width: 30px;
+    padding: 0;
+  }
 }
 

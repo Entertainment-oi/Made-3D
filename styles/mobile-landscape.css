@@ -850,6 +850,38 @@ html.is-mobile-landscape-90 .mything-card {
 }
 
 @media (max-height: 540px) and (pointer: coarse) and (orientation: landscape) {
+  html:not(.is-mobile-landscape-90),
+  html.is-mobile-phone:not(.is-mobile-landscape-90) {
+    --safe-top: env(safe-area-inset-top, 0px);
+    --safe-bar-top: env(safe-area-inset-top, 0px);
+    --topbar-h: 34px;
+  }
+
+  html:not(.is-mobile-landscape-90) .topbar {
+    height: calc(var(--topbar-h) + var(--safe-bar-top));
+    padding: var(--safe-bar-top) calc(10px + var(--safe-right)) 0 calc(10px + var(--safe-left));
+    gap: 6px;
+  }
+
+  html:not(.is-mobile-landscape-90) .topbar-left,
+  html:not(.is-mobile-landscape-90) .topbar-right {
+    gap: 5px;
+  }
+
+  html:not(.is-mobile-landscape-90) .top-menu-btn,
+  html:not(.is-mobile-landscape-90) .top-icon-btn {
+    height: 26px;
+    font-size: 11.5px;
+  }
+
+  html:not(.is-mobile-landscape-90) .top-menu-btn {
+    padding: 0 7px;
+  }
+
+  html:not(.is-mobile-landscape-90) .top-icon-btn {
+    width: 28px;
+  }
+
   html:not(.is-mobile-landscape-90) .top-popover {
     top: calc(var(--topbar-h) + var(--safe-bar-top) + 4px);
     width: min(370px, calc(var(--app-vw) - 24px - var(--safe-left) - var(--safe-right)));

@@ -18,7 +18,7 @@ export const SAVE_MY_THING_MODAL_HTML = `
               </div>
               <div class="field-row">
                 <label class="field-label" for="save-mything-name">Nombre en Mis Cosas</label>
-                <input type="text" id="save-mything-name" class="paint-mgr-inline-input" maxlength="64" placeholder="Mi objeto..." />
+                <input type="text" id="save-mything-name" class="paint-mgr-inline-input" maxlength="64" placeholder="Mi objeto..." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" writingsuggestions="false" />
               </div>
               <div class="studio-modal-foot">
                 <button type="button" id="btn-save-mything-cancel" class="action-btn">Cancelar</button>

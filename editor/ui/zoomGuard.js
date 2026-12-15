@@ -46,6 +46,94 @@ export function isBrowserZoomShortcut(e) {
   );
 }
 
+const KEYBOARD_SKIP_INPUT_TYPES = new Set([
+  'checkbox',
+  'radio',
+  'range',
+  'color',
+  'file',
+  'button',
+  'submit',
+  'reset',
+  'image',
+  'hidden',
+]);
+
+export function disableElementKeyboardSuggestions(el) {
+  if (!el || typeof el.setAttribute !== 'function') return;
+  const tag = String(el.tagName || '').toUpperCase();
+  if (tag === 'FORM') {
+    el.setAttribute('autocomplete', 'off');
+    return;
+  }
+  const isEditable =
+    tag === 'TEXTAREA' ||
+    el.isContentEditable === true ||
+    el.getAttribute?.('contenteditable') === 'true' ||
+    el.getAttribute?.('contenteditable') === '';
+  const isTextInput =
+    tag === 'INPUT' &&
+    !KEYBOARD_SKIP_INPUT_TYPES.has(String(el.type || el.getAttribute?.('type') || 'text').toLowerCase());
+  if (!isEditable && !isTextInput) return;
+
+  el.setAttribute('autocomplete', 'off');
+  el.setAttribute('autocorrect', 'off');
+  el.setAttribute('autocapitalize', 'off');
+  el.setAttribute('spellcheck', 'false');
+  el.setAttribute('writingsuggestions', 'false');
+  el.setAttribute('aria-autocomplete', 'none');
+  if ('spellcheck' in el) el.spellcheck = false;
+  if ('writingSuggestions' in el) {
+    try {
+      el.writingSuggestions = false;
+    } catch (_) {}
+  }
+}
+
+export function initKeyboardSuggestionGuard(
+  doc = typeof document !== 'undefined' ? document : null,
+  win = typeof window !== 'undefined' ? window : null
+) {
+  if (!doc) return () => {};
+  const applyInside = (root) => {
+    if (!root) return;
+    if (root.nodeType === 1) disableElementKeyboardSuggestions(root);
+    if (typeof root.querySelectorAll === 'function') {
+      const nodes = root.querySelectorAll('form, input, textarea, [contenteditable]');
+      for (let i = 0; i < nodes.length; i++) {
+        disableElementKeyboardSuggestions(nodes[i]);
+      }
+    }
+  };
+
+  applyInside(doc);
+
+  const onFocusIn = (e) => {
+    const el = resolveTargetElement(e?.target);
+    if (el) disableElementKeyboardSuggestions(el);
+  };
+  doc.addEventListener?.('focusin', onFocusIn, { capture: true });
+
+  let obs = null;
+  const Observer = win?.MutationObserver || (typeof MutationObserver === 'function' ? MutationObserver : null);
+  const rootEl = doc.documentElement || doc.body;
+  if (Observer && rootEl) {
+    obs = new Observer((records) => {
+      for (const rec of records) {
+        for (const node of rec.addedNodes || []) {
+          if (node && node.nodeType === 1) applyInside(node);
+        }
+      }
+    });
+    obs.observe(rootEl, { childList: true, subtree: true });
+  }
+
+  return () => {
+    doc.removeEventListener?.('focusin', onFocusIn, { capture: true });
+    obs?.disconnect?.();
+  };
+}
+
 export function initZoomGuard(
   doc = typeof document !== 'undefined' ? document : null,
   win = typeof window !== 'undefined' ? window : null
@@ -54,6 +142,8 @@ export function initZoomGuard(
   if (typeof win[ZOOM_GUARD_CLEANUP_KEY] === 'function') {
     return win[ZOOM_GUARD_CLEANUP_KEY];
   }
+
+  const cleanupKeyboardGuard = initKeyboardSuggestionGuard(doc, win);
 
   const onWheel = (e) => {
     if ((e.ctrlKey || e.metaKey) && !isAllowedZoomTarget(e.target)) {
@@ -112,6 +202,7 @@ export function initZoomGuard(
   win.addEventListener?.('keydown', onKeyDown, { capture: true });
 
   const cleanup = () => {
+    cleanupKeyboardGuard();
     win.removeEventListener?.('wheel', onWheel, { capture: true });
     doc.removeEventListener?.('touchstart', onTouchMulti, { capture: true });
     doc.removeEventListener?.('touchmove', onTouchMulti, { capture: true });

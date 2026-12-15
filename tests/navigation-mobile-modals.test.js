@@ -2524,6 +2524,171 @@ test('normal portrait browser mode clears stale cached fullscreen top safe-area 
   }
 });
 
+test('mobile landscape rotation locks immediately on first tap and recovers cleanly after screenshot/blur', async () => {
+  const appCode = readRoot('pages/app.js');
+  assert.match(appCode, /initNativeLandscapeGuard\(\)/, 'pages/app.js must bind initNativeLandscapeGuard');
+  assert.match(appCode, /scheduleSettledResize\(\)/, 'pages/app.js must use scheduleSettledResize on return/orientation changes');
+
+  const env = installBrowserEnv({
+    innerWidth: 390,
+    innerHeight: 844,
+    initialStorage: {
+      made3d_mobile_landscape_90: '1',
+      made3d_display_mode_v1: 'fullscreen',
+    },
+  });
+
+  const lockCalls = [];
+  let fsRequests = 0;
+  env.windowObj.screen = {
+    width: 390,
+    height: 844,
+    orientation: {
+      type: 'portrait-primary',
+      lock: async (mode) => {
+        lockCalls.push(mode);
+      },
+      unlock: () => {},
+    },
+  };
+  env.documentObj.documentElement.requestFullscreen = async () => {
+    fsRequests += 1;
+    env.documentObj.fullscreenElement = env.documentObj.documentElement;
+  };
+  env.documentObj.querySelectorAll = () => [];
+
+  try {
+    const pwaMod = await import(`../editor/ui/pwa.js?taplock=${Date.now()}`);
+    assert.equal(pwaMod && typeof pwaMod.initPWA === 'function', true);
+    pwaMod.initPWA();
+    const initialLocks = lockCalls.length;
+
+    env.documentObj.fullscreenElement = env.documentObj.documentElement;
+    env.documentObj.dispatch('pointerup', { target: env.documentObj.documentElement });
+    assert.ok(lockCalls.length > initialLocks, 'First tap (pointerup) while still portrait must call orientation.lock("landscape")');
+
+    const beforeBlurLocks = lockCalls.length;
+    const beforeBlurFs = fsRequests;
+    env.windowObj.dispatch('blur');
+    env.documentObj.fullscreenElement = null;
+    env.documentObj.dispatch('fullscreenchange');
+    env.windowObj.dispatch('focus');
+    assert.ok(lockCalls.length > beforeBlurLocks, 'Window resume after screenshot/blur must re-lock landscape');
+    assert.ok(fsRequests > beforeBlurFs, 'Window resume after OS fullscreen drop must request fullscreen back');
+  } finally {
+    env.restore();
+  }
+});
+
+test('initKeyboardSuggestionGuard disables native mobile predictive suggestions on forms, static fields, and dynamic inputs', async () => {
+  for (const file of ['index.html', 'studio.html', 'settings.html', 'editor/ui/templates/paintModeTemplate.js', 'editor/ui/templates/shaderEditorTemplate.js', 'editor/ui/templates/saveMyThingModalTemplate.js']) {
+    const content = readRoot(file);
+    assert.match(content, /writingsuggestions="false"/, `${file} must set writingsuggestions="false" on text inputs`);
+    assert.match(content, /autocomplete="off"/, `${file} must set autocomplete="off" on text inputs`);
+  }
+
+  const env = installBrowserEnv({ innerWidth: 390, innerHeight: 844 });
+  const makeEl = (tagName, type = '') => {
+    const attrs = new Map();
+    if (type) attrs.set('type', type);
+    return {
+      nodeType: 1,
+      tagName,
+      type,
+      attrs,
+      setAttribute: (k, v) => attrs.set(k, String(v)),
+      getAttribute: (k) => (attrs.has(k) ? attrs.get(k) : null),
+    };
+  };
+  const textInput = makeEl('INPUT', 'text');
+  const textArea = makeEl('TEXTAREA');
+  const rangeInput = makeEl('INPUT', 'range');
+  const formEl = makeEl('FORM');
+  env.documentObj.querySelectorAll = () => [textInput, textArea, rangeInput, formEl];
+
+  try {
+    const zoomMod = await import(`../editor/ui/zoomGuard.js?kbd=${Date.now()}`);
+    const cleanup = zoomMod.initKeyboardSuggestionGuard(env.documentObj, env.windowObj);
+    for (const el of [textInput, textArea]) {
+      assert.equal(el.attrs.get('autocomplete'), 'off');
+      assert.equal(el.attrs.get('autocorrect'), 'off');
+      assert.equal(el.attrs.get('autocapitalize'), 'off');
+      assert.equal(el.attrs.get('spellcheck'), 'false');
+      assert.equal(el.attrs.get('writingsuggestions'), 'false');
+    }
+    assert.equal(rangeInput.attrs.has('autocomplete'), false);
+    assert.equal(formEl.attrs.get('autocomplete'), 'off');
+
+    const dynamicSearch = makeEl('INPUT', 'search');
+    env.documentObj.dispatch('focusin', { target: dynamicSearch });
+    assert.equal(dynamicSearch.attrs.get('writingsuggestions'), 'false');
+    assert.equal(dynamicSearch.attrs.get('autocomplete'), 'off');
+    cleanup();
+  } finally {
+    env.restore();
+  }
+});
+
+test('landscape topbar removes extra top inset spacing and safeArea avoids downward vertical stretch after fullscreen drop', async () => {
+  const baseCss = readRoot('styles/base.css');
+  const landscapeCss = readRoot('styles/mobile-landscape.css');
+  assert.match(
+    baseCss,
+    /@media\s*\(max-height:\s*540px\)\s*and\s*\(pointer:\s*coarse\)\s*and\s*\(orientation:\s*landscape\)[\s\S]*--safe-bar-top:\s*env\(safe-area-inset-top,\s*0px\)/
+  );
+  assert.match(
+    landscapeCss,
+    /@media\s*\(max-height:\s*540px\)\s*and\s*\(pointer:\s*coarse\)\s*and\s*\(orientation:\s*landscape\)[\s\S]*--topbar-h:\s*34px/
+  );
+
+  const env = installBrowserEnv({
+    innerWidth: 390,
+    innerHeight: 915,
+    initialStorage: {
+      made3d_display_mode_v1: 'fullscreen',
+      made3d_safe_area_insets_v1: JSON.stringify({
+        portrait: { top: 24, right: 0, bottom: 18, left: 0 },
+        landscape: { top: 28, right: 24, bottom: 0, left: 24 },
+      }),
+    },
+  });
+  const props = new Map();
+  env.htmlEl.style = {
+    setProperty: (k, v) => props.set(k, v),
+    getPropertyValue: (k) => props.get(k) || '',
+    removeProperty: (k) => props.delete(k),
+  };
+  env.windowObj.screen = { width: 390, height: 915, availWidth: 390, availHeight: 915 };
+  env.documentObj.fullscreenElement = env.htmlEl;
+  env.windowObj.getComputedStyle = () => ({
+    paddingTop: '0px',
+    paddingRight: '24px',
+    paddingBottom: '0px',
+    paddingLeft: '24px',
+  });
+
+  try {
+    const safeMod = await import(`../editor/ui/safeArea.js?screenshot=${Date.now()}`);
+    safeMod.syncSafeAreaInsets({ isPhoneOverride: true });
+    assert.equal(props.get('--app-vh'), '915px');
+
+    env.documentObj.fullscreenElement = null;
+    env.windowObj.innerHeight = 780;
+    safeMod.syncSafeAreaInsets({ isPhoneOverride: true });
+    assert.equal(props.get('--app-vh'), '780px', 'Large non-fullscreen viewport change (>72px) must use actual height so UI does not stretch off-screen');
+
+    env.windowObj.innerWidth = 844;
+    env.windowObj.innerHeight = 390;
+    env.windowObj.screen = { width: 844, height: 390 };
+    const landscapeRes = safeMod.syncSafeAreaInsets({ isPhoneOverride: true });
+    assert.equal(landscapeRes.bucket, 'landscape');
+    assert.equal(landscapeRes.insets.top, 0);
+    assert.equal(landscapeRes.insets.left, 24);
+  } finally {
+    env.restore();
+  }
+});
+
 
 
 

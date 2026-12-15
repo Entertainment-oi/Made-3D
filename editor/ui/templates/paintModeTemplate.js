@@ -34,7 +34,7 @@ export const PAINT_MODE_HTML = `
               </div>
 
               <div id="paint-mgr-inline-form" class="paint-mgr-inline-form" hidden>
-                <input type="text" id="paint-mgr-inline-input" class="paint-mgr-inline-input" maxlength="64" placeholder="Nombre..." />
+                <input type="text" id="paint-mgr-inline-input" class="paint-mgr-inline-input" maxlength="64" placeholder="Nombre..." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" writingsuggestions="false" />
                 <button type="button" id="btn-paint-mgr-inline-ok" class="mini-accent-btn">OK</button>
                 <button type="button" id="btn-paint-mgr-inline-cancel" class="xyz-panel-close" aria-label="Cancelar">×</button>
               </div>
@@ -228,7 +228,7 @@ export const PAINT_MODE_HTML = `
                     </div>
                     <div class="paint-hex-row">
                       <span id="paint-wheel-swatch" class="paint-wheel-swatch" aria-hidden="true"></span>
-                      <input type="text" id="paint-hex-input" class="paint-hex-input" value="#EF4444" maxlength="7" spellcheck="false" aria-label="Código hexadecimal de color" />
+                      <input type="text" id="paint-hex-input" class="paint-hex-input" value="#EF4444" maxlength="7" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" writingsuggestions="false" aria-label="Código hexadecimal de color" />
                       <label class="paint-native-picker-btn" title="Selector de color del sistema">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
                           <circle cx="12" cy="12" r="9" />
@@ -361,7 +361,7 @@ export const PAINT_MODALS_HTML = `
               <div class="export-opt-section">
                 <div class="field-row">
                   <label class="field-label" for="paint-tex-name-input">Nombre</label>
-                  <input type="text" id="paint-tex-name-input" class="input-text" maxlength="64" placeholder="Ej. Piel_modelo" />
+                  <input type="text" id="paint-tex-name-input" class="input-text" maxlength="64" placeholder="Ej. Piel_modelo" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" writingsuggestions="false" />
                 </div>
               </div>
 

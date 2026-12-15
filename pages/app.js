@@ -27,6 +27,7 @@ import {
   syncShadowResolutionUI,
   applyStudioPreferencesToUI,
   resizeRenderer,
+  scheduleSettledResize,
   syncDetailMapsCameraState,
 } from '../editor/viewport.js';
 import {
@@ -107,6 +108,7 @@ import {
   isFileImportOrPickerActive,
   recoverFullscreenAfterDownload,
 } from '../editor/ui/pwa.js';
+import { initNativeLandscapeGuard } from '../editor/ui/mobileLandscape.js';
 import { initZoomGuard } from '../editor/ui/zoomGuard.js';
 import { ensureInitialStoragePrompt } from '../editor/ui/storagePrompt.js';
 import { initStudioTutorials } from '../editor/ui/tutorial.js';
@@ -342,6 +344,7 @@ const _preload = isPreloadMode();
 if (!_preload) {
   initZoomGuard();
   initPWA();
+  initNativeLandscapeGuard();
 }
 const _layoutEditorMode = !_preload ? getLayoutEditorMode() : '';
 if (_layoutEditorMode) {
@@ -357,8 +360,7 @@ const syncSavedStudioLayout = () => {
 
 const handleCornerPromptChange = () => {
   syncSavedStudioLayout();
-  if (viewport.gizmo) viewport.gizmo._rect = null;
-  requestAnimationFrame(() => resizeRenderer());
+  scheduleSettledResize();
 };
 
 const activateTutorialSection = (sectionId) => {
@@ -511,11 +513,7 @@ const resyncStudioOnReturn = (ev) => {
     (typeof window !== 'undefined' && window.visualViewport && ev?.target === window.visualViewport);
   if (shouldUpdateLayout) {
     syncSavedStudioLayout();
-    if (viewport.gizmo) viewport.gizmo._rect = null;
-    requestAnimationFrame(() => {
-      resizeRenderer();
-      if (cameraView.activeSceneCam) updateViewfinderOverlay();
-    });
+    scheduleSettledResize();
   }
   if (ev && ev.persisted) {
     finishPageBoot({ immediate: true });
@@ -562,8 +560,7 @@ if (!_preload) {
       if (nextSig === prevClassSig) return;
       prevClassSig = nextSig;
       syncSavedStudioLayout();
-      if (viewport.gizmo) viewport.gizmo._rect = null;
-      requestAnimationFrame(() => resizeRenderer());
+      scheduleSettledResize();
     });
     docObs.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
   }

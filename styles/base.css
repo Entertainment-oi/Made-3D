@@ -94,6 +94,18 @@ html.is-mobile-phone.is-display-fullscreen.is-rounded-corners {
   --safe-bar-top: max(var(--safe-env-top), 6px);
 }
 
+@media (max-height: 540px) and (pointer: coarse) and (orientation: landscape) {
+  :root,
+  html.is-mobile-phone,
+  html.is-mobile-phone.is-rounded-corners,
+  html.is-mobile-phone.is-display-fullscreen:not(.is-square-corners),
+  html.is-mobile-phone.is-display-fullscreen.is-rounded-corners {
+    --safe-top: env(safe-area-inset-top, 0px);
+    --safe-bar-top: env(safe-area-inset-top, 0px);
+    --topbar-h: 34px;
+  }
+}
+
 @supports (height: 100lvh) {
   :root {
     --app-vh: 100lvh;

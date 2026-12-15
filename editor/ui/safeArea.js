@@ -446,8 +446,8 @@ export function syncSafeAreaInsets({
       const dh = locked.height - vpH;
       const smallDip =
         bucket === 'portrait'
-          ? dw >= 0 && dh >= 0 && dh <= 180 && dw <= 96
-          : dw >= 0 && dh >= 0 && dw <= 180 && dh <= 96;
+          ? dw >= 0 && dh >= 0 && dh <= 72 && dw <= 72
+          : dw >= 0 && dh >= 0 && dw <= 72 && dh <= 72;
       if ((dw > 0 || dh > 0) && smallDip) {
         vpW = locked.width;
         vpH = locked.height;
@@ -482,7 +482,14 @@ export function syncSafeAreaInsets({
   let storageUpdated = false;
   if (live) {
     for (const edge of EDGES) {
-      if (live[edge] > currentBucket[edge]) {
+      if (bucket === 'landscape' && edge === 'top') {
+        if (currentBucket.top !== live.top) {
+          currentBucket.top = live.top;
+          if (shouldRestoreCachedInsets) {
+            storageUpdated = true;
+          }
+        }
+      } else if (live[edge] > currentBucket[edge]) {
         currentBucket[edge] = live[edge];
         if (shouldRestoreCachedInsets) {
           storageUpdated = true;

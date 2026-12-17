@@ -45,15 +45,32 @@ export class OrbitControls extends EventEmitter {
     this._wheel = (e) => this._onWheel(e);
     this._ctx = (e) => e.preventDefault();
     this._blur = () => {
+      for (const id of this._ptrs.keys()) {
+        try {
+          if (this.dom.hasPointerCapture && this.dom.hasPointerCapture(id)) {
+            this.dom.releasePointerCapture(id);
+          }
+        } catch (_) {}
+      }
       this._ptrs.clear();
       this._pinch = 0;
       this._didInteract = false;
       this._hasSession = false;
     };
+    this._onVisibilityChange = () => {
+      if (typeof document !== 'undefined' && document.hidden) this._blur();
+    };
+    this._hostWin = null;
+    try {
+      if (typeof window !== 'undefined' && window.parent && window.parent !== window && window.parent.__MADE3D_SHELL_HOST__) {
+        this._hostWin = window.parent;
+      }
+    } catch (_) {}
     dom.addEventListener('pointerdown', this._down);
     dom.addEventListener('pointermove', this._move);
     dom.addEventListener('pointerup', this._up);
     dom.addEventListener('pointercancel', this._up);
+    dom.addEventListener('lostpointercapture', this._up);
     dom.addEventListener('wheel', this._wheel, { passive: false });
     dom.addEventListener('contextmenu', this._ctx);
     if (typeof window !== 'undefined') {
@@ -61,6 +78,12 @@ export class OrbitControls extends EventEmitter {
       window.addEventListener('pointerup', this._up, { capture: true });
       window.addEventListener('pointercancel', this._up, { capture: true });
       window.addEventListener('blur', this._blur);
+    }
+    if (this._hostWin) {
+      try { this._hostWin.addEventListener('blur', this._blur); } catch (_) {}
+    }
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', this._onVisibilityChange);
     }
   }
 
@@ -286,12 +309,20 @@ export class OrbitControls extends EventEmitter {
     const d = this.dom;
     d.removeEventListener('pointerdown', this._down); d.removeEventListener('pointermove', this._move);
     d.removeEventListener('pointerup', this._up); d.removeEventListener('pointercancel', this._up);
+    d.removeEventListener('lostpointercapture', this._up);
     d.removeEventListener('wheel', this._wheel); d.removeEventListener('contextmenu', this._ctx);
     if (typeof window !== 'undefined') {
       window.removeEventListener('pointermove', this._move);
       window.removeEventListener('pointerup', this._up, { capture: true });
       window.removeEventListener('pointercancel', this._up, { capture: true });
       window.removeEventListener('blur', this._blur);
+    }
+    if (this._hostWin) {
+      try { this._hostWin.removeEventListener('blur', this._blur); } catch (_) {}
+      this._hostWin = null;
+    }
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this._onVisibilityChange);
     }
   }
 }

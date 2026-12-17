@@ -8,6 +8,7 @@ let _iosModalEl = null;
 let _styleInjected = false;
 let _lastWindowBlurOrHideAt = 0;
 let _lastGestureLandscapeTryAt = 0;
+let _lastGesturePointerUpAt = 0;
 let _hasUserInteracted = false;
 
 function injectPWAStyles() {
@@ -300,7 +301,7 @@ export async function requestImmersiveFullscreen({ force = false, lockOrientatio
     writeSessionFullscreenFlag(false);
     return false;
   }
-  if (!force && isFileImportOrPickerActive()) {
+  if (!force && isFilePickerOrImportInProgress()) {
     return false;
   }
   const targetEl = targetDoc?.documentElement;
@@ -311,14 +312,36 @@ export async function requestImmersiveFullscreen({ force = false, lockOrientatio
     return _inFlightFullscreenPromise;
   }
   _inFlightFullscreenPromise = (async () => {
-    try {
-      await targetEl.requestFullscreen({ navigationUI: 'hide' });
-    } catch (_) {
+    let fsTimer = 0;
+    const runFullscreen = async () => {
       try {
-        await targetEl.requestFullscreen();
-      } catch (__) {
-        return false;
+        await targetEl.requestFullscreen({ navigationUI: 'hide' });
+        return true;
+      } catch (_) {
+        try {
+          await targetEl.requestFullscreen();
+          return true;
+        } catch (__) {
+          return false;
+        }
       }
+    };
+    try {
+      const ok = await Promise.race([
+        runFullscreen(),
+        new Promise((resolve) => {
+          fsTimer = setTimeout(() => {
+            fsTimer = 0;
+            resolve(false);
+          }, 1400);
+        }),
+      ]);
+      if (!ok) {
+        const activeNow = Boolean(targetDoc?.fullscreenElement || isNativeDisplayFullscreen(targetWin));
+        if (!activeNow) return false;
+      }
+    } finally {
+      if (fsTimer) clearTimeout(fsTimer);
     }
     const active = Boolean(targetDoc?.fullscreenElement || isNativeDisplayFullscreen(targetWin));
     if (active) {
@@ -491,7 +514,10 @@ function bindAndroidImmersiveFullscreen() {
             void recoverFullscreenAfterDownload({ force: true });
           }, 320);
         }
-        dispatchViewportRecover({ restoreFullscreen: true, reason: 'download-fullscreenchange' });
+        dispatchViewportRecover({
+          restoreFullscreen: document.visibilityState === 'visible',
+          reason: 'download-fullscreenchange',
+        });
         return;
       }
       const droppedBySystemOverlay =
@@ -499,7 +525,13 @@ function bindAndroidImmersiveFullscreen() {
         Date.now() - _lastWindowBlurOrHideAt < 2500;
       if (droppedBySystemOverlay && readDisplayModePreference() === 'fullscreen') {
         _userExitedFullscreenThisSession = false;
-        dispatchViewportRecover({ restoreFullscreen: true, reason: 'system-ui-fullscreen-drop' });
+        const canRestoreImmediately =
+          document.visibilityState === 'visible' &&
+          (typeof document.hasFocus !== 'function' || document.hasFocus());
+        dispatchViewportRecover({
+          restoreFullscreen: canRestoreImmediately,
+          reason: 'system-ui-fullscreen-drop',
+        });
         return;
       }
       writeSessionFullscreenFlag(false);
@@ -511,25 +543,29 @@ function bindAndroidImmersiveFullscreen() {
   };
 
   const onWindowResumeFromSystemUI = () => {
+    const activeDoc = getShellHostDocument(window) || document;
+    const activeWin = getShellHostWindow(window) || window;
     const interruptedRecently =
       _lastWindowBlurOrHideAt > 0 && Date.now() - _lastWindowBlurOrHideAt < 15000;
     if (
       interruptedRecently &&
       readDisplayModePreference() === 'fullscreen' &&
-      !isFileImportOrPickerActive()
+      !isFilePickerOrImportInProgress()
     ) {
       _userExitedFullscreenThisSession = false;
     }
     if (!_isIOS && isMobileLandscapeStored()) {
-      void tryLockNativeLandscape();
+      const vp = getVisibleViewportSize(activeWin, activeDoc);
+      if (!vp.width || !vp.height || vp.isPortrait) {
+        void tryLockNativeLandscape();
+      }
     }
     if (
+      document.visibilityState === 'visible' &&
       readDisplayModePreference() === 'fullscreen' &&
       !_userExitedFullscreenThisSession &&
-      !isFileImportOrPickerActive()
+      !isFilePickerOrImportInProgress()
     ) {
-      const activeDoc = getShellHostDocument(window) || document;
-      const activeWin = getShellHostWindow(window) || window;
       if (!activeDoc?.fullscreenElement && !isNativeDisplayFullscreen(activeWin)) {
         void requestImmersiveFullscreen();
       }
@@ -559,7 +595,13 @@ function bindAndroidImmersiveFullscreen() {
 
   const maybeRestoreFullscreenOnGesture = (e) => {
     _hasUserInteracted = true;
-    if (isFileImportOrPickerActive()) return;
+    const nowTap = Date.now();
+    if (e?.type === 'pointerup') {
+      _lastGesturePointerUpAt = nowTap;
+    } else if (e?.type === 'click' && nowTap - _lastGesturePointerUpAt < 350) {
+      return;
+    }
+    if (isFilePickerOrImportInProgress()) return;
     const isTogglingDisplayMode = Boolean(
       e?.target?.closest?.('#btn-pref-display-normal, #btn-pref-display-fullscreen, #btn-studio-display-mode')
     );
@@ -738,7 +780,22 @@ export function setFileImportBusy(busy) {
     guard.busyCount = Math.max(0, (guard.busyCount || 0) - 1);
     guard.pickerOpenUntil = 0;
     guard.graceUntil = Math.max(guard.graceUntil, Date.now() + POST_IMPORT_GRACE_MS);
+    if (guard.busyCount === 0 && typeof window !== 'undefined' && typeof CustomEvent === 'function') {
+      try {
+        window.dispatchEvent(
+          new CustomEvent('made3d:recover-viewport-layout', {
+            detail: { restoreFullscreen: false, reason: 'file-import-complete' },
+          })
+        );
+      } catch (_) {}
+    }
   }
+}
+
+export function isFilePickerOrImportInProgress() {
+  const guard = getSharedImportGuard();
+  const now = Date.now();
+  return (guard.busyCount || 0) > 0 || now < (guard.pickerOpenUntil || 0);
 }
 
 export function isFileImportOrPickerActive() {
@@ -796,6 +853,13 @@ export function initPWA({ onInstalled } = {}) {
     if ((guard.pickerOpenUntil || 0) > Date.now()) {
       guard.pickerOpenUntil = 0;
       guard.graceUntil = Math.max(guard.graceUntil || 0, Date.now() + RETURN_GRACE_MS);
+      try {
+        window.dispatchEvent(
+          new CustomEvent('made3d:recover-viewport-layout', {
+            detail: { restoreFullscreen: false, reason: 'file-picker-return' },
+          })
+        );
+      } catch (_) {}
     }
   };
   window.addEventListener('focus', onPickerReturnSignal);

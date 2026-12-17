@@ -489,9 +489,24 @@ const resyncStudioOnReturn = (ev) => {
   if (!isImmediateTrigger && now - lastStudioReturnSyncAt < 180) return;
   lastStudioReturnSyncAt = now;
 
-  if (isRecoverEvent && ev?.detail?.restoreFullscreen) {
+  if (
+    isRecoverEvent &&
+    ev?.detail?.restoreFullscreen &&
+    document.visibilityState === 'visible' &&
+    (typeof document.hasFocus !== 'function' || document.hasFocus())
+  ) {
     void recoverFullscreenAfterDownload();
   }
+
+  try {
+    if ((window.scrollX || 0) !== 0 || (window.scrollY || 0) !== 0) {
+      window.scrollTo?.(0, 0);
+    }
+    if (document.documentElement) {
+      if (document.documentElement.scrollTop) document.documentElement.scrollTop = 0;
+      if (document.documentElement.scrollLeft) document.documentElement.scrollLeft = 0;
+    }
+  } catch (_) {}
 
   const orientRes = verifyOrientationBeforeSwitch();
   syncSafeAreaInsets();

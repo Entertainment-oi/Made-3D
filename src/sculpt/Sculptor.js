@@ -586,6 +586,9 @@ export class Sculptor {
     const onPointerDown = (e) => {
       const targetEl = resolveTarget();
       if (targetEl && e.target !== targetEl) return;
+      if (e.pointerType === 'touch' && e.isPrimary === true) {
+        this._pointers.clear();
+      }
       this._pointers.add(e.pointerId);
       if (!this.enabled) return;
 
@@ -716,17 +719,37 @@ export class Sculptor {
       this.shift = false;
       this.alt = false;
       this._pointers.clear();
+      if (this.isStroking) {
+        this.commitStroke();
+      }
+      if (this._activePointerId !== null && this._activePointerId !== undefined) {
+        this._releasePointerCapture(this._activePointerId);
+        this._activePointerId = null;
+      } else {
+        this._releasePointerCapture();
+      }
+      const ctrl = resolveControls();
+      if (ctrl && this.enabled) ctrl.enabled = resolveControlsEnabled();
+    };
+    const onVisibilityChange = () => {
+      if (typeof document !== 'undefined' && document.hidden) onBlur();
     };
 
     domElement.addEventListener('pointerdown', onPointerDown, { capture: true });
     domElement.addEventListener('pointermove', onPointerMove);
     domElement.addEventListener('pointerup', finishPointer);
     domElement.addEventListener('pointercancel', finishPointer);
+    domElement.addEventListener('lostpointercapture', finishPointer);
     domElement.addEventListener('pointerleave', onPointerLeave);
     if (typeof window !== 'undefined') {
+      window.addEventListener('pointerup', finishPointer);
+      window.addEventListener('pointercancel', finishPointer);
       window.addEventListener('keydown', onKeyDown);
       window.addEventListener('keyup', onKeyUp);
       window.addEventListener('blur', onBlur);
+    }
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibilityChange);
     }
 
     this._cleanup = () => {
@@ -734,11 +757,17 @@ export class Sculptor {
       domElement.removeEventListener('pointermove', onPointerMove);
       domElement.removeEventListener('pointerup', finishPointer);
       domElement.removeEventListener('pointercancel', finishPointer);
+      domElement.removeEventListener('lostpointercapture', finishPointer);
       domElement.removeEventListener('pointerleave', onPointerLeave);
       if (typeof window !== 'undefined') {
+        window.removeEventListener('pointerup', finishPointer);
+        window.removeEventListener('pointercancel', finishPointer);
         window.removeEventListener('keydown', onKeyDown);
         window.removeEventListener('keyup', onKeyUp);
         window.removeEventListener('blur', onBlur);
+      }
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
       }
     };
     return this;

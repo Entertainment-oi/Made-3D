@@ -4,6 +4,7 @@ import {
   getShellHostDocument,
   isNativeDisplayFullscreen,
   readDisplayModePreference,
+  isFileImportOrPickerActive,
 } from './pwa.js';
 
 export const SAFE_AREA_STORAGE_KEY = 'made3d_safe_area_insets_v1';
@@ -425,6 +426,8 @@ export function syncSafeAreaInsets({
       const savedFs = readFullscreenSessionViewport(win, storage);
       const locked = savedFs[bucket];
       const inFsAnimation = Date.now() - _lastFsEnterAt < 350;
+      const isVisibleDoc = !doc?.visibilityState || doc.visibilityState === 'visible';
+      const isFullScreenSized = scrH < 200 || vpH >= scrH - 24;
       if (!nativeTyping && isLockedWithinScreen(locked)) {
         const dw = locked.width - vpW;
         const dh = locked.height - vpH;
@@ -435,15 +438,21 @@ export function syncSafeAreaInsets({
         if ((dw > 0 || dh > 0) && smallDip && inFsAnimation) {
           vpW = locked.width;
           vpH = locked.height;
-        } else if (vpW >= 100 && vpH >= 100) {
+        } else if (
+          vpW >= 100 &&
+          vpH >= 100 &&
+          isVisibleDoc &&
+          (isFullScreenSized || (vpW >= locked.width && vpH >= locked.height - 16))
+        ) {
           writeFullscreenSessionViewport(bucket, vpW, vpH, win, storage);
         }
-      } else if (vpW >= 100 && vpH >= 100) {
+      } else if (vpW >= 100 && vpH >= 100 && isVisibleDoc && isFullScreenSized) {
         writeFullscreenSessionViewport(bucket, vpW, vpH, win, storage);
       }
     }
   } else if (
     !nativeTyping &&
+    !isFileImportOrPickerActive() &&
     vpW >= 100 &&
     vpH >= 100 &&
     displayModePref !== 'normal' &&
@@ -459,7 +468,7 @@ export function syncSafeAreaInsets({
       const smallDip =
         bucket === 'portrait'
           ? dw >= 0 && dh >= 0 && dh <= 72 && dw <= 72
-          : dw >= 0 && dh >= 0 && dw <= 72 && dh <= 72;
+          : dw >= 0 && dh >= 0 && dw <= 48 && dh <= 24;
       if ((dw > 0 || dh > 0) && smallDip) {
         vpW = locked.width;
         vpH = locked.height;

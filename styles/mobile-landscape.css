@@ -264,6 +264,8 @@ html.is-mobile-landscape-90 #paint-brush-bar {
   transform: none;
   max-height: calc(var(--app-vh) - var(--topbar-h) - var(--safe-bar-top) - var(--safe-bottom) - 134px);
   overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
   scrollbar-width: none;
 }
 
@@ -271,6 +273,8 @@ html.is-mobile-landscape-90 #sculpt-brush-bar,
 html.is-mobile-landscape-90 #rig-tool-bar {
   max-height: calc(var(--app-vh) - var(--topbar-h) - var(--safe-bar-top) - var(--safe-bottom) - 68px);
   overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
   scrollbar-width: none;
 }
 
@@ -360,6 +364,8 @@ html.is-mobile-landscape-90 .paint-manager-popover {
 html.is-mobile-landscape-90 .tl-popover {
   max-height: calc(var(--app-vh) - var(--topbar-h) - var(--safe-bar-top) - var(--safe-bottom) - 105px);
   overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
 }
 
 .obj-visibility-bar {
@@ -547,6 +553,8 @@ html.is-mobile-landscape-90 .studio-modal-card {
   max-width: min(560px, calc(var(--app-vw) - 32px - var(--safe-left) - var(--safe-right)));
   max-height: calc(var(--app-vh) - 20px - var(--safe-top) - var(--safe-bottom));
   overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
   padding: 12px 14px;
   gap: 8px;
 }
@@ -854,13 +862,16 @@ html.is-mobile-landscape-90 .mything-card {
   html.is-mobile-phone:not(.is-mobile-landscape-90) {
     --safe-top: env(safe-area-inset-top, 0px);
     --safe-bar-top: env(safe-area-inset-top, 0px);
+    --topbar-safe-top: 0px;
     --topbar-h: 34px;
   }
 
   html:not(.is-mobile-landscape-90) .topbar {
-    height: calc(var(--topbar-h) + var(--safe-bar-top));
-    padding: var(--safe-bar-top) calc(10px + var(--safe-right)) 0 calc(10px + var(--safe-left));
+    height: calc(var(--topbar-h) + var(--topbar-safe-top, 0px));
+    padding: var(--topbar-safe-top, 0px) calc(10px + var(--safe-right)) 0 calc(10px + var(--safe-left));
     gap: 6px;
+    overscroll-behavior: none;
+    touch-action: none;
   }
 
   html:not(.is-mobile-landscape-90) .topbar-left,
@@ -883,9 +894,13 @@ html.is-mobile-landscape-90 .mything-card {
   }
 
   html:not(.is-mobile-landscape-90) .top-popover {
-    top: calc(var(--topbar-h) + var(--safe-bar-top) + 4px);
+    top: calc(var(--topbar-h) + var(--topbar-safe-top, 0px) + 4px);
     width: min(370px, calc(var(--app-vw) - 24px - var(--safe-left) - var(--safe-right)));
-    max-height: calc(var(--app-vh) - var(--topbar-h) - var(--safe-bar-top) - var(--safe-bottom) - 58px);
+    max-height: calc(var(--app-vh) - var(--topbar-h) - var(--topbar-safe-top, 0px) - var(--safe-bottom) - 58px);
+  }
+
+  html:not(.is-mobile-landscape-90) .outliner-drawer {
+    top: calc(var(--topbar-h) + var(--topbar-safe-top, 0px) + 4px);
   }
 
   html:not(.is-mobile-landscape-90) .top-popover.popover-wide {
@@ -893,7 +908,7 @@ html.is-mobile-landscape-90 .mything-card {
   }
 
   html:not(.is-mobile-landscape-90) .top-popover.popover-mode .menu-stack {
-    max-height: calc(var(--app-vh) - var(--topbar-h) - var(--safe-bar-top) - var(--safe-bottom) - 72px);
+    max-height: calc(var(--app-vh) - var(--topbar-h) - var(--topbar-safe-top, 0px) - var(--safe-bottom) - 72px);
   }
 
   html:not(.is-mobile-landscape-90) .popover-tabs {

@@ -282,6 +282,9 @@ export function attachPainterEvents(painter, opts = {}) {
   const onPointerDown = (e) => {
     const targetEl = resolveTarget();
     if (targetEl && e.target !== targetEl) return;
+    if (e.pointerType === 'touch' && e.isPrimary === true) {
+      painter._pointers.clear();
+    }
     painter._pointers.add(e.pointerId);
     if (!painter.enabled) return;
 
@@ -456,19 +459,40 @@ export function attachPainterEvents(painter, opts = {}) {
   };
 
   const onBlur = () => {
+    painter._cancelPendingMove();
     painter._pointers.clear();
+    if (painter.isStroking) {
+      const res = painter.commitStroke();
+      emitStrokeEnd(res);
+    }
+    if (painter._activePointerId !== null && painter._activePointerId !== undefined) {
+      painter._releasePointerCapture(painter._activePointerId);
+      painter._activePointerId = null;
+    } else {
+      painter._releasePointerCapture();
+    }
+    painter._pointerScreen = null;
+    const ctrl = resolveControls();
+    if (ctrl && painter.enabled) ctrl.enabled = resolveControlsEnabled();
+  };
+  const onVisibilityChange = () => {
+    if (typeof document !== 'undefined' && document.hidden) onBlur();
   };
 
   domElement.addEventListener('pointerdown', onPointerDown, { capture: true });
   domElement.addEventListener('pointermove', onPointerMove);
   domElement.addEventListener('pointerup', finishPointer);
   domElement.addEventListener('pointercancel', finishPointer);
+  domElement.addEventListener('lostpointercapture', finishPointer);
   domElement.addEventListener('pointerleave', onPointerLeave);
   if (typeof window !== 'undefined') {
     window.addEventListener('pointerup', finishPointer);
     window.addEventListener('pointercancel', finishPointer);
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('blur', onBlur);
+  }
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', onVisibilityChange);
   }
 
   painter._cleanup = () => {
@@ -477,12 +501,16 @@ export function attachPainterEvents(painter, opts = {}) {
     domElement.removeEventListener('pointermove', onPointerMove);
     domElement.removeEventListener('pointerup', finishPointer);
     domElement.removeEventListener('pointercancel', finishPointer);
+    domElement.removeEventListener('lostpointercapture', finishPointer);
     domElement.removeEventListener('pointerleave', onPointerLeave);
     if (typeof window !== 'undefined') {
       window.removeEventListener('pointerup', finishPointer);
       window.removeEventListener('pointercancel', finishPointer);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('blur', onBlur);
+    }
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
     }
   };
   return painter;

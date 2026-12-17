@@ -1496,8 +1496,13 @@ export class Rigger {
     };
 
     const onBlur = () => {
+      for (const pid of this._pointers.keys?.() || this._pointers) {
+        try {
+          if (domElement.hasPointerCapture?.(pid)) domElement.releasePointerCapture(pid);
+        } catch (_) {}
+      }
       this._pointers.clear();
-      if (this._pointerState?.controlsPaused) {
+      if (this._pointerState?.controlsPaused || this.enabled) {
         const ctrl = resolveControls();
         if (ctrl) ctrl.enabled = resolveControlsEnabled();
       }
@@ -1508,6 +1513,9 @@ export class Rigger {
       this._pointerState = null;
       this.isPainting = false;
     };
+    const onVisibilityChange = () => {
+      if (typeof document !== 'undefined' && document.hidden) onBlur();
+    };
 
     domElement.addEventListener('pointerdown', onPointerDown);
     if (typeof window !== 'undefined') {
@@ -1515,6 +1523,9 @@ export class Rigger {
       window.addEventListener('pointerup', endPointer);
       window.addEventListener('pointercancel', endPointer);
       window.addEventListener('blur', onBlur);
+    }
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibilityChange);
     }
 
     this._cleanup = () => {
@@ -1524,6 +1535,9 @@ export class Rigger {
         window.removeEventListener('pointerup', endPointer);
         window.removeEventListener('pointercancel', endPointer);
         window.removeEventListener('blur', onBlur);
+      }
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
       }
     };
     return this;

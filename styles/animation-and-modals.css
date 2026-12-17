@@ -189,6 +189,8 @@
 .anim-manager-list {
   padding: 6px;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -737,6 +739,8 @@
 .paint-tex-setup-card {
   width: min(450px, calc(var(--app-vw) - 24px - var(--safe-left) - var(--safe-right)));
   overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
 }
 
 .paint-tex-setup-sub {
@@ -844,6 +848,8 @@
 .export-options-card {
   width: min(460px, calc(var(--app-vw) - 24px - var(--safe-left) - var(--safe-right)));
   overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
 }
 
 .export-opt-section {
@@ -928,6 +934,8 @@
   gap: 5px;
   max-height: 240px;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
   padding: 6px;
   border-radius: 9px;
   border: 1px solid var(--border);
@@ -1184,6 +1192,8 @@
 .media-editor-card {
   width: min(500px, calc(var(--app-vw) - 24px - var(--safe-left) - var(--safe-right)));
   overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
 }
 
 .media-preview-wrap {

@@ -2924,3 +2924,265 @@ test('PWA projects hub boot stays decoupled from 3D serializer, denylists query 
   assert.equal(resOfflineFallback.status, 200, 'sw.js must serve cached HTML when fetch rejects/aborts');
 });
 
+test('Android landscape notification swipe lock: CSS overscroll/touch locks, root scroll clamp, safeArea dip protection, and hung fullscreen recovery', async () => {
+  const baseCss = readRoot('styles/base.css');
+  const landscapeCss = readRoot('styles/mobile-landscape.css');
+  const projectsCss = readRoot('pages/projects.css');
+  const settingsCss = readRoot('pages/settings.css');
+
+  for (const [label, css] of [
+    ['styles/base.css', baseCss],
+    ['pages/projects.css', projectsCss],
+    ['pages/settings.css', settingsCss],
+  ]) {
+    assert.match(css, /html,\s*body[\s\S]*overscroll-behavior:\s*none/, `${label} must lock html, body overscroll`);
+    assert.match(css, /html,\s*body[\s\S]*touch-action:\s*none/, `${label} must set html, body touch-action: none`);
+    assert.match(css, /#m3d-shell-frame[\s\S]*overscroll-behavior:\s*none/, `${label} must lock shell iframe overscroll`);
+  }
+  assert.match(baseCss, /--topbar-safe-top:\s*0px/, 'styles/base.css must zero --topbar-safe-top in landscape phone media query');
+  assert.match(landscapeCss, /--topbar-safe-top:\s*0px/, 'styles/mobile-landscape.css must zero --topbar-safe-top in landscape phone media query');
+
+  // 1) zoomGuard clamps accidental root scroll shifts while preserving focused editable inputs
+  const env = installBrowserEnv({
+    innerWidth: 844,
+    innerHeight: 390,
+    initialStorage: {
+      made3d_display_mode_v1: 'fullscreen',
+      made3d_pwa_fs_vp_v1: JSON.stringify({ landscape: { width: 844, height: 390 } }),
+    },
+  });
+  let scrollToCalls = 0;
+  env.windowObj.scrollY = 42;
+  env.windowObj.scrollX = 0;
+  env.windowObj.scrollTo = (x, y) => {
+    scrollToCalls += 1;
+    env.windowObj.scrollX = x;
+    env.windowObj.scrollY = y;
+  };
+  env.htmlEl.scrollTop = 42;
+  env.htmlEl.scrollLeft = 0;
+  env.documentObj.body.scrollTop = 18;
+  env.documentObj.body.scrollLeft = 0;
+  const vv = createEventTarget();
+  vv.offsetTop = 28;
+  vv.offsetLeft = 0;
+  env.windowObj.visualViewport = vv;
+  const props = new Map();
+  env.htmlEl.style = {
+    setProperty: (k, v) => props.set(k, v),
+    getPropertyValue: (k) => props.get(k) || '',
+    removeProperty: (k) => props.delete(k),
+  };
+  env.windowObj.screen = { width: 844, height: 390, availWidth: 844, availHeight: 390 };
+
+  try {
+    const zoomMod = await import(`../editor/ui/zoomGuard.js?clamp=${Date.now()}`);
+    const cleanup = zoomMod.initZoomGuard(env.documentObj, env.windowObj);
+    env.windowObj.dispatch('scroll');
+    assert.equal(env.windowObj.scrollY, 0, 'window scroll must clamp back to 0 when non-editable element is focused');
+    assert.equal(env.htmlEl.scrollTop, 0, 'documentElement scrollTop must clamp back to 0');
+    assert.equal(env.documentObj.body.scrollTop, 0, 'body scrollTop must clamp back to 0');
+    assert.ok(scrollToCalls >= 1);
+
+    env.windowObj.scrollY = 20;
+    env.documentObj.activeElement = { tagName: 'INPUT', isContentEditable: false };
+    env.windowObj.dispatch('scroll');
+    assert.equal(env.windowObj.scrollY, 20, 'Focused text input must still allow browser scroll-into-view');
+    env.documentObj.activeElement = null;
+    cleanup();
+
+    // 2) safeArea does not overwrite cached fullscreen height with shrunk peek height, and does not stretch non-fullscreen >24px bars in landscape
+    const safeMod = await import(`../editor/ui/safeArea.js?notifdip=${Date.now()}`);
+    env.documentObj.fullscreenElement = env.htmlEl;
+    env.windowObj.innerWidth = 844;
+    env.windowObj.innerHeight = 290;
+    env.windowObj.screen = { width: 844, height: 390, availWidth: 844, availHeight: 390 };
+    safeMod.syncSafeAreaInsets({ isPhoneOverride: true });
+    const cachedAfterDip = JSON.parse(globalThis.localStorage.getItem('made3d_pwa_fs_vp_v1'));
+    assert.equal(cachedAfterDip.landscape.height, 390, 'Transient shrunk viewport in fullscreen must NOT overwrite cached 390px height');
+
+    env.documentObj.fullscreenElement = null;
+    env.windowObj.innerWidth = 844;
+    env.windowObj.innerHeight = 320;
+    env.windowObj.screen = { width: 844, height: 390, availWidth: 844, availHeight: 390 };
+    safeMod.syncSafeAreaInsets({ isPhoneOverride: true });
+    assert.equal(props.get('--app-vh'), '320px', 'Non-fullscreen landscape with >24px OS bars must not stretch down to 390px');
+  } finally {
+    env.restore();
+  }
+
+  // 3) pwa.js bounds hung requestFullscreen() and clears import busy state immediately without 8s lockout
+  const pwaEnv = installBrowserEnv({
+    innerWidth: 844,
+    innerHeight: 390,
+    initialStorage: {
+      made3d_mobile_landscape_90: '1',
+      made3d_display_mode_v1: 'fullscreen',
+    },
+  });
+  let fsCallCount = 0;
+  pwaEnv.documentObj.querySelectorAll = () => [];
+  pwaEnv.htmlEl.requestFullscreen = () => {
+    fsCallCount += 1;
+    if (fsCallCount === 1) {
+      return new Promise(() => {}); // Simulate hung Android requestFullscreen()
+    }
+    pwaEnv.documentObj.fullscreenElement = pwaEnv.htmlEl;
+    return Promise.resolve();
+  };
+  let recoverCount = 0;
+  pwaEnv.windowObj.addEventListener('made3d:recover-viewport-layout', () => {
+    recoverCount += 1;
+  });
+
+  try {
+    const pwaMod = await import(`../editor/ui/pwa.js?hungfs=${Date.now()}`);
+    pwaMod.initPWA();
+
+    pwaMod.setFileImportBusy(true);
+    assert.equal(pwaMod.isFilePickerOrImportInProgress(), true);
+    pwaMod.setFileImportBusy(false);
+    assert.equal(pwaMod.isFilePickerOrImportInProgress(), false, 'Finishing file import must immediately clear import lock');
+    assert.ok(recoverCount >= 1, 'Finishing file import must trigger viewport recovery event');
+
+    // Notification shade open (hidden + fullscreen dropped) must NOT spam requestFullscreen while hidden
+    pwaEnv.documentObj.visibilityState = 'hidden';
+    pwaEnv.documentObj.hasFocus = () => false;
+    pwaEnv.documentObj.fullscreenElement = null;
+    pwaEnv.documentObj.dispatch('fullscreenchange');
+    assert.equal(fsCallCount, 0, 'Must not call requestFullscreen while document is hidden/unfocused');
+
+    // Restore visibility and trigger a hung requestFullscreen; timeout must settle false and unblock future calls
+    pwaEnv.documentObj.visibilityState = 'visible';
+    pwaEnv.documentObj.hasFocus = () => true;
+    const hungResult = await pwaMod.requestImmersiveFullscreen({ force: true, lockOrientation: false });
+    assert.equal(fsCallCount, 1);
+    assert.equal(hungResult, false, 'Hung requestFullscreen must settle cleanly after timeout rather than deadlocking');
+    const retryResult = await pwaMod.requestImmersiveFullscreen({ force: true, lockOrientation: false });
+    assert.equal(fsCallCount, 2, 'Subsequent requestFullscreen must run once hung in-flight promise clears');
+    assert.equal(retryResult, true);
+  } finally {
+    pwaEnv.restore();
+  }
+});
+
+test('OrbitControls, Sculptor, and paintEvents recover cleanly from notification-shade blur/visibilitychange without pointer or camera lockup', async () => {
+  const { OrbitControls } = await import('../src/controls/OrbitControls.js');
+  const { Sculptor } = await import('../src/sculpt/Sculptor.js');
+  const { Painter } = await import('../src/paint/Painter.js');
+  const { PerspectiveCamera } = await import('../src/cameras/Camera.js');
+
+  const env = installBrowserEnv({ innerWidth: 844, innerHeight: 390 });
+  const dom = createEventTarget();
+  dom.style = {};
+  dom.clientWidth = 844;
+  dom.clientHeight = 390;
+  dom.getBoundingClientRect = () => ({ left: 0, top: 0, width: 844, height: 390 });
+  const releasedCaptures = [];
+  const activeCaptures = new Set();
+  dom.setPointerCapture = (id) => activeCaptures.add(id);
+  dom.hasPointerCapture = (id) => activeCaptures.has(id);
+  dom.releasePointerCapture = (id) => {
+    releasedCaptures.push(id);
+    activeCaptures.delete(id);
+  };
+
+  try {
+    const cam = new PerspectiveCamera(45, 844 / 390, 0.1, 100);
+    cam.position.set(0, 0, 5);
+    const controls = new OrbitControls(cam, dom);
+
+    // Simulate single finger down followed by OS notification shade hiding document without pointerup
+    dom.dispatch('pointerdown', { pointerId: 11, pointerType: 'touch', clientX: 200, clientY: 180, buttons: 1 });
+    assert.equal(controls._ptrs.size, 1);
+    env.documentObj.visibilityState = 'hidden';
+    env.documentObj.hidden = true;
+    env.documentObj.dispatch('visibilitychange');
+    assert.equal(controls._ptrs.size, 0, 'OrbitControls must clear active touch pointers when document becomes hidden');
+    assert.deepEqual(releasedCaptures, [11], 'OrbitControls must release pointer capture on hide/blur');
+    controls.dispose();
+
+    // Verify Sculptor restores controls.enabled & releases capture on blur/visibilitychange during stroke
+    const fakeMesh = { uuid: 'm1', visible: true, geometry: { attributes: {} } };
+    const sculptor = new Sculptor();
+    sculptor.enabled = true;
+    sculptor.pickSurface = () => ({ mesh: fakeMesh, point: { x: 0, y: 0, z: 0 }, faceIndex: 0 });
+    Sculptor.ensureUniqueGeometry = () => {};
+    sculptor.beginStroke = () => {
+      sculptor._stroke = { mesh: fakeMesh };
+      return true;
+    };
+    let sculptCommitted = 0;
+    sculptor.commitStroke = () => {
+      sculptCommitted += 1;
+      sculptor._stroke = null;
+      return true;
+    };
+    const sculptCtrl = { enabled: true };
+    sculptor.attach({
+      domElement: dom,
+      camera: cam,
+      controls: sculptCtrl,
+      targets: [fakeMesh],
+      getControlsEnabled: () => true,
+    });
+    dom.dispatch('pointerdown', {
+      target: dom,
+      pointerId: 21,
+      pointerType: 'touch',
+      isPrimary: true,
+      clientX: 300,
+      clientY: 200,
+      preventDefault: () => {},
+    });
+    assert.equal(sculptCtrl.enabled, false, 'Sculptor disables OrbitControls during active stroke');
+    env.windowObj.dispatch('blur');
+    assert.equal(sculptCommitted, 1, 'Sculptor must commit stroke on blur');
+    assert.equal(sculptCtrl.enabled, true, 'Sculptor must restore controls.enabled = true on blur');
+    assert.equal(sculptor._activePointerId, null);
+    sculptor.detach();
+
+    // Verify Painter restores controls.enabled, commits stroke, and emits onStrokeEnd on visibilitychange
+    const painter = new Painter();
+    painter.enabled = true;
+    painter.pickSurface = () => ({ mesh: fakeMesh, point: { x: 0, y: 0, z: 0 }, uv: { x: 0.5, y: 0.5 }, faceIndex: 0 });
+    painter.beginStroke = () => {
+      painter._stroke = { mesh: fakeMesh };
+      return true;
+    };
+    painter.commitStroke = () => {
+      painter._stroke = null;
+      return { mesh: fakeMesh, changed: true };
+    };
+    let strokeEnded = 0;
+    const paintCtrl = { enabled: true };
+    painter.attach({
+      domElement: dom,
+      camera: cam,
+      controls: paintCtrl,
+      targets: [fakeMesh],
+      getControlsEnabled: () => true,
+      onStrokeEnd: () => { strokeEnded += 1; },
+    });
+    dom.dispatch('pointerdown', {
+      target: dom,
+      pointerId: 31,
+      pointerType: 'touch',
+      isPrimary: true,
+      clientX: 320,
+      clientY: 210,
+      preventDefault: () => {},
+    });
+    assert.equal(paintCtrl.enabled, false, 'Painter disables OrbitControls during active stroke');
+    env.documentObj.hidden = true;
+    env.documentObj.dispatch('visibilitychange');
+    assert.equal(strokeEnded, 1, 'Painter must commit and notify stroke end on visibilitychange');
+    assert.equal(paintCtrl.enabled, true, 'Painter must restore controls.enabled = true on visibilitychange');
+    assert.equal(painter._activePointerId, null);
+    painter.detach();
+  } finally {
+    env.restore();
+  }
+});
+
+

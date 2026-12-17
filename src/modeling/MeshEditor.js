@@ -1109,6 +1109,13 @@ export class MeshEditor {
             this._pointerTypes.delete(id);
           }
         }
+      } else if (pType === 'touch' && e.isPrimary === true) {
+        for (const [id, pt] of this._pointerTypes) {
+          if (id !== pid && pt === 'touch') {
+            this._pointers.delete(id);
+            this._pointerTypes.delete(id);
+          }
+        }
       }
       this._pointers.add(pid);
       this._pointerTypes.set(pid, pType);
@@ -1644,6 +1651,19 @@ export class MeshEditor {
       if (this.boxDrag) this.cancelBoxDrag();
       if (this.cutDrag) this.cancelCutDrag();
       if (this.drag) this.cancelDrag();
+      this._releasePointerCapture();
+      const ctrl = resolveControls();
+      if (ctrl) ctrl.enabled = resolveControlsEnabled();
+    };
+    const onLostCapture = (e) => {
+      const pid = e?.pointerId;
+      if (pid != null) {
+        this._pointers.delete(pid);
+        this._pointerTypes.delete(pid);
+      }
+      if (this.boxDrag && (pid == null || this.boxDrag.id === pid)) this.cancelBoxDrag();
+      if (this.cutDrag && (pid == null || this.cutDrag.id === pid)) this.cancelCutDrag();
+      if (this.drag && (pid == null || this.drag.id === pid)) this.cancelDrag();
     };
     const onVisibilityChange = () => {
       if (typeof document !== 'undefined' && document.hidden) onBlur();
@@ -1654,6 +1674,7 @@ export class MeshEditor {
     moveUpHost.addEventListener('pointermove', onPointerMove);
     moveUpHost.addEventListener('pointerup', onPointerUp);
     moveUpHost.addEventListener('pointercancel', onPointerUp);
+    domElement.addEventListener('lostpointercapture', onLostCapture);
     domElement.addEventListener('pointerleave', onPointerLeave);
     if (typeof window !== 'undefined') {
       window.addEventListener('keydown', onKeyDown);
@@ -1669,6 +1690,7 @@ export class MeshEditor {
       moveUpHost.removeEventListener('pointermove', onPointerMove);
       moveUpHost.removeEventListener('pointerup', onPointerUp);
       moveUpHost.removeEventListener('pointercancel', onPointerUp);
+      domElement.removeEventListener('lostpointercapture', onLostCapture);
       domElement.removeEventListener('pointerleave', onPointerLeave);
       if (typeof window !== 'undefined') {
         window.removeEventListener('keydown', onKeyDown);

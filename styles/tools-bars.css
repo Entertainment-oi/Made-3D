@@ -74,6 +74,7 @@
   max-height: calc(var(--app-vh) - 140px - var(--safe-bottom));
   overflow-y: auto;
   overscroll-behavior: contain;
+  touch-action: pan-y;
   scrollbar-width: none;
 }
 
@@ -274,6 +275,8 @@
 .paint-tex-list {
   padding: 7px 11px 7px 7px;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -673,6 +676,8 @@
 .side-flyout.flyout-right.paint-color-flyout.is-scroll-fallback {
   overflow-x: hidden;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
 }
 
 .paint-color-body {
@@ -978,6 +983,7 @@
   max-height: min(440px, calc(var(--app-vh) - 130px - var(--safe-bottom)));
   overflow-y: auto;
   overscroll-behavior: contain;
+  touch-action: pan-y;
   padding: 10px;
   border-radius: var(--radius-md);
   background: var(--panel);
@@ -1068,6 +1074,8 @@
   gap: 4px;
   max-height: 120px;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
   padding: 5px;
   border-radius: 8px;
   border: 1px solid var(--border);

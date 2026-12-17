@@ -164,7 +164,9 @@
                             usedLocked = true;
                           }
                         }
-                        if (!usedLocked) {
+                        var isFullBootSized = eScrH < 200 || eH >= eScrH - 24;
+                        var isVisBoot = !document.visibilityState || document.visibilityState === 'visible';
+                        if (!usedLocked && isVisBoot && (isFullBootSized || !lck || eH >= lck.height - 16)) {
                           curMap[eBucket] = { width: Math.round(eW), height: Math.round(eH) };
                           var serializedFs = JSON.stringify(curMap);
                           try { if (typeof sessionStorage !== 'undefined') sessionStorage.setItem('made3d_fs_vp_v1', serializedFs); } catch (_) {}
@@ -174,7 +176,7 @@
                     } else if (!eRot && earlySeenFs && !eSysBars && ePort === lastEarlyPort) {
                       if (lck && lck.width >= 100 && lck.height >= 100) {
                         var dW = lck.width - eW, dH = lck.height - eH;
-                        var sDip = dW >= 0 && dH >= 0 && dH <= 72 && dW <= 72;
+                        var sDip = eBucket === 'portrait' ? (dW >= 0 && dH >= 0 && dH <= 72 && dW <= 72) : (dW >= 0 && dH >= 0 && dW <= 48 && dH <= 24);
                         if ((dW > 0 || dH > 0) && sDip) {
                           eW = lck.width;
                           eH = lck.height;

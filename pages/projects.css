@@ -151,12 +151,13 @@ body {
   width: 100%;
   height: 100%;
   overflow: hidden;
+  overscroll-behavior: none;
   background: var(--bg);
   color: var(--text);
   font-family: var(--font);
   font-size: 13.5px;
   line-height: 1.45;
-  touch-action: pan-x pan-y;
+  touch-action: none;
 }
 
 img {
@@ -174,6 +175,8 @@ html.is-shell-host body {
   margin: 0;
   padding: 0;
   overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: none;
   background: var(--bg);
 }
 
@@ -185,6 +188,8 @@ html.is-shell-host body {
   border: 0;
   margin: 0;
   padding: 0;
+  overscroll-behavior: none;
+  touch-action: none;
   background: var(--bg);
 }
 
@@ -234,6 +239,8 @@ a:focus-visible {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: none;
   background:
     radial-gradient(900px 420px at 14% -8%, var(--accent-soft), transparent 65%),
     radial-gradient(760px 380px at 88% 0%, rgba(59, 130, 246, 0.06), transparent 60%),
@@ -783,6 +790,8 @@ a:focus-visible {
   max-width: 430px;
   max-height: calc(var(--app-vh) - 32px - var(--safe-top) - var(--safe-bottom));
   overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
   background: var(--panel);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-lg);
@@ -1273,6 +1282,8 @@ html.is-mobile-landscape-90 .export-choice-btn {
   width: min(320px, calc(var(--app-vw) - 24px - var(--safe-left) - var(--safe-right)));
   max-height: calc(var(--app-vh) - 72px - var(--safe-top) - var(--safe-bottom));
   overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
   background: var(--panel);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-lg);

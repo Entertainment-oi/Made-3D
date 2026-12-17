@@ -59,6 +59,24 @@ const KEYBOARD_SKIP_INPUT_TYPES = new Set([
   'hidden',
 ]);
 
+function isEditableElement(el) {
+  if (!el) return false;
+  const tag = String(el.tagName || '').toUpperCase();
+  if (tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  if (
+    el.isContentEditable === true ||
+    el.getAttribute?.('contenteditable') === 'true' ||
+    el.getAttribute?.('contenteditable') === ''
+  ) {
+    return true;
+  }
+  if (tag === 'INPUT') {
+    const type = String(el.type || el.getAttribute?.('type') || 'text').toLowerCase();
+    return !KEYBOARD_SKIP_INPUT_TYPES.has(type);
+  }
+  return false;
+}
+
 export function disableElementKeyboardSuggestions(el) {
   if (!el || typeof el.setAttribute !== 'function') return;
   const tag = String(el.tagName || '').toUpperCase();
@@ -191,7 +209,28 @@ export function initZoomGuard(
     }
   };
 
+  const clampRootScroll = () => {
+    if (isEditableElement(resolveTargetElement(doc.activeElement))) return;
+    try {
+      if ((win.scrollX || 0) !== 0 || (win.scrollY || 0) !== 0) {
+        win.scrollTo?.(0, 0);
+      }
+      if (doc.documentElement) {
+        if (doc.documentElement.scrollTop) doc.documentElement.scrollTop = 0;
+        if (doc.documentElement.scrollLeft) doc.documentElement.scrollLeft = 0;
+      }
+      if (doc.body) {
+        if (doc.body.scrollTop) doc.body.scrollTop = 0;
+        if (doc.body.scrollLeft) doc.body.scrollLeft = 0;
+      }
+    } catch (_) {}
+  };
+
   win.addEventListener?.('wheel', onWheel, { passive: false, capture: true });
+  win.addEventListener?.('scroll', clampRootScroll, { passive: true, capture: true });
+  doc.addEventListener?.('scroll', clampRootScroll, { passive: true });
+  win.visualViewport?.addEventListener?.('scroll', clampRootScroll, { passive: true });
+  win.visualViewport?.addEventListener?.('resize', clampRootScroll, { passive: true });
   doc.addEventListener?.('touchstart', onTouchMulti, { passive: false, capture: true });
   doc.addEventListener?.('touchmove', onTouchMulti, { passive: false, capture: true });
   doc.addEventListener?.('gesturestart', onGesture, { passive: false, capture: true });
@@ -204,6 +243,10 @@ export function initZoomGuard(
   const cleanup = () => {
     cleanupKeyboardGuard();
     win.removeEventListener?.('wheel', onWheel, { capture: true });
+    win.removeEventListener?.('scroll', clampRootScroll, { capture: true });
+    doc.removeEventListener?.('scroll', clampRootScroll);
+    win.visualViewport?.removeEventListener?.('scroll', clampRootScroll);
+    win.visualViewport?.removeEventListener?.('resize', clampRootScroll);
     doc.removeEventListener?.('touchstart', onTouchMulti, { capture: true });
     doc.removeEventListener?.('touchmove', onTouchMulti, { capture: true });
     doc.removeEventListener?.('gesturestart', onGesture, { capture: true });

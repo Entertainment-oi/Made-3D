@@ -40,6 +40,7 @@
   --safe-bottom: var(--safe-env-bottom);
   --safe-left: var(--safe-env-left);
   --safe-bar-top: var(--safe-env-top);
+  --topbar-safe-top: var(--safe-bar-top);
 }
 
 @media (pointer: coarse) {
@@ -103,6 +104,7 @@ html.is-mobile-phone.is-display-fullscreen.is-rounded-corners {
   html.is-mobile-phone.is-display-fullscreen.is-rounded-corners {
     --safe-top: env(safe-area-inset-top, 0px);
     --safe-bar-top: env(safe-area-inset-top, 0px);
+    --topbar-safe-top: 0px;
     --topbar-h: 34px;
   }
 }
@@ -155,13 +157,14 @@ body {
   width: 100%;
   height: 100%;
   overflow: hidden;
+  overscroll-behavior: none;
   background: var(--bg);
   color: var(--text);
   font-family: var(--font);
   font-size: 13px;
   line-height: 1.35;
   user-select: none;
-  touch-action: pan-x pan-y;
+  touch-action: none;
 }
 
 html.is-shell-host,
@@ -171,6 +174,8 @@ html.is-shell-host body {
   margin: 0;
   padding: 0;
   overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: none;
   background: var(--bg);
 }
 
@@ -182,6 +187,8 @@ html.is-shell-host body {
   border: 0;
   margin: 0;
   padding: 0;
+  overscroll-behavior: none;
+  touch-action: none;
   background: var(--bg);
 }
 
@@ -297,6 +304,8 @@ textarea:focus-visible {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: none;
 }
 
 .topbar {
@@ -306,8 +315,8 @@ textarea:focus-visible {
   max-width: 100%;
   flex-shrink: 0;
   box-sizing: border-box;
-  height: calc(var(--topbar-h) + var(--safe-bar-top));
-  padding: var(--safe-bar-top) calc(10px + var(--safe-right)) 0 calc(10px + var(--safe-left));
+  height: calc(var(--topbar-h) + var(--topbar-safe-top, var(--safe-bar-top)));
+  padding: var(--topbar-safe-top, var(--safe-bar-top)) calc(10px + var(--safe-right)) 0 calc(10px + var(--safe-left));
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -315,6 +324,8 @@ textarea:focus-visible {
   background: var(--panel);
   border-bottom: 1px solid var(--border);
   backdrop-filter: blur(12px);
+  overscroll-behavior: none;
+  touch-action: none;
 }
 
 .topbar-left,

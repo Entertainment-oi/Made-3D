@@ -136,6 +136,8 @@
   padding: 5px 8px;
   max-width: calc(var(--app-vw) - 20px - var(--safe-left) - var(--safe-right));
   overflow-x: auto;
+  overscroll-behavior-x: contain;
+  touch-action: pan-x;
   scrollbar-width: none;
   border-radius: 14px;
   background: var(--panel);
@@ -213,18 +215,18 @@
    ============================================================ */
 .popover-backdrop {
   position: fixed;
-  inset: calc(var(--topbar-h) + var(--safe-bar-top)) 0 0 0;
+  inset: calc(var(--topbar-h) + var(--topbar-safe-top, var(--safe-bar-top))) 0 0 0;
   z-index: 48;
   background: rgba(0, 0, 0, 0.25);
 }
 
 .top-popover {
   position: fixed;
-  top: calc(var(--topbar-h) + var(--safe-bar-top) + 8px);
+  top: calc(var(--topbar-h) + var(--topbar-safe-top, var(--safe-bar-top)) + 8px);
   left: calc(12px + var(--safe-left));
   z-index: 50;
   width: min(334px, calc(var(--app-vw) - 24px - var(--safe-left) - var(--safe-right)));
-  max-height: calc(var(--app-vh) - var(--topbar-h) - var(--safe-bar-top) - var(--safe-bottom) - 96px);
+  max-height: calc(var(--app-vh) - var(--topbar-h) - var(--topbar-safe-top, var(--safe-bar-top)) - var(--safe-bottom) - 96px);
   display: flex;
   flex-direction: column;
   background: var(--panel);
@@ -262,9 +264,10 @@
 .top-popover.popover-mode .menu-stack {
   flex: 1;
   min-height: 0;
-  max-height: calc(var(--app-vh) - var(--topbar-h) - var(--safe-bar-top) - var(--safe-bottom) - 110px);
+  max-height: calc(var(--app-vh) - var(--topbar-h) - var(--topbar-safe-top, var(--safe-bar-top)) - var(--safe-bottom) - 110px);
   overflow-y: auto;
   overscroll-behavior: contain;
+  touch-action: pan-y;
   padding: 2px 4px 2px 2px;
   scrollbar-width: thin;
   scrollbar-color: rgba(255, 255, 255, 0.34) rgba(255, 255, 255, 0.06);
@@ -336,6 +339,8 @@ html.is-mobile-landscape-90 .top-popover.popover-mode .menu-stack {
   padding: 8px 10px;
   border-bottom: 1px solid var(--border);
   overflow-x: auto;
+  overscroll-behavior-x: contain;
+  touch-action: pan-x;
   scrollbar-width: none;
   flex-shrink: 0;
 }
@@ -379,6 +384,7 @@ html.is-mobile-landscape-90 .top-popover.popover-mode .menu-stack {
   padding: 12px;
   overflow-y: auto;
   overscroll-behavior: contain;
+  touch-action: pan-y;
   scrollbar-width: thin;
   scrollbar-color: rgba(255, 255, 255, 0.28) rgba(255, 255, 255, 0.04);
   display: flex;
@@ -918,7 +924,7 @@ input[type="range"]:disabled {
    ============================================================ */
 .outliner-drawer {
   position: fixed;
-  top: calc(var(--topbar-h) + var(--safe-bar-top) + 8px);
+  top: calc(var(--topbar-h) + var(--topbar-safe-top, var(--safe-bar-top)) + 8px);
   right: calc(12px + var(--safe-right));
   bottom: calc(84px + var(--safe-bottom));
   z-index: 52;
@@ -988,6 +994,8 @@ input[type="range"]:disabled {
   padding: 8px;
   flex: 1;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
   display: flex;
   flex-direction: column;
   gap: 3px;
@@ -1342,7 +1350,7 @@ input[type="range"]:disabled {
 @media (max-width: 900px) {
   .topbar {
     gap: 4px;
-    padding: var(--safe-bar-top) calc(10px + var(--safe-right)) 0 calc(10px + var(--safe-left));
+    padding: var(--topbar-safe-top, var(--safe-bar-top)) calc(10px + var(--safe-right)) 0 calc(10px + var(--safe-left));
   }
 
   .topbar-left,
@@ -1434,17 +1442,17 @@ input[type="range"]:disabled {
   }
 
   .top-popover {
-    max-height: calc(var(--app-vh) - var(--topbar-h) - var(--safe-bar-top) - var(--safe-bottom) - 126px);
+    max-height: calc(var(--app-vh) - var(--topbar-h) - var(--topbar-safe-top, var(--safe-bar-top)) - var(--safe-bottom) - 126px);
   }
 
   .top-popover.popover-mode .menu-stack {
-    max-height: calc(var(--app-vh) - var(--topbar-h) - var(--safe-bar-top) - var(--safe-bottom) - 138px);
+    max-height: calc(var(--app-vh) - var(--topbar-h) - var(--topbar-safe-top, var(--safe-bar-top)) - var(--safe-bottom) - 138px);
   }
 
   .side-flyout,
   .side-flyout.flyout-wide {
     width: min(238px, calc(var(--app-vw) - 74px - var(--safe-left) - var(--safe-right)));
-    max-height: calc(var(--app-vh) - var(--topbar-h) - var(--safe-bar-top) - 135px - var(--safe-bottom));
+    max-height: calc(var(--app-vh) - var(--topbar-h) - var(--topbar-safe-top, var(--safe-bar-top)) - 135px - var(--safe-bottom));
   }
 
   .paint-brushes-flyout {
@@ -1462,7 +1470,7 @@ input[type="range"]:disabled {
   }
 
   .outliner-drawer {
-    top: calc(var(--topbar-h) + var(--safe-bar-top));
+    top: calc(var(--topbar-h) + var(--topbar-safe-top, var(--safe-bar-top)));
     right: var(--safe-right);
     bottom: var(--safe-bottom);
     width: min(320px, calc((var(--app-vw) - var(--safe-left) - var(--safe-right)) * 0.88));
@@ -1473,7 +1481,7 @@ input[type="range"]:disabled {
 
 @media (max-width: 900px) and (pointer: coarse) {
   .outliner-drawer {
-    top: calc(var(--topbar-h) + var(--safe-bar-top) + 6px);
+    top: calc(var(--topbar-h) + var(--topbar-safe-top, var(--safe-bar-top)) + 6px);
     right: calc(6px + var(--safe-right));
     bottom: calc(8px + var(--safe-bottom));
     border-radius: var(--radius-lg);
@@ -1510,7 +1518,7 @@ input[type="range"]:disabled {
 
 .scene-save-drop-zone {
   position: fixed;
-  top: calc(var(--topbar-h) + var(--safe-bar-top) + 10px);
+  top: calc(var(--topbar-h) + var(--topbar-safe-top, var(--safe-bar-top)) + 10px);
   left: 50%;
   transform: translateX(-50%);
   z-index: 62;
@@ -2143,9 +2151,10 @@ input[type="range"]:disabled {
 .shape-detail-body {
   flex: 1;
   min-height: 0;
-  max-height: calc(var(--app-vh) - var(--topbar-h) - var(--safe-bar-top) - var(--safe-bottom) - 160px);
+  max-height: calc(var(--app-vh) - var(--topbar-h) - var(--topbar-safe-top, var(--safe-bar-top)) - var(--safe-bottom) - 160px);
   overflow-y: auto;
   overscroll-behavior: contain;
+  touch-action: pan-y;
   scrollbar-gutter: stable;
   scrollbar-width: thin;
   scrollbar-color: rgba(255, 255, 255, 0.32) rgba(255, 255, 255, 0.05);

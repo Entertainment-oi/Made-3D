@@ -154,6 +154,7 @@
   flex-direction: column;
   gap: 2px;
   overscroll-behavior: contain;
+  touch-action: pan-y;
 }
 
 .m3d-select-optgroup {
@@ -252,6 +253,7 @@
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
+  touch-action: pan-y;
 }
 
 .m3d-color-head {
